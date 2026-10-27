@@ -9,6 +9,8 @@
 namespace tide {
 namespace {
 
+#include "Glyphs.inc"
+
 Color C(int r, int g, int b, int a = 255) {
   return Color{static_cast<unsigned char>(r), static_cast<unsigned char>(g),
                static_cast<unsigned char>(b), static_cast<unsigned char>(a)};
@@ -372,6 +374,7 @@ void CollectGameCodepoints(std::vector<int>& cps) {
       "进屋 出门 出货箱 存入 灯笼摊 秋汛 灯会 快捷栏 柜台 门 潮汐预告 正在涨潮 满潮 正在退潮 干潮 全自动 寻路 走过去 赶海 挖沙 看海 交差 接下 公所 鸡舍 钓鱼 阿珍",
       "工作台 材料 制作 食效 强攻 护身 轻步 稳竿 多矿 好运 余天 握好 换上 戴着 装备",
       "0123456789%：:·，。！？、（）—…《》",
+      kSourceGlyphs,
       nullptr,
   };
   for (int i = 0; extra[i]; ++i) strs.push_back(extra[i]);
@@ -390,12 +393,15 @@ bool Render::Init() {
   if (path) {
     font = LoadFontEx(path, 16, cps.data(), (int)cps.size());
     fontSmall = LoadFontEx(path, 12, cps.data(), (int)cps.size());
+    fontTiny = LoadFontEx(path, 10, cps.data(), (int)cps.size());
   } else {
     font = GetFontDefault();
     fontSmall = font;
+    fontTiny = font;
   }
   SetTextureFilter(font.texture, TEXTURE_FILTER_POINT);
   SetTextureFilter(fontSmall.texture, TEXTURE_FILTER_POINT);
+  SetTextureFilter(fontTiny.texture, TEXTURE_FILTER_POINT);
 
   scene = LoadRenderTexture(kPixelW, kPixelH);
   SetTextureFilter(scene.texture, TEXTURE_FILTER_POINT);
@@ -474,15 +480,18 @@ void Render::Shutdown() {
   if (fontSmall.texture.id != GetFontDefault().texture.id &&
       fontSmall.texture.id != font.texture.id)
     UnloadFont(fontSmall);
+  if (fontTiny.texture.id != GetFontDefault().texture.id &&
+      fontTiny.texture.id != font.texture.id)
+    UnloadFont(fontTiny);
 }
 
 void Render::Text(float x, float y, const char* s, float size, Color c) const {
-  const Font& f = size <= 12.f ? fontSmall : font;
+  const Font& f = size <= 10.f ? fontTiny : size <= 12.f ? fontSmall : font;
   DrawTextEx(f, s, {std::floor(x), std::floor(y)}, size, 0.f, c);
 }
 
 float Render::Measure(const char* s, float size) const {
-  const Font& f = size <= 12.f ? fontSmall : font;
+  const Font& f = size <= 10.f ? fontTiny : size <= 12.f ? fontSmall : font;
   return MeasureTextEx(f, s, size, 0.f).x;
 }
 

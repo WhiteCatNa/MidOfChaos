@@ -35,6 +35,7 @@ test: $(TEST_BINS)
 	@set -e; for t in $(TEST_BINS); do echo "== $$t =="; ./$$t; done
 	$(PYTHON) tests/check_assets.py --root .
 	$(PYTHON) tools/check_art.py
+	$(PYTHON) tools/gen_glyphs.py --check
 
 assets:
 	$(PYTHON) tests/check_assets.py --root .
