@@ -617,6 +617,18 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   const float mineLight = dungeon ? w.MineLightRadius() : 0.f;
   const bool glowRing = dungeon && w.WearingRing(ItemId::RingGlow);
 
+  // Soil plus growth sprite; shared by the home farm, greenhouse and island.
+  auto drawPlot = [&](const FarmTile& t, Vec2 p) {
+    if (!artOk) return;
+    DrawTile(tiles, t.tilled ? (t.watered ? TFarmWet : TFarmDry) : TMud, p.x - 4, p.y - 4, WHITE);
+    if (t.crop == CropId::None) return;
+    const int need = std::max(1, w.GrowNeed(t.crop));
+    const int visualStage = t.giant ? 3 : std::min(3, (t.stage * 4) / need);
+    const int cid = visualStage >= 3 ? TCrop3 :
+                    (visualStage >= 2 ? TCrop2 : (visualStage >= 1 ? TCrop1 : TCrop0));
+    DrawTile(tiles, cid, p.x - 4, p.y - 6, WHITE);
+  };
+
   auto drawActors = [&]() {
     if (!artOk) return;
     const int walkFrame = (w.moving && !w.sitting) ? (int(time * 10.f) % 8) : 0;
@@ -746,12 +758,8 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
     } else if (w.scene == Scene::Saloon) {
       DrawProp(props, 35, InteriorBar().pos.x - 12, InteriorBar().pos.y - 10, 24, 14, WHITE);
     } else if (w.scene == Scene::Greenhouse) {
-      for (int i = 0; i < (int)w.ghFarm.size(); ++i) {
-        const int col = i % kGhCols, row = i / kGhCols;
-        const Vec2 p = GhCellPos(col, row);
-        const auto& t = w.ghFarm[i];
-        DrawTile(tiles, t.tilled ? (t.watered ? TFarmWet : TFarmDry) : TMud, p.x - 4, p.y - 4, WHITE);
-      }
+      for (int i = 0; i < (int)w.ghFarm.size(); ++i)
+        drawPlot(w.ghFarm[i], GhCellPos(i % kGhCols, i / kGhCols));
     } else if (w.scene == Scene::Hutch) {
       if (s_worldObjectsOk) {
         DrawWorldObject(s_worldObjects, WOHutchPen, InteriorHutchPen().pos.x,
@@ -772,6 +780,8 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
       DrawProp(props, 31, 28, 64, 12, 12, WHITE);
       DrawProp(props, 14, 48, 64, 10, 10, WHITE);
     }
+    if (w.scene == Scene::Island)
+      for (int i = 0; i < (int)w.islandFarm.size(); ++i) drawPlot(w.islandFarm[i], IslandFarmCellPos(i));
     DrawProp(props, 20, InteriorDoor().pos.x - 8, InteriorDoor().pos.y - 8, 16, 16, WHITE);
     if (dungeon) DrawDungeonShade(w.player.x, w.player.y, mineLight);
     drawActors();
@@ -967,15 +977,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
     const Vec2 p = FarmCellPos(col, row);
     const auto& t = w.farm[i];
     if (artOk) {
-      int id = t.tilled ? (t.watered ? TFarmWet : TFarmDry) : TMud;
-      DrawTile(tiles, id, p.x - 4, p.y - 4, WHITE);
-      if (t.crop != CropId::None) {
-        const int need = std::max(1, w.GrowNeed(t.crop));
-        const int visualStage = t.giant ? 3 : std::min(3, (t.stage * 4) / need);
-        const int cid = visualStage >= 3 ? TCrop3 :
-                        (visualStage >= 2 ? TCrop2 : (visualStage >= 1 ? TCrop1 : TCrop0));
-        DrawTile(tiles, cid, p.x - 4, p.y - 6, WHITE);
-      }
+      drawPlot(t, p);
     } else {
       Color dirt = C(88, 68, 44);
       if (t.tilled) dirt = t.watered ? C(64, 48, 32) : C(118, 86, 50);

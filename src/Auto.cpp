@@ -1,5 +1,7 @@
 #include "Auto.hpp"
 
+#include <array>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -119,11 +121,19 @@ int AutoCountSlots(const World& w) {
 }
 
 int AutoCountSellable(const World& w) {
+  // Same rule as AutoSellSurplus: quest reservations are not for sale.  Counting
+  // them made the brain walk to the bin forever without selling anything.
   int n = 0;
+  std::array<int, size_t(ItemId::COUNT)> reserved{};
   for (const auto& s : w.inv) {
     if (s.count <= 0) continue;
     if (ShopKeepsItem(s.id)) continue;
-    if (w.ValueOf(s.id, ItemFreshnessDays(s.id, s.day, w.AbsDay()), s.quality) > 0) n += s.count;
+    if (w.ValueOf(s.id, ItemFreshnessDays(s.id, s.day, w.AbsDay()), s.quality) <= 0) continue;
+    int& r = reserved[size_t(s.id)];
+    if (r == 0) r = AutoQuestNeed(w, s.id) + 1;  // +1 marks "initialised"
+    const int keep = std::min(s.count, r - 1);
+    r -= keep;
+    n += s.count - keep;
   }
   return n;
 }
@@ -407,9 +417,35 @@ Vec2 AutoSnapWalkable(const World& w, Vec2 goal) {
   return w.player;
 }
 
+// Keep the bag from silting up with things nothing will ever consume: junk,
+// and cooked dishes beyond a few kept for gifts (eaten instead, for stamina).
+bool AutoTidyPack(World& w) {
+  if (AutoCountSlots(w) < kInvSlots - 4) return false;
+  bool did = false;
+  const int sel = w.hotbarSel;
+  for (int i = 0; i < kInvSlots; ++i) {
+    if (w.inv[i].count > 0 && w.inv[i].id == ItemId::Trash) {
+      w.inv[i] = InvSlot{};
+      did = true;
+    }
+  }
+  for (int i = 0; i < kInvSlots; ++i) {
+    const ItemId id = w.inv[i].id;
+    const int raw = static_cast<int>(id);
+    const bool food = raw >= static_cast<int>(ItemId::FoodFirst) &&
+                      raw < static_cast<int>(ItemId::FishFirst);
+    if (w.inv[i].count <= 0 || !food) continue;
+    while (w.CountItem(id) > 3 + AutoQuestNeed(w, id) && AutoSelectHotbar(w, id) &&
+           w.TryEatSelected(nullptr))
+      did = true;
+  }
+  w.hotbarSel = sel;
+  return did;
+}
+
 bool AutoInstant(World& w, AutoMem& mem, std::string* log) {
   AutoResetDay(w, mem);
-  bool did = false;
+  bool did = AutoTidyPack(w);
   std::string msg;
 
   if (w.PendingProfession(nullptr) >= 0) {

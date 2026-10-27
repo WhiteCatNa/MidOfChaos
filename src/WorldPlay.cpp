@@ -1151,8 +1151,10 @@ std::string World::ActPlayKind(const Interactable& it) {
       return m;
     case InteractKind::JojaCounter:
       if (!HasFlag(flags, Flag::JojaMember)) TryJoinJoja(&m);
-      else {
-        for (int i = 0; i < 4; ++i)
+      else if ((jojaBought & 63) == 63) {
+        m = "六项都修好了。";
+      } else {
+        for (int i = 0; i < 6; ++i)
           if ((jojaBought & (1 << i)) == 0) {
             TryBuyJojaRepair(i, &m);
             break;

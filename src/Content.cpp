@@ -651,6 +651,12 @@ Vec2 GhCellPos(int col, int row) {
           kGhOriginY + float(row) * float(kTile) + float(kTile) * 0.5f};
 }
 
+Vec2 IslandFarmCellPos(int i) {
+  i = ClampInt(i, 0, kIslandFarmN - 1);
+  return {16.f + float(i % 4) * float(kTile) + float(kTile) * 0.5f,
+          62.f + float(i / 4) * float(kTile) + float(kTile) * 0.5f};
+}
+
 Vec2 FruitTreePos(int i) {
   static const Vec2 kPos[kFruitTreeN] = {{52, 216}, {380, 212}, {448, 212}, {512, 212}};
   return kPos[ClampInt(i, 0, kFruitTreeN - 1)];

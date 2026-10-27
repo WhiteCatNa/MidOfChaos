@@ -25,6 +25,7 @@ class Game {
   NpcId dialogNpc_ = NpcId::Chen;
   std::string notice_;
   float noticeAge_ = 0;
+  double discardArmAt_ = -10.0;  // Z must be pressed twice within 2 s
   int journalPage_ = 0;
   int collectionScroll_ = 0;
   int cookSel_ = 0;

@@ -126,6 +126,9 @@ Place InteriorCask(int i);
 Vec2 InteriorSpawn(Scene s);
 Vec2 FarmCellPos(int col, int row);
 Vec2 GhCellPos(int col, int row);
+// Island plots: 4x3 in the lower-left of the island room, clear of the NPCs,
+// the fire-reef door, the walnut bush and the exit.
+Vec2 IslandFarmCellPos(int i);
 Vec2 FruitTreePos(int i);
 int HeartsOf(int relation);
 Season CropSeasonOf(CropId c);
