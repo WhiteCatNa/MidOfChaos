@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3 uid="uid://c2m8p5r9t1y3b"]
+
+[ext_resource type="Script" path="res://data/ItemData.gd" id="1_flower"]
+
+[resource]
+script = ExtResource("1_flower")
+id = "flower_clam"
+display_name = "花蛤"
+rare = false
+sell_price = 8

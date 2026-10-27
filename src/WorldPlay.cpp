@@ -1,0 +1,1256 @@
+#include "World.hpp"
+#include "Catalog.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace tide {
+namespace {
+
+FishSpotKind CurrentFishSpot(const World& w) {
+  if (w.scene == Scene::Mine || w.scene == Scene::Skull) return FishSpotKind::Mine;
+  if (w.scene == Scene::Sewer) return FishSpotKind::Sewer;
+  if (w.scene == Scene::Desert) return FishSpotKind::Desert;
+  if (Dist(w.player, FishSpotPlace().pos) <= 48.f) return FishSpotKind::Ocean;
+  if (w.player.x < 180.f) return FishSpotKind::River;
+  if (w.player.y > kHillsTop - 20.f) return FishSpotKind::Lake;
+  return FishSpotKind::Ocean;
+}
+
+bool FishMatchesNow(const World& w, int index, bool includeCaughtLegend = false) {
+  if (index < 0 || index >= FishSpeciesCount()) return false;
+  if (!FishAvailable(index, w.clock, w.forecast.weather, CurrentFishSpot(w))) return false;
+  if (!includeCaughtLegend && FishIsLegend(index)) {
+    const int li = LegendIndex(index);
+    if (li >= 0 && (w.legendCaught & (1u << li))) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+int World::ValueOf(ItemId id, int fresh, uint8_t quality) const {
+  int p = SellPrice(id, fresh, quality);
+  if (IsCropHarvest(id) && HasProf(SkillId::Farming, false, 1)) p += std::max(1, p / 10);
+  if (IsAnimalProduct(id) && HasProf(SkillId::Farming, false, 2)) p += std::max(1, p / 5);
+  if (IsArtisan(id) && HasProf(SkillId::Farming, true, 1)) p += std::max(1, (p * 2) / 5);
+  if (IsFishItem(id) && HasProf(SkillId::Fishing, false, 1)) p += std::max(1, p / 4);
+  if (IsFishItem(id) && HasProf(SkillId::Fishing, true, 1)) p += std::max(1, p / 2);
+  if ((id == ItemId::CopperBar || id == ItemId::IronBar || id == ItemId::GoldBar ||
+       id == ItemId::CrystalBar) &&
+      HasProf(SkillId::Mining, true, 1))
+    p += std::max(1, p / 2);
+  if (id == ItemId::Wood && HasProf(SkillId::Foraging, false, 1)) p += std::max(1, p / 4);
+  return p;
+}
+
+float World::Perfection() const {
+  float p = 0.f;
+  // 公所全包与潮贸仓库互斥；每个存档最多能完成其中一个路线成就。
+  const int achievableAchievements = kAchievementN - 1;
+  p += 20.f * (float(std::min(AchievementCount(), achievableAchievements)) /
+               float(achievableAchievements));
+  int skills = 0;
+  for (int i = 0; i < (int)SkillId::COUNT; ++i)
+    skills += SkillLevel(static_cast<SkillId>(i));
+  p += 20.f * (float(skills) / 50.f);
+  int hearts = 0;
+  for (const auto& n : npcs) hearts += std::min(kFriendHeartMax, HeartsOf(n.relation));
+  p += 15.f * (float(hearts) / float((int)NpcId::COUNT * kFriendHeartMax));
+  p += 15.f * (float(std::min(museumN, kArtifactN + kMineralN)) / float(kArtifactN + kMineralN));
+  p += 10.f * (float(std::min(walnuts, kWalnutGoal)) / float(kWalnutGoal));
+  if (HasFlag(flags, Flag::GoldenClock)) p += 10.f;
+  int books = 0, notes = 0;
+  for (auto b : lostBooks) books += b ? 1 : 0;
+  for (auto n : secretNotes) notes += n ? 1 : 0;
+  p += 5.f * (float(books) / float(kLostBookN));
+  p += 5.f * (float(notes) / float(kSecretNoteN));
+  return std::min(100.f, p);
+}
+
+int World::GrandpaScore() const {
+  int s = 0;
+  if (money >= 50000) s += 7;
+  else if (money >= 10000) s += 4;
+  else if (money >= 1000) s += 1;
+  int sl = 0;
+  for (int i = 0; i < (int)SkillId::COUNT; ++i) sl += SkillLevel(static_cast<SkillId>(i));
+  if (sl >= 50) s += 5;
+  else if (sl >= 30) s += 3;
+  else if (sl >= 10) s += 1;
+  int h = 0;
+  for (const auto& n : npcs) h += HeartsOfNpc(n.id);
+  if (h >= 80) s += 5;
+  else if (h >= 40) s += 3;
+  else if (h >= 10) s += 1;
+  if (museumN >= 80) s += 4;
+  else if (museumN >= 40) s += 2;
+  else if (museumN >= 10) s += 1;
+  if (HasFlag(flags, Flag::Married)) s += 3;
+  if (HasFlag(flags, Flag::HasGreenhouse)) s += 2;
+  return s;
+}
+
+uint8_t World::RollQuality(bool forage, bool fertilized, int fertTier) const {
+  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(forageCount) ^ uint64_t(luckToday + 3)));
+  if (forage && HasProf(SkillId::Foraging, true, 2)) return 3;
+  float irid = 0.02f + 0.008f * float(SkillLevel(SkillId::Farming)) + 0.02f * float(luckToday);
+  float gold = 0.08f + 0.04f * float(fertTier);
+  float silver = 0.18f + 0.06f * float(fertTier);
+  if (foodBuff == BuffId::Luck) {
+    irid += 0.12f;
+    gold += 0.08f;
+  }
+  if (fertilized || fertTier > 0) {
+    irid += 0.04f * float(std::max(1, fertTier));
+    gold += 0.08f;
+  }
+  if (fertTier >= 3) irid += 0.12f;
+  const float r = rng.F01();
+  if (r < irid) return 3;
+  if (r < irid + gold) return 2;
+  if (r < irid + gold + silver) return 1;
+  return 0;
+}
+
+ItemId World::AnimalProduct(AnimalKind k) const {
+  switch (k) {
+    case AnimalKind::Duck: return ItemId::DuckEgg;
+    case AnimalKind::BrownChicken: return ItemId::BrownEgg;
+    case AnimalKind::VoidChicken: return ItemId::VoidEgg;
+    case AnimalKind::Dinosaur: return ItemId::DinoEgg;
+    case AnimalKind::Cow: return ItemId::Milk;
+    case AnimalKind::Goat: return ItemId::Milk;
+    case AnimalKind::Sheep: return ItemId::Wool;
+    case AnimalKind::Rabbit: return ItemId::RabbitFoot;
+    case AnimalKind::Pig: return ItemId::Truffle;
+    default: return ItemId::Egg;
+  }
+}
+
+void World::RefreshCombatHp() {
+  hpMax = kHpMax + 5.f * float(SkillLevel(SkillId::Combat));
+  if (HasProf(SkillId::Combat, false, 1)) hpMax += 15.f;
+  if (HasProf(SkillId::Combat, true, 2)) hpMax += 25.f;
+  hp = std::min(hp, hpMax);
+}
+
+bool World::FruitTreeSpaceClear(int index) const {
+  if (index < 0 || index >= (int)fruitTrees.size()) return false;
+  const Vec2 p = fruitTrees[index].pos;
+  if (fruitTrees[index].blocked) return false;
+  for (int i = 0; i < (int)fruitTrees.size(); ++i) {
+    if (i == index) continue;
+    if (Dist(fruitTrees[i].pos, p) < float(kTile) * 1.6f) return false;
+  }
+  for (int i = 0; i < (int)farm.size(); ++i) {
+    if (farm[i].crop == CropId::None) continue;
+    const int col = i % kFarmCols;
+    const int row = i / kFarmCols;
+    if (Dist(FarmCellPos(col, row), p) < float(kTile) * 1.45f) return false;
+  }
+  return true;
+}
+
+Place World::PlayPlace(InteractKind k) const {
+  const Place none{"", {0, 0}, 0};
+  const bool over = scene == Scene::Overworld;
+  switch (k) {
+    case InteractKind::Hive:
+      return over ? Place{"蜂箱", {56, 248}, 10} : none;
+    case InteractKind::Tapper:
+      return over ? Place{"树液", {64, 216}, 10} : none;
+    case InteractKind::Keg:
+      return over ? Place{"酿酒桶", {72, 248}, 10} : none;
+    case InteractKind::Jar:
+      return over ? Place{"制罐机", {88, 248}, 10} : none;
+    case InteractKind::MushroomBox:
+      return over ? Place{"蘑菇箱", {104, 248}, 10} : none;
+    case InteractKind::Elevator:
+      return scene == Scene::Mine ? Place{"电梯", {80, 56}, 10} : none;
+    case InteractKind::Minecart:
+      return over ? Place{"矿车", {420, 300}, 12} : none;
+    case InteractKind::Incubator:
+      return scene == Scene::Coop ? Place{"孵化器", {40, 72}, 10} : none;
+    case InteractKind::AutoFeeder:
+      return scene == Scene::Coop ? Place{"自动喂食器", {64, 72}, 10} : none;
+    case InteractKind::SewerStatue:
+      return scene == Scene::Sewer ? Place{"重置像", {80, 48}, 12} : none;
+    case InteractKind::WizardDoor:
+      return over ? Place{"巫师塔", {560, 188}, 14} : none;
+    case InteractKind::MovieDoor:
+      return over ? Place{"影院", {232, 300}, 12} : none;
+    case InteractKind::JojaDoor:
+      return over ? Place{"潮贸", {360, 300}, 12} : none;
+    case InteractKind::IslandWarp:
+      return over ? Place{"远礁船", {48, 192}, 12} : none;
+    case InteractKind::VolcanoDoor:
+      return scene == Scene::Island ? Place{"火礁", {80, 64}, 12} : none;
+    case InteractKind::QiBoard:
+      if (scene == Scene::Island) return Place{"雾灯人", {120, 48}, 10};
+      if (scene == Scene::Desert) return Place{"雾灯人的牌", {80, 72}, 10};
+      return none;
+    case InteractKind::RecycleBin:
+      return over ? Place{"回收机", {176, 248}, 10} : none;
+    case InteractKind::DesertBus:
+      // The old bus marker remains an API alias, but the visible/interactive
+      // route is SkullDoor so the desert and deep-cave entrances share one
+      // clearly labelled landmark.
+      return none;
+    case InteractKind::QuarryRock:
+      return over ? Place{"采石", {580, 310}, 12} : none;
+    case InteractKind::GrandpaShrine:
+      return over ? Place{"外婆龛", {148, 216}, 10} : none;
+    case InteractKind::WalnutBush:
+      return scene == Scene::Island ? Place{"金潮果", {96, 80}, 10} : none;
+    case InteractKind::Forge:
+      return scene == Scene::Volcano ? Place{"熔炉", {80, 48}, 10} : none;
+    case InteractKind::LavaKettleUse:
+      return scene == Scene::Volcano ? Place{"熔岩河", {100, 64}, 10} : none;
+    case InteractKind::DarkShrine:
+      return scene == Scene::Wizard ? Place{"暗殿", {48, 48}, 10} : none;
+    case InteractKind::MovieSeat:
+      return scene == Scene::Movie ? Place{"座位", {80, 56}, 10} : none;
+    case InteractKind::JojaCounter:
+      return scene == Scene::Joja ? Place{"潮贸柜", {80, 48}, 10} : none;
+    case InteractKind::ElderShop:
+      return over ? Place{"海边老人", {36, 200}, 12} : none;
+    case InteractKind::SkullDoor:
+      if (scene == Scene::Overworld) return Place{"荒滩车", {600, 280}, 12};
+      if (scene == Scene::Desert || scene == Scene::Skull)
+        return Place{"深穴", {120, 48}, 12};
+      return none;
+    default:
+      return none;
+  }
+}
+
+void World::ApplySprinklers() {
+  auto water = [&](auto& tiles, int cols, int rows, bool allow) {
+    if (!allow) return;
+    int dx[32], dy[32], n = 0;
+    for (int i = 0; i < cols * rows; ++i) {
+      int tier = tiles[i].sprinklerTier;
+      if (tier <= 0 && tiles[i].sprinkler) tier = 1;
+      if (tier <= 0) continue;
+      SprinklerOffsets(tier, dx, dy, &n);
+      const int c0 = i % cols, r0 = i / cols;
+      for (int k = 0; k < n; ++k) {
+        const int c = c0 + dx[k], r = r0 + dy[k];
+        if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+        tiles[r * cols + c].watered = true;
+      }
+      tiles[i].watered = true;
+    }
+  };
+  water(farm, kFarmCols, kFarmRows, FarmLayoutAllowsSprinkler(farmLayout));
+  water(ghFarm, kGhCols, kGhRows, true);
+}
+
+void World::TryFormGiantCrops(bool greenhouse) {
+  auto* tiles = greenhouse ? ghFarm.data() : farm.data();
+  const int cols = greenhouse ? kGhCols : kFarmCols;
+  const int rows = greenhouse ? kGhRows : kFarmRows;
+  const int n = cols * rows;
+  Rng rng(Mix(seed ^ uint64_t(AbsDay()) * 31 ^ (greenhouse ? 7u : 1u)));
+  for (int r = 0; r + 2 < rows; ++r) {
+    for (int c = 0; c + 2 < cols; ++c) {
+      const int i0 = r * cols + c;
+      const CropId id = tiles[i0].crop;
+      if (!CropCanGiant(id)) continue;
+      bool ok = true;
+      const int matureStage = GrowNeed(id);
+      for (int dy = 0; dy < 3 && ok; ++dy)
+        for (int dx = 0; dx < 3 && ok; ++dx) {
+          const auto& t = tiles[(r + dy) * cols + (c + dx)];
+          if (t.crop != id || t.stage < matureStage || t.giant) ok = false;
+        }
+      if (!ok) continue;
+      if (!rng.Chance(0.35f)) continue;
+      tiles[i0].giant = true;
+      for (int dy = 0; dy < 3; ++dy)
+        for (int dx = 0; dx < 3; ++dx) {
+          if (dx == 0 && dy == 0) continue;
+          auto& t = tiles[(r + dy) * cols + (c + dx)];
+          t.crop = CropId::None;
+          t.stage = 0;
+          t.giant = false;
+        }
+    }
+  }
+  (void)n;
+}
+
+int World::AchievementCount() const {
+  int n = 0;
+  uint64_t b = achBits;
+  while (b) {
+    n += int(b & 1ull);
+    b >>= 1;
+  }
+  return n;
+}
+
+bool World::UnlockAchievement(int id, const char* name) {
+  if (id < 0 || id >= kAchievementN) return false;
+  const uint64_t bit = 1ull << id;
+  if (achBits & bit) return false;
+  achBits |= bit;
+  Discover(std::string("成就：") + (name ? name : AchievementName(id)));
+  return true;
+}
+
+bool World::SimulateFishGame(int fishIndex, int skill, int rodTier, uint64_t rngSeed) const {
+  const int n = FishSpeciesCount();
+  if (fishIndex < 0 || fishIndex >= n) return false;
+  if (!FishIsLegend(fishIndex)) return true;
+  const int diff = FishDifficulty(fishIndex);
+  const float bar = 0.22f + 0.018f * float(skill) + 0.03f * float(rodTier);
+  (void)rngSeed;
+  return skill >= 10 || (skill + rodTier * 2) * 12 >= diff || int(bar * 400.f) >= diff;
+}
+
+int World::PickFishIndex() const {
+  const int n = FishSpeciesCount();
+  const int skill = SkillLevel(SkillId::Fishing);
+  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(clock.minute)) ^ uint64_t(forageCount)));
+  int pick = -1;
+  if (skill >= 6) {
+    for (int i = 0; i < n; ++i)
+      if (FishIsLegend(i) && FishMatchesNow(*this, i)) {
+        pick = i;
+        break;
+      }
+  }
+  for (int tries = 0; pick < 0 && tries < n * 3; ++tries) {
+    const int i = rng.Int(0, n - 1);
+    if (!FishMatchesNow(*this, i)) continue;
+    pick = i;
+    break;
+  }
+  if (pick < 0) {
+    for (int i = 0; i < n; ++i)
+      if (FishMatchesNow(*this, i)) {
+        pick = i;
+        break;
+      }
+  }
+  return pick;
+}
+
+bool World::TryCatchFish(std::string* msg) {
+  const int n = FishSpeciesCount();
+  const int skill = SkillLevel(SkillId::Fishing);
+  const int rod = toolTier[(int)ToolId::Rod];
+  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(clock.minute)) ^ uint64_t(forageCount)));
+  int pick = fishGameId;
+  if (pick < -1 || pick >= n) {
+    fishGameId = -1;
+    if (msg) *msg = "鱼影已经散了。";
+    return false;
+  }
+  if (pick >= 0 && !FishMatchesNow(*this, pick)) {
+    const int li = FishIsLegend(pick) ? LegendIndex(pick) : -1;
+    const bool caught = li >= 0 && (legendCaught & (1u << li));
+    fishGameId = -1;
+    if (msg) *msg = caught ? "这条已经进过一次网。" : "鱼影已经散了。";
+    return false;
+  }
+  if (pick < 0) pick = PickFishIndex();
+  if (pick < 0) {
+    fishGameId = -1;
+    for (int i = 0; i < n; ++i) {
+      if (!FishIsLegend(i)) continue;
+      if (!FishMatchesNow(*this, i, true)) continue;
+      const int li = LegendIndex(i);
+      if (li >= 0 && (legendCaught & (1u << li))) {
+        if (msg) *msg = "这条已经进过一次网。";
+        return false;
+      }
+    }
+    if (msg) *msg = "这会儿这片水没有鱼。";
+    return false;
+  }
+  const bool qualityHook = CountItem(ItemId::HookQuality) > 0;
+  const bool barbedHook = CountItem(ItemId::HookBarbed) > 0;
+  const uint8_t fishQuality = RollQuality(false, qualityHook, barbedHook ? 2 : 0);
+  const ItemId fishItem = FishItem(pick);
+  const auto invBefore = inv;
+  const bool bait = CountItem(ItemId::Bait) > 0 || CountItem(ItemId::BaitDeluxe) > 0;
+  if (bait) {
+    if (CountItem(ItemId::BaitDeluxe) > 0) TakeItem(ItemId::BaitDeluxe, 1);
+    else TakeItem(ItemId::Bait, 1);
+  }
+  if (!SimulateFishGame(pick, skill, rod, Mix(seed ^ uint64_t(pick) ^ uint64_t(AbsDay())))) {
+    AddSkillXp(SkillId::Fishing, 2);
+    fishGameId = -1;
+    if (msg) *msg = "跑了。";
+    return false;
+  }
+  lastFish = fishItem;
+  lastFishQuality = fishQuality;
+  lastFishTreasure = rng.Chance(HasProf(SkillId::Fishing, true, 2) ? 0.3f : 0.12f);
+  lastFishTrash = rng.Chance(0.08f);
+  if (AddItem(lastFish, 1, AbsDay(), lastFishQuality) < 1) {
+    inv = invBefore;
+    fishGameId = -1;
+    if (msg) *msg = "背包满了，鱼没有起网。";
+    return false;
+  }
+  if (FishIsLegend(pick)) {
+    const int li = LegendIndex(pick);
+    if (li >= 0) legendCaught |= (1u << li);
+  }
+  if (lastFishTreasure) {
+    ItemId treasure = ItemId::None;
+    const int start = rng.Int(0, kArtifactN - 1);
+    for (int offset = 0; offset < kArtifactN && treasure == ItemId::None; ++offset) {
+      const ItemId candidate = static_cast<ItemId>(static_cast<int>(ItemId::ArtFirst) +
+                                                   (start + offset) % kArtifactN);
+      bool donated = false;
+      for (int i = 0; i < museumN; ++i)
+        if (museum[i] == candidate) donated = true;
+      if (!donated && CountItem(candidate) == 0) treasure = candidate;
+    }
+    if (treasure == ItemId::None) treasure = ItemId::CopperOre;
+    AddItem(treasure, 1, AbsDay());
+  }
+  if (lastFishTrash) AddItem(ItemId::Trash, 1, AbsDay());
+  AddSkillXp(SkillId::Fishing, FishIsLegend(pick) ? 40 : 10);
+  CheckSeasonAchievements();
+  fishGameId = -1;
+  if (msg) *msg = std::string("钓上了") + FishName(pick) + "。";
+  return true;
+}
+
+bool World::TryResetSkills(std::string* msg) {
+  const int cost = 10000 * (skillResets + 1);
+  if (money < cost) {
+    if (msg) *msg = "雕像要的钱不够。";
+    return false;
+  }
+  money -= cost;
+  skillResets++;
+  for (int i = 0; i < (int)SkillId::COUNT; ++i) {
+    skillProf5[i] = 0;
+    skillProf10[i] = 0;
+    skillProf[i] = 0;
+  }
+  RefreshCombatHp();
+  if (msg) *msg = "专精洗掉了。";
+  return true;
+}
+
+bool World::TryDivorce(std::string* msg) {
+  if (!HasFlag(flags, Flag::Married)) {
+    if (msg) *msg = "没有要离的人。";
+    return false;
+  }
+  // Divorce clears the relationship state as well as the household flags.  Keeping
+  // the old heart/event bits made a later re-marriage inherit invisible progress.
+  const NpcId oldSpouse = spouseId;
+  for (auto& n : npcs) {
+    if (n.id != oldSpouse) continue;
+    n.relation = 0;
+    n.heartSeen = 0;
+    n.giftsThisWeek = 0;
+    n.giftWeek = -1;
+    n.met = false;
+    break;
+  }
+  SetFlag(flags, Flag::Divorced);
+  flags &= ~static_cast<uint64_t>(Flag::Married);
+  flags &= ~static_cast<uint64_t>(Flag::WeddingDone);
+  flags &= ~static_cast<uint64_t>(Flag::Dating);
+  spouseId = NpcId::COUNT;
+  datingId = NpcId::COUNT;
+  weddingOn = -1;
+  marriedDays = 0;
+  if (msg) *msg = "村长把字写进册子。";
+  return true;
+}
+
+bool World::TryEraseMemory(std::string* msg) {
+  if (!HasFlag(flags, Flag::Divorced)) {
+    if (msg) *msg = "没有要忘的人。";
+    return false;
+  }
+  flags &= ~static_cast<uint64_t>(Flag::Divorced);
+  // The old spouse is already reset by TryDivorce; also clear any stale dating
+  // marker so the next relationship starts from a clean state.
+  flags &= ~static_cast<uint64_t>(Flag::Dating);
+  datingId = NpcId::COUNT;
+  SetFlag(flags, Flag::WizardMet);
+  if (msg) *msg = "巫师说，潮会把名字冲淡。";
+  return true;
+}
+
+bool World::TryJoinJoja(std::string* msg) {
+  if (HasFlag(flags, Flag::JojaMember)) {
+    if (msg) *msg = "卡已经在身上。";
+    return false;
+  }
+  if (BundlesDone() >= kBundleCount) {
+    if (msg) *msg = "公所已经亮了。潮贸不再收你。";
+    return false;
+  }
+  if (money < 5000) {
+    if (msg) *msg = "会员卡要 5000。";
+    return false;
+  }
+  if (AddItem(ItemId::JojaCard, 1, AbsDay()) < 1) {
+    if (msg) *msg = "背包满了，装不下会员卡。";
+    return false;
+  }
+  money -= 5000;
+  SetFlag(flags, Flag::JojaMember);
+  if (msg) *msg = "潮贸把卡递过来。公所的灯会灭。";
+  return true;
+}
+
+bool World::TryBuyJojaRepair(int which, std::string* msg) {
+  if (!HasFlag(flags, Flag::JojaMember)) {
+    if (msg) *msg = "先办会员。";
+    return false;
+  }
+  const int price[6] = {8000, 12000, 10000, 15000, 8000, 6000};
+  if (which < 0 || which > 5) {
+    if (msg) *msg = "没有这项。";
+    return false;
+  }
+  if ((jojaBought & (1 << which)) != 0) {
+    if (msg) *msg = "这项已经修好了。";
+    return false;
+  }
+  if (money < price[which]) {
+    if (msg) *msg = "钱不够。";
+    return false;
+  }
+  money -= price[which];
+  jojaBought |= (1 << which);
+  if (which == 0) SetFlag(flags, Flag::HasMinecart);
+  if (which == 1) SetFlag(flags, Flag::HasGreenhouse);
+  if (which == 2) SetFlag(flags, Flag::HasQuarry);
+  if (which == 3) SetFlag(flags, Flag::HasBus);
+  if (which == 4) SetFlag(flags, Flag::HasElevator);
+  if (which == 5) flags2 |= static_cast<uint64_t>(Flag2::PondUpgraded);
+  if ((jojaBought & 63) == 63) SetFlag(flags, Flag::JojaWarehouse);
+  CheckSeasonAchievements();
+  if (msg) *msg = "潮贸的人去修了。";
+  return true;
+}
+
+bool World::TryBuyKeepsake(std::string* msg) {
+  if (CountItem(ItemId::Keepsake) > 0) {
+    if (msg) *msg = "坠已经有了。";
+    return false;
+  }
+  const bool rain = forecast.weather == Weather::Rain || forecast.weather == Weather::Storm ||
+                    forecast.weather == Weather::Typhoon;
+  if (!rain) {
+    if (msg) *msg = "老人只在雨天摆摊。";
+    return false;
+  }
+  if (money < 5000) {
+    if (msg) *msg = "潮誓坠要 5000。";
+    return false;
+  }
+  if (AddItem(ItemId::Keepsake, 1, AbsDay()) < 1) {
+    if (msg) *msg = "背包满了，装不下潮誓坠。";
+    return false;
+  }
+  money -= 5000;
+  if (msg) *msg = "老人把潮誓坠放进你掌心。";
+  return true;
+}
+
+bool World::TryInviteMovie(NpcId id, std::string* msg) {
+  const int ni = static_cast<int>(id);
+  if (ni < 0 || ni >= static_cast<int>(NpcId::COUNT)) {
+    if (msg) *msg = "没有这个观众。";
+    return false;
+  }
+  if (!NpcInTown(id, GetSeason(clock.day))) {
+    if (msg) *msg = "这个季节，他不在镇上。";
+    return false;
+  }
+  bool found = false;
+  for (const auto& n : npcs)
+    if (n.id == id) {
+      found = true;
+      break;
+    }
+  if (!found) {
+    if (msg) *msg = "没有这个观众。";
+    return false;
+  }
+  if (movieDay == AbsDay()) {
+    if (msg) *msg = "今天的电影已经看过了。";
+    return false;
+  }
+  SetFlag(flags, Flag::HasMovie);
+  movieGuest = id;
+  movieDay = AbsDay();
+  for (auto& n : npcs)
+    if (n.id == id) n.relation = ClampInt(n.relation + 8, 0, kRelationCap);
+  CheckSeasonAchievements();
+  if (msg) *msg = std::string("和") + NpcName(id) + "看完《" + MovieTitle(GetSeason(clock.day)) + "》。";
+  return true;
+}
+
+bool World::TryChangeAppearance(int look, std::string* msg) {
+  appearance = look;
+  SetFlag(flags, Flag::WizardMet);
+  CheckSeasonAchievements();
+  if (msg) *msg = "镜子里换了一个人。";
+  return true;
+}
+
+bool World::TryDarkShrine(std::string* msg) {
+  if (weaponEq == ItemId::ObsidianBlade || CountItem(ItemId::ObsidianBlade) > 0) {
+    if (msg) *msg = "暗殿已经给过你黑刃了。";
+    return false;
+  }
+  if (CountItem(ItemId::PrismShard) < 1) {
+    if (msg) *msg = "暗殿要一枚棱镜碎片。";
+    return false;
+  }
+  const auto before = inv;
+  TakeItem(ItemId::PrismShard, 1);
+  if (AddItem(ItemId::ObsidianBlade, 1, AbsDay()) < 1) {
+    inv = before;
+    if (msg) *msg = "背包满了，黑刃落不进去。";
+    return false;
+  }
+  SetFlag(flags, Flag::WizardMet);
+  CheckSeasonAchievements();
+  if (msg) *msg = "暗殿收下祭品，还一把黑刃。";
+  return true;
+}
+
+bool World::TryQiQuest(std::string* msg) {
+  // There are four pages in the late-game quest chain.  Replaying a completed
+  // page used to mint walnuts indefinitely on every interaction.
+  constexpr int kQiQuestPages = 4;
+  if (qiQuests >= kQiQuestPages) {
+    if (msg) *msg = "雾灯人的任务册暂时没有新页。";
+    return false;
+  }
+  const auto before = inv;
+  if (AddItem(ItemId::Walnut, 5, AbsDay()) < 5) {
+    if (msg) *msg = "背包满了，装不下金核桃。";
+    return false;
+  }
+  if (qiQuests == 0 && AddItem(ItemId::SeedStar, 1, AbsDay()) < 1) {
+    inv = before;
+    if (msg) *msg = "先腾出位置收雾灯人的星籽。";
+    return false;
+  }
+  SetFlag(flags, Flag::QiMet);
+  SetFlag(flags, Flag::CasinoOpen);
+  qiQuests++;
+  walnuts = std::min(kWalnutGoal, walnuts + 5);
+  if (walnuts >= 10) SetFlag(flags, Flag::IslandOpen);
+  CheckSeasonAchievements();
+  if (msg) *msg = qiQuests == 1 ? "雾灯人给了五枚金潮果和一粒星籽。"
+                                : "雾灯人给了五枚金潮果。";
+  return true;
+}
+
+bool World::TryCollectWalnut(std::string* msg) {
+  if (walnuts >= kWalnutGoal) {
+    if (msg) *msg = "鹦鹉已经认全了。";
+    return false;
+  }
+  if (AddItem(ItemId::Walnut, 1, AbsDay()) < 1) {
+    if (msg) *msg = "背包满了，装不下金潮果。";
+    return false;
+  }
+  walnuts++;
+  if (walnuts >= 10) SetFlag(flags, Flag::IslandOpen);
+  CheckSeasonAchievements();
+  if (msg) *msg = "又一枚金潮果。";
+  return true;
+}
+
+bool World::TryForge(std::string* msg) {
+  if (scene != Scene::Volcano) {
+    if (msg) *msg = "要在火礁顶层。";
+    return false;
+  }
+  if (mineFloor < kVolcanoFloors) {
+    if (msg) *msg = "还没到顶。";
+    return false;
+  }
+  if (CountItem(ItemId::PrismShard) < 1) {
+    if (msg) *msg = "需要棱镜碎片。";
+    return false;
+  }
+  if (forgeUses > 0 || weaponEq == ItemId::GalaxyBlade || CountItem(ItemId::GalaxyBlade) > 0) {
+    if (msg) *msg = "潮光刃已经开过光了。";
+    return false;
+  }
+  const auto before = inv;
+  TakeItem(ItemId::PrismShard, 1);
+  if (AddItem(ItemId::GalaxyBlade, 1, AbsDay()) < 1) {
+    inv = before;
+    if (msg) *msg = "背包满了，装不下潮光刃。";
+    return false;
+  }
+  weaponEq = ItemId::GalaxyBlade;
+  forgeUses++;
+  CheckSeasonAchievements();
+  if (msg) *msg = "潮光刃开了光。";
+  return true;
+}
+
+bool World::TryDouseLava(std::string* msg) {
+  if (scene != Scene::Volcano) {
+    if (msg) *msg = "要在火礁的熔岩河边。";
+    return false;
+  }
+  if (lavaWet) {
+    if (msg) *msg = "这条路已经浇开了。";
+    return false;
+  }
+  const bool hasCan = toolTier[(int)ToolId::Can] >= 0;
+  const bool hasKettle = CountItem(ItemId::LavaKettle) > 0;
+  if (!hasCan && !hasKettle) {
+    if (msg) *msg = "要水壶。";
+    return false;
+  }
+  // A normal watering can is the reusable tool.  The one-shot lava kettle is
+  // consumed only when no can is available (useful for an untooled save).
+  if (!hasCan && !TakeItem(ItemId::LavaKettle, 1)) {
+    if (msg) *msg = "要水壶。";
+    return false;
+  }
+  lavaWet = true;
+  if (msg) *msg = "熔岩河嘶了一声，让出一条路。";
+  return true;
+}
+
+bool World::TryPlaceMachine(MachineKind kind, std::string* msg) {
+  ItemId kit = ItemId::None;
+  bool valid = true;
+  switch (kind) {
+    case MachineKind::Keg: kit = ItemId::KegKit; break;
+    case MachineKind::Jar: kit = ItemId::JarKit; break;
+    case MachineKind::Hive: kit = ItemId::HiveKit; break;
+    case MachineKind::Tapper: kit = ItemId::TapperKit; break;
+    case MachineKind::MushroomBox: kit = ItemId::MushroomBoxKit; break;
+    case MachineKind::Recycle: kit = ItemId::RecycleKit; break;
+    case MachineKind::Incubator: kit = ItemId::IncubatorKit; break;
+    default: valid = false; break;
+  }
+  if (!valid) {
+    if (msg) *msg = "没有这种机具。";
+    return false;
+  }
+  if (machines.size() >= static_cast<size_t>(kInvSlots)) {
+    if (msg) *msg = "地方不够再放机具了。";
+    return false;
+  }
+  for (const auto& old : machines) {
+    if (old.kind == kind && Dist(old.pos, player) < float(kTile)) {
+      if (msg) *msg = "这里已经放着同样的机具。";
+      return false;
+    }
+  }
+  if (kit != ItemId::None && CountItem(kit) < 1) {
+    if (msg) *msg = "缺少机具。";
+    return false;
+  }
+  if (kit != ItemId::None) TakeItem(kit, 1);
+  Machine m;
+  m.kind = kind;
+  m.pos = player;
+  machines.push_back(m);
+  if (kind == MachineKind::Hive) hiveN++;
+  if (kind == MachineKind::Incubator) flags2 |= static_cast<uint64_t>(Flag2::HasIncubator);
+  CheckSeasonAchievements();
+  if (msg) *msg = "放好了。";
+  return true;
+}
+
+bool World::TryHarvestMachine(int index, std::string* msg) {
+  if (index < 0 || index >= (int)machines.size()) {
+    if (msg) *msg = "没有这台。";
+    return false;
+  }
+  Machine& m = machines[index];
+  const int today = AbsDay();
+
+  // A non-empty output is in-flight until readyDay.  Never overwrite it with
+  // another input; doing so used to destroy the first product for free.
+  if (m.output != ItemId::None) {
+    if (m.readyDay < 0 || today < m.readyDay) {
+      if (msg) *msg = "还在做。";
+      return false;
+    }
+    const uint8_t hq = (m.kind == MachineKind::Hive && hiveHasFlower) ? 2 : 0;
+    if (AddItem(m.output, 1, today, hq) < 1) {
+      if (msg) *msg = "背包满了，先腾个位置。";
+      return false;
+    }
+    m.output = ItemId::None;
+    m.input = ItemId::None;
+    m.startDay = -1;
+    m.readyDay = -1;
+    CheckSeasonAchievements();
+    if (msg) *msg = "收上来了。";
+    return true;
+  }
+
+  const ItemId hand = HotbarItem();
+  if (m.kind == MachineKind::Keg) {
+    const bool validInput = hand == ItemId::RiceWine || hand == ItemId::Fruit ||
+                            hand == ItemId::AncientFruit || hand == ItemId::StarFruit ||
+                            hand == ItemId::CropAncient || hand == ItemId::CropStar ||
+                            IsCropHarvest(hand);
+    if (!validInput) {
+      if (msg) *msg = "酿酒桶要水果或作物。";
+      return false;
+    }
+    m.input = hand;
+    TakeItem(hand, 1);
+    m.output = ProcessKeg(hand);
+    if (m.output == ItemId::None) m.output = ItemId::Wine;
+    m.startDay = today;
+    m.readyDay = today + 2;
+    if (msg) *msg = "进桶了。";
+    return true;
+  }
+  if (m.kind == MachineKind::Jar) {
+    const ItemId out = ProcessJar(hand);
+    if (hand == ItemId::None || out == ItemId::None) {
+      if (msg) *msg = "制罐机要水果或作物。";
+      return false;
+    }
+    m.input = hand;
+    TakeItem(hand, 1);
+    m.output = out;
+    m.startDay = today;
+    m.readyDay = today + 1;
+    if (msg) *msg = "进罐了。";
+    return true;
+  }
+  if (m.kind == MachineKind::Recycle) {
+    if (hand != ItemId::Trash) {
+      if (msg) *msg = "回收机要垃圾。";
+      return false;
+    }
+    TakeItem(hand, 1);
+    m.input = hand;
+    m.output = ItemId::Stone;
+    m.startDay = today;
+    m.readyDay = today;
+    if (msg) *msg = "垃圾塞进去了。";
+    return true;
+  }
+  if (m.kind == MachineKind::Hive) {
+    m.output = ItemId::Honey;
+    m.startDay = today;
+    m.readyDay = today + 1;
+  } else if (m.kind == MachineKind::Tapper) {
+    m.output = ItemId::MapleSyrup;
+    for (const auto& t : fruitTrees)
+      if (t.sapKind != ItemId::None && t.sapKind != ItemId::Sap) {
+        m.output = t.sapKind;
+        break;
+      }
+    m.startDay = today;
+    m.readyDay = today + 1;
+  } else if (m.kind == MachineKind::MushroomBox) {
+    m.output = ItemId::Mushroom;
+    m.startDay = today;
+    m.readyDay = today + 1;
+  } else if (m.kind == MachineKind::Incubator) {
+    if (msg) *msg = "孵化器等蛋。";
+    return false;
+  } else {
+    if (msg) *msg = "没有这种机具。";
+    return false;
+  }
+  if (msg) *msg = "还在做。";
+  return true;
+}
+
+bool World::TryIncubate(std::string* msg) {
+  const ItemId hand = HotbarItem();
+  if (hand != ItemId::Egg && hand != ItemId::DuckEgg && hand != ItemId::DinoEgg &&
+      hand != ItemId::VoidEgg && hand != ItemId::BrownEgg) {
+    if (msg) *msg = "孵化器要蛋。";
+    return false;
+  }
+  auto& dest = (hand == ItemId::DinoEgg) ? barnAnimals : coopAnimals;
+  constexpr size_t kAnimalCapacity = 8;
+  if (dest.size() >= kAnimalCapacity) {
+    if (msg) *msg = "棚里已经没有空位了。";
+    return false;
+  }
+  TakeItem(hand, 1);
+  Animal a;
+  if (hand == ItemId::DuckEgg) a.kind = AnimalKind::Duck;
+  else if (hand == ItemId::DinoEgg) a.kind = AnimalKind::Dinosaur;
+  else if (hand == ItemId::VoidEgg) a.kind = AnimalKind::VoidChicken;
+  else if (hand == ItemId::BrownEgg) a.kind = AnimalKind::BrownChicken;
+  else a.kind = AnimalKind::Chicken;
+  a.incubating = true;
+  a.incubateDays = 2;
+  a.pos = {40.f + float(dest.size()) * 12.f, 64.f};
+  dest.push_back(a);
+  CheckSeasonAchievements();
+  if (msg) *msg = "蛋进孵化器了。";
+  return true;
+}
+
+bool World::TryPetAnimal(int barn, int index, std::string* msg) {
+  auto& list = barn ? barnAnimals : coopAnimals;
+  if (index < 0 || index >= (int)list.size()) return false;
+  Animal& a = list[index];
+  a.petted = true;
+  a.mood = ClampInt(a.mood + 12, 0, 100);
+  if (msg) *msg = "它靠过来。";
+  return true;
+}
+
+bool World::TryLetOutAnimals(std::string* msg) {
+  const Season s = GetSeason(clock.day);
+  const bool rain = forecast.weather == Weather::Rain || forecast.weather == Weather::Storm ||
+                    forecast.weather == Weather::Typhoon;
+  const bool ok = s != Season::Winter;
+  for (auto& a : coopAnimals) a.outside = ok && !rain;
+  for (auto& a : barnAnimals) a.outside = ok && !rain;
+  if (msg) *msg = ok ? (rain ? "雨天关棚。" : "牲口去吃草了。") : "冬天没有青草。";
+  return ok;
+}
+
+void World::TickPlayDaily() {
+  luckToday = int(Mix(seed ^ uint64_t(AbsDay()) * 17) % 5) - 2;
+  forecast.luck = luckToday;
+  hiveHasFlower = CountItem(ItemId::TideFlower) > 0 || CountItem(ItemId::FlowerClam) > 0;
+  for (const auto& t : farm)
+    if (CropIsFlower(t.crop)) hiveHasFlower = true;
+  for (const auto& t : ghFarm)
+    if (CropIsFlower(t.crop)) hiveHasFlower = true;
+  if (foodBuffDays > 0) {
+    foodBuffDays--;
+    if (foodBuffDays <= 0) foodBuff = BuffId::None;
+  }
+  if (clock.year >= 3 && clock.day == 1 && !HasFlag(flags, Flag::GrandpaEval)) {
+    SetFlag(flags, Flag::GrandpaEval);
+    const int sc = GrandpaScore();
+    grandpaCandles = 0;
+    if (sc >= 4) grandpaCandles = 1;
+    if (sc >= 8) grandpaCandles = 2;
+    if (sc >= 12) grandpaCandles = 3;
+    if (sc >= 16) grandpaCandles = 4;
+    if (grandpaCandles >= 4) Discover("外婆龛上四盏灯都亮了。");
+  }
+  if (HasFlag(flags, Flag::GrandpaEval) && grandpaCandles >= 4)
+    AddItem(ItemId::CrystalOre, 1, AbsDay());
+  if (weddingOn >= 0 && AbsDay() >= weddingOn) {
+    SetFlag(flags, Flag::Married);
+    SetFlag(flags, Flag::WeddingDone);
+    weddingOn = -1;
+    Discover("酒办完了。以后晚上会在小屋。");
+  }
+  if (HasFlag(flags, Flag::Married)) {
+    scarecrowOnFarm = true;
+    fenceOk = true;
+    for (auto& a : coopAnimals) a.fed = true;
+    for (auto& a : barnAnimals) a.fed = true;
+    if (CountItem(ItemId::FriedEgg) == 0) AddItem(ItemId::FriedEgg, 1, AbsDay());
+  }
+  if (HasFlag(flags, Flag::Married) && marriedDays >= kMarryDaysToChild) {
+    if (childCount < 1) {
+      childCount = 1;
+      SetFlag(flags, Flag::HasChild);
+    } else if (childCount < 2 && marriedDays >= kMarryDaysToChild * 2) {
+      childCount = 2;
+      SetFlag(flags, Flag::ChildDove);
+    }
+  }
+  for (auto& a : coopAnimals) {
+    if (a.incubating) {
+      a.incubateDays--;
+      if (a.incubateDays <= 0) a.incubating = false;
+    }
+  }
+  for (auto& a : barnAnimals) {
+    if (a.incubating) {
+      a.incubateDays--;
+      if (a.incubating && a.incubateDays <= 0) a.incubating = false;
+    }
+  }
+  if (HasFlag(flags, Flag::HasAutoFeed)) {
+    for (auto& a : coopAnimals) a.fed = true;
+    for (auto& a : barnAnimals) a.fed = true;
+  }
+  for (auto& m : machines) {
+    if (m.kind == MachineKind::Hive && m.output == ItemId::None) {
+      m.output = ItemId::Honey;
+      m.readyDay = AbsDay();
+    }
+    if (m.kind == MachineKind::MushroomBox && m.output == ItemId::None) {
+      m.output = ItemId::Mushroom;
+      m.readyDay = AbsDay();
+    }
+    if (m.kind == MachineKind::Tapper && m.output == ItemId::None) {
+      ItemId sap = ItemId::MapleSyrup;
+      if (!fruitTrees.empty()) sap = fruitTrees[0].sapKind;
+      if (sap == ItemId::None) sap = ItemId::MapleSyrup;
+      m.output = sap;
+      m.readyDay = AbsDay();
+    }
+  }
+  mushroomCaveDay++;
+  if (mushroomCaveDay % 3 == 0) AddItem(ItemId::Mushroom, 1, AbsDay());
+  for (int i = 0; i < (int)fruitTrees.size(); ++i) {
+    if (fruitTrees[i].stage < 3 && FruitTreeSpaceClear(i)) fruitTrees[i].stage++;
+  }
+  if (HasFlag(flags, Flag::HasBus)) desertVisits++;
+  Rng ev(Mix(seed ^ uint64_t(AbsDay()) * 99));
+  if (ev.Chance(0.004f)) {
+    secretEvent = 1 + ev.Int(0, 3);
+    if (secretEvent == 1) flags2 |= static_cast<uint64_t>(Flag2::EventUfo);
+    if (secretEvent == 2) flags2 |= static_cast<uint64_t>(Flag2::EventWitch);
+    if (secretEvent == 3) flags2 |= static_cast<uint64_t>(Flag2::EventMeteor);
+    if (secretEvent == 4) SetFlag(flags, Flag::SecretOwl);
+  }
+  int rec = 0;
+  for (int i = 0; i < ExtraRecipeCount() + 12; ++i) rec++;
+  (void)rec;
+  if (Perfection() >= 99.5f) SetFlag(flags, Flag::Perfection);
+  if (IsFestivalDay(clock.day) && SeasonDayOf(clock.day) == 13 &&
+      GetSeason(clock.day) == Season::Spring)
+    AddItem(ItemId::HatStraw, 1, AbsDay());
+}
+
+std::string World::ActPlayKind(const Interactable& it) {
+  std::string m;
+  switch (it.kind) {
+    case InteractKind::Hive:
+    case InteractKind::Keg:
+    case InteractKind::Jar:
+    case InteractKind::MushroomBox:
+    case InteractKind::Tapper:
+    case InteractKind::RecycleBin: {
+      MachineKind mk = MachineKind::Hive;
+      if (it.kind == InteractKind::Keg) mk = MachineKind::Keg;
+      if (it.kind == InteractKind::Jar) mk = MachineKind::Jar;
+      if (it.kind == InteractKind::MushroomBox) mk = MachineKind::MushroomBox;
+      if (it.kind == InteractKind::Tapper) mk = MachineKind::Tapper;
+      if (it.kind == InteractKind::RecycleBin) mk = MachineKind::Recycle;
+      if (it.index < 0 || it.index >= (int)machines.size() ||
+          machines[it.index].kind != mk) {
+        TryPlaceMachine(mk, &m);
+        return m;
+      }
+      TryHarvestMachine(it.index, &m);
+      return m;
+    }
+    case InteractKind::Elevator:
+      if (scene == Scene::Mine && mineElevator >= 5) {
+        return "elevator";  // 触发面板
+      }
+      return "电梯还没修到这一层。";
+    case InteractKind::Minecart:
+      if (!HasFlag(flags, Flag::HasMinecart)) return "矿车还没修好。";
+      player = MineEntrance().pos;
+      return "矿车叮一声。";
+    case InteractKind::Incubator:
+      TryIncubate(&m);
+      return m;
+    case InteractKind::AutoFeeder:
+      SetFlag(flags, Flag::HasAutoFeed);
+      return "槽里会自己有料。";
+    case InteractKind::SewerStatue:
+      TryResetSkills(&m);
+      return m;
+    case InteractKind::WizardDoor:
+      EnterScene(Scene::Wizard);
+      return "巫师塔的门是潮声。";
+    case InteractKind::MovieDoor:
+      EnterScene(Scene::Movie);
+      return "影院暗下来。";
+    case InteractKind::JojaDoor:
+      EnterScene(Scene::Joja);
+      if (!HasFlag(flags, Flag::JojaMember) && BundlesDone() < kBundleCount) {
+        return "潮贸的灯很白。会员卡 5000 金，买下后公所木牌会失效，改由潮贸修复镇上设施。";
+      }
+      return "潮贸灯很白。";
+    case InteractKind::IslandWarp:
+      if (!hasBoat) return "远礁要有修好的船才能去。";
+      EnterScene(Scene::Island);
+      SetFlag(flags, Flag::IslandOpen);
+      CheckSeasonAchievements();
+      return "船往南。";
+    case InteractKind::VolcanoDoor:
+      if (walnuts < 10) return "鹦鹉要先认十枚金潮果，才肯让开火礁的路。";
+      mineKind = MineKind::Volcano;
+      mineFloor = 1;
+      EnterScene(Scene::Volcano);
+      GenerateMineFloor();
+      SetFlag(flags, Flag::VolcanoOpen);
+      return "火礁的风是烫的。";
+    case InteractKind::SkullDoor:
+      if (scene == Scene::Overworld) {
+        if (!HasFlag(flags, Flag::HasBus)) return "荒滩的车还没通。";
+        EnterScene(Scene::Desert);
+        player = {80.f, 72.f};
+        desertVisits++;
+        return "沙很白。";
+      }
+      if (scene != Scene::Desert) return "深穴入口不在这里。";
+      mineKind = MineKind::Skull;
+      mineFloor = 1;
+      EnterScene(Scene::Skull);
+      player = {80.f, 72.f};
+      GenerateMineFloor();
+      return "深穴没有电梯。";
+    case InteractKind::QiBoard:
+      if (walnuts < 30) return "雾灯人的木牌要三十枚金潮果才会亮。";
+      TryQiQuest(&m);
+      return m;
+    case InteractKind::DesertBus:
+      // Kept as a compatibility alias for scripted saves; normal Query uses
+      // SkullDoor at the shared bus/cavern landmark.
+      if (scene != Scene::Overworld || !HasFlag(flags, Flag::HasBus)) return "车还没来。";
+      EnterScene(Scene::Desert);
+      player = {80.f, 72.f};
+      desertVisits++;
+      return "沙很白。";
+    case InteractKind::QuarryRock:
+      if (!HasFlag(flags, Flag::HasQuarry)) return "采石场还封着。";
+      AddItem(ItemId::Stone, 3, AbsDay());
+      AddSkillXp(SkillId::Mining, 4);
+      return "敲下三块石。";
+    case InteractKind::GrandpaShrine:
+      if (clock.year >= 3) {
+        SetFlag(flags, Flag::GrandpaEval);
+        grandpaCandles = std::max(grandpaCandles, std::min(4, GrandpaScore() / 4));
+      }
+      return grandpaCandles >= 4 ? "四盏都亮。" : "龛上的灯还不全。";
+    case InteractKind::WalnutBush:
+      TryCollectWalnut(&m);
+      return m;
+    case InteractKind::Forge:
+      TryForge(&m);
+      return m;
+    case InteractKind::LavaKettleUse:
+      TryDouseLava(&m);
+      return m;
+    case InteractKind::DarkShrine:
+      TryDarkShrine(&m);
+      return m;
+    case InteractKind::MovieSeat:
+      TryInviteMovie(datingId == NpcId::COUNT ? NpcId::Zhen : datingId, &m);
+      return m;
+    case InteractKind::JojaCounter:
+      if (!HasFlag(flags, Flag::JojaMember)) TryJoinJoja(&m);
+      else {
+        for (int i = 0; i < 4; ++i)
+          if ((jojaBought & (1 << i)) == 0) {
+            TryBuyJojaRepair(i, &m);
+            break;
+          }
+      }
+      return m;
+    case InteractKind::ElderShop:
+      TryBuyKeepsake(&m);
+      return m;
+    default:
+      return "";
+  }
+}
+
+int World::GrowNeed(CropId c) const {
+  int d = CropDays(c);
+  if (d < 3) d = 3;
+  if (HasProf(SkillId::Farming, true, 2)) d = std::max(2, (d * 9) / 10);
+  return d;
+}
+
+int World::MuseumArtifactCount() const {
+  int n = 0;
+  for (int i = 0; i < museumN; ++i)
+    if (IsArtifact(museum[i])) n++;
+  return n;
+}
+
+int World::MuseumMineralCount() const {
+  int n = 0;
+  for (int i = 0; i < museumN; ++i)
+    if (IsMineral(museum[i])) n++;
+  return n;
+}
+
+bool World::TryDiscoverBook(int i) {
+  if (i < 0 || i >= kLostBookN) return false;
+  if (lostBooks[i]) return false;
+  lostBooks[i] = 1;
+  Discover(LostBookTitle(i));
+  return true;
+}
+
+bool World::TryDiscoverNote(int i) {
+  if (i < 0 || i >= kSecretNoteN) return false;
+  if (secretNotes[i]) return false;
+  secretNotes[i] = 1;
+  Discover(SecretNoteHint(i));
+  return true;
+}
+
+void World::TriggerSecret(int id) {
+  secretEvent = id;
+  if (id == 1) {
+    flags2 |= static_cast<uint64_t>(Flag2::EventUfo);
+    Discover("天上有个没见过的灯。");
+  } else if (id == 2) {
+    flags2 |= static_cast<uint64_t>(Flag2::EventWitch);
+    Discover("有人从屋顶飞过去。");
+  } else if (id == 3) {
+    flags2 |= static_cast<uint64_t>(Flag2::EventMeteor);
+    AddItem(ItemId::PrismShard, 1, AbsDay());
+    Discover("一块亮的东西砸进畦里。");
+  } else if (id == 5) {
+    flags2 |= static_cast<uint64_t>(Flag2::DevHouse);
+    Discover("堤后有一间没上锁的小屋。里面摆着没见过的工具。");
+  } else {
+    flags2 |= static_cast<uint64_t>(Flag2::EventOwl);
+    SetFlag(flags, Flag::SecretOwl);
+    Discover("石猫头鹰立在堤上。");
+  }
+  CheckSeasonAchievements();
+}
+
+void World::StartFishGame() {
+  fishGameId = PickFishIndex();
+  fishGameBar = 0.5f;
+  fishGameProg = 0;
+  fishPos = 0.5f;
+}
+
+void World::TickFishGame(float dt, float holdDir) {
+  if (fishGameId < 0) return;
+  const int skill = SkillLevel(SkillId::Fishing);
+  const int rod = toolTier[(int)ToolId::Rod];
+  const int diff = FishDifficulty(ClampInt(fishGameId, 0, FishSpeciesCount() - 1));
+  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(fishGameProg * 997))));
+  const float dart = (rng.F01() - 0.5f) * 2.f * dt * (0.22f + 0.008f * float(diff));
+  fishPos = std::max(0.05f, std::min(0.95f, fishPos + dart));
+  fishGameBar = std::max(0.05f, std::min(0.95f, fishGameBar + holdDir * dt * (1.05f + 0.08f * float(rod))));
+  const float food = foodBuff == BuffId::Fishing ? 0.08f : 0.f;
+  const float half = 0.14f + 0.012f * float(skill) + 0.02f * float(rod) + food;
+  if (std::fabs(fishPos - fishGameBar) <= half) fishGameProg += dt * 0.45f;
+  else fishGameProg = std::max(0.f, fishGameProg - dt * 0.18f);
+  if (fishGameProg >= 1.f) {
+    TryCatchFish(nullptr);
+    fishGameId = -1;
+  }
+}
+
+}  // namespace tide

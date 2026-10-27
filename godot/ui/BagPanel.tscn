@@ -1,0 +1,161 @@
+[gd_scene load_steps=2 format=3 uid="uid://b3aal2wlvo0a4"]
+
+[ext_resource type="Script" path="res://ui/BagPanel.gd" id="1_bag"]
+
+[node name="BagPanel" type="CanvasLayer"]
+layer = 80
+visible = false
+script = ExtResource("1_bag")
+
+[node name="BagPanelRoot" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="BagDim" type="ColorRect" parent="BagPanelRoot"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.08, 0.07, 0.06, 0.32)
+mouse_filter = 0
+
+[node name="BagShadow" type="ColorRect" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 177.0
+offset_top = 73.0
+offset_right = 465.0
+offset_bottom = 277.0
+color = Color(0.12, 0.1, 0.08, 0.22)
+mouse_filter = 2
+
+[node name="BagPanelBg" type="ColorRect" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 176.0
+offset_top = 72.0
+offset_right = 464.0
+offset_bottom = 276.0
+color = Color(0.937255, 0.913725, 0.843137, 0.97)
+mouse_filter = 0
+
+[node name="BorderTop" type="ColorRect" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 176.0
+offset_top = 72.0
+offset_right = 464.0
+offset_bottom = 73.0
+color = Color(0.38, 0.345, 0.3, 1)
+mouse_filter = 2
+
+[node name="BorderBottom" type="ColorRect" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 176.0
+offset_top = 275.0
+offset_right = 464.0
+offset_bottom = 276.0
+color = Color(0.38, 0.345, 0.3, 1)
+mouse_filter = 2
+
+[node name="BorderLeft" type="ColorRect" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 176.0
+offset_top = 72.0
+offset_right = 177.0
+offset_bottom = 276.0
+color = Color(0.38, 0.345, 0.3, 1)
+mouse_filter = 2
+
+[node name="BorderRight" type="ColorRect" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 463.0
+offset_top = 72.0
+offset_right = 464.0
+offset_bottom = 276.0
+color = Color(0.38, 0.345, 0.3, 1)
+mouse_filter = 2
+
+[node name="BagTitle" type="Label" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 186.0
+offset_top = 80.0
+offset_right = 346.0
+offset_bottom = 96.0
+theme_override_colors/font_color = Color(0.18, 0.16, 0.135, 1)
+theme_override_font_sizes/font_size = 12
+text = "行囊"
+
+[node name="BagCount" type="Label" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 376.0
+offset_top = 80.0
+offset_right = 454.0
+offset_bottom = 96.0
+theme_override_colors/font_color = Color(0.46, 0.42, 0.36, 1)
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 2
+
+[node name="BagSep" type="ColorRect" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 186.0
+offset_top = 98.0
+offset_right = 454.0
+offset_bottom = 99.0
+color = Color(0.38, 0.345, 0.3, 0.35)
+mouse_filter = 2
+
+[node name="BagEmpty" type="Label" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 186.0
+offset_top = 114.0
+offset_right = 454.0
+offset_bottom = 234.0
+theme_override_colors/font_color = Color(0.46, 0.42, 0.36, 1)
+theme_override_font_sizes/font_size = 11
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+text = "背包空空 · 去滩涂走走"
+
+[node name="BagScroll" type="ScrollContainer" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 186.0
+offset_top = 108.0
+offset_right = 454.0
+offset_bottom = 246.0
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 1
+
+[node name="BagList" type="VBoxContainer" parent="BagPanelRoot/BagScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 3
+
+[node name="BagHint" type="Label" parent="BagPanelRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 186.0
+offset_top = 256.0
+offset_right = 454.0
+offset_bottom = 270.0
+theme_override_colors/font_color = Color(0.54, 0.5, 0.44, 1)
+theme_override_font_sizes/font_size = 9
+horizontal_alignment = 1
+text = "Tab / B  开关  ·  轻装上阵，无体力条"

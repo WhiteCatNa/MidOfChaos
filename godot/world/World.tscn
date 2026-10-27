@@ -1,0 +1,20 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://world/World.gd" id="1_world"]
+[ext_resource type="TileSet" path="res://world/WorldTileset.tres" id="2_tileset"]
+
+[node name="World" type="Node2D"]
+script = ExtResource("1_world")
+
+[node name="Ground" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2_tileset")
+
+[node name="Dike" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2_tileset")
+
+[node name="Town" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2_tileset")
+
+[node name="Buildings" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2_tileset")
+y_sort_enabled = false

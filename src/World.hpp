@@ -1,0 +1,537 @@
+#pragma once
+
+#include "Content.hpp"
+
+#include <array>
+#include <string>
+#include <vector>
+
+namespace tide {
+
+constexpr int kInvSlots = 24;
+
+struct InvSlot {
+  ItemId id = ItemId::None;
+  int count = 0;
+  int day = 0;
+  uint8_t quality = 0;
+};
+
+struct Plot {
+  PlotKind kind = PlotKind::ClamBed;
+  Vec2 pos{};
+  bool occupied = false;
+  int plantDay = 0;
+  int lastTendDay = 0;
+  float growth = 0;
+  int dirtyDays = 0;
+  bool ruined = false;
+  ItemId crop = ItemId::None;
+};
+
+struct Rock {
+  Vec2 pos{};
+  bool flipped = false;
+  bool replaced = true;
+  bool looted = false;
+  ItemId hide = ItemId::None;
+};
+
+struct Bubble {
+  Vec2 pos{};
+  bool dug = false;
+};
+
+struct DriftBit {
+  Vec2 pos{};
+  ItemId item = ItemId::None;
+  bool taken = false;
+};
+
+struct Npc {
+  NpcId id = NpcId::Chen;
+  Vec2 pos{};
+  int relation = 0;
+  int lastTalkDay = -1;
+  bool met = false;
+  bool visitingShop = false;
+  uint8_t heartSeen = 0;
+  int giftsThisWeek = 0;
+  int giftWeek = -1;
+};
+
+enum class InteractKind : uint8_t {
+  None,
+  Npc,
+  Plot,
+  Rock,
+  Bubble,
+  Drift,
+  Bed,
+  Stove,
+  Journal,
+  SitDike,
+  ShellBed,
+  Sand,
+  Boat,
+  ShopCounter,
+  StrangePlant,
+  Bird,
+  Farm,
+  QuestBoard,
+  DoorHome,
+  DoorShop,
+  DoorOut,
+  ShippingBin,
+  FestivalStall,
+  DoorMine,
+  DoorCoop,
+  DoorBarn,
+  DoorSmith,
+  DoorCarpenter,
+  DoorSaloon,
+  DoorHall,
+  DoorMuseum,
+  DoorGreenhouse,
+  MineRock,
+  MineLadder,
+  MineMob,
+  Animal,
+  FishSpot,
+  BundleBoard,
+  MuseumCase,
+  Craft,
+  Chest,
+  FruitTree,
+  TravelCart,
+  Pet,
+  Horse,
+  Child,
+  SmithAnvil,
+  CarpenterDesk,
+  SaloonBar,
+  Scarecrow,
+  FishPond,
+  DoorHutch,
+  HutchPen,
+  DoorCellar,
+  Cask,
+  Hive,
+  Tapper,
+  Keg,
+  Jar,
+  MushroomBox,
+  Elevator,
+  Minecart,
+  Incubator,
+  AutoFeeder,
+  SewerStatue,
+  WizardDoor,
+  MovieDoor,
+  JojaDoor,
+  IslandWarp,
+  VolcanoDoor,
+  QiBoard,
+  RecycleBin,
+  DesertBus,
+  QuarryRock,
+  GrandpaShrine,
+  WalnutBush,
+  Forge,
+  LavaKettleUse,
+  DarkShrine,
+  MovieSeat,
+  JojaCounter,
+  ElderShop,
+  SkullDoor,
+  COUNT
+};
+
+struct Interactable {
+  InteractKind kind = InteractKind::None;
+  Vec2 pos{};
+  float radius = 28;
+  const char* verb = "";
+  const char* title = "";
+  int index = 0;
+};
+
+struct FarmTile {
+  bool tilled = false;
+  bool watered = false;
+  bool fertilized = false;
+  bool sprinkler = false;
+  CropId crop = CropId::None;
+  int stage = 0;
+  uint8_t fertTier = 0;
+  uint8_t sprinklerTier = 0;
+  uint8_t quality = 0;
+  bool giant = false;
+  bool speedGro = false;
+};
+
+struct MineRock {
+  Vec2 pos{};
+  bool broken = false;
+  ItemId drop = ItemId::None;
+};
+
+struct MineMob {
+  Vec2 pos{};
+  float hp = 20.f;
+  bool dead = false;
+  MobKind kind = MobKind::SlimeGreen;
+};
+
+struct Animal {
+  AnimalKind kind = AnimalKind::Chicken;
+  Vec2 pos{};
+  bool fed = false;
+  bool produceReady = false;
+  int mood = 50;
+  bool petted = false;
+  bool outside = false;
+  bool incubating = false;
+  int incubateDays = 0;
+};
+
+struct Machine {
+  MachineKind kind = MachineKind::Keg;
+  Vec2 pos{};
+  ItemId input = ItemId::None;
+  ItemId output = ItemId::None;
+  int startDay = -1;
+  int readyDay = -1;
+};
+
+struct Chest {
+  Vec2 pos{};
+  Scene scene = Scene::Home;
+  std::array<InvSlot, kChestSlots> slots{};
+};
+
+struct FruitTree {
+  Vec2 pos{};
+  int stage = 3;
+  bool tapped = true;
+  bool harvested = false;
+  bool blocked = false;
+  ItemId sapKind = ItemId::Sap;
+};
+
+struct Cask {
+  ItemId item = ItemId::None;
+  int startDay = -1;
+};
+
+struct Bundle {
+  std::array<ItemId, kBundleSlots> need{};
+  std::array<int, kBundleSlots> have{};
+  bool done = false;
+};
+
+struct Quest {
+  QuestKind kind = QuestKind::None;
+  NpcId from = NpcId::Chen;
+  NpcId talkTo = NpcId::Zhen;
+  ItemId item = ItemId::Clam;
+  int qty = 1;
+  int reward = 12;
+  bool accepted = false;
+  bool completed = false;
+};
+
+struct Toast {
+  std::string text;
+  float age = 0;
+};
+
+struct World {
+  // Time and tide.
+  uint64_t seed = 1;
+  Clock clock;
+  DayForecast forecast;
+  TideInfo tide;
+  TidePhase lastPhase = TidePhase::High;
+
+  // Player.
+  Vec2 player{160, 236};
+  float facing = 0;
+  float fatigue = 0;
+  float stamina = kStaminaMax;
+  float hp = kHpMax;
+  float hpMax = kHpMax;
+  bool inBoat = false;
+  bool hasBoat = false;
+  bool sitting = false;
+  bool moving = false;
+  bool coopOn = false;
+  Vec2 coopPos{168, 236};
+  float coopFacing = 0;
+  bool coopMoving = false;
+  std::array<int, (int)SkillId::COUNT> skillXp{};
+  std::array<uint8_t, (int)SkillId::COUNT> skillProf{};
+  std::array<uint8_t, (int)SkillId::COUNT> skillProf5{};
+  std::array<uint8_t, (int)SkillId::COUNT> skillProf10{};
+  std::array<int, (int)ToolId::COUNT> toolTier{};
+
+  // Economy and ecology.
+  int money = 86;
+  int eco = 0;
+  float ecology = 0.72f;
+  std::array<InvSlot, kInvSlots> inv{};
+  uint64_t flags = 0;
+  uint64_t flags2 = 0;
+  int forageCount = 0;
+  int wineJarsLeft = kWineJarCharges;
+
+  // Places and creatures.
+  std::vector<Plot> plots;
+  std::vector<Rock> rocks;
+  std::vector<Bubble> bubbles;
+  std::vector<DriftBit> drift;
+  std::vector<Npc> npcs;
+
+  int shopVisitsWinter = 0;
+  int winterUniqueVisitors = 0;
+  uint64_t winterVisitorMask = 0;
+  int birdDaysLeft = -1;
+  int diaryCount = 0;
+  int qiangBuildDay = -1;
+  bool shopOpenToday = false;
+  int lastVisitorMinute = -999;
+  bool strangePlantGrown = false;
+  int lastLowSpawnDay = -1;
+  int lastHighSpawnDay = -1;
+  int shellDigsToday = 0;
+  int sandDigsToday = 0;
+  NpcId spouseId = NpcId::COUNT;
+  NpcId datingId = NpcId::COUNT;
+  int marriedDays = 0;
+  int mineFloor = 0;
+  int lastPetDay = -1;
+  int petHearts = 0;
+  int houseLevel = 0;
+  int storyStage = 0;
+  ItemId pondFish = ItemId::None;
+  bool pondRoe = false;
+  bool scarecrowOnFarm = false;
+  ItemId hutchCritter = ItemId::None;
+  bool hutchReady = false;
+  std::array<Cask, 3> casks{};
+  std::string pendingHeart;
+  // Transient heart event recipient; prevents a pending event for one NPC from
+  // leaking into the next unrelated conversation.
+  NpcId pendingHeartNpc = NpcId::COUNT;
+  std::array<FarmTile, kFarmCols * kFarmRows> farm{};
+  std::array<FarmTile, kGhCols * kGhRows> ghFarm{};
+  std::array<Quest, 4> quests{};
+  std::vector<MineRock> mineRocks;
+  std::vector<MineMob> mineMobs;
+  std::vector<Animal> coopAnimals;
+  std::vector<Animal> barnAnimals;
+  std::vector<Chest> chests;
+  std::vector<FruitTree> fruitTrees;
+  std::array<Bundle, kBundleCount> bundles{};
+  std::array<ItemId, kMuseumSlots> museum{};
+  int museumN = 0;
+  Scene scene = Scene::Overworld;
+  Vec2 overworldPos{160, 236};
+  int hotbarSel = 0;
+  std::array<InvSlot, kBinSlots> bin{};
+
+  FarmLayout farmLayout = FarmLayout::Standard;
+  MineKind mineKind = MineKind::Town;
+  int mineElevator = 0;
+  int luckToday = 0;
+  int walnuts = 0;
+  int grandpaCandles = 0;
+  int skillResets = 0;
+  int weddingOn = -1;
+  int childCount = 0;
+  uint32_t legendCaught = 0;
+  uint64_t achBits = 0;
+  std::array<uint8_t, kLostBookN> lostBooks{};
+  std::array<uint8_t, kSecretNoteN> secretNotes{};
+  std::array<ItemId, 2> rings{};
+  ItemId shoes = ItemId::None;
+  ItemId weaponEq = ItemId::WeaponPole;
+  std::vector<Machine> machines;
+  std::array<FarmTile, kIslandFarmN> islandFarm{};
+  bool autoCollect = false;
+  int jojaBought = 0;
+  NpcId movieGuest = NpcId::COUNT;
+  int movieDay = -1;
+  int secretEvent = 0;
+  uint64_t cookLearned = ~0ull;
+  uint64_t cookLearnedHi = ~0ull;
+  int fishGameId = -1;
+  float fishGameBar = 0.35f;
+  float fishGameProg = 0;
+  float fishPos = 0.5f;
+  int appearance = 0;
+  int hiveN = 0;
+  bool hiveHasFlower = false;
+  int mushroomCaveDay = 0;
+  ItemId lastFish = ItemId::None;
+  uint8_t lastFishQuality = 0;
+  bool lastFishTreasure = false;
+  bool lastFishTrash = false;
+  int desertVisits = 0;
+  int qiQuests = 0;
+  int furnitureOwned = 0;
+  int wallpaper = 0;
+  int floorStyle = 0;
+  bool lavaWet = false;
+  int forgeUses = 0;
+  int festLootDay = -1;
+  bool fenceOk = false;
+  BuffId foodBuff = BuffId::None;
+  int foodBuffDays = 0;
+
+  std::vector<Toast> toasts;
+  std::string thought;
+
+  void Init(uint64_t worldSeed);
+  void Tick(float dtReal, bool timeFlowing, float timeScale);
+  void AdvanceTo(float minuteOfDay, int addDays);
+
+  int CountItem(ItemId id) const;
+  bool CanAddItem(ItemId id, int n, int day, uint8_t quality = 0) const;
+  int AddItem(ItemId id, int n, int day, uint8_t quality = 0);
+  bool TakeItem(ItemId id, int n);
+  int TakeAnyGift(ItemId preferred);
+
+  Interactable Query(Vec2 pos) const;
+  std::string Act(const Interactable& it, std::string* dialogSpeaker);
+
+  bool CanWalk(Vec2 p) const;
+  float WaterlineY() const;
+
+  std::vector<Line> Talk(NpcId id, bool gift);
+  bool TryGift(NpcId id, std::vector<Line>* lines);
+
+  bool TryCook(int recipeIndex, std::string* msg);
+  bool TryEatSelected(std::string* msg);
+  bool TryEquipSelected(std::string* msg);
+  float MoveSpeedMultiplier() const;
+  float AttackCooldownSeconds() const;
+  bool WearingRing(ItemId id) const;
+  float PickupRadius() const;
+  float MineLightRadius() const;
+  int SellToZhen(std::string* msg);
+  int SellAtShop(std::string* msg);
+  bool TrySpendStamina(float cost, std::string* blocked);
+  void RestoreStamina();
+  bool TryMarry(NpcId id, std::string* msg);
+  bool TryDate(NpcId id, std::string* msg);
+  bool TryAcceptQuest(int index, std::string* msg);
+  bool TryTurnInQuest(int index, std::string* msg);
+  bool TryChooseProfession(SkillId id, bool ten, int branch, std::string* msg);
+  int PendingProfession(bool* ten) const;
+  bool HasProf(SkillId id, bool ten, int branch) const;
+  int HeartsOfNpc(NpcId id) const;
+  bool TideForecastUnlocked() const;
+  void EnterScene(Scene s);
+  void ExitInterior();
+  bool TryShipSelected(std::string* msg);
+  void SettleBin();
+  ItemId HotbarItem() const;
+  bool IsFestivalToday() const;
+  int SkillLevel(SkillId id) const;
+  void AddSkillXp(SkillId id, int xp);
+  void GenerateMineFloor();
+  void KnockOut();
+  bool TryUpgradeTool(ToolId id, std::string* msg);
+  bool TrySmelt(std::string* msg);
+  bool TryCraftIndex(int recipeIndex, std::string* msg);
+  bool TryDonateBundle(std::string* msg);
+  bool TryDonateMuseum(std::string* msg, int cabinet = -1);
+  int BundlesDone() const;
+  FarmTile* FarmAt(int index, bool greenhouse);
+  const FarmTile* FarmAt(int index, bool greenhouse) const;
+
+  int ValueOf(ItemId id, int fresh, uint8_t quality) const;
+  float Perfection() const;
+  int GrandpaScore() const;
+  bool TryCatchFish(std::string* msg);
+  int PickFishIndex() const;
+  bool SimulateFishGame(int fishIndex, int skill, int rodTier, uint64_t rngSeed) const;
+  bool TryResetSkills(std::string* msg);
+  bool TryDivorce(std::string* msg);
+  bool TryEraseMemory(std::string* msg);
+  bool TryJoinJoja(std::string* msg);
+  bool TryBuyJojaRepair(int which, std::string* msg);
+  bool TryBuyKeepsake(std::string* msg);
+  bool TryInviteMovie(NpcId id, std::string* msg);
+  bool TryChangeAppearance(int look, std::string* msg);
+  bool TryDarkShrine(std::string* msg);
+  bool TryQiQuest(std::string* msg);
+  bool TryCollectWalnut(std::string* msg);
+  bool TryForge(std::string* msg);
+  bool TryDouseLava(std::string* msg);
+  bool TryPlaceMachine(MachineKind kind, std::string* msg);
+  bool TryHarvestMachine(int index, std::string* msg);
+  bool TryIncubate(std::string* msg);
+  bool TryPetAnimal(int barn, int index, std::string* msg);
+  bool TryLetOutAnimals(std::string* msg);
+  bool UnlockAchievement(int id, const char* name);
+  int AchievementCount() const;
+  void TickPlayDaily();
+  std::string ActPlayKind(const Interactable& it);
+  void ApplySprinklers();
+  void TryFormGiantCrops(bool greenhouse);
+  void TriggerSecret(int id);
+  void StartFishGame();
+  void TickFishGame(float dt, float holdDir);
+  int MuseumArtifactCount() const;
+  int MuseumMineralCount() const;
+  bool TryDiscoverBook(int i);
+  bool TryDiscoverNote(int i);
+  int GrowNeed(CropId c) const;
+  uint8_t RollQuality(bool forage, bool fertilized, int fertTier) const;
+  ItemId AnimalProduct(AnimalKind k) const;
+  void RefreshCombatHp();
+  bool FruitTreeSpaceClear(int index) const;
+  Place PlayPlace(InteractKind k) const;
+  void TickFarmDaily();
+  void TickAnimalsDaily();
+  std::string ActFarmTile(FarmTile& t, bool greenhouse);
+
+  bool Save(const std::string& path) const;
+  bool Load(const std::string& path);
+
+  void Discover(const std::string& msg);
+  void UnlockJournalFromFlags();
+  void CheckSeasonAchievements();
+  void PoseForShot(float minute, Weather weather, Vec2 at);
+
+  int AbsDay() const { return AbsoluteDay(clock); }
+
+ private:
+  void AdvanceDay();
+  void OnTideEdge(TidePhase before, TidePhase after);
+  void RefreshRocks();
+  void SpawnDrift();
+  void SpawnHighDrift();
+  void SpawnBubbles();
+  void TickPlotsDaily();
+  void UpdateNpcs();
+  void MaybeShopVisitor();
+  void PutBackForgottenRocks();
+  bool ShopHours() const;
+  void RefreshQuests();
+  void RefreshStoryQuest();
+  bool NoteTalkQuest(NpcId id);
+  void MaybeFinishBoat();
+  void MaybeHeartEvent(Npc& n);
+  void InitBundles();
+  void InitAnimals();
+  ItemId MineDropForFloor(int floor, Rng& rng) const;
+  bool LoadInPlace(const std::string& path);
+  float ToolStaminaScale(ToolId id) const;
+  std::string ActCarpenter();
+  Vec2 ExitPosFor(Scene was) const;
+};
+
+}  // namespace tide

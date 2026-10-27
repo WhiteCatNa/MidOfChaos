@@ -1,0 +1,1045 @@
+// High-value regression contracts for data validation and one-shot actions.
+
+#include "Auto.hpp"
+#include "Catalog.hpp"
+#include "World.hpp"
+#include "test_paths.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <string>
+
+using namespace tide;
+
+namespace {
+
+int gFails = 0;
+
+#define CHECK(cond)                                                                  \
+  do {                                                                               \
+    if (!(cond)) {                                                                   \
+      std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);                    \
+      ++gFails;                                                                      \
+    }                                                                                \
+  } while (0)
+
+int Occupied(const World& w) {
+  int n = 0;
+  for (const auto& s : w.inv)
+    if (s.count > 0) ++n;
+  return n;
+}
+
+template <size_t N>
+bool SameInventory(const std::array<InvSlot, N>& a,
+                   const std::array<InvSlot, N>& b) {
+  for (size_t i = 0; i < N; ++i) {
+    if (a[i].id != b[i].id || a[i].count != b[i].count || a[i].day != b[i].day ||
+        a[i].quality != b[i].quality)
+      return false;
+  }
+  return true;
+}
+
+// Fill every slot with a distinct artifact while optionally preserving one
+// source item. This makes AddItem failures deterministic and tests rollback.
+bool FillInventory(World& w, ItemId keep = ItemId::None) {
+  w.inv = {};
+  if (keep != ItemId::None && w.AddItem(keep, 1, w.AbsDay()) != 1) return false;
+  int next = 0;
+  while (Occupied(w) < kInvSlots) {
+    const ItemId id = static_cast<ItemId>(static_cast<int>(ItemId::ArtFirst) + next++);
+    if (id == keep) continue;
+    if (static_cast<int>(id) >= static_cast<int>(ItemId::COUNT)) return false;
+    if (w.AddItem(id, 1, w.AbsDay()) != 1) return false;
+  }
+  return true;
+}
+
+Weather ValidWeather(const FishDef& f) {
+  if (f.rainOnly) return Weather::Rain;
+  if (f.sunOnly) return Weather::Clear;
+  return Weather::Cloudy;
+}
+
+int SeasonStart(Season s) { return 1 + static_cast<int>(s) * kDaysPerSeason; }
+
+int RelationOf(const World& w, NpcId id) {
+  for (const auto& n : w.npcs)
+    if (n.id == id) return n.relation;
+  return 0;
+}
+
+bool SaveReload(const World& source, const char* stem, World* loaded) {
+  if (!loaded) return false;
+  const std::string path = tide_test::SavePath(stem);
+  const bool ok = source.Save(path) && loaded->Load(path);
+  std::remove(path.c_str());
+  return ok;
+}
+
+bool ReadText(const std::string& path, std::string* text) {
+  if (!text) return false;
+  std::ifstream in(path);
+  if (!in) return false;
+  std::ostringstream data;
+  data << in.rdbuf();
+  *text = data.str();
+  return in.good() || in.eof();
+}
+
+bool WriteText(const std::string& path, const std::string& text) {
+  std::ofstream out(path);
+  if (!out) return false;
+  out << text;
+  out.flush();
+  return out.good();
+}
+
+bool RemoveRecord(std::string* data, const std::string& prefix) {
+  if (!data) return false;
+  const std::string needle = "\n" + prefix;
+  const size_t marker = data->find(needle);
+  if (marker == std::string::npos) return false;
+  const size_t begin = marker + 1;
+  const size_t end = data->find('\n', begin);
+  data->erase(begin, end == std::string::npos ? std::string::npos : end - begin + 1);
+  return true;
+}
+
+bool DuplicateRecord(std::string* data, const std::string& prefix) {
+  if (!data) return false;
+  const std::string needle = "\n" + prefix;
+  const size_t marker = data->find(needle);
+  if (marker == std::string::npos) return false;
+  const size_t begin = marker + 1;
+  const size_t end = data->find('\n', begin);
+  if (end == std::string::npos) return false;
+  const std::string line = data->substr(begin, end - begin + 1);
+  data->insert(end + 1, line);
+  return true;
+}
+
+void PlaceAtFishSpot(World& w, FishSpotKind spot) {
+  w.scene = Scene::Overworld;
+  switch (spot) {
+    case FishSpotKind::Ocean:
+      w.player = FishSpotPlace().pos;
+      break;
+    case FishSpotKind::River:
+      w.player = {100.f, 180.f};
+      break;
+    case FishSpotKind::Lake:
+      w.player = {240.f, kHillsTop + 4.f};
+      break;
+    case FishSpotKind::Mine:
+      w.scene = Scene::Mine;
+      w.player = MineEntrance().pos;
+      break;
+    case FishSpotKind::Sewer:
+      w.scene = Scene::Sewer;
+      w.player = {80.f, 50.f};
+      break;
+    case FishSpotKind::Desert:
+      w.scene = Scene::Desert;
+      w.player = {80.f, 50.f};
+      break;
+    default:
+      w.player = {100.f, 180.f};
+      break;
+  }
+}
+
+void ConfigureFishWorld(World& w, int index) {
+  const FishDef f = FishOf(index);
+  w.clock.day = SeasonStart(f.season);
+  w.clock.minute = static_cast<float>(f.t0);
+  w.forecast.weather = ValidWeather(f);
+  PlaceAtFishSpot(w, f.spot);
+  w.skillXp[static_cast<int>(SkillId::Fishing)] = 10000;
+  w.toolTier[static_cast<int>(ToolId::Rod)] = 4;
+}
+
+}  // namespace
+
+int main() {
+  // Catalog metadata must agree with the authoritative fish table, and every
+  // declared valid combination must reject its season/time/weather/location
+  // mutations.
+  {
+    const int n = FishSpeciesCount();
+    bool seenSpot[static_cast<int>(FishSpotKind::COUNT)] = {};
+    for (int i = 0; i < n; ++i) {
+      const FishDef f = FishOf(i);  // FishOf returns a shared scratch object.
+      CHECK(f.index == i);
+      CHECK(f.name != nullptr && f.name[0] != '\0');
+      CHECK(f.season == FishSeason(i));
+      CHECK(!f.anySeason);  // all kFish rows, including legends, are seasonal
+      CHECK(f.hour0 == FishHourMin(i) && f.hour1 == FishHourMax(i));
+      CHECK(f.t0 == f.hour0 * 60 && f.t1 == f.hour1 * 60);
+      CHECK(f.spot == FishLocation(i));
+      CHECK(f.difficulty == FishDifficulty(i));
+      CHECK(f.legendary == FishIsLegend(i));
+      CHECK(f.rainOnly == FishNeedsRain(i));
+      CHECK(f.sunOnly == FishNeedsSun(i));
+      CHECK(!(f.rainOnly && f.sunOnly));
+      if (static_cast<int>(f.spot) < static_cast<int>(FishSpotKind::COUNT))
+        seenSpot[static_cast<int>(f.spot)] = true;
+
+      const Weather weather = ValidWeather(f);
+      const Clock valid{1, SeasonStart(f.season), static_cast<float>(f.t0)};
+      CHECK(FishAvailable(i, valid, weather, f.spot));
+
+      Clock before = valid;
+      before.minute = static_cast<float>(f.t0 - 1);
+      CHECK(!FishAvailable(i, before, weather, f.spot));
+      Clock after = valid;
+      after.minute = static_cast<float>(f.t1 + 1);
+      CHECK(!FishAvailable(i, after, weather, f.spot));
+
+      Clock wrongSeason = valid;
+      wrongSeason.day = SeasonStart(static_cast<Season>((static_cast<int>(f.season) + 1) % 4));
+      CHECK(!FishAvailable(i, wrongSeason, weather, f.spot));
+
+      const FishSpotKind wrongSpot = static_cast<FishSpotKind>(
+          (static_cast<int>(f.spot) + 1) % static_cast<int>(FishSpotKind::COUNT));
+      CHECK(!FishAvailable(i, valid, weather, wrongSpot));
+      if (f.rainOnly) CHECK(!FishAvailable(i, valid, Weather::Clear, f.spot));
+      if (f.sunOnly) CHECK(!FishAvailable(i, valid, Weather::Rain, f.spot));
+    }
+    for (int i = 0; i < static_cast<int>(FishSpotKind::COUNT); ++i) CHECK(seenSpot[i]);
+    CHECK(!FishAvailable(-1, Clock{}, Weather::Clear, FishSpotKind::Ocean));
+    CHECK(!FishAvailable(n, Clock{}, Weather::Clear, FishSpotKind::Ocean));
+    const FishDef low = FishOf(-1);
+    const FishDef high = FishOf(n);
+    CHECK(low.index == 0);
+    CHECK(high.index == n - 1);
+  }
+
+  // Explicit stale IDs and a valid fish made stale by moving to another day.
+  {
+    World w;
+    w.Init(8102);
+    w.fishGameId = FishSpeciesCount();
+    std::string msg;
+    CHECK(!w.TryCatchFish(&msg));
+    CHECK(w.fishGameId == -1);
+
+    w.scene = Scene::Overworld;
+    w.player = {100.f, 180.f};
+    w.clock.day = 29;  // summer; fish 0 is spring river fish
+    w.clock.minute = 8 * 60.f;
+    w.forecast.weather = Weather::Clear;
+    w.fishGameId = 0;
+    const int baitBefore = w.CountItem(ItemId::Bait);
+    CHECK(!w.TryCatchFish(nullptr));
+    CHECK(w.fishGameId == -1);
+    CHECK(w.CountItem(ItemId::Bait) == baitBefore);
+  }
+
+  // No-fish context: spring river at midnight has no matching row.
+  {
+    World w;
+    w.Init(8103);
+    w.scene = Scene::Overworld;
+    w.player = {100.f, 180.f};
+    w.clock.day = 1;
+    w.clock.minute = 0;
+    w.forecast.weather = Weather::Clear;
+    w.fishGameId = -1;
+    const int baitBefore = w.CountItem(ItemId::Bait);
+    std::string msg;
+    w.StartFishGame();
+    CHECK(w.fishGameId == -1);
+    CHECK(!w.TryCatchFish(&msg));
+    CHECK(w.fishGameId == -1);
+    CHECK(w.CountItem(ItemId::Bait) == baitBefore);
+    CHECK(!msg.empty());
+    w.TickFishGame(1.f, 1.f);
+    CHECK(w.fishGameId == -1);
+  }
+
+  // Each legendary fish can be landed once, and replaying the same stale hook
+  // cannot mint another fish or alter the caught mask.
+  {
+    for (int legend = 0; legend < LegendFishCount(); ++legend) {
+      const int index = LegendFishIndex(legend);
+      CHECK(index >= 0);
+      World w;
+      w.Init(8200 + static_cast<uint64_t>(legend));
+      ConfigureFishWorld(w, index);
+      w.inv = {};
+      CHECK(w.AddItem(ItemId::Bait, 2, w.AbsDay()) == 2);
+      w.fishGameId = index;
+      std::string msg;
+      CHECK(w.TryCatchFish(&msg));
+      const uint32_t caught = w.legendCaught;
+      const int fishCount = w.CountItem(FishItem(index));
+      CHECK((caught & (1u << legend)) != 0);
+      w.fishGameId = index;
+      CHECK(!w.TryCatchFish(&msg));
+      CHECK(w.legendCaught == caught);
+      CHECK(w.CountItem(FishItem(index)) == fishCount);
+      CHECK(!msg.empty());
+    }
+  }
+
+  // Lava is a one-shot route; a kettle is consumed only for the first use and
+  // a reusable can is never consumed.
+  {
+    World kettle;
+    kettle.Init(8301);
+    kettle.scene = Scene::Volcano;
+    kettle.mineFloor = kVolcanoFloors;
+    kettle.toolTier[static_cast<int>(ToolId::Can)] = -1;
+    kettle.inv = {};
+    CHECK(kettle.AddItem(ItemId::LavaKettle, 1, kettle.AbsDay()) == 1);
+    CHECK(kettle.TryDouseLava(nullptr));
+    CHECK(kettle.lavaWet);
+    CHECK(kettle.CountItem(ItemId::LavaKettle) == 0);
+    CHECK(!kettle.TryDouseLava(nullptr));
+
+    World can;
+    can.Init(8302);
+    can.scene = Scene::Volcano;
+    can.mineFloor = kVolcanoFloors;
+    can.toolTier[static_cast<int>(ToolId::Can)] = 0;
+    can.inv = {};
+    CHECK(can.AddItem(ItemId::LavaKettle, 1, can.AbsDay()) == 1);
+    CHECK(can.TryDouseLava(nullptr));
+    CHECK(can.CountItem(ItemId::LavaKettle) == 1);
+    CHECK(!can.TryDouseLava(nullptr));
+  }
+
+  // A ready hive output is harvested once with flower quality; a repeated
+  // interaction starts the next batch but does not duplicate the old honey.
+  {
+    World w;
+    w.Init(8401);
+    w.inv = {};
+    w.player = {64.f, 248.f};
+    CHECK(w.AddItem(ItemId::HiveKit, 1, w.AbsDay()) == 1);
+    std::string msg;
+    CHECK(w.TryPlaceMachine(MachineKind::Hive, &msg));
+    int hive = -1;
+    for (int i = 0; i < static_cast<int>(w.machines.size()); ++i)
+      if (w.machines[i].kind == MachineKind::Hive) hive = i;
+    CHECK(hive >= 0);
+    w.hiveHasFlower = true;
+    w.machines[hive].output = ItemId::Honey;
+    w.machines[hive].readyDay = w.AbsDay();
+    CHECK(w.TryHarvestMachine(hive, nullptr));
+    const int honey = w.CountItem(ItemId::Honey);
+    int flowerHoney = 0;
+    for (const auto& s : w.inv)
+      if (s.id == ItemId::Honey && s.quality == 2) flowerHoney += s.count;
+    CHECK(honey == 1 && flowerHoney == 1);
+    CHECK(w.TryHarvestMachine(hive, nullptr));
+    CHECK(w.CountItem(ItemId::Honey) == honey);
+    CHECK(w.machines[hive].output == ItemId::Honey);
+  }
+
+  // Query and Act preserve the concrete machine index when several machines
+  // share one kind. Harvesting the second keg must leave the first untouched.
+  {
+    World w;
+    w.Init(8402);
+    w.inv = {};
+    w.scene = Scene::Overworld;
+    w.machines = {
+        Machine{MachineKind::Keg, {80.f, 220.f}, ItemId::Fruit, ItemId::Wine,
+                w.AbsDay() - 2, w.AbsDay()},
+        Machine{MachineKind::Keg, {128.f, 220.f}, ItemId::Fruit, ItemId::Wine,
+                w.AbsDay() - 2, w.AbsDay()},
+    };
+    const Interactable second = w.Query(w.machines[1].pos);
+    CHECK(second.kind == InteractKind::Keg);
+    CHECK(second.index == 1);
+    CHECK(w.Act(second, nullptr).find("收上来") != std::string::npos);
+    CHECK(w.CountItem(ItemId::Wine) == 1);
+    CHECK(w.machines[0].output == ItemId::Wine);
+    CHECK(w.machines[1].output == ItemId::None);
+  }
+
+  // A 3x3 crop block below its species growth requirement is not a giant crop.
+  {
+    World w;
+    w.Init(8451);
+    const int need = w.GrowNeed(CropId::Melon);
+    for (int r = 0; r < 3; ++r)
+      for (int c = 0; c < 3; ++c) {
+        auto& t = w.farm[r * kFarmCols + c];
+        t.crop = CropId::Melon;
+        t.stage = need - 1;
+        t.giant = false;
+      }
+    for (int day = 1; day <= 28; ++day) {
+      w.clock.day = day;
+      w.TryFormGiantCrops(false);
+    }
+    CHECK(!w.farm[0].giant);
+    for (int r = 0; r < 3; ++r)
+      for (int c = 0; c < 3; ++c) w.farm[r * kFarmCols + c].stage = need;
+    bool formed = false;
+    for (int day = 1; day <= 80 && !formed; ++day) {
+      w.clock.day = 1 + ((day - 1) % kDaysPerSeason);
+      w.TryFormGiantCrops(false);
+      formed = w.farm[0].giant;
+    }
+    CHECK(formed);
+  }
+
+  // Late-game one-shot actions are idempotent on repeated calls.
+  {
+    World qi;
+    qi.Init(8501);
+    qi.inv = {};
+    for (int i = 0; i < 4; ++i) CHECK(qi.TryQiQuest(nullptr));
+    const int qMoney = qi.money;
+    const int qWalnuts = qi.walnuts;
+    CHECK(!qi.TryQiQuest(nullptr));
+    CHECK(qi.qiQuests == 4 && qi.money == qMoney && qi.walnuts == qWalnuts);
+    World qiReload;
+    CHECK(SaveReload(qi, "qi_idempotent", &qiReload));
+    const auto qiReloadInv = qiReload.inv;
+    CHECK(!qiReload.TryQiQuest(nullptr));
+    CHECK(qiReload.qiQuests == 4 && qiReload.money == qMoney &&
+          qiReload.walnuts == qWalnuts && SameInventory(qiReloadInv, qiReload.inv));
+
+    World shrine;
+    shrine.Init(8502);
+    shrine.scene = Scene::Wizard;
+    shrine.inv = {};
+    CHECK(shrine.AddItem(ItemId::PrismShard, 1, shrine.AbsDay()) == 1);
+    CHECK(shrine.TryDarkShrine(nullptr));
+    CHECK(shrine.CountItem(ItemId::ObsidianBlade) == 1);
+    CHECK(!shrine.TryDarkShrine(nullptr));
+    CHECK(shrine.CountItem(ItemId::ObsidianBlade) == 1);
+    World shrineReload;
+    CHECK(SaveReload(shrine, "shrine_idempotent", &shrineReload));
+    CHECK(!shrineReload.TryDarkShrine(nullptr));
+    CHECK(shrineReload.CountItem(ItemId::ObsidianBlade) == 1);
+
+    World forge;
+    forge.Init(8503);
+    forge.scene = Scene::Volcano;
+    forge.mineFloor = kVolcanoFloors;
+    forge.inv = {};
+    CHECK(forge.AddItem(ItemId::PrismShard, 1, forge.AbsDay()) == 1);
+    CHECK(forge.TryForge(nullptr));
+    CHECK(forge.CountItem(ItemId::GalaxyBlade) == 1);
+    CHECK(!forge.TryForge(nullptr));
+    CHECK(forge.CountItem(ItemId::GalaxyBlade) == 1);
+    World forgeReload;
+    CHECK(SaveReload(forge, "forge_idempotent", &forgeReload));
+    CHECK(forgeReload.AddItem(ItemId::PrismShard, 1, forgeReload.AbsDay()) == 1);
+    const int forgeShard = forgeReload.CountItem(ItemId::PrismShard);
+    CHECK(!forgeReload.TryForge(nullptr));
+    CHECK(forgeReload.forgeUses == 1 && forgeReload.weaponEq == ItemId::GalaxyBlade &&
+          forgeReload.CountItem(ItemId::GalaxyBlade) == 1 &&
+          forgeReload.CountItem(ItemId::PrismShard) == forgeShard);
+
+    World movie;
+    movie.Init(8504);
+    movie.clock.day = 1;
+    movie.movieDay = -1;
+    const int before = RelationOf(movie, NpcId::Chen);
+    CHECK(movie.TryInviteMovie(NpcId::Chen, nullptr));
+    CHECK(RelationOf(movie, NpcId::Chen) == before + 8);
+    CHECK(!movie.TryInviteMovie(NpcId::Chen, nullptr));
+    CHECK(RelationOf(movie, NpcId::Chen) == before + 8);
+    World movieReload;
+    CHECK(SaveReload(movie, "movie_idempotent", &movieReload));
+    CHECK(!movieReload.TryInviteMovie(NpcId::Chen, nullptr));
+    CHECK(movieReload.movieDay == movie.AbsDay() &&
+          RelationOf(movieReload, NpcId::Chen) == before + 8);
+
+    World joja;
+    joja.Init(8505);
+    SetFlag(joja.flags, Flag::JojaMember);
+    joja.money = 50000;
+    CHECK(joja.TryBuyJojaRepair(0, nullptr));
+    const int afterRepair = joja.money;
+    CHECK(!joja.TryBuyJojaRepair(0, nullptr));
+    CHECK(joja.money == afterRepair);
+    World jojaReload;
+    CHECK(SaveReload(joja, "joja_idempotent", &jojaReload));
+    CHECK(!jojaReload.TryBuyJojaRepair(0, nullptr));
+    CHECK(jojaReload.money == afterRepair && (jojaReload.jojaBought & 1) != 0 &&
+          HasFlag(jojaReload.flags, Flag::HasMinecart));
+
+    World cap;
+    cap.Init(8506);
+    cap.walnuts = kWalnutGoal;
+    CHECK(!cap.TryCollectWalnut(nullptr));
+  }
+
+  // Shipping keeps quality as part of the stack key, and both direct shops
+  // price each quality tier instead of silently downgrading it to normal.
+  {
+    World ship;
+    ship.Init(8551);
+    ship.inv = {};
+    ship.bin = {};
+    const int day = ship.AbsDay();
+    ship.inv[0] = {ItemId::Clam, 1, day, 1};
+    ship.hotbarSel = 0;
+    CHECK(ship.TryShipSelected(nullptr));
+    ship.inv[1] = {ItemId::Clam, 1, day, 3};
+    ship.hotbarSel = 1;
+    CHECK(ship.TryShipSelected(nullptr));
+    CHECK(ship.bin[0].count == 1 && ship.bin[0].quality == 1);
+    CHECK(ship.bin[1].count == 1 && ship.bin[1].quality == 3);
+    const int expectedShip = SellPrice(ItemId::Clam, 0, 1) + SellPrice(ItemId::Clam, 0, 3);
+    ship.money = 0;
+    ship.SettleBin();
+    CHECK(ship.money == expectedShip);
+
+    World shop;
+    shop.Init(8552);
+    shop.inv = {};
+    shop.money = 0;
+    shop.inv[0] = {ItemId::CropGreens, 1, shop.AbsDay(), 0};
+    shop.inv[1] = {ItemId::CropGreens, 1, shop.AbsDay(), 3};
+    const int expectedShop = SellPrice(ItemId::CropGreens, 0, 0) +
+                             SellPrice(ItemId::CropGreens, 0, 3);
+    std::string msg;
+    CHECK(shop.SellAtShop(&msg) == expectedShop);
+    CHECK(shop.money == expectedShop);
+    CHECK(shop.CountItem(ItemId::CropGreens) == 0);
+    CHECK(shop.SellAtShop(nullptr) == 0);  // nullptr output is safe on an empty sale
+
+    World zhen;
+    zhen.Init(8553);
+    zhen.inv = {};
+    zhen.money = 0;
+    zhen.inv[0] = {ItemId::Clam, 1, zhen.AbsDay(), 0};
+    zhen.inv[1] = {ItemId::Clam, 1, zhen.AbsDay(), 3};
+    const int expectedZhen = SellPrice(ItemId::Clam, 0, 0) + SellPrice(ItemId::Clam, 0, 3);
+    CHECK(zhen.SellToZhen(&msg) == expectedZhen);
+    CHECK(zhen.money == expectedZhen);
+    CHECK(zhen.CountItem(ItemId::Clam) == 0);
+    CHECK(zhen.SellToZhen(nullptr) == 0);
+
+    // Corrupt/legacy saves can contain very large stack counts. Sale paths
+    // must saturate instead of wrapping money negative.
+    World hugeShop;
+    hugeShop.Init(8554);
+    hugeShop.inv = {};
+    hugeShop.money = 0;
+    hugeShop.inv[0] = {ItemId::CropGreens, std::numeric_limits<int>::max(),
+                       hugeShop.AbsDay(), 3};
+    CHECK(hugeShop.SellAtShop(nullptr) == std::numeric_limits<int>::max());
+    CHECK(hugeShop.money == std::numeric_limits<int>::max());
+
+    World hugeZhen;
+    hugeZhen.Init(8555);
+    hugeZhen.inv = {};
+    hugeZhen.money = 0;
+    hugeZhen.inv[0] = {ItemId::Clam, std::numeric_limits<int>::max(), hugeZhen.AbsDay(), 3};
+    CHECK(hugeZhen.SellToZhen(nullptr) == std::numeric_limits<int>::max());
+    CHECK(hugeZhen.money == std::numeric_limits<int>::max());
+
+    World hugeBin;
+    hugeBin.Init(8556);
+    hugeBin.bin = {};
+    hugeBin.money = 0;
+    hugeBin.bin[0] = {ItemId::Clam, std::numeric_limits<int>::max(), hugeBin.AbsDay(), 3};
+    hugeBin.SettleBin();
+    CHECK(hugeBin.money == std::numeric_limits<int>::max());
+
+    World hugeAuto;
+    hugeAuto.Init(8557);
+    hugeAuto.inv = {};
+    hugeAuto.money = 0;
+    hugeAuto.inv[0] = {ItemId::CropGreens, std::numeric_limits<int>::max(),
+                       hugeAuto.AbsDay(), 3};
+    CHECK(AutoSellSurplus(hugeAuto, false, nullptr) == std::numeric_limits<int>::max());
+    CHECK(hugeAuto.money == std::numeric_limits<int>::max());
+  }
+
+  // Every transaction that grants an item must leave both the source and the
+  // world state untouched when all inventory slots are occupied.
+  {
+    World fish;
+    fish.Init(8601);
+    CHECK(FillInventory(fish, ItemId::Bait));
+    for (auto& s : fish.inv)
+      if (s.id == ItemId::Bait) s.count = 2;
+    fish.scene = Scene::Overworld;
+    fish.player = {100.f, 180.f};
+    fish.clock.day = 1;
+    fish.clock.minute = 8 * 60.f;
+    fish.forecast.weather = Weather::Clear;
+    fish.fishGameId = 0;
+    const auto fishBefore = fish.inv;
+    CHECK(!fish.TryCatchFish(nullptr));
+    CHECK(SameInventory(fishBefore, fish.inv));
+    CHECK(fish.fishGameId == -1);
+
+    World qi;
+    qi.Init(8602);
+    CHECK(FillInventory(qi));
+    qi.walnuts = 4;
+    const auto qiBefore = qi.inv;
+    const int qiCount = qi.qiQuests;
+    CHECK(!qi.TryQiQuest(nullptr));
+    CHECK(SameInventory(qiBefore, qi.inv));
+    CHECK(qi.qiQuests == qiCount && qi.walnuts == 4);
+
+    World shrine;
+    shrine.Init(8603);
+    CHECK(FillInventory(shrine, ItemId::PrismShard));
+    for (auto& s : shrine.inv)
+      if (s.id == ItemId::PrismShard) s.count = 2;
+    shrine.scene = Scene::Wizard;
+    const auto shrineBefore = shrine.inv;
+    CHECK(!shrine.TryDarkShrine(nullptr));
+    CHECK(SameInventory(shrineBefore, shrine.inv));
+    CHECK(shrine.CountItem(ItemId::PrismShard) == 2);
+
+    World forge;
+    forge.Init(8604);
+    CHECK(FillInventory(forge, ItemId::PrismShard));
+    for (auto& s : forge.inv)
+      if (s.id == ItemId::PrismShard) s.count = 2;
+    forge.scene = Scene::Volcano;
+    forge.mineFloor = kVolcanoFloors;
+    const auto forgeBefore = forge.inv;
+    CHECK(!forge.TryForge(nullptr));
+    CHECK(SameInventory(forgeBefore, forge.inv));
+    CHECK(forge.CountItem(ItemId::PrismShard) == 2);
+
+    World joja;
+    joja.Init(8605);
+    CHECK(FillInventory(joja));
+    joja.money = 50000;
+    const auto jojaBefore = joja.inv;
+    const int money = joja.money;
+    CHECK(!joja.TryJoinJoja(nullptr));
+    CHECK(SameInventory(jojaBefore, joja.inv) && joja.money == money);
+
+    World keepsake;
+    keepsake.Init(8606);
+    CHECK(FillInventory(keepsake));
+    keepsake.forecast.weather = Weather::Rain;
+    keepsake.money = 10000;
+    const auto keepsakeBefore = keepsake.inv;
+    const int keepsakeMoney = keepsake.money;
+    CHECK(!keepsake.TryBuyKeepsake(nullptr));
+    CHECK(SameInventory(keepsakeBefore, keepsake.inv) && keepsake.money == keepsakeMoney);
+
+    World walnut;
+    walnut.Init(8607);
+    CHECK(FillInventory(walnut));
+    walnut.walnuts = 7;
+    CHECK(!walnut.TryCollectWalnut(nullptr));
+    CHECK(walnut.walnuts == 7);
+
+    World machine;
+    machine.Init(8608);
+    CHECK(FillInventory(machine));
+    machine.machines = {Machine{MachineKind::Keg, {44.f, 55.f}, ItemId::Fruit,
+                                ItemId::Wine, machine.AbsDay() - 2, machine.AbsDay()}};
+    const auto machineInv = machine.inv;
+    const Machine machineBefore = machine.machines[0];
+    CHECK(!machine.TryHarvestMachine(0, nullptr));
+    CHECK(SameInventory(machineInv, machine.inv));
+    CHECK(machine.machines.size() == 1);
+    CHECK(machine.machines[0].kind == machineBefore.kind &&
+          machine.machines[0].input == machineBefore.input &&
+          machine.machines[0].output == machineBefore.output &&
+          machine.machines[0].startDay == machineBefore.startDay &&
+          machine.machines[0].readyDay == machineBefore.readyDay);
+  }
+
+  // Invalid indices and null output pointers are part of the public test API;
+  // these calls must fail or no-op without dereferencing nullptr.
+  {
+    World w;
+    w.Init(8701);
+    CHECK(!w.TryHarvestMachine(-1, nullptr));
+    CHECK(!w.TryBuyJojaRepair(-1, nullptr));
+    CHECK(!w.TryInviteMovie(static_cast<NpcId>(255), nullptr));
+    CHECK(!w.TryDouseLava(nullptr));
+    CHECK(!w.TryDarkShrine(nullptr));
+    CHECK(!w.TryForge(nullptr));
+    w.fishGameId = FishSpeciesCount();
+    CHECK(!w.TryCatchFish(nullptr));
+  }
+
+  // v9 persists gameplay state added after the legacy v8 records, including
+  // collection contents and empty-collection intent.  A tiny hand-written v8
+  // file must remain readable as well.
+  {
+    World source;
+    source.Init(8801);
+    source.clock = Clock{3, 85, 777.5f};
+    source.player = {321.f, 123.f};
+    source.facing = -0.75f;
+    source.fatigue = 17.f;
+    source.stamina = 42.f;
+    source.hp = 31.f;
+    source.hpMax = 57.f;
+    source.hasBoat = true;
+    source.inBoat = true;
+    source.sitting = true;
+    source.moving = true;
+    source.coopOn = true;
+    source.coopPos = {17.f, 19.f};
+    source.coopFacing = 1.25f;
+    source.coopMoving = true;
+    for (int i = 0; i < static_cast<int>(SkillId::COUNT); ++i) {
+      source.skillXp[i] = 1000 + i * 37;
+      source.skillProf[i] = static_cast<uint8_t>(i + 1);
+      source.skillProf5[i] = static_cast<uint8_t>((i % 2) + 1);
+      source.skillProf10[i] = static_cast<uint8_t>(((i + 1) % 2) + 1);
+    }
+    for (int i = 0; i < static_cast<int>(ToolId::COUNT); ++i) source.toolTier[i] = i;
+    source.money = 43210;
+    source.eco = 27;
+    source.ecology = 0.41f;
+    source.flags = static_cast<uint64_t>(Flag::Married) | static_cast<uint64_t>(Flag::IslandOpen);
+    source.flags2 = static_cast<uint64_t>(Flag2::PondUpgraded);
+    source.shopOpenToday = true;
+    source.lastVisitorMinute = 615;
+    source.lastLowSpawnDay = 84;
+    source.lastHighSpawnDay = 85;
+    source.wineJarsLeft = 3;
+    source.sandDigsToday = 2;
+    source.shellDigsToday = 4;
+    source.winterVisitorMask = 0x1234;
+    source.winterUniqueVisitors = 5;
+    source.shopVisitsWinter = 6;
+    source.forageCount = 19;
+    source.diaryCount = 2;
+    source.birdDaysLeft = 4;
+    source.qiangBuildDay = 70;
+    source.strangePlantGrown = true;
+    source.spouseId = NpcId::Zhen;
+    source.datingId = NpcId::Chen;
+    source.marriedDays = 18;
+    source.mineFloor = 44;
+    source.lastPetDay = 80;
+    source.petHearts = 7;
+    source.houseLevel = 3;
+    source.storyStage = 4;
+    source.pondFish = ItemId::Fish;
+    source.pondRoe = true;
+    source.scarecrowOnFarm = false;
+    source.hutchCritter = ItemId::Slime;
+    source.hutchReady = true;
+    source.skillResets = 2;
+    source.walnuts = 71;
+    source.grandpaCandles = 4;
+    source.weddingOn = 300;
+    source.childCount = 1;
+    source.legendCaught = 0x15;
+    source.achBits = 0x123456;
+    source.farmLayout = FarmLayout::Beach;
+    source.mineKind = MineKind::Volcano;
+    source.mineElevator = 40;
+    source.luckToday = 2;
+    source.autoCollect = true;
+    source.jojaBought = 21;
+    source.movieGuest = NpcId::Mei;
+    source.movieDay = 84;
+    source.secretEvent = 3;
+    source.appearance = 2;
+    source.hiveN = 3;
+    source.hiveHasFlower = true;
+    source.mushroomCaveDay = 12;
+    source.lastFish = ItemId::Fish;
+    source.lastFishQuality = 3;
+    source.lastFishTreasure = true;
+    source.lastFishTrash = true;
+    source.desertVisits = 9;
+    source.qiQuests = 3;
+    source.furnitureOwned = 44;
+    source.wallpaper = 7;
+    source.floorStyle = 8;
+    source.lavaWet = true;
+    source.forgeUses = 1;
+    source.festLootDay = 84;
+    source.fenceOk = true;
+    source.foodBuff = BuffId::Mining;
+    source.foodBuffDays = 2;
+    source.cookLearned = 0x55;
+    source.cookLearnedHi = 0xAA;
+    source.fishGameId = 4;
+    source.fishGameBar = 0.61f;
+    source.fishGameProg = 0.73f;
+    source.fishPos = 0.27f;
+    source.pendingHeart = "一段未说完的潮声";
+    source.pendingHeartNpc = NpcId::Mei;
+    source.rings = {ItemId::RingMagnet, ItemId::RingGlow};
+    source.shoes = ItemId::ShoeTide;
+    source.weaponEq = ItemId::GalaxyBlade;
+    source.overworldPos = {222.f, 111.f};
+    source.scene = Scene::Island;
+    source.hotbarSel = 3;
+    source.inv = {};
+    source.inv[0] = {ItemId::CropGreens, 4, source.AbsDay(), 2};
+    source.inv[4] = {ItemId::Honey, 1, source.AbsDay() - 1, 3};
+    source.bin = {};
+    source.bin[2] = {ItemId::Clam, 6, source.AbsDay() - 2, 1};
+    source.farm[3] = {true, true, true, true, CropId::Pumpkin, 5, 3, 2, 2, true, true};
+    source.ghFarm[1] = {true, false, true, false, CropId::Ancient, 6, 2, 1, 0, false, true};
+    source.islandFarm[2] = {true, true, false, true, CropId::Starfruit, 5, 0, 3, 3, false, false};
+    source.quests[1] = {QuestKind::Deliver, NpcId::Mei, NpcId::Chen, ItemId::Clam, 4, 88, true, false};
+    source.casks[1] = {ItemId::RiceWine, 81};
+    source.bundles[0].need = {ItemId::Clam, ItemId::CopperOre, ItemId::Wood};
+    source.bundles[0].have = {1, 2, 3};
+    source.bundles[0].done = true;
+    source.lostBooks[3] = 1;
+    source.secretNotes[7] = 1;
+    source.museum = {};
+    source.museum[0] = ItemId::Starfish;
+    source.museum[1] = ItemId::RareSpecimen;
+    source.museumN = 2;
+    source.npcs[0].giftsThisWeek = 2;
+    source.npcs[0].giftWeek = 12;
+    source.npcs[0].pos = {123.f, 45.f};
+    source.machines.clear();
+    source.machines.push_back(Machine{MachineKind::Keg, {44.f, 55.f}, ItemId::Fruit,
+                                      ItemId::Wine, 82, 84});
+    source.coopAnimals.clear();
+    source.coopAnimals.push_back(Animal{AnimalKind::Duck, {8.f, 9.f}, true, true, 91, true, true,
+                                        false, 0});
+    source.barnAnimals.clear();
+    source.barnAnimals.push_back(Animal{AnimalKind::Pig, {18.f, 19.f}, false, true, 33, false, false,
+                                        true, 1});
+    source.mineRocks = {MineRock{{4.f, 5.f}, true, ItemId::CrystalOre}};
+    source.mineMobs = {MineMob{{6.f, 7.f}, 12.f, false, MobKind::Dragon}};
+    source.fruitTrees.clear();
+    source.fruitTrees.push_back(FruitTree{{20.f, 21.f}, 2, false, true, true, ItemId::OakResin});
+    source.chests.clear();
+    Chest chest{};
+    chest.pos = {30.f, 31.f};
+    chest.scene = Scene::Home;
+    chest.slots[0] = {ItemId::CropMelon, 2, source.AbsDay(), 3};
+    source.chests.push_back(chest);
+
+    const std::string path = tide_test::SavePath("v9_roundtrip");
+    CHECK(source.Save(path));
+    std::ifstream header(path);
+    std::string first;
+    std::getline(header, first);
+    CHECK(first == "CHAOjian 9");
+    World loaded;
+    CHECK(loaded.Load(path));
+    CHECK(loaded.seed == source.seed && loaded.clock.year == source.clock.year &&
+          loaded.clock.day == source.clock.day &&
+          std::fabs(loaded.clock.minute - source.clock.minute) < 0.001f);
+    CHECK(loaded.player.x == source.player.x && loaded.player.y == source.player.y &&
+          loaded.facing == source.facing && loaded.fatigue == source.fatigue &&
+          loaded.stamina == source.stamina && loaded.hp == source.hp &&
+          loaded.hpMax == source.hpMax && loaded.hasBoat == source.hasBoat &&
+          loaded.inBoat == source.inBoat && loaded.sitting == source.sitting &&
+          loaded.moving == source.moving);
+    CHECK(loaded.coopOn == source.coopOn && loaded.coopPos.x == source.coopPos.x &&
+          loaded.coopPos.y == source.coopPos.y && loaded.coopFacing == source.coopFacing &&
+          loaded.coopMoving == source.coopMoving);
+    CHECK(loaded.skillXp == source.skillXp && loaded.skillProf == source.skillProf &&
+          loaded.skillProf5 == source.skillProf5 && loaded.skillProf10 == source.skillProf10 &&
+          loaded.toolTier == source.toolTier);
+    CHECK(loaded.money == source.money && loaded.eco == source.eco &&
+          std::fabs(loaded.ecology - source.ecology) < 0.0001f &&
+          loaded.flags == source.flags && loaded.flags2 == source.flags2);
+    CHECK(loaded.shopOpenToday == source.shopOpenToday &&
+          loaded.lastVisitorMinute == source.lastVisitorMinute &&
+          loaded.lastLowSpawnDay == source.lastLowSpawnDay &&
+          loaded.lastHighSpawnDay == source.lastHighSpawnDay &&
+          loaded.wineJarsLeft == source.wineJarsLeft &&
+          loaded.sandDigsToday == source.sandDigsToday &&
+          loaded.shellDigsToday == source.shellDigsToday &&
+          loaded.winterVisitorMask == source.winterVisitorMask &&
+          loaded.winterUniqueVisitors == source.winterUniqueVisitors &&
+          loaded.shopVisitsWinter == source.shopVisitsWinter);
+    CHECK(loaded.forageCount == source.forageCount && loaded.diaryCount == source.diaryCount &&
+          loaded.birdDaysLeft == source.birdDaysLeft && loaded.qiangBuildDay == source.qiangBuildDay &&
+          loaded.strangePlantGrown == source.strangePlantGrown);
+    CHECK(loaded.spouseId == source.spouseId && loaded.datingId == source.datingId &&
+          loaded.marriedDays == source.marriedDays && loaded.mineFloor == source.mineFloor &&
+          loaded.lastPetDay == source.lastPetDay && loaded.petHearts == source.petHearts &&
+          loaded.houseLevel == source.houseLevel && loaded.storyStage == source.storyStage &&
+          loaded.pondFish == source.pondFish && loaded.pondRoe == source.pondRoe &&
+          loaded.scarecrowOnFarm == source.scarecrowOnFarm &&
+          loaded.hutchCritter == source.hutchCritter && loaded.hutchReady == source.hutchReady);
+    CHECK(SameInventory(source.inv, loaded.inv) && SameInventory(source.bin, loaded.bin));
+    CHECK(loaded.farm[3].crop == CropId::Pumpkin && loaded.farm[3].giant &&
+          loaded.farm[3].quality == 2 && loaded.ghFarm[1].speedGro &&
+          loaded.islandFarm[2].crop == CropId::Starfruit);
+    CHECK(loaded.quests[1].kind == source.quests[1].kind &&
+          loaded.quests[1].from == source.quests[1].from &&
+          loaded.quests[1].talkTo == source.quests[1].talkTo &&
+          loaded.quests[1].item == source.quests[1].item &&
+          loaded.quests[1].qty == source.quests[1].qty &&
+          loaded.quests[1].reward == source.quests[1].reward &&
+          loaded.quests[1].accepted == source.quests[1].accepted &&
+          loaded.quests[1].completed == source.quests[1].completed);
+    CHECK(loaded.casks[1].item == source.casks[1].item &&
+          loaded.casks[1].startDay == source.casks[1].startDay);
+    CHECK(loaded.bundles[0].need == source.bundles[0].need &&
+          loaded.bundles[0].have == source.bundles[0].have &&
+          loaded.bundles[0].done == source.bundles[0].done);
+    CHECK(loaded.lostBooks == source.lostBooks && loaded.secretNotes == source.secretNotes &&
+          loaded.museumN == source.museumN && loaded.museum[0] == source.museum[0] &&
+          loaded.museum[1] == source.museum[1]);
+    CHECK(loaded.scene == source.scene && loaded.overworldPos.x == source.overworldPos.x &&
+          loaded.overworldPos.y == source.overworldPos.y && loaded.hotbarSel == source.hotbarSel);
+    CHECK(loaded.machines.size() == 1 && loaded.machines[0].output == ItemId::Wine &&
+          loaded.machines[0].input == ItemId::Fruit && loaded.machines[0].startDay == 82 &&
+          loaded.machines[0].readyDay == 84 && loaded.machines[0].pos.x == 44.f &&
+          loaded.machines[0].pos.y == 55.f);
+    CHECK(loaded.coopAnimals.size() == 1 && loaded.coopAnimals[0].mood == 91 &&
+          loaded.coopAnimals[0].fed && loaded.coopAnimals[0].petted && loaded.coopAnimals[0].outside &&
+          loaded.barnAnimals.size() == 1 && loaded.barnAnimals[0].kind == AnimalKind::Pig &&
+          loaded.barnAnimals[0].produceReady && loaded.barnAnimals[0].incubating &&
+          loaded.barnAnimals[0].incubateDays == 1);
+    CHECK(loaded.mineRocks.size() == 1 && loaded.mineRocks[0].broken && loaded.mineMobs.size() == 1 &&
+          loaded.mineMobs[0].kind == MobKind::Dragon);
+    CHECK(loaded.fruitTrees.size() == 1 && loaded.fruitTrees[0].blocked && loaded.chests.size() == 1 &&
+          loaded.chests[0].slots[0].quality == 3);
+    CHECK(loaded.qiQuests == 3 && loaded.movieDay == 84 && loaded.lavaWet && loaded.forgeUses == 1 &&
+          loaded.pendingHeart == source.pendingHeart && loaded.pendingHeartNpc == NpcId::Mei);
+    CHECK(loaded.rings == source.rings && loaded.weaponEq == ItemId::GalaxyBlade &&
+          loaded.shoes == source.shoes && loaded.foodBuff == BuffId::Mining &&
+          loaded.foodBuffDays == 2);
+    CHECK(loaded.skillResets == source.skillResets && loaded.walnuts == source.walnuts &&
+          loaded.grandpaCandles == source.grandpaCandles && loaded.weddingOn == source.weddingOn &&
+          loaded.childCount == source.childCount && loaded.legendCaught == source.legendCaught &&
+          loaded.achBits == source.achBits && loaded.farmLayout == source.farmLayout &&
+          loaded.mineKind == source.mineKind && loaded.mineElevator == source.mineElevator &&
+          loaded.luckToday == source.luckToday && loaded.autoCollect == source.autoCollect &&
+          loaded.jojaBought == source.jojaBought);
+    CHECK(loaded.movieGuest == source.movieGuest && loaded.secretEvent == source.secretEvent &&
+          loaded.appearance == source.appearance && loaded.hiveN == source.hiveN &&
+          loaded.hiveHasFlower == source.hiveHasFlower &&
+          loaded.mushroomCaveDay == source.mushroomCaveDay &&
+          loaded.desertVisits == source.desertVisits && loaded.furnitureOwned == source.furnitureOwned &&
+          loaded.wallpaper == source.wallpaper && loaded.floorStyle == source.floorStyle &&
+          loaded.festLootDay == source.festLootDay && loaded.fenceOk == source.fenceOk);
+    CHECK(loaded.cookLearned == source.cookLearned && loaded.cookLearnedHi == source.cookLearnedHi &&
+          loaded.fishGameId == source.fishGameId &&
+          std::fabs(loaded.fishGameBar - source.fishGameBar) < 0.0001f &&
+          std::fabs(loaded.fishGameProg - source.fishGameProg) < 0.0001f &&
+          std::fabs(loaded.fishPos - source.fishPos) < 0.0001f);
+    CHECK(loaded.lastFish == source.lastFish && loaded.lastFishQuality == 3 &&
+          loaded.lastFishTreasure == source.lastFishTreasure &&
+          loaded.lastFishTrash == source.lastFishTrash);
+    CHECK(loaded.npcs[0].giftsThisWeek == 2 && loaded.npcs[0].giftWeek == 12 &&
+          loaded.npcs[0].pos.x == 123.f && loaded.npcs[0].pos.y == 45.f);
+
+    // Explicit zero counts must suppress Init() defaults on load.
+    source.machines.clear();
+    source.coopAnimals.clear();
+    source.barnAnimals.clear();
+    source.mineRocks.clear();
+    source.mineMobs.clear();
+    source.fruitTrees.clear();
+    source.chests.clear();
+    const std::string emptyPath = tide_test::SavePath("v9_empty_collections");
+    CHECK(source.Save(emptyPath));
+    World empty;
+    CHECK(empty.Load(emptyPath));
+    CHECK(empty.machines.empty() && empty.coopAnimals.empty() && empty.barnAnimals.empty() &&
+          empty.mineRocks.empty() && empty.mineMobs.empty() && empty.fruitTrees.empty() &&
+          empty.chests.empty());
+
+    const std::string legacyPath = tide_test::SavePath("v8_compat");
+    {
+      std::ofstream legacy(legacyPath);
+      legacy << "CHAOjian 8\n"
+             << "seed 8802\n"
+             << "year 2 day 30 minute 420\n"
+             << "money 777 eco 4 ecology 0.5 flags 0\n"
+             << "inv " << static_cast<int>(ItemId::CropGreens) << " 2 0 0\n";
+    }
+    World old;
+    CHECK(old.Load(legacyPath));
+    CHECK(old.seed == 8802 && old.clock.year == 2 && old.clock.day == 30 && old.money == 777 &&
+          old.CountItem(ItemId::CropGreens) == 2);
+
+    const std::string futurePath = tide_test::SavePath("future_save");
+    {
+      std::ofstream future(futurePath);
+      future << "CHAOjian 10\n";
+    }
+    World guard;
+    guard.Init(8810);
+    guard.money = 4321;
+    CHECK(!guard.Load(futurePath));
+    CHECK(guard.seed == 8810 && guard.money == 4321);  // failed loads are transactional
+
+    const std::string truncatedPath = tide_test::SavePath("truncated_v9");
+    {
+      std::ofstream truncated(truncatedPath);
+      truncated << "CHAOjian 9\nseed 8811\ncollections9 0 0 0 0 0 0 0\n";
+    }
+    CHECK(!guard.Load(truncatedPath));
+    CHECK(guard.seed == 8810 && guard.money == 4321);
+
+    std::string validText;
+    CHECK(ReadText(path, &validText));
+
+    const std::string badCountPath = tide_test::SavePath("bad_collection_count");
+    std::string badCount = validText;
+    const size_t countAt = badCount.find("\ncollections9 1 ");
+    CHECK(countAt != std::string::npos);
+    if (countAt != std::string::npos)
+      badCount.replace(countAt + 1, std::string("collections9 1 ").size(),
+                       "collections9 4097 ");
+    CHECK(WriteText(badCountPath, badCount));
+    CHECK(!guard.Load(badCountPath));
+
+    const std::string badIndexPath = tide_test::SavePath("bad_collection_index");
+    std::string badIndex = validText;
+    const size_t indexAt = badIndex.find("\nmachine9 0 ");
+    CHECK(indexAt != std::string::npos);
+    if (indexAt != std::string::npos)
+      badIndex.replace(indexAt + 1, std::string("machine9 0 ").size(),
+                       "machine9 4096 ");
+    CHECK(WriteText(badIndexPath, badIndex));
+    CHECK(!guard.Load(badIndexPath));
+
+    const std::string missingRecordPath = tide_test::SavePath("missing_collection_record");
+    std::string missingRecord = validText;
+    CHECK(RemoveRecord(&missingRecord, "machine9 0 "));
+    CHECK(WriteText(missingRecordPath, missingRecord));
+    CHECK(!guard.Load(missingRecordPath));
+
+    const std::string duplicateRecordPath = tide_test::SavePath("duplicate_collection_record");
+    std::string duplicateRecord = validText;
+    CHECK(DuplicateRecord(&duplicateRecord, "machine9 0 "));
+    CHECK(WriteText(duplicateRecordPath, duplicateRecord));
+    CHECK(!guard.Load(duplicateRecordPath));
+
+    const std::string minimalPath = tide_test::SavePath("minimal_fake_v9");
+    CHECK(WriteText(minimalPath,
+                    "CHAOjian 9\ncollections9 0 0 0 0 0 0 0\nend9\n"));
+    CHECK(!guard.Load(minimalPath));
+    CHECK(guard.seed == 8810 && guard.money == 4321);
+    std::remove(path.c_str());
+    std::remove(emptyPath.c_str());
+    std::remove(legacyPath.c_str());
+    std::remove(futurePath.c_str());
+    std::remove(truncatedPath.c_str());
+    std::remove(badCountPath.c_str());
+    std::remove(badIndexPath.c_str());
+    std::remove(missingRecordPath.c_str());
+    std::remove(duplicateRecordPath.c_str());
+    std::remove(minimalPath.c_str());
+  }
+
+  if (gFails) {
+    std::printf("test_regressions: %d checks failed\n", gFails);
+    return 1;
+  }
+  std::printf("test_regressions: all checks passed\n");
+  return 0;
+}
