@@ -1173,6 +1173,47 @@ int main() {
     fs::remove(root);
   }
 
+  {
+    // The trading-store counter must offer all six repairs through the real
+    // Query -> Act path, not only the first four.
+    World shop;
+    shop.Init(94);
+    shop.money = 100000;
+    shop.scene = Scene::Joja;
+    shop.player = shop.PlayPlace(InteractKind::JojaCounter).pos;
+    for (int i = 0; i < 8; ++i) shop.Act(shop.Query(shop.player), nullptr);
+    CHECK(shop.jojaBought == 63);
+    CHECK(HasFlag(shop.flags, Flag::JojaWarehouse));
+  }
+
+  {
+    // Island plots are reachable, tillable and stay in islandFarm.
+    World island;
+    island.Init(95);
+    island.EnterScene(Scene::Island);
+    for (int i = 0; i < kIslandFarmN; ++i) {
+      const Interactable it = island.Query(IslandFarmCellPos(i));
+      CHECK(it.kind == InteractKind::Farm && it.index == i);
+    }
+    island.stamina = kStaminaMax;
+    island.Act(island.Query(IslandFarmCellPos(5)), nullptr);
+    CHECK(island.islandFarm[5].tilled);
+    CHECK(!island.farm[5].tilled);
+  }
+
+  {
+    // Non-seafood stacks across days; seafood keeps per-day freshness stacks.
+    World w;
+    w.Init(96);
+    for (auto& s : w.inv) s = InvSlot{};
+    w.AddItem(ItemId::Tea, 1, 3);
+    w.AddItem(ItemId::Tea, 1, 9);
+    w.AddItem(ItemId::Clam, 1, 3);
+    w.AddItem(ItemId::Clam, 1, 9);
+    CHECK(AutoCountSlots(w) == 3);
+    CHECK(w.CountItem(ItemId::Tea) == 2);
+  }
+
   if (gFails) {
     std::printf("test_regressions: %d checks failed\n", gFails);
     return 1;

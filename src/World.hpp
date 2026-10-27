@@ -413,6 +413,7 @@ struct World {
 
   bool TryCook(int recipeIndex, std::string* msg);
   bool TryEatSelected(std::string* msg);
+  bool TryDiscardSelected(std::string* msg);
   bool TryEquipSelected(std::string* msg);
   float MoveSpeedMultiplier() const;
   float AttackCooldownSeconds() const;

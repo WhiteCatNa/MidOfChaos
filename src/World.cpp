@@ -1610,12 +1610,18 @@ int World::CountItem(ItemId id) const {
   return n;
 }
 
+// Only seafood ages (ItemFreshnessDays); everything else stacks across days so
+// eggs and dishes made on different days do not each eat a bag slot.
+static bool StacksWith(const InvSlot& s, ItemId id, int day, uint8_t quality) {
+  return s.id == id && s.quality == quality && (s.day == day || !IsSeafood(id));
+}
+
 bool World::CanAddItem(ItemId id, int n, int day, uint8_t quality) const {
   const int raw = static_cast<int>(id);
   if (raw <= static_cast<int>(ItemId::None) || raw >= static_cast<int>(ItemId::COUNT) || n <= 0)
     return false;
   for (const auto& s : inv) {
-    if (s.id == id && s.day == day && s.quality == quality)
+    if (StacksWith(s, id, day, quality))
       return s.count >= 0 && n <= std::numeric_limits<int>::max() - s.count;
   }
   for (const auto& s : inv)
@@ -1626,7 +1632,7 @@ bool World::CanAddItem(ItemId id, int n, int day, uint8_t quality) const {
 int World::AddItem(ItemId id, int n, int day, uint8_t quality) {
   if (!CanAddItem(id, n, day, quality)) return 0;
   for (auto& s : inv) {
-    if (s.id == id && s.day == day && s.quality == quality) {
+    if (StacksWith(s, id, day, quality)) {
       s.count += n;
       return n;
     }
@@ -1948,6 +1954,15 @@ Interactable World::Query(Vec2 pos) const {
     if (scene == Scene::Island) {
       consider(InteractKind::VolcanoDoor);
       consider(InteractKind::QiBoard);
+      for (int i = 0; i < (int)islandFarm.size(); ++i) {
+        const Vec2 p = IslandFarmCellPos(i);
+        const float rr = 6.f, dx = pos.x - p.x, dy = pos.y - p.y, d2 = dx * dx + dy * dy;
+        if (d2 > rr * rr || d2 >= bestD2) continue;
+        const auto& tt = islandFarm[i];
+        const char* verb = !tt.tilled ? "锄" : (tt.crop == CropId::None ? "种" : (tt.stage >= 3 ? "收" : "浇"));
+        bestD2 = d2;
+        best = {InteractKind::Farm, p, rr, verb, "岛上的畦", i};
+      }
     }
     if (scene == Scene::Desert) consider(InteractKind::SkullDoor);
     // Off-map town schedules intentionally hide the late-game cast.  Their
@@ -2623,7 +2638,10 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return std::string(n) + "的摊子。今晚是给海看的。";
     }
     case InteractKind::Farm: {
-      FarmTile* t = FarmAt(it.index, scene == Scene::Greenhouse);
+      // Island plots grow all year like the greenhouse (same `true` flag).
+      const bool island = scene == Scene::Island;
+      FarmTile* t = island ? (it.index >= 0 && it.index < (int)islandFarm.size() ? &islandFarm[it.index] : nullptr)
+                           : FarmAt(it.index, scene == Scene::Greenhouse);
       if (!t) return "畦不在了。";
       if (HotbarItem() == ItemId::ScarecrowKit) {
         TakeItem(ItemId::ScarecrowKit, 1);
@@ -2631,7 +2649,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
         SetFlag(flags, Flag::HasScarecrow);
         return "草人扎上了。乌鸦会绕开。";
       }
-      return ActFarmTile(*t, scene == Scene::Greenhouse);
+      return ActFarmTile(*t, island || scene == Scene::Greenhouse);
     }
     case InteractKind::MineRock: {
       if (it.index < 0 || it.index >= (int)mineRocks.size()) return "";
@@ -3038,6 +3056,22 @@ bool World::TryCook(int recipeIndex, std::string* msg) {
   }
   CheckSeasonAchievements();
   if (msg) *msg = std::string("做好了：") + r.name + "。没有失败，只有更好。";
+  return true;
+}
+
+bool World::TryDiscardSelected(std::string* msg) {
+  if (hotbarSel < 0 || hotbarSel >= kInvSlots) return false;
+  InvSlot& s = inv[hotbarSel];
+  if (s.count <= 0 || s.id == ItemId::None) {
+    if (msg) *msg = "手里是空的。";
+    return false;
+  }
+  if (s.id == ItemId::Keepsake) {
+    if (msg) *msg = "红线不能丢。";
+    return false;
+  }
+  if (msg) *msg = std::string("丢掉了：") + ItemName(s.id);
+  s = InvSlot{};
   return true;
 }
 

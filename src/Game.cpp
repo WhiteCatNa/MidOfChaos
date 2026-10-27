@@ -397,6 +397,21 @@ void Game::HandlePlay(float dt) {
     Note(m);
     return;
   }
+  if (KeyHit(KEY_Z)) {
+    std::string m;
+    const ItemId held = world_.HotbarItem();
+    if (held == ItemId::None) {
+      Note("手里是空的。");
+    } else if (GetTime() - discardArmAt_ > 2.0) {
+      discardArmAt_ = GetTime();
+      Note(std::string("再按一次 Z 丢掉：") + ItemName(held));
+    } else {
+      discardArmAt_ = -10.0;
+      world_.TryDiscardSelected(&m);
+      Note(m);
+    }
+    return;
+  }
   if (KeyHit(KEY_R)) {
     std::string m;
     world_.TryEquipSelected(&m);
