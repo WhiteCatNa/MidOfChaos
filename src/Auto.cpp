@@ -1,4 +1,5 @@
 #include "Auto.hpp"
+#include "Catalog.hpp"
 
 #include <array>
 
@@ -95,16 +96,53 @@ void DonateAll(World& w, std::string* log) {
       *log += msg;
     }
   }
+  // Every artifact (fishing treasure) and mineral (opened 潮石) not yet in a
+  // cabinet.  Select it first: TryDonateMuseum's bag fallback only takes the
+  // first specimen, which may be a duplicate and would block the rest.
+  for (int i = 0; i < kInvSlots; ++i) {
+    const ItemId id = w.inv[i].id;
+    if (w.inv[i].count <= 0 || !(IsArtifact(id) || IsMineral(id))) continue;
+    if (std::find(w.museum.begin(), w.museum.begin() + w.museumN, id) !=
+        w.museum.begin() + w.museumN)
+      continue;
+    if (!AutoSelectHotbar(w, id)) continue;
+    if (w.TryDonateMuseum(&msg, IsArtifact(id) ? 0 : 1) && log) {
+      if (!log->empty()) *log += " ";
+      *log += msg;
+    }
+  }
+}
+
+// A cast with nothing biting still costs a try: only head out when some
+// ordinary sea fish is in season, in its hours and in this weather.
+bool AutoSeaFishNow(const World& w) {
+  for (int i = 0; i < FishSpeciesCount(); ++i)
+    if (!FishIsLegend(i) && FishAvailable(i, w.clock, w.forecast.weather, FishSpotKind::Ocean))
+      return true;
+  return false;
+}
+
+// 潮石 only open at the smith's furnace; ore there also smelts into bars.
+bool AutoSmithWork(const World& w) {
+  return w.CountItem(ItemId::Geode) > 0 && AutoCountSlots(w) < kInvSlots - 2;
 }
 
 }  // namespace
 
+// Amount of `id` that must not be sold or eaten: open quest orders plus what
+// completion still needs (潮石 until the mineral cabinet is full, one of every
+// specimen not yet in the museum).
 int AutoQuestNeed(const World& w, ItemId id) {
   if (id == ItemId::None) return 0;
   int n = 0;
   for (const auto& q : w.quests) {
     if (!q.accepted || q.completed) continue;
     if (q.item == id) n += std::max(1, q.qty);
+  }
+  if (id == ItemId::Geode && w.MuseumMineralCount() < kMineralN) n += w.CountItem(id);
+  if (IsArtifact(id) || IsMineral(id)) {
+    const auto end = w.museum.begin() + w.museumN;
+    if (std::find(w.museum.begin(), end, id) == end) n += 1;
   }
   return n;
 }
@@ -190,6 +228,8 @@ void AutoResetDay(World& w, AutoMem& mem) {
   mem.rockN = 0;
   mem.talkN = 0;
   mem.farmN = 0;
+  mem.smithN = 0;
+  mem.carpN = 0;
   mem.giftDay = -1;
   mem.soldZhen = false;
   mem.openedShop = false;
@@ -359,24 +399,17 @@ AutoGoal AutoTalkGoal(World& w, AutoMem& mem, int cap) {
       if (g.op != AutoOp::Idle) return g;
     }
   }
-  static const NpcId kPrefer[] = {NpcId::Chen, NpcId::Zhen, NpcId::Fu, NpcId::Qiang, NpcId::Po,
-                                  NpcId::Lin, NpcId::Zhou, NpcId::Hai};
-  for (NpcId id : kPrefer) {
-    const Npc* n = FindNpc(w, id);
-    if (!n) continue;
-    AutoGoal g = tryTalk(*n, NpcName(n->id));
-    if (g.op != AutoOp::Idle) return g;
+  // Friendship: the least-liked villager first (Perfection counts every heart
+  // up to 10), nearest among equals.  A fixed favourite list starved the rest.
+  const Npc* best = nullptr;
+  float bestScore = 0.f;
+  for (const auto& n : w.npcs) {
+    if (!NpcOnMap(n) || n.lastTalkDay == w.AbsDay()) continue;
+    if (HeartsOf(n.relation) >= kFriendHeartMax) continue;
+    const float score = float(n.relation) * 4.f + Dist(w.player, n.pos);
+    if (!best || score < bestScore) best = &n, bestScore = score;
   }
-  const int nN = (int)w.npcs.size();
-  if (nN <= 0) return {};
-  for (int k = 0; k < nN; ++k) {
-    const int i = (mem.npcCursor + k) % nN;
-    AutoGoal g = tryTalk(w.npcs[i], NpcName(w.npcs[i].id));
-    if (g.op != AutoOp::Idle) {
-      mem.npcCursor = (i + 1) % nN;
-      return g;
-    }
-  }
+  if (best) return tryTalk(*best, NpcName(best->id));
   return {};
 }
 
@@ -584,6 +617,15 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     // clear floor → go deeper for more combat/loot
     return Go(InteriorLadder().pos, true, "下矿");
   }
+  if (w.scene == Scene::Smith) {
+    if (mem.smithN < 24 && AutoSmithWork(w)) return Go(InteriorAnvil().pos, true, "开潮石");
+    return leave();
+  }
+  if (w.scene == Scene::Carpenter) {
+    // ActCarpenter does one build step per talk (暖棚 → 骡 → 潮沫棚 → 房子 → 金钟).
+    if (mem.carpN < 3) return Go(InteriorDesk().pos, true, "木工");
+    return leave();
+  }
   if (w.scene == Scene::Hall || w.scene == Scene::Museum) return leave();
   if (w.scene == Scene::Greenhouse) {
     AutoGoal farm = AutoFarmGoal(w, mem);
@@ -632,8 +674,8 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   }
 
   // —— brief NPC hello (before chores eat the day) ——
-  if (morning && mem.talkN < 2) {
-    AutoGoal talk = AutoTalkGoal(w, mem, 2);
+  if (morning && mem.talkN < 4) {
+    AutoGoal talk = AutoTalkGoal(w, mem, 4);
     if (talk.op != AutoOp::Idle) return talk;
   }
 
@@ -644,7 +686,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   }
 
   // —— fish early so it is not starved by animals/mine ——
-  if (mem.fishN < 4 && w.stamina > 22.f && AutoCountSlots(w) < 20) {
+  if (mem.fishN < 6 && w.stamina > 22.f && AutoCountSlots(w) < 20 && AutoSeaFishNow(w)) {
     if (w.CountItem(ItemId::BaitDeluxe) > 0)
       AutoSelectHotbar(w, ItemId::BaitDeluxe);
     else if (w.CountItem(ItemId::Bait) > 0)
@@ -659,6 +701,15 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
       AutoSelectHotbar(w, ItemId::Sword);
     return Go(MineEntrance().pos, true, "潮窟");
   }
+
+  // —— museum: 潮石 → minerals (one smith trip a day, daytime) ——
+  if (mem.smithN == 0 && AutoSmithWork(w) && minute >= 9 * 60 && minute < 18 * 60)
+    return Go(SmithRect().pos, true, "铁匠铺");
+
+  // —— carpenter: build chain ending in the golden clock (weekly, cash-gated) ——
+  if (!HasFlag(w.flags, Flag::GoldenClock) && w.money >= 1000 && w.AbsDay() - mem.carpDay >= 7 &&
+      minute >= 9 * 60 && minute < 17 * 60)
+    return Go(CarpenterRect().pos, true, "木匠铺");
 
   // —— animals (skip when pack cannot take produce) ——
   if (AutoCountSlots(w) < 18) {
@@ -796,6 +847,13 @@ int AutoRun(World& w, AutoMem& mem, int maxSteps, int wantDays, AutoRunStats* st
       } else if (std::strcmp(why, "翻石") == 0 || std::strcmp(why, "放石") == 0 ||
                  std::strcmp(why, "赶海") == 0 || std::strcmp(why, "挖沙") == 0) {
         if (std::strcmp(why, "翻石") == 0 || std::strcmp(why, "放石") == 0) mem.rockN++;
+      } else if (std::strcmp(why, "开潮石") == 0) {
+        mem.smithN++;
+      } else if (std::strcmp(why, "木工") == 0) {
+        mem.carpDay = w.AbsDay();
+        mem.carpN++;
+        // A "要…" reply means the next step lacks money or material: stop for this week.
+        if (r.find("要") != std::string::npos) mem.carpN = 3;
       } else if (std::strcmp(why, "钓鱼") == 0) {
         stats->fishes++;
         mem.fishN++;
@@ -831,13 +889,12 @@ int AutoRun(World& w, AutoMem& mem, int maxSteps, int wantDays, AutoRunStats* st
       NpcId id = NpcId::Chen;
       if (it.index >= 0 && it.index < (int)w.npcs.size()) id = w.npcs[it.index].id;
       w.Talk(id, false);
-      if (mem.giftDay != w.AbsDay()) {
-        ItemId gift = PreferredGift(id);
-        if (gift != ItemId::None && AutoFreeCount(w, gift) > 0) {
-          AutoSelectHotbar(w, gift);
-          std::vector<Line> lines;
-          if (w.TryGift(id, &lines)) mem.giftDay = w.AbsDay();
-        }
+      // TryGift itself enforces two gifts per villager per week.
+      ItemId gift = PreferredGift(id);
+      if (gift != ItemId::None && AutoFreeCount(w, gift) > 0) {
+        AutoSelectHotbar(w, gift);
+        std::vector<Line> lines;
+        if (w.TryGift(id, &lines)) mem.giftDay = w.AbsDay();
       }
       return;
     }

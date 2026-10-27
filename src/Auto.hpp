@@ -11,6 +11,9 @@ struct AutoMem {
   int rockN = 0;
   int talkN = 0;
   int farmN = 0;
+  int smithN = 0;
+  int carpN = 0;
+  int carpDay = -100;  // last 木匠铺 visit; not reset daily
   int giftDay = -1;
   int sandI = 0;
   int npcCursor = 0;
