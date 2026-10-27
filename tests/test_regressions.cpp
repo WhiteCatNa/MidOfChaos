@@ -8,10 +8,18 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <sstream>
 #include <string>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <csignal>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 using namespace tide;
 
@@ -1034,6 +1042,135 @@ int main() {
     std::remove(missingRecordPath.c_str());
     std::remove(duplicateRecordPath.c_str());
     std::remove(minimalPath.c_str());
+  }
+
+  // Reject corrupt clocks and raw IDs before any narrowing conversions or
+  // calendar/HUD use; a failed load must preserve the entire current save.
+  {
+    World source;
+    source.Init(9901);
+    const std::string validPath = tide_test::SavePath("valid_clock");
+    const std::string invalidPath = tide_test::SavePath("invalid_clock");
+    const std::string guardPath = tide_test::SavePath("load_guard");
+    CHECK(source.Save(validPath));
+    std::string valid;
+    CHECK(ReadText(validPath, &valid));
+    World guard;
+    guard.Init(9902);
+    guard.money = 12345;
+    CHECK(guard.Save(guardPath));
+    std::string before;
+    CHECK(ReadText(guardPath, &before));
+    auto rejectRecord = [&](const std::string& prefix, const std::string& replacement) {
+      std::string bad = valid;
+      const size_t marker = bad.find("\n" + prefix);
+      CHECK(marker != std::string::npos);
+      if (marker == std::string::npos) return;
+      const size_t end = bad.find('\n', marker + 1);
+      bad.replace(marker + 1, end - marker - 1, replacement);
+      CHECK(WriteText(invalidPath, bad));
+      CHECK(!guard.Load(invalidPath));
+      CHECK(guard.Save(guardPath));
+      std::string after;
+      CHECK(ReadText(guardPath, &after));
+      CHECK(after == before);
+    };
+    for (const char* row : {
+             "year 0 day 1 minute 420", "year 1 day 0 minute 420",
+             "year 1 day 113 minute 420", "year 2147483647 day 1 minute 420",
+             "year 1 day 1 minute -180", "year 1 day 1 minute 1440",
+             "year 1 day 1 minute nan", "year 1 day 1 minute inf"})
+      rejectRecord("year ", row);
+    rejectRecord("scene ", "scene 256 160 236 0");
+    rejectRecord("scene ", "scene 0 160 236 -1");
+    rejectRecord("player9 ", "player9 1e30 236 0 0 100 100 100 0 0 0 0 0 168 236 0 0");
+    rejectRecord("player9 ", "player9 nan 236 0 0 100 100 100 0 0 0 0 0 168 236 0 0");
+    rejectRecord("invx9 0 ", "invx9 0 65536 1 0 0");
+    rejectRecord("invx9 0 ", "invx9 0 1 1 0 256");
+    rejectRecord("invx9 0 ", "invx9 -1 1 1 0 0");
+    rejectRecord("invx9 0 ", "invx9 0 1 -1 0 0");
+    rejectRecord("invx9 0 ", "invx9 0 1 2147483648 0 0");
+    rejectRecord("farm 0 ", "farm 0 1 1 256 1 0 0 0 0 0");
+    rejectRecord("farm 0 ", "farm 0 1 1 1 -1 0 0 0 0 0");
+    rejectRecord("equip9 ", "equip9 65536 0 0 0");
+    rejectRecord("npcx9 0 ", "npcx9 0 1e30 0 0 -1");
+
+    // Legacy saves share the same validation and remain supported when valid.
+    CHECK(WriteText(invalidPath, "CHAOjian 8\nseed 99\nyear 1 day 1 minute -180\n"));
+    CHECK(!guard.Load(invalidPath));
+    CHECK(guard.money == 12345 && guard.seed == 9902);
+    CHECK(WriteText(invalidPath, "CHAOjian 8\nseed 99\nyear 2 day 112 minute 1439.5\n"));
+    World legacy;
+    CHECK(legacy.Load(invalidPath));
+    CHECK(legacy.clock.year == 2 && legacy.clock.day == 112);
+    CHECK(!FormatClock(legacy.clock).empty());
+    legacy.Tick(0.25f, true, 1.f);
+    CHECK(legacy.clock.year == 3 && legacy.clock.day == 1);
+    std::remove(validPath.c_str());
+    std::remove(invalidPath.c_str());
+    std::remove(guardPath.c_str());
+  }
+
+  // A failed save must leave the previous file readable and remove temporary
+  // artifacts. Exercise a genuine short write without touching process limits
+  // or signal handling in the parent test process.
+  {
+    namespace fs = std::filesystem;
+    const fs::path root(tide_test::SavePath("atomic_save_dir"));
+    CHECK(fs::create_directory(root));
+    const std::string path = (root / "slot.txt").string();
+    World source;
+    source.Init(9911);
+    source.money = 321;
+    CHECK(source.Save(path));
+    std::string original;
+    CHECK(ReadText(path, &original));
+    source.money = 987;
+    CHECK(source.Save(path));
+    World newer;
+    CHECK(newer.Load(path) && newer.money == 987);
+    CHECK(ReadText(path, &original));
+#if defined(__unix__) || defined(__APPLE__)
+    const pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+      struct rlimit limit;
+      if (getrlimit(RLIMIT_FSIZE, &limit) != 0) _exit(2);
+      limit.rlim_cur = 512;
+      if (setrlimit(RLIMIT_FSIZE, &limit) != 0) _exit(3);
+      std::signal(SIGXFSZ, SIG_IGN);
+      source.money = 999;
+      _exit(source.Save(path) ? 1 : 0);
+    }
+    if (pid > 0) {
+      int status = 0;
+      CHECK(waitpid(pid, &status, 0) == pid);
+      CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    }
+    std::string after;
+    CHECK(ReadText(path, &after));
+    CHECK(after == original);
+    World retained;
+    CHECK(retained.Load(path) && retained.money == 987);
+#endif
+    // Rename failure is portable and must also preserve an existing target.
+    const fs::path blocked = root / "blocked";
+    CHECK(fs::create_directory(blocked));
+    CHECK(WriteText((blocked / "sentinel").string(), "keep me"));
+    CHECK(!source.Save(blocked.string()));
+    std::string sentinel;
+    CHECK(ReadText((blocked / "sentinel").string(), &sentinel));
+    CHECK(sentinel == "keep me");
+    int entries = 0;
+    for (const auto& entry : fs::directory_iterator(root)) {
+      ++entries;
+      CHECK(entry.path().filename() == "slot.txt" || entry.path().filename() == "blocked");
+    }
+    CHECK(entries == 2);
+    fs::remove(blocked / "sentinel");
+    fs::remove(blocked);
+    fs::remove(path);
+    fs::remove(root);
   }
 
   if (gFails) {

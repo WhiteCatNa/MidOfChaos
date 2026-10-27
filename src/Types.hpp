@@ -76,6 +76,9 @@ constexpr int kScreenH = 720;
 constexpr int kPixelW = 640;
 constexpr int kPixelH = 360;
 constexpr int kPixelScale = 2;
+// The scene texture is kRenderScale times the 640x360 layout space, so 2x art
+// and fonts draw 1:1 while HUD/world coordinates stay unchanged.
+constexpr int kRenderScale = 2;
 constexpr int kViewW = 320;
 constexpr int kViewH = 180;
 constexpr int kTile = 8;

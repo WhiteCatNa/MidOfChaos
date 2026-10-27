@@ -80,10 +80,13 @@ if(APPLE)
     "-framework CoreVideo")
 endif()
 
-add_custom_command(TARGET intertidal POST_BUILD
+# Re-sync assets on every build (a POST_BUILD step only runs when the binary
+# relinks, so regenerated art would otherwise be stale next to the exe).
+add_custom_target(sync_assets ALL
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           ${CMAKE_SOURCE_DIR}/assets
-          $<TARGET_FILE_DIR:intertidal>/assets)
+          ${CMAKE_BINARY_DIR}/assets)
+add_dependencies(intertidal sync_assets)
 
 enable_testing()
 find_package(Python3 COMPONENTS Interpreter REQUIRED)

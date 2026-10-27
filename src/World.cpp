@@ -2,8 +2,11 @@
 #include "Catalog.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -89,6 +92,149 @@ int CreditMoney(int& money, int64_t value) {
 }
 
 bool SavedCollectionIndex(int i) { return i >= 0 && i < kMaxSavedCollectionItems; }
+
+bool SavedRange(int value, int low, int high) { return value >= low && value <= high; }
+bool SavedItem(int id) { return SavedRange(id, 0, static_cast<int>(ItemId::COUNT) - 1); }
+bool SavedNpc(int id) { return SavedRange(id, 0, static_cast<int>(NpcId::COUNT)); }
+bool SavedClock(const Clock& clock) {
+  if (clock.year < 1 || !SavedRange(clock.day, 1, kDaysPerYear) ||
+      !std::isfinite(clock.minute) || clock.minute < 0 || clock.minute >= kMinutesPerDay)
+    return false;
+  // Tick() uses an int absolute-minute counter. Leave room for a day rollover.
+  const int64_t days = (int64_t(clock.year) - 1) * kDaysPerYear + clock.day - 1;
+  return days <= (std::numeric_limits<int>::max() - 2 * kMinutesPerDay) / kMinutesPerDay;
+}
+bool SavedPosition(Vec2 p) {
+  // Off-map NPCs use -999; the margin also accommodates scene transition poses.
+  return std::isfinite(p.x) && std::isfinite(p.y) && p.x >= -1024.f && p.y >= -1024.f &&
+         p.x <= kWorldW + 1024.f && p.y <= kWorldH + 1024.f;
+}
+bool SavedSlot(int id, int count, int day, int quality) {
+  return SavedItem(id) && count >= 0 && (count == 0 || id != int(ItemId::None)) &&
+         day >= 0 && day <= std::numeric_limits<int>::max() / kMinutesPerDay &&
+         SavedRange(quality, 0, kQualityTiers - 1);
+}
+
+bool ValidSavedWorld(const World& w) {
+  const auto finiteRange = [](float v, float low, float high) {
+    return std::isfinite(v) && v >= low && v <= high;
+  };
+  const auto date = [](int day) {
+    return day >= -1 && day <= std::numeric_limits<int>::max() / kMinutesPerDay;
+  };
+  const auto slot = [](const InvSlot& s) {
+    return SavedSlot(int(s.id), s.count, s.day, int(s.quality));
+  };
+  const auto tiles = [](const auto& farm) {
+    for (const auto& t : farm)
+      if (!SavedRange(int(t.crop), 0, int(CropId::COUNT) - 1) ||
+          !SavedRange(t.stage, 0, 12) || t.fertTier > 4 || t.sprinklerTier > 3 || t.quality > 3)
+        return false;
+    return true;
+  };
+  if (!SavedClock(w.clock) || !SavedPosition(w.player) || !SavedPosition(w.coopPos) ||
+      !SavedPosition(w.overworldPos) || !std::isfinite(w.facing) || !std::isfinite(w.coopFacing) ||
+      !finiteRange(w.fatigue, 0, 1000000.f) || !finiteRange(w.stamina, 0, kStaminaMax) ||
+      !finiteRange(w.hpMax, 1, 1000000.f) || !finiteRange(w.hp, 0, w.hpMax) ||
+      !finiteRange(w.ecology, 0, 1) || w.money < 0 ||
+      !SavedRange(w.hotbarSel, 0, kInvSlots - 1) || !SavedRange(int(w.scene), 0, int(Scene::Quarry)) ||
+      !SavedNpc(int(w.spouseId)) || !SavedNpc(int(w.datingId)) ||
+      !SavedNpc(int(w.movieGuest)) || !SavedNpc(int(w.pendingHeartNpc)) ||
+      !SavedRange(int(w.farmLayout), 0, int(FarmLayout::Beach)) ||
+      !SavedRange(int(w.mineKind), 0, int(MineKind::Volcano)) ||
+      !SavedRange(int(w.foodBuff), 0, int(BuffId::COUNT) - 1) ||
+      !SavedRange(w.museumN, 0, kMuseumSlots) || !SavedRange(w.childCount, 0, 2) ||
+      !SavedRange(w.walnuts, 0, kWalnutGoal) || !SavedRange(w.grandpaCandles, 0, 4) ||
+      !SavedRange(w.mineFloor, 0, kMineDeepMax) || !SavedRange(w.mineElevator, 0, kMineTownFloors) ||
+      !SavedRange(w.houseLevel, 0, 3) || !SavedRange(w.jojaBought, 0, 63) ||
+      !SavedRange(w.skillResets, 0, std::numeric_limits<int>::max() / 10000 - 1) ||
+      !SavedRange(w.fishGameId, -1, FishSpeciesCount() - 1) ||
+      !finiteRange(w.fishGameBar, 0, 1) || !finiteRange(w.fishGameProg, 0, 2) ||
+      !finiteRange(w.fishPos, 0, 1) || !SavedItem(int(w.pondFish)) ||
+      !SavedItem(int(w.hutchCritter)) || !SavedItem(int(w.lastFish))) return false;
+  for (int n : {w.forageCount, w.shopVisitsWinter, w.winterUniqueVisitors, w.marriedDays,
+                w.sandDigsToday, w.shellDigsToday, w.foodBuffDays, w.desertVisits,
+                w.qiQuests, w.furnitureOwned, w.forgeUses, w.mushroomCaveDay})
+    if (n < 0 || n == std::numeric_limits<int>::max()) return false;
+  for (int n : {w.qiangBuildDay, w.lastLowSpawnDay, w.lastHighSpawnDay, w.lastPetDay,
+                w.weddingOn, w.movieDay, w.festLootDay})
+    if (!date(n)) return false;
+  for (int xp : w.skillXp)
+    if (xp < 0 || xp > std::numeric_limits<int>::max() - 10000) return false;
+  for (int tier : w.toolTier) if (!SavedRange(tier, 0, 4)) return false;
+  for (const auto& s : w.inv) if (!slot(s)) return false;
+  for (const auto& s : w.bin) if (!slot(s)) return false;
+  for (ItemId id : w.rings) if (!SavedItem(int(id))) return false;
+  if (!SavedItem(int(w.shoes)) || !SavedItem(int(w.weaponEq)) ||
+      !tiles(w.farm) || !tiles(w.ghFarm) || !tiles(w.islandFarm)) return false;
+  for (int i = 0; i < w.museumN; ++i) if (!SavedItem(int(w.museum[i]))) return false;
+  for (const auto& p : w.plots)
+    if (!SavedPosition(p.pos) || !finiteRange(p.growth, 0, 1) || !date(p.plantDay) ||
+        !date(p.lastTendDay) || p.dirtyDays < 0 || p.dirtyDays == std::numeric_limits<int>::max())
+      return false;
+  for (const auto& n : w.npcs)
+    if (!SavedPosition(n.pos) || !SavedRange(n.relation, 0, kRelationCap) ||
+        !date(n.lastTalkDay) || n.giftsThisWeek < 0 || n.giftsThisWeek == std::numeric_limits<int>::max())
+      return false;
+  for (const auto& r : w.rocks) if (!SavedPosition(r.pos)) return false;
+  for (const auto& b : w.bubbles) if (!SavedPosition(b.pos)) return false;
+  for (const auto& d : w.drift) if (!SavedPosition(d.pos)) return false;
+  for (const auto& c : w.casks) if (!date(c.startDay)) return false;
+  for (const auto& m : w.machines)
+    if (!SavedPosition(m.pos) || !date(m.startDay) || !date(m.readyDay)) return false;
+  for (const auto* animals : {&w.coopAnimals, &w.barnAnimals})
+    for (const auto& a : *animals)
+      if (!SavedPosition(a.pos) || !SavedRange(a.mood, 0, 100) || !SavedRange(a.incubateDays, 0, 1000))
+        return false;
+  for (const auto& r : w.mineRocks) if (!SavedPosition(r.pos)) return false;
+  for (const auto& m : w.mineMobs)
+    if (!SavedPosition(m.pos) || !finiteRange(m.hp, -1000000.f, 1000000.f)) return false;
+  for (const auto& t : w.fruitTrees)
+    if (!SavedPosition(t.pos) || !SavedRange(t.stage, 0, 3)) return false;
+  for (const auto& c : w.chests) {
+    if (!SavedPosition(c.pos)) return false;
+    for (const auto& s : c.slots) if (!slot(s)) return false;
+  }
+  return true;
+}
+
+bool WriteSaveAtomically(const std::string& path, const std::string& data) {
+  namespace fs = std::filesystem;
+  const fs::path target(path);
+  if (target.filename().empty()) return false;
+  const fs::path parent = target.has_parent_path() ? target.parent_path() : fs::path(".");
+  static std::atomic<uint64_t> sequence{0};
+  fs::path scratch;
+  std::error_code ec;
+  // Reserving a directory atomically avoids temporary-name collisions between
+  // concurrent processes. It is next to the save, on the same filesystem.
+  for (int tries = 0; tries < 64; ++tries) {
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path candidate = parent / ("." + target.filename().string() + ".tmp-" +
+        std::to_string(stamp) + "-" + std::to_string(sequence.fetch_add(1)));
+    if (fs::create_directory(candidate, ec)) { scratch = candidate; break; }
+    if (ec) return false;
+  }
+  if (scratch.empty()) return false;
+  const fs::path temporary = scratch / "save";
+  struct Cleanup {
+    fs::path file, directory;
+    ~Cleanup() {
+      std::error_code ignored;
+      fs::remove(file, ignored);
+      fs::remove(directory, ignored);
+    }
+  } cleanup{temporary, scratch};
+  std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+  if (!file) return false;
+  file.write(data.data(), static_cast<std::streamsize>(data.size()));
+  file.flush();
+  const bool written = file.good();
+  file.close();
+  if (!written || file.fail()) return false;
+  fs::rename(temporary, target, ec);
+  return !ec;
+}
 
 ItemId RandomHide(Rng& rng, float ecology, bool rareOk) {
   const float r = rng.F01();
@@ -3192,8 +3338,7 @@ void World::CheckSeasonAchievements() {
 }
 
 bool World::Save(const std::string& path) const {
-  std::ofstream f(path);
-  if (!f) return false;
+  std::ostringstream f;
   f << std::setprecision(9);
   // Version 9 keeps every legacy record above and appends complete records
   // for state introduced after the original v8 format.  Load remains
@@ -3405,8 +3550,7 @@ bool World::Save(const std::string& path) const {
   f << "\nnotes9";
   for (uint8_t v : secretNotes) f << " " << int(v);
   f << "\nend9\n";
-  f.flush();
-  return f.good();
+  return f.good() && WriteSaveAtomically(path, f.str());
 }
 
 bool World::Load(const std::string& path) {
@@ -3421,6 +3565,7 @@ bool World::LoadInPlace(const std::string& path) {
   if (!f) return false;
   std::stringstream buf;
   buf << f.rdbuf();
+  if (f.bad()) return false;
   const std::string data = buf.str();
 
   std::istringstream head(data);
@@ -3491,6 +3636,7 @@ bool World::LoadInPlace(const std::string& path) {
     } else if (k == "year") {
       if (ver >= 9 && sawYear9) return false;
       in >> clock.year >> tag >> clock.day >> tag >> clock.minute;
+      if (!in || !SavedClock(clock)) return false;
       sawYear9 = true;
     } else if (k == "player")
       in >> player.x >> player.y >> tag >> fatigue >> tag >> hasBoat >> tag >> inBoat;
@@ -3513,11 +3659,14 @@ bool World::LoadInPlace(const std::string& path) {
       in >> id >> c >> d;
       int q = 0;
       if (ver >= 8) in >> q;
+      if (!in || !SavedSlot(id, c, d, q)) return false;
       AddItem(static_cast<ItemId>(id), c, d, static_cast<uint8_t>(q));
     } else if (k == "play8") {
       int layout = 0, mk = 0, ac = 0;
       in >> walnuts >> layout >> luckToday >> grandpaCandles >> weddingOn >> childCount >>
           legendCaught >> achBits >> flags2 >> jojaBought >> mk >> mineElevator >> appearance >> ac;
+      if (!in || !SavedRange(layout, 0, int(FarmLayout::Beach)) ||
+          !SavedRange(mk, 0, int(MineKind::Volcano))) return false;
       farmLayout = static_cast<FarmLayout>(layout);
       mineKind = static_cast<MineKind>(mk);
       autoCollect = ac != 0;
@@ -3525,6 +3674,7 @@ bool World::LoadInPlace(const std::string& path) {
       int i = 0, occ = 0, pd = 0, dirty = 0, ruined = 0, crop = 0;
       float g = 0.f;
       in >> i >> occ >> pd >> g >> dirty >> ruined >> crop;
+      if (!in || i < 0 || i >= (int)plots.size() || !SavedItem(crop)) return false;
       if (i >= 0 && i < (int)plots.size()) {
         plots[i].occupied = occ;
         plots[i].plantDay = pd;
@@ -3540,6 +3690,8 @@ bool World::LoadInPlace(const std::string& path) {
       if (ver >= 3) in >> visiting;
       int hs = 0;
       if (ver >= 7) in >> hs;
+      if (!in || !SavedRange(id, 0, int(NpcId::COUNT) - 1) || !SavedRange(hs, 0, 63))
+        return false;
       for (auto& n : npcs)
         if ((int)n.id == id) {
           n.relation = rel;
@@ -3556,6 +3708,7 @@ bool World::LoadInPlace(const std::string& path) {
       int flipped = 0, replaced = 0, looted = 0, hide = 0;
       float x = 0.f, y = 0.f;
       in >> flipped >> replaced >> looted >> hide >> x >> y;
+      if (!in || !SavedItem(hide) || rocks.size() >= kMaxSavedCollectionItems) return false;
       Rock r;
       r.flipped = flipped != 0;
       r.replaced = replaced != 0;
@@ -3571,6 +3724,7 @@ bool World::LoadInPlace(const std::string& path) {
       int dug = 0;
       float x = 0.f, y = 0.f;
       in >> dug >> x >> y;
+      if (!in || bubbles.size() >= kMaxSavedCollectionItems) return false;
       bubbles.push_back(Bubble{{x, y}, dug != 0});
     } else if (k == "drift") {
       if (!sawDrift) {
@@ -3580,15 +3734,18 @@ bool World::LoadInPlace(const std::string& path) {
       int item = 0, taken = 0;
       float x = 0.f, y = 0.f;
       in >> item >> taken >> x >> y;
+      if (!in || !SavedItem(item) || drift.size() >= kMaxSavedCollectionItems) return false;
       drift.push_back(DriftBit{{x, y}, static_cast<ItemId>(item), taken != 0});
     } else if (k == "life") {
       int sp = (int)NpcId::COUNT;
       in >> stamina >> sp;
+      if (!in || !SavedNpc(sp)) return false;
       spouseId = static_cast<NpcId>(sp);
       float h = kHpMax, hm = kHpMax;
       int md = 0, mf = 0, ph = 0, lpd = -1, pf = 0, pr = 0, sc = 0, mn = 0;
       in >> h >> hm >> md >> mf >> ph >> lpd >> pf >> pr >> sc >> mn;
       if (in) {
+        if (!SavedItem(pf)) return false;
         hp = h;
         hpMax = hm;
         marriedDays = md;
@@ -3604,6 +3761,7 @@ bool World::LoadInPlace(const std::string& path) {
       for (int i = 0; i < (int)SkillId::COUNT; ++i) {
         int xp = 0, pr = 0;
         in >> xp >> pr;
+        if (!in || xp < 0 || !SavedRange(pr, 0, 255)) return false;
         skillXp[i] = xp;
         skillProf[i] = static_cast<uint8_t>(pr);
       }
@@ -3612,6 +3770,7 @@ bool World::LoadInPlace(const std::string& path) {
     } else if (k == "meta") {
       int did = (int)NpcId::COUNT, hc = 0, hr = 0;
       in >> houseLevel >> storyStage >> did >> hc >> hr;
+      if (!in || !SavedNpc(did) || !SavedItem(hc)) return false;
       datingId = static_cast<NpcId>(did);
       hutchCritter = static_cast<ItemId>(hc);
       hutchReady = hr != 0;
@@ -3619,24 +3778,29 @@ bool World::LoadInPlace(const std::string& path) {
       for (int i = 0; i < (int)SkillId::COUNT; ++i) {
         int v = 0;
         in >> v;
+        if (!in || !SavedRange(v, 0, 2)) return false;
         skillProf5[i] = static_cast<uint8_t>(v);
       }
     } else if (k == "prof10") {
       for (int i = 0; i < (int)SkillId::COUNT; ++i) {
         int v = 0;
         in >> v;
+        if (!in || !SavedRange(v, 0, 2)) return false;
         skillProf10[i] = static_cast<uint8_t>(v);
       }
     } else if (k == "cask") {
       int i = 0, itm = 0, sd = 0;
       in >> i >> itm >> sd;
+      if (!in || i < 0 || i >= (int)casks.size() || !SavedItem(itm)) return false;
       if (i >= 0 && i < (int)casks.size()) {
         casks[i].item = static_cast<ItemId>(itm);
         casks[i].startDay = sd;
       }
     } else if (k == "gh") {
-      int i, tilled, watered, crop, stage, fert = 0, spk = 0;
+      int i = -1, tilled = 0, watered = 0, crop = 0, stage = 0, fert = 0, spk = 0;
       in >> i >> tilled >> watered >> crop >> stage >> fert >> spk;
+      if (!in || i < 0 || i >= (int)ghFarm.size() || !SavedRange(crop, 0, int(CropId::COUNT)-1))
+        return false;
       if (i >= 0 && i < (int)ghFarm.size()) {
         ghFarm[i].tilled = tilled != 0;
         ghFarm[i].watered = watered != 0;
@@ -3648,6 +3812,7 @@ bool World::LoadInPlace(const std::string& path) {
     } else if (k == "bundle") {
       int i = 0, done = 0, a = 0, b = 0, c = 0;
       in >> i >> done >> a >> b >> c;
+      if (!in || !SavedRange(i, 0, kBundleCount - 1) || a < 0 || b < 0 || c < 0) return false;
       if (i >= 0 && i < kBundleCount) {
         bundles[i].done = done != 0;
         bundles[i].have[0] = a;
@@ -3657,10 +3822,13 @@ bool World::LoadInPlace(const std::string& path) {
     } else if (k == "museum") {
       int id = 0;
       in >> id;
-      if (museumN < kMuseumSlots) museum[museumN++] = static_cast<ItemId>(id);
+      if (!in || !SavedItem(id) || museumN >= kMuseumSlots) return false;
+      museum[museumN++] = static_cast<ItemId>(id);
     } else if (k == "coop") {
       int i = 0, kind = 0, fed = 0, prod = 0;
       in >> i >> kind >> fed >> prod;
+      if (!in || !SavedCollectionIndex(i) || !SavedRange(kind, 0, int(AnimalKind::Dinosaur)))
+        return false;
       if (i >= 0 && i < (int)coopAnimals.size()) {
         coopAnimals[i].kind = static_cast<AnimalKind>(kind);
         coopAnimals[i].fed = fed != 0;
@@ -3669,6 +3837,8 @@ bool World::LoadInPlace(const std::string& path) {
     } else if (k == "barn") {
       int i = 0, kind = 0, fed = 0, prod = 0;
       in >> i >> kind >> fed >> prod;
+      if (!in || !SavedCollectionIndex(i) || !SavedRange(kind, 0, int(AnimalKind::Dinosaur)))
+        return false;
       if (i >= 0 && i < (int)barnAnimals.size()) {
         barnAnimals[i].kind = static_cast<AnimalKind>(kind);
         barnAnimals[i].fed = fed != 0;
@@ -3681,6 +3851,8 @@ bool World::LoadInPlace(const std::string& path) {
       in >> fert >> spk;
       int ft = 0, st = 0, gi = 0;
       if (ver >= 8) in >> ft >> st >> gi;
+      if (!in || i < 0 || i >= (int)farm.size() || !SavedRange(crop, 0, int(CropId::COUNT)-1) ||
+          !SavedRange(ft, 0, 4) || !SavedRange(st, 0, 3)) return false;
       if (i >= 0 && i < (int)farm.size()) {
         farm[i].tilled = tilled != 0;
         farm[i].watered = watered != 0;
@@ -3695,6 +3867,7 @@ bool World::LoadInPlace(const std::string& path) {
     } else if (k == "farmx") {
       int i = 0, q = 0, sg = 0;
       in >> i >> q >> sg;
+      if (!in || i < 0 || i >= (int)farm.size() || !SavedRange(q, 0, 3)) return false;
       if (i >= 0 && i < (int)farm.size()) {
         farm[i].quality = static_cast<uint8_t>(q);
         farm[i].speedGro = sg != 0;
@@ -3703,6 +3876,9 @@ bool World::LoadInPlace(const std::string& path) {
       int i = 0, kind = 0, from = 0, talkTo = 0, item = 0, qty = 0, reward = 0;
       int acc = 0, done = 0;
       in >> i >> kind >> from >> talkTo >> item >> qty >> reward >> acc >> done;
+      if (!in || i < 0 || i >= (int)quests.size() || !SavedRange(kind, 0, int(QuestKind::COUNT)-1) ||
+          !SavedRange(from, 0, int(NpcId::COUNT)-1) || !SavedRange(talkTo, 0, int(NpcId::COUNT)-1) ||
+          !SavedItem(item) || qty < 0 || reward < 0) return false;
       if (i >= 0 && i < (int)quests.size()) {
         quests[i].kind = static_cast<QuestKind>(kind);
         quests[i].from = static_cast<NpcId>(from);
@@ -3717,12 +3893,14 @@ bool World::LoadInPlace(const std::string& path) {
       if (ver >= 9 && sawScene9) return false;
       int sc = 0;
       in >> sc >> overworldPos.x >> overworldPos.y >> hotbarSel;
+      if (!in || !SavedRange(sc, 0, int(Scene::Quarry))) return false;
       scene = static_cast<Scene>(sc);
       sawScene9 = true;
     } else if (k == "bin") {
       int i = 0, id = 0, c = 0, d = 0;
       in >> i >> id >> c >> d;
-      if (i >= 0 && i < (int)bin.size()) bin[i] = {static_cast<ItemId>(id), c, d};
+      if (!in || i < 0 || i >= (int)bin.size() || !SavedSlot(id, c, d, 0)) return false;
+      bin[i] = {static_cast<ItemId>(id), c, d};
     } else if (k == "sit") {
       int s = 0;
       in >> s;
@@ -3796,6 +3974,10 @@ bool World::LoadInPlace(const std::string& path) {
           lf >> lfq >> lft >> ltrash >> desertVisits >> qiQuests >> furnitureOwned >> wallpaper >> floorStyle >>
           wet >> forgeUses >> festLootDay >> fence >> buff >> foodBuffDays;
       if (in) {
+        if (!SavedNpc(spouse) || !SavedNpc(dating) || !SavedNpc(mg) || !SavedItem(pond) ||
+            !SavedItem(hutch) || !SavedItem(lf) || !SavedRange(lfq, 0, 3) ||
+            !SavedRange(layout, 0, int(FarmLayout::Beach)) || !SavedRange(mk, 0, int(MineKind::Volcano)) ||
+            !SavedRange(buff, 0, int(BuffId::COUNT)-1)) return false;
         strangePlantGrown = strange != 0;
         spouseId = static_cast<NpcId>(spouse);
         datingId = static_cast<NpcId>(dating);
@@ -3826,6 +4008,7 @@ bool World::LoadInPlace(const std::string& path) {
       int ph = (int)NpcId::COUNT;
       in >> cookLearned >> cookLearnedHi >> fishGameId >> fishGameBar >> fishGameProg >> fishPos >> ph;
       if (in) {
+        if (!SavedNpc(ph)) return false;
         pendingHeartNpc = static_cast<NpcId>(ph);
         sawState9b = true;
       }
@@ -3837,6 +4020,7 @@ bool World::LoadInPlace(const std::string& path) {
       if (ver >= 9 && sawEquip9) return false;
       int r0 = 0, r1 = 0, sh = 0, we = 0;
       in >> r0 >> r1 >> sh >> we;
+      if (!in || !SavedItem(r0) || !SavedItem(r1) || !SavedItem(sh) || !SavedItem(we)) return false;
       rings[0] = static_cast<ItemId>(r0);
       rings[1] = static_cast<ItemId>(r1);
       shoes = static_cast<ItemId>(sh);
@@ -3846,21 +4030,25 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, id = 0, q = 0;
       InvSlot s;
       in >> i >> id >> s.count >> s.day >> q;
+      if (!in || i < 0 || i >= (int)inv.size() || !SavedSlot(id, s.count, s.day, q)) return false;
       s.id = static_cast<ItemId>(id);
       s.quality = static_cast<uint8_t>(q);
-      if (i >= 0 && i < (int)inv.size()) inv[i] = s;
+      inv[i] = s;
     } else if (k == "binx9") {
       int i = -1, id = 0, q = 0;
       InvSlot s;
       in >> i >> id >> s.count >> s.day >> q;
+      if (!in || i < 0 || i >= (int)bin.size() || !SavedSlot(id, s.count, s.day, q)) return false;
       s.id = static_cast<ItemId>(id);
       s.quality = static_cast<uint8_t>(q);
-      if (i >= 0 && i < (int)bin.size()) bin[i] = s;
+      bin[i] = s;
     } else if (k == "plotx9") {
       int i = -1, kind = 0;
       float x = 0, y = 0;
       int tend = 0;
       in >> i >> kind >> x >> y >> tend;
+      if (!in || i < 0 || i >= (int)plots.size() || !SavedRange(kind, 0, int(PlotKind::Longline)))
+        return false;
       if (i >= 0 && i < (int)plots.size()) {
         plots[i].kind = static_cast<PlotKind>(kind);
         plots[i].pos = {x, y};
@@ -3870,6 +4058,7 @@ bool World::LoadInPlace(const std::string& path) {
       int id = -1, gifts = 0, week = -1;
       float x = 0, y = 0;
       in >> id >> x >> y >> gifts >> week;
+      if (!in || !SavedRange(id, 0, int(NpcId::COUNT)-1) || gifts < 0 || week < -1) return false;
       for (auto& n : npcs) {
         if ((int)n.id != id) continue;
         n.pos = {x, y};
@@ -3881,6 +4070,8 @@ bool World::LoadInPlace(const std::string& path) {
     } else if (k == "ghx9") {
       int i = -1, ft = 0, st = 0, q = 0, giant = 0, speed = 0;
       in >> i >> ft >> st >> q >> giant >> speed;
+      if (!in || i < 0 || i >= (int)ghFarm.size() || !SavedRange(ft, 0, 4) ||
+          !SavedRange(st, 0, 3) || !SavedRange(q, 0, 3)) return false;
       if (i >= 0 && i < (int)ghFarm.size()) {
         ghFarm[i].fertTier = static_cast<uint8_t>(ft);
         ghFarm[i].sprinklerTier = static_cast<uint8_t>(st);
@@ -3892,6 +4083,8 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, tilled = 0, watered = 0, fertilized = 0, sprinkler = 0, crop = 0, stage = 0;
       int ft = 0, st = 0, q = 0, giant = 0, speed = 0;
       in >> i >> tilled >> watered >> fertilized >> sprinkler >> crop >> stage >> ft >> st >> q >> giant >> speed;
+      if (!in || i < 0 || i >= (int)islandFarm.size() || !SavedRange(crop, 0, int(CropId::COUNT)-1) ||
+          !SavedRange(ft, 0, 4) || !SavedRange(st, 0, 3) || !SavedRange(q, 0, 3)) return false;
       if (i >= 0 && i < (int)islandFarm.size()) {
         auto& t = islandFarm[i];
         t.tilled = tilled != 0;
@@ -3910,7 +4103,8 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, kind = 0, input = 0, output = 0, start = -1, ready = -1;
       float x = 0, y = 0;
       in >> i >> kind >> x >> y >> input >> output >> start >> ready;
-      if (!in || !SavedCollectionIndex(i)) return false;
+      if (!in || !SavedCollectionIndex(i) || !SavedRange(kind, 0, int(MachineKind::Incubator)) ||
+          !SavedItem(input) || !SavedItem(output)) return false;
       if (ver >= 9) {
         if (!sawCollections9 || i >= (int)machines.size() || seenMachineRecords9[i]) return false;
         seenMachineRecords9[i] = true;
@@ -3934,7 +4128,8 @@ bool World::LoadInPlace(const std::string& path) {
       int incubating = 0, days = 0;
       float x = 0, y = 0;
       in >> area >> i >> kind >> x >> y >> fed >> prod >> mood >> petted >> outside >> incubating >> days;
-      if (!in || area < 0 || area >= 2 || !SavedCollectionIndex(i)) return false;
+      if (!in || area < 0 || area >= 2 || !SavedCollectionIndex(i) ||
+          !SavedRange(kind, 0, int(AnimalKind::Dinosaur))) return false;
       if (ver >= 9) {
         if (!sawCollections9) return false;
         auto& seen = area == 0 ? seenCoopRecords9 : seenBarnRecords9;
@@ -3964,7 +4159,7 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, broken = 0, drop = 0;
       float x = 0, y = 0;
       in >> i >> x >> y >> broken >> drop;
-      if (!in || !SavedCollectionIndex(i)) return false;
+      if (!in || !SavedCollectionIndex(i) || !SavedItem(drop)) return false;
       if (ver >= 9) {
         if (!sawCollections9 || i >= (int)mineRocks.size() || seenMineRockRecords9[i]) return false;
         seenMineRockRecords9[i] = true;
@@ -3981,7 +4176,7 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, dead = 0, kind = 0;
       float x = 0, y = 0, hpv = 0;
       in >> i >> x >> y >> hpv >> dead >> kind;
-      if (!in || !SavedCollectionIndex(i)) return false;
+      if (!in || !SavedCollectionIndex(i) || !SavedRange(kind, 0, int(MobKind::Dragon))) return false;
       if (ver >= 9) {
         if (!sawCollections9 || i >= (int)mineMobs.size() || seenMineMobRecords9[i]) return false;
         seenMineMobRecords9[i] = true;
@@ -3998,7 +4193,7 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, stage = 0, tapped = 0, harvested = 0, blocked = 0, sap = 0;
       float x = 0, y = 0;
       in >> i >> x >> y >> stage >> tapped >> harvested >> blocked >> sap;
-      if (!in || !SavedCollectionIndex(i)) return false;
+      if (!in || !SavedCollectionIndex(i) || !SavedItem(sap)) return false;
       if (ver >= 9) {
         if (!sawCollections9 || i >= (int)fruitTrees.size() || seenTreeRecords9[i]) return false;
         seenTreeRecords9[i] = true;
@@ -4016,7 +4211,7 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, sc = 0;
       float x = 0, y = 0;
       in >> i >> sc >> x >> y;
-      if (!in || !SavedCollectionIndex(i)) return false;
+      if (!in || !SavedCollectionIndex(i) || !SavedRange(sc, 0, int(Scene::Quarry))) return false;
       if (ver >= 9) {
         if (!sawCollections9 || i >= (int)chests.size() || seenChestRecords9[i]) return false;
         seenChestRecords9[i] = true;
@@ -4036,13 +4231,15 @@ bool World::LoadInPlace(const std::string& path) {
       in >> ci >> si >> id >> s.count >> s.day >> q;
       s.id = static_cast<ItemId>(id);
       s.quality = static_cast<uint8_t>(q);
-      if (!in || ci < 0 || ci >= (int)chests.size() || si < 0 ||
+      if (!in || !SavedSlot(id, s.count, s.day, q) || ci < 0 || ci >= (int)chests.size() || si < 0 ||
           si >= (int)chests[ci].slots.size())
         return false;
       chests[ci].slots[si] = s;
     } else if (k == "bundlex9") {
       int i = -1, a = 0, b = 0, c = 0;
       in >> i >> a >> b >> c;
+      if (!in || !SavedRange(i, 0, kBundleCount-1) || !SavedItem(a) || !SavedItem(b) || !SavedItem(c))
+        return false;
       if (i >= 0 && i < kBundleCount) {
         bundles[i].need[0] = static_cast<ItemId>(a);
         bundles[i].need[1] = static_cast<ItemId>(b);
@@ -4053,6 +4250,7 @@ bool World::LoadInPlace(const std::string& path) {
       for (int i = 0; i < (int)lostBooks.size(); ++i) {
         int v = 0;
         in >> v;
+        if (!in || !SavedRange(v, 0, 1)) return false;
         lostBooks[i] = static_cast<uint8_t>(v);
       }
       if (in) sawBooks9 = true;
@@ -4061,6 +4259,7 @@ bool World::LoadInPlace(const std::string& path) {
       for (int i = 0; i < (int)secretNotes.size(); ++i) {
         int v = 0;
         in >> v;
+        if (!in || !SavedRange(v, 0, 1)) return false;
         secretNotes[i] = static_cast<uint8_t>(v);
       }
       if (in) sawNotes9 = true;
@@ -4073,6 +4272,7 @@ bool World::LoadInPlace(const std::string& path) {
     }
     if (!in) return false;
   }
+  if (!ValidSavedWorld(*this)) return false;
   forecast = ForecastForDay(seed, clock.year, clock.day);
   tide = ComputeTide(clock, forecast.weather);
   lastPhase = tide.phase;

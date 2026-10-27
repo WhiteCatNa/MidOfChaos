@@ -130,6 +130,28 @@ enum WorldObjectId {
 Texture2D s_worldObjects{};
 bool s_worldObjectsOk = false;
 
+// Atlas texel density relative to the original 1x layout (2 for *@2x.png).
+struct ArtScale {
+  unsigned id;
+  float k;
+};
+ArtScale s_artK[8];
+int s_artN = 0;
+
+float ArtK(const Texture2D& t) {
+  for (int i = 0; i < s_artN; ++i)
+    if (s_artK[i].id == t.id) return s_artK[i].k;
+  return 1.f;
+}
+
+Camera2D UiCam() {
+  Camera2D c{};
+  c.zoom = float(kRenderScale);
+  return c;
+}
+
+float SnapToTexel(float v) { return std::floor(v * kRenderScale) / kRenderScale; }
+
 int Dir4(float facing) {
   if (std::fabs(std::cos(facing)) > std::fabs(std::sin(facing))) return std::cos(facing) >= 0 ? 0 : 2;
   return std::sin(facing) >= 0 ? 1 : 3;
@@ -137,6 +159,8 @@ int Dir4(float facing) {
 
 void Blit(const Texture2D& tex, Rectangle src, float x, float y, float w, float h, Color tint,
           bool flip = false) {
+  const float k = ArtK(tex);
+  src = {src.x * k, src.y * k, src.width * k, src.height * k};
   if (flip) src.width = -src.width;
   DrawTexturePro(tex, src, Rectangle{x, y, w, h}, {0, 0}, 0, tint);
 }
@@ -391,9 +415,10 @@ bool Render::Init() {
   CollectGameCodepoints(cps);
   const char* path = FindFont();
   if (path) {
-    font = LoadFontEx(path, 16, cps.data(), (int)cps.size());
-    fontSmall = LoadFontEx(path, 12, cps.data(), (int)cps.size());
-    fontTiny = LoadFontEx(path, 10, cps.data(), (int)cps.size());
+    // Baked at render scale: Text() draws at layout size under UiCam, i.e. 1:1.
+    font = LoadFontEx(path, 16 * kRenderScale, cps.data(), (int)cps.size());
+    fontSmall = LoadFontEx(path, 12 * kRenderScale, cps.data(), (int)cps.size());
+    fontTiny = LoadFontEx(path, 10 * kRenderScale, cps.data(), (int)cps.size());
   } else {
     font = GetFontDefault();
     fontSmall = font;
@@ -403,20 +428,26 @@ bool Render::Init() {
   SetTextureFilter(fontSmall.texture, TEXTURE_FILTER_POINT);
   SetTextureFilter(fontTiny.texture, TEXTURE_FILTER_POINT);
 
-  scene = LoadRenderTexture(kPixelW, kPixelH);
+  scene = LoadRenderTexture(kPixelW * kRenderScale, kPixelH * kRenderScale);
   SetTextureFilter(scene.texture, TEXTURE_FILTER_POINT);
 
-  auto load = [](const char* name, Texture2D* out) {
-    const char* p = FindArt(name);
+  // Prefer the high-density atlas (name@2x.png); fall back to the 1x one.
+  s_artN = 0;
+  auto load = [](const char* name, float baseW, Texture2D* out) {
+    std::string hd = name;
+    hd.insert(hd.size() - 4, "@2x");
+    const char* p = FindArt(hd.c_str());
+    if (!p) p = FindArt(name);
     if (!p) return false;
     *out = LoadTexture(p);
     if (out->id == 0) return false;
     SetTextureFilter(*out, TEXTURE_FILTER_POINT);
+    if (s_artN < 8) s_artK[s_artN++] = {out->id, float(out->width) / baseW};
     return true;
   };
-  artOk = load("tiles.png", &tiles) && load("buildings.png", &buildings) &&
-          load("actors.png", &actors) && load("props.png", &props);
-  s_worldObjectsOk = load("world_objects.png", &s_worldObjects);
+  artOk = load("tiles.png", 256, &tiles) && load("buildings.png", 256, &buildings) &&
+          load("actors.png", 256, &actors) && load("props.png", 128, &props);
+  s_worldObjectsOk = load("world_objects.png", 256, &s_worldObjects);
 
   if (!IsAudioDeviceReady()) InitAudioDevice();
   audioReady = IsAudioDeviceReady();
@@ -448,10 +479,10 @@ bool Render::Init() {
     }
   }
 
-  cam.offset = {float(kPixelW) * 0.5f, float(kPixelH) * 0.5f};
+  cam.offset = {float(kPixelW * kRenderScale) * 0.5f, float(kPixelH * kRenderScale) * 0.5f};
   cam.target = {160, 236};
   cam.rotation = 0;
-  cam.zoom = 2.f;
+  cam.zoom = 2.f * kRenderScale;
   return true;
 }
 
@@ -536,17 +567,25 @@ void Render::PaperCard(float x, float y, float w, float h, float alpha) const {
   Fill(ix + iw - 4, iy + 4, 1, ih - 7, Fade(C(168, 132, 88), alpha));
 }
 
-void Render::OverlayBegin() { BeginTextureMode(scene); }
+void Render::OverlayBegin() {
+  BeginTextureMode(scene);
+  BeginMode2D(UiCam());
+}
 
 void Render::OverlayPresent() {
+  EndMode2D();
   EndTextureMode();
   Present();
+}
+
+void Render::DrawIcon(int propId, float x, float y, float w, float h) const {
+  DrawProp(props, propId, x, y, w, h, WHITE);
 }
 
 void Render::Present() {
   const float sw = float(std::max(1, GetScreenWidth()));
   const float sh = float(std::max(1, GetScreenHeight()));
-  DrawTexturePro(scene.texture, {0, 0, float(kPixelW), -float(kPixelH)},
+  DrawTexturePro(scene.texture, {0, 0, float(scene.texture.width), -float(scene.texture.height)},
                  {0, 0, sw, sh}, {0, 0}, 0, WHITE);
 }
 
@@ -554,17 +593,17 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   time += dt;
   const Pal pal = PalFor(w);
   const bool interior = w.scene != Scene::Overworld;
-  cam.target.x = std::floor(w.player.x);
-  cam.target.y = std::floor(w.player.y - 8.f);
+  cam.target.x = SnapToTexel(w.player.x);
+  cam.target.y = SnapToTexel(w.player.y - 8.f);
   if (interior) {
     cam.target.x = std::floor(kRoomW * 0.5f);
     cam.target.y = std::floor(kRoomH * 0.45f);
   } else {
-    cam.target.x = std::floor(std::clamp(cam.target.x, float(kViewW) * 0.5f, kWorldW - kViewW * 0.5f));
-    cam.target.y = std::floor(std::clamp(cam.target.y, float(kViewH) * 0.5f, kWorldH - kViewH * 0.5f));
+    cam.target.x = SnapToTexel(std::clamp(cam.target.x, float(kViewW) * 0.5f, kWorldW - kViewW * 0.5f));
+    cam.target.y = SnapToTexel(std::clamp(cam.target.y, float(kViewH) * 0.5f, kWorldH - kViewH * 0.5f));
   }
-  cam.zoom = 2.f;
-  cam.offset = {float(kPixelW) * 0.5f, float(kPixelH) * 0.5f};
+  cam.zoom = 2.f * kRenderScale;
+  cam.offset = {float(kPixelW * kRenderScale) * 0.5f, float(kPixelH * kRenderScale) * 0.5f};
 
   BeginTextureMode(scene);
   ClearBackground(interior ? C(28, 22, 20) : pal.skyMid);
@@ -843,11 +882,13 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
           if (tx < 8 || tx >= int(kWorldW) - 8) continue;
           if (nearHouse(tx, ty)) continue;
           const float c = ValueNoise(float(tx) * 0.13f, float(ty) * 0.13f, seed ^ 0xC1A11);
-          if (c < 0.80f) continue;
-          static const int kDecor[] = {0, 7, 11, 13, 14, 15, 28, 29, 30, 31, 32, 38, 39, 40, 41, 43};
-          const int k = int(std::floor(c * 97.f)) % 16;
+          // Sparse natural scatter only; man-made props (lanterns, barrels,
+          // wells, torches) belong to houses and stalls, not random grass.
+          if (c < 0.88f) continue;
+          static const int kDecor[] = {29, 30, 38, 12, 29, 30, 0, 28};
+          const int k = int(std::floor(c * 97.f)) % 8;
           const int id = kDecor[k];
-          const bool tall = (id == 28 || id == 15 || id == 41 || id == 11);
+          const bool tall = id == 28;
           DrawProp(props, id, float(tx) + 1, float(ty) - (tall ? 8.f : 2.f), tall ? 12.f : 9.f,
                    tall ? 16.f : 9.f, tint);
         }
@@ -1007,6 +1048,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   }
 
   EndMode2D();
+  BeginMode2D(UiCam());
 
   // Horizon sky (pixel, does not cover the whole view).
   Fill(0, 0, kPixelW, 14, pal.skyTop);
@@ -1027,6 +1069,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
     }
   }
 
+  EndMode2D();
   EndTextureMode();
 
   if (audioReady) {
