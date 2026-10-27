@@ -1,0 +1,649 @@
+#!/usr/bin/env python3
+"""Generate the deterministic 32px world-object atlas used by the renderer.
+
+The atlas is intentionally drawn from integer-aligned primitives.  There is no
+resampling, antialiasing, randomness, or external input, so rebuilding it
+always produces the same pixels.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+from PIL import Image, ImageDraw
+
+
+CELL = 32
+COLS = 8
+ROWS = 6
+OUT = Path(__file__).resolve().with_name("world_objects.png")
+
+RGBA = tuple[int, int, int, int]
+TRANSPARENT: RGBA = (0, 0, 0, 0)
+INK: RGBA = (42, 28, 20, 255)
+DEEP_INK: RGBA = (24, 18, 20, 255)
+PLASTER: RGBA = (232, 212, 184, 255)
+PLASTER_HI: RGBA = (244, 240, 216, 255)
+WOOD: RGBA = (96, 64, 32, 255)
+WOOD_HI: RGBA = (164, 116, 62, 255)
+ROOF: RGBA = (184, 68, 56, 255)
+ROOF_DARK: RGBA = (126, 46, 38, 255)
+INDIGO: RGBA = (47, 90, 138, 255)
+INDIGO_DARK: RGBA = (31, 55, 88, 255)
+STRAW: RGBA = (200, 164, 74, 255)
+STRAW_HI: RGBA = (232, 196, 104, 255)
+GRASS: RGBA = (132, 167, 42, 255)
+GRASS_DARK: RGBA = (66, 104, 33, 255)
+MUD: RGBA = (107, 81, 37, 255)
+SAND: RGBA = (222, 187, 120, 255)
+STONE: RGBA = (133, 119, 100, 255)
+STONE_DARK: RGBA = (78, 72, 68, 255)
+WATER: RGBA = (78, 146, 117, 255)
+WATER_DARK: RGBA = (3, 84, 88, 255)
+FOAM: RGBA = (232, 244, 232, 255)
+GLASS: RGBA = (132, 196, 184, 255)
+SKIN: RGBA = (232, 190, 148, 255)
+WHITE: RGBA = (242, 236, 212, 255)
+BLACK: RGBA = (40, 38, 42, 255)
+GREY: RGBA = (112, 112, 116, 255)
+LIGHT_GREY: RGBA = (190, 190, 180, 255)
+RED: RGBA = (196, 66, 54, 255)
+ORANGE: RGBA = (226, 128, 48, 255)
+GOLD: RGBA = (232, 186, 62, 255)
+GREEN: RGBA = (64, 142, 70, 255)
+BLUE: RGBA = (58, 126, 174, 255)
+PURPLE: RGBA = (124, 76, 154, 255)
+PINK: RGBA = (220, 122, 132, 255)
+
+
+SLOT_NAMES = (
+    "coop", "barn", "hutch", "greenhouse", "smithy", "fruit_tree", "horse", "scarecrow",
+    "fish_pond", "travel_cart", "pet", "ladder", "anvil", "workbench", "hutch_pen", "cask",
+    "chicken", "duck", "cow", "goat", "brown_chicken", "void_chicken", "rabbit", "sheep",
+    "pig", "dinosaur", "slime_green", "slime_blue", "slime_red", "slime_purple", "slime_yellow", "bat",
+    "ghost", "skeleton", "mummy", "dust_sprite", "serpent", "dragon", "hutch_critter",
+    "keg", "jar", "hive", "tapper", "mushroom_box", "recycle", "incubator",
+)
+
+
+class Sprite:
+    def __init__(self) -> None:
+        self.image = Image.new("RGBA", (CELL, CELL), TRANSPARENT)
+        self.draw = ImageDraw.Draw(self.image)
+
+    def rect(self, x: int, y: int, w: int, h: int, fill: RGBA) -> None:
+        self.draw.rectangle((x, y, x + w - 1, y + h - 1), fill=fill)
+
+    def box(self, x: int, y: int, w: int, h: int, fill: RGBA, outline: RGBA = INK) -> None:
+        self.rect(x, y, w, h, outline)
+        if w > 2 and h > 2:
+            self.rect(x + 1, y + 1, w - 2, h - 2, fill)
+
+    def line(self, points: list[tuple[int, int]], fill: RGBA, width: int = 1) -> None:
+        self.draw.line(points, fill=fill, width=width)
+
+    def poly(self, points: list[tuple[int, int]], fill: RGBA) -> None:
+        self.draw.polygon(points, fill=fill)
+
+    def outlined_poly(self, outer: list[tuple[int, int]], inner: list[tuple[int, int]], fill: RGBA) -> None:
+        self.poly(outer, INK)
+        self.poly(inner, fill)
+
+    def px(self, x: int, y: int, fill: RGBA) -> None:
+        self.draw.point((x, y), fill=fill)
+
+
+def tiled_roof(s: Sprite, outer: list[tuple[int, int]], inner: list[tuple[int, int]]) -> None:
+    s.outlined_poly(outer, inner, ROOF)
+    for y in range(8, 13, 3):
+        s.line([(6, y), (25, y)], ROOF_DARK)
+    for x in range(9, 25, 5):
+        s.line([(x, 8), (x - 2, 12)], ROOF_DARK)
+
+
+def draw_coop(s: Sprite) -> None:
+    s.box(5, 12, 22, 16, PLASTER)
+    tiled_roof(s, [(3, 12), (8, 5), (24, 5), (29, 12)], [(5, 11), (9, 6), (23, 6), (27, 11)])
+    s.box(13, 18, 7, 10, WOOD)
+    s.box(7, 17, 5, 5, INDIGO)
+    s.rect(22, 18, 3, 8, WOOD_HI)
+    s.rect(14, 22, 5, 2, DEEP_INK)
+    s.rect(15, 20, 3, 2, STRAW_HI)
+
+
+def draw_barn(s: Sprite) -> None:
+    s.box(4, 11, 24, 18, ROOF_DARK)
+    s.outlined_poly([(2, 12), (8, 4), (24, 4), (30, 12)], [(5, 11), (9, 5), (23, 5), (27, 11)], ROOF)
+    s.box(10, 16, 12, 13, WOOD)
+    s.line([(16, 17), (16, 28)], WOOD_HI)
+    s.line([(11, 17), (21, 27)], WOOD_HI)
+    s.line([(21, 17), (11, 27)], WOOD_HI)
+    s.box(13, 9, 6, 5, PLASTER_HI)
+    s.line([(16, 10), (16, 12)], INK)
+
+
+def draw_hutch(s: Sprite) -> None:
+    s.box(5, 13, 22, 15, PLASTER)
+    s.outlined_poly([(3, 13), (8, 7), (24, 7), (29, 13)], [(5, 12), (9, 8), (23, 8), (27, 12)], STRAW)
+    s.box(8, 17, 7, 7, WATER_DARK)
+    s.line([(9, 20), (13, 20)], FOAM)
+    s.box(18, 17, 6, 11, WOOD)
+    s.rect(19, 19, 4, 2, GLASS)
+    s.rect(7, 25, 10, 3, STONE)
+
+
+def draw_greenhouse(s: Sprite) -> None:
+    s.outlined_poly([(3, 14), (8, 5), (24, 5), (29, 14)], [(5, 13), (9, 7), (23, 7), (27, 13)], GLASS)
+    s.box(4, 13, 24, 15, GLASS)
+    for x in (10, 16, 22):
+        s.line([(x, 7), (x, 27)], INDIGO_DARK)
+    s.line([(5, 19), (27, 19)], INDIGO_DARK)
+    s.rect(7, 23, 4, 4, MUD)
+    s.rect(8, 19, 2, 5, GREEN)
+    s.rect(21, 23, 4, 4, MUD)
+    s.rect(22, 18, 2, 6, GRASS)
+
+
+def draw_smithy(s: Sprite) -> None:
+    s.box(4, 12, 24, 17, STONE)
+    tiled_roof(s, [(2, 12), (7, 6), (25, 6), (30, 12)], [(4, 11), (8, 7), (24, 7), (28, 11)])
+    s.box(21, 2, 5, 9, STONE_DARK)
+    s.rect(22, 1, 3, 2, LIGHT_GREY)
+    s.box(7, 18, 8, 11, WOOD)
+    s.box(18, 18, 7, 7, DEEP_INK)
+    s.rect(20, 20, 3, 3, ORANGE)
+    s.rect(21, 19, 2, 2, GOLD)
+    s.line([(16, 24), (24, 24)], LIGHT_GREY, 2)
+
+
+def draw_fruit_tree(s: Sprite) -> None:
+    s.box(14, 17, 5, 12, WOOD)
+    s.poly([(4, 17), (6, 9), (11, 5), (17, 3), (24, 7), (28, 14), (24, 21), (8, 21)], INK)
+    s.poly([(6, 16), (8, 10), (12, 7), (17, 5), (23, 8), (26, 14), (22, 19), (9, 19)], GRASS_DARK)
+    s.rect(10, 9, 7, 6, GRASS)
+    s.rect(18, 8, 5, 7, GRASS)
+    for x, y, color in ((10, 14, RED), (18, 12, GOLD), (22, 16, RED), (14, 8, GOLD)):
+        s.box(x, y, 3, 3, color)
+
+
+def draw_horse(s: Sprite) -> None:
+    s.poly([(4, 13), (7, 9), (20, 9), (24, 13), (24, 22), (7, 22), (3, 18)], INK)
+    s.poly([(6, 13), (8, 11), (19, 11), (22, 14), (22, 20), (8, 20), (5, 17)], WOOD_HI)
+    s.poly([(20, 12), (22, 6), (27, 7), (29, 13), (25, 17), (21, 16)], INK)
+    s.poly([(22, 12), (23, 8), (26, 9), (27, 12), (25, 15), (22, 14)], WOOD_HI)
+    s.poly([(22, 7), (22, 3), (24, 7)], INK)
+    s.poly([(26, 8), (28, 4), (28, 10)], INK)
+    s.rect(6, 20, 4, 9, INK)
+    s.rect(18, 20, 4, 9, INK)
+    s.rect(7, 20, 2, 7, WOOD)
+    s.rect(19, 20, 2, 7, WOOD)
+    s.rect(3, 11, 2, 10, DEEP_INK)
+    s.px(26, 11, WHITE)
+    s.px(27, 11, DEEP_INK)
+
+
+def draw_scarecrow(s: Sprite) -> None:
+    s.rect(15, 8, 3, 22, WOOD)
+    s.rect(5, 14, 22, 3, WOOD)
+    s.box(11, 8, 11, 8, STRAW)
+    s.rect(9, 6, 15, 3, STRAW)
+    s.poly([(12, 6), (16, 2), (21, 6)], INK)
+    s.poly([(14, 5), (16, 3), (19, 5)], STRAW_HI)
+    s.box(10, 16, 13, 9, INDIGO)
+    s.poly([(10, 17), (5, 15), (7, 21), (11, 22)], INDIGO)
+    s.poly([(22, 17), (27, 15), (25, 21), (21, 22)], INDIGO)
+    s.px(14, 11, INK)
+    s.px(19, 11, INK)
+    s.line([(14, 14), (19, 14)], WOOD)
+
+
+def draw_fish_pond(s: Sprite) -> None:
+    s.outlined_poly([(2, 13), (6, 8), (25, 8), (30, 13), (28, 24), (23, 28), (7, 28), (3, 24)],
+                    [(4, 14), (7, 10), (24, 10), (28, 14), (26, 23), (22, 26), (8, 26), (5, 23)], STONE)
+    s.poly([(6, 14), (8, 11), (23, 11), (26, 14), (25, 22), (21, 25), (9, 25), (6, 22)], WATER_DARK)
+    s.line([(8, 16), (15, 16), (18, 14), (24, 14)], WATER)
+    s.poly([(13, 19), (17, 17), (21, 19), (17, 21)], FOAM)
+    s.px(17, 19, INDIGO_DARK)
+    s.box(22, 18, 3, 3, FOAM)
+
+
+def draw_travel_cart(s: Sprite) -> None:
+    s.box(5, 13, 22, 12, WOOD)
+    s.rect(7, 16, 18, 7, PLASTER)
+    s.rect(8, 17, 4, 4, RED)
+    s.rect(14, 16, 4, 5, STRAW)
+    s.rect(20, 18, 4, 3, GREEN)
+    s.rect(4, 8, 24, 6, INK)
+    for i, color in enumerate((ROOF, PLASTER_HI, INDIGO, PLASTER_HI, ROOF, PLASTER_HI)):
+        s.rect(5 + i * 4, 9, 4, 4, color)
+    for x in (9, 23):
+        s.box(x - 3, 23, 7, 7, STONE_DARK)
+        s.box(x - 1, 25, 3, 3, STONE)
+    s.line([(27, 16), (31, 20)], WOOD, 2)
+
+
+def draw_pet(s: Sprite) -> None:
+    s.poly([(9, 12), (9, 5), (13, 9), (19, 9), (23, 5), (23, 15), (21, 18), (11, 18)], INK)
+    s.poly([(11, 12), (11, 8), (14, 11), (19, 11), (21, 8), (21, 14), (19, 16), (12, 16)], GREY)
+    s.poly([(10, 17), (7, 22), (9, 29), (21, 29), (23, 23), (20, 17)], INK)
+    s.poly([(12, 18), (9, 22), (11, 27), (19, 27), (21, 23), (19, 18)], GREY)
+    s.line([(21, 24), (27, 21), (29, 16), (27, 13)], INK, 2)
+    s.px(13, 13, GOLD)
+    s.px(19, 13, GOLD)
+    s.px(16, 15, PINK)
+
+
+def draw_ladder(s: Sprite) -> None:
+    s.rect(7, 3, 4, 27, INK)
+    s.rect(21, 3, 4, 27, INK)
+    s.rect(8, 4, 2, 25, WOOD_HI)
+    s.rect(22, 4, 2, 25, WOOD_HI)
+    for y in range(7, 28, 5):
+        s.rect(10, y, 12, 3, INK)
+        s.rect(11, y, 10, 1, STRAW)
+
+
+def draw_anvil(s: Sprite) -> None:
+    s.poly([(3, 10), (20, 10), (23, 13), (29, 14), (27, 18), (20, 19), (19, 24),
+            (23, 27), (22, 30), (9, 30), (8, 27), (12, 24), (11, 19), (5, 17)], INK)
+    s.poly([(5, 12), (19, 12), (22, 15), (26, 15), (25, 17), (18, 17), (17, 25),
+            (20, 27), (11, 27), (14, 24), (13, 17), (7, 16)], STONE_DARK)
+    s.line([(7, 13), (19, 13)], LIGHT_GREY, 2)
+    s.px(22, 16, LIGHT_GREY)
+
+
+def draw_workbench(s: Sprite) -> None:
+    s.box(3, 11, 26, 10, WOOD)
+    s.rect(5, 13, 22, 3, WOOD_HI)
+    s.rect(5, 20, 4, 10, INK)
+    s.rect(23, 20, 4, 10, INK)
+    s.rect(6, 20, 2, 8, WOOD)
+    s.rect(24, 20, 2, 8, WOOD)
+    s.line([(8, 8), (14, 14)], LIGHT_GREY, 2)
+    s.box(6, 5, 5, 5, STONE_DARK)
+    s.line([(20, 6), (20, 15)], WOOD_HI, 2)
+    s.box(18, 4, 6, 4, STONE)
+    s.rect(13, 16, 6, 4, INDIGO)
+
+
+def draw_hutch_pen(s: Sprite) -> None:
+    s.box(4, 10, 24, 18, WATER_DARK)
+    s.line([(6, 16), (13, 16), (17, 14), (25, 14)], WATER, 2)
+    s.line([(8, 22), (15, 22), (19, 20), (25, 20)], FOAM)
+    for x in (3, 10, 21, 28):
+        s.rect(x, 7, 3, 23, INK)
+        s.rect(x + 1, 8, 1, 20, WOOD_HI)
+    s.rect(4, 9, 25, 3, INK)
+    s.rect(5, 10, 23, 1, STRAW)
+    s.rect(4, 26, 25, 3, INK)
+
+
+def draw_cask(s: Sprite) -> None:
+    s.poly([(8, 5), (12, 3), (21, 3), (25, 5), (27, 26), (23, 30), (10, 30), (6, 26)], INK)
+    s.poly([(10, 6), (13, 5), (20, 5), (23, 6), (25, 25), (22, 28), (11, 28), (8, 25)], WOOD)
+    s.rect(9, 9, 15, 3, STONE_DARK)
+    s.rect(8, 23, 17, 3, STONE_DARK)
+    s.line([(13, 6), (12, 27)], WOOD_HI)
+    s.line([(20, 6), (21, 27)], WOOD_HI)
+    s.box(15, 15, 4, 4, GOLD)
+
+
+def bird(s: Sprite, body: RGBA, head: RGBA, bill: RGBA, tail: RGBA) -> None:
+    s.outlined_poly([(5, 16), (9, 11), (20, 11), (24, 16), (21, 23), (10, 24), (6, 21)],
+                    [(7, 16), (10, 13), (19, 13), (22, 16), (20, 21), (11, 22), (8, 20)], body)
+    s.box(18, 7, 8, 9, head)
+    s.poly([(25, 10), (31, 13), (25, 15)], INK)
+    s.poly([(26, 12), (29, 13), (26, 14)], bill)
+    s.poly([(7, 15), (2, 11), (4, 19)], tail)
+    s.rect(11, 23, 2, 6, STRAW)
+    s.rect(18, 23, 2, 6, STRAW)
+    s.px(22, 10, WHITE)
+    s.px(23, 10, DEEP_INK)
+
+
+def draw_chicken(s: Sprite) -> None:
+    bird(s, WHITE, WHITE, GOLD, ROOF_DARK)
+    s.rect(19, 5, 2, 3, RED)
+    s.rect(22, 5, 2, 3, RED)
+    s.rect(23, 15, 2, 3, RED)
+
+
+def draw_duck(s: Sprite) -> None:
+    bird(s, WOOD_HI, GREEN, GOLD, INDIGO_DARK)
+    s.rect(19, 9, 5, 2, WATER)
+
+
+def draw_cow(s: Sprite) -> None:
+    s.box(4, 10, 20, 14, WHITE)
+    s.rect(7, 12, 6, 6, BLACK)
+    s.rect(17, 17, 5, 5, BLACK)
+    s.box(21, 8, 8, 12, WHITE)
+    s.poly([(22, 8), (20, 4), (25, 8)], STRAW)
+    s.poly([(27, 8), (30, 4), (29, 10)], STRAW)
+    s.rect(6, 22, 4, 8, INK)
+    s.rect(19, 22, 4, 8, INK)
+    s.rect(7, 22, 2, 6, WHITE)
+    s.rect(20, 22, 2, 6, WHITE)
+    s.rect(13, 22, 6, 4, PINK)
+    s.px(25, 12, DEEP_INK)
+
+
+def draw_goat(s: Sprite) -> None:
+    s.box(5, 11, 19, 13, LIGHT_GREY)
+    s.box(20, 7, 9, 13, LIGHT_GREY)
+    s.poly([(21, 8), (19, 2), (24, 7)], STRAW)
+    s.poly([(26, 7), (30, 2), (28, 10)], STRAW)
+    s.poly([(24, 19), (27, 25), (29, 19)], WHITE)
+    s.rect(7, 22, 3, 8, INK)
+    s.rect(19, 22, 3, 8, INK)
+    s.px(25, 11, DEEP_INK)
+    s.line([(4, 13), (1, 8)], INK, 2)
+
+
+def draw_brown_chicken(s: Sprite) -> None:
+    bird(s, WOOD_HI, WOOD_HI, GOLD, WOOD)
+    s.rect(19, 5, 2, 3, RED)
+    s.rect(22, 5, 2, 3, RED)
+
+
+def draw_void_chicken(s: Sprite) -> None:
+    bird(s, DEEP_INK, PURPLE, BLUE, BLACK)
+    s.rect(19, 5, 2, 3, PURPLE)
+    s.rect(22, 5, 2, 3, PURPLE)
+    s.px(22, 10, RED)
+
+
+def draw_rabbit(s: Sprite) -> None:
+    s.box(8, 14, 17, 12, LIGHT_GREY)
+    s.box(18, 9, 10, 11, LIGHT_GREY)
+    s.poly([(19, 10), (18, 1), (22, 2), (24, 11)], INK)
+    s.poly([(20, 9), (20, 3), (22, 4), (23, 10)], PINK)
+    s.poly([(24, 10), (25, 1), (29, 2), (27, 12)], INK)
+    s.poly([(25, 9), (26, 3), (28, 4), (26, 10)], PINK)
+    s.box(4, 17, 7, 7, WHITE)
+    s.rect(10, 24, 6, 5, INK)
+    s.px(24, 13, RED)
+
+
+def draw_sheep(s: Sprite) -> None:
+    for x, y in ((5, 12), (9, 8), (14, 7), (19, 9), (22, 13), (10, 15), (16, 14)):
+        s.box(x, y, 8, 8, WHITE)
+    s.box(22, 13, 7, 9, STONE_DARK)
+    s.rect(8, 21, 3, 9, INK)
+    s.rect(21, 21, 3, 9, INK)
+    s.px(26, 16, WHITE)
+
+
+def draw_pig(s: Sprite) -> None:
+    s.box(5, 11, 20, 14, PINK)
+    s.box(21, 10, 9, 12, PINK)
+    s.poly([(22, 11), (22, 6), (26, 10)], INK)
+    s.poly([(27, 10), (29, 6), (29, 13)], INK)
+    s.box(25, 15, 6, 5, SKIN)
+    s.px(27, 17, INK)
+    s.px(29, 17, INK)
+    s.rect(8, 23, 3, 7, INK)
+    s.rect(20, 23, 3, 7, INK)
+    s.line([(5, 14), (2, 12), (1, 15), (3, 17)], PINK, 2)
+
+
+def draw_dinosaur(s: Sprite) -> None:
+    s.poly([(4, 23), (10, 17), (13, 8), (20, 5), (26, 8), (28, 14), (23, 18), (21, 27),
+            (16, 29), (13, 23), (8, 26)], INK)
+    s.poly([(7, 23), (12, 18), (15, 10), (20, 7), (24, 9), (26, 13), (21, 16), (19, 25),
+            (16, 26), (14, 20), (10, 23)], GREEN)
+    for x, y in ((13, 13), (16, 9), (20, 7)):
+        s.poly([(x, y), (x + 2, y - 4), (x + 4, y + 1)], STRAW)
+    s.rect(20, 25, 4, 5, INK)
+    s.px(22, 11, WHITE)
+    s.px(23, 11, DEEP_INK)
+
+
+def slime(s: Sprite, color: RGBA, accent: RGBA, feature: str) -> None:
+    s.poly([(5, 25), (6, 16), (10, 9), (16, 6), (22, 9), (26, 16), (27, 25), (24, 28), (8, 28)], INK)
+    s.poly([(7, 24), (8, 16), (11, 11), (16, 8), (21, 11), (24, 16), (25, 24), (23, 26), (9, 26)], color)
+    s.rect(10, 13, 5, 3, accent)
+    s.px(12, 19, WHITE)
+    s.px(20, 19, WHITE)
+    s.px(13, 19, DEEP_INK)
+    s.px(21, 19, DEEP_INK)
+    if feature == "leaf":
+        s.poly([(13, 8), (11, 3), (16, 6), (20, 2), (19, 8)], GRASS_DARK)
+    elif feature == "bubble":
+        s.box(21, 7, 4, 4, FOAM)
+    elif feature == "horn":
+        s.poly([(15, 7), (18, 2), (20, 9)], STRAW)
+    elif feature == "antenna":
+        s.line([(16, 7), (13, 2)], PURPLE, 2)
+        s.box(11, 1, 4, 4, PINK)
+    elif feature == "crown":
+        s.poly([(11, 9), (11, 3), (15, 6), (18, 2), (21, 7), (22, 9)], GOLD)
+
+
+def draw_slime_green(s: Sprite) -> None:
+    slime(s, GREEN, GRASS, "leaf")
+
+
+def draw_slime_blue(s: Sprite) -> None:
+    slime(s, BLUE, GLASS, "bubble")
+
+
+def draw_slime_red(s: Sprite) -> None:
+    slime(s, RED, ORANGE, "horn")
+
+
+def draw_slime_purple(s: Sprite) -> None:
+    slime(s, PURPLE, PINK, "antenna")
+
+
+def draw_slime_yellow(s: Sprite) -> None:
+    slime(s, GOLD, STRAW_HI, "crown")
+
+
+def draw_bat(s: Sprite) -> None:
+    s.poly([(15, 13), (9, 7), (2, 9), (5, 15), (1, 20), (11, 19), (16, 25), (21, 19),
+            (31, 20), (27, 15), (30, 9), (23, 7), (17, 13)], INK)
+    s.poly([(14, 15), (9, 10), (5, 11), (8, 15), (5, 18), (12, 17), (16, 22), (20, 17),
+            (27, 18), (24, 15), (27, 11), (23, 10), (18, 15)], PURPLE)
+    s.box(13, 12, 7, 8, DEEP_INK)
+    s.px(15, 15, RED)
+    s.px(18, 15, RED)
+
+
+def draw_ghost(s: Sprite) -> None:
+    s.poly([(8, 28), (6, 22), (7, 12), (11, 6), (16, 3), (22, 6), (26, 13), (26, 28),
+            (22, 24), (19, 29), (15, 24), (11, 29)], INK)
+    s.poly([(9, 25), (8, 21), (9, 13), (12, 8), (16, 5), (21, 8), (24, 13), (24, 25),
+            (21, 22), (19, 26), (15, 22), (12, 26)], FOAM)
+    s.box(12, 13, 4, 5, INDIGO_DARK)
+    s.box(20, 13, 4, 5, INDIGO_DARK)
+    s.rect(15, 21, 7, 2, BLUE)
+
+
+def draw_skeleton(s: Sprite) -> None:
+    s.box(10, 3, 13, 11, WHITE)
+    s.rect(12, 6, 3, 4, DEEP_INK)
+    s.rect(19, 6, 3, 4, DEEP_INK)
+    s.rect(15, 11, 4, 2, STONE_DARK)
+    s.rect(15, 14, 3, 13, WHITE)
+    s.line([(8, 17), (25, 17)], WHITE, 3)
+    s.rect(10, 20, 13, 3, WHITE)
+    s.line([(11, 23), (7, 30)], WHITE, 3)
+    s.line([(21, 23), (25, 30)], WHITE, 3)
+    s.px(16, 6, LIGHT_GREY)
+
+
+def draw_mummy(s: Sprite) -> None:
+    s.box(9, 3, 14, 26, STONE)
+    for y in range(6, 27, 4):
+        s.line([(10, y), (22, y + 2)], PLASTER_HI, 2)
+    s.rect(11, 10, 11, 5, DEEP_INK)
+    s.px(13, 12, RED)
+    s.px(20, 12, RED)
+    s.line([(9, 17), (4, 24)], PLASTER_HI, 3)
+    s.line([(23, 17), (29, 22)], PLASTER_HI, 3)
+
+
+def draw_dust_sprite(s: Sprite) -> None:
+    s.poly([(16, 2), (19, 8), (25, 5), (23, 12), (30, 15), (23, 18), (27, 25), (19, 23),
+            (16, 30), (12, 23), (5, 26), (8, 18), (2, 15), (9, 11), (7, 5), (13, 8)], INK)
+    s.poly([(16, 5), (18, 11), (23, 8), (21, 13), (26, 15), (20, 17), (23, 22), (18, 20),
+            (16, 26), (13, 20), (8, 22), (11, 17), (6, 15), (12, 12), (10, 8), (14, 11)], STONE_DARK)
+    s.px(13, 15, GOLD)
+    s.px(20, 15, GOLD)
+
+
+def draw_serpent(s: Sprite) -> None:
+    s.line([(5, 27), (10, 24), (8, 20), (15, 17), (12, 13), (19, 10), (18, 6), (24, 4)], INK, 7)
+    s.line([(5, 26), (10, 23), (9, 20), (16, 17), (13, 13), (20, 10), (19, 7), (24, 5)], GREEN, 4)
+    s.poly([(21, 3), (28, 3), (31, 7), (27, 12), (21, 10), (18, 6)], INK)
+    s.poly([(22, 5), (27, 5), (29, 7), (26, 10), (22, 9), (20, 7)], GRASS)
+    s.px(26, 7, RED)
+    s.line([(29, 8), (31, 10)], RED)
+
+
+def draw_dragon(s: Sprite) -> None:
+    s.poly([(12, 24), (5, 29), (8, 21), (3, 17), (11, 17), (13, 10), (18, 6), (25, 7),
+            (30, 12), (24, 17), (23, 26), (19, 29)], INK)
+    s.poly([(13, 22), (8, 26), (10, 19), (6, 18), (13, 18), (15, 11), (19, 8), (24, 9),
+            (27, 12), (22, 15), (21, 24), (18, 26)], RED)
+    s.poly([(15, 13), (8, 7), (10, 16)], ROOF_DARK)
+    s.poly([(20, 10), (21, 3), (24, 9)], STRAW)
+    s.poly([(24, 10), (29, 5), (27, 12)], STRAW)
+    s.px(23, 12, GOLD)
+    s.poly([(27, 14), (31, 16), (27, 18)], ORANGE)
+    s.rect(14, 24, 3, 6, INK)
+    s.rect(20, 23, 3, 7, INK)
+
+
+def draw_hutch_critter(s: Sprite) -> None:
+    s.box(9, 12, 15, 12, ROOF)
+    s.poly([(11, 12), (14, 7), (19, 7), (22, 12)], INK)
+    s.poly([(13, 11), (15, 9), (18, 9), (20, 11)], ORANGE)
+    s.box(3, 13, 8, 7, RED)
+    s.box(22, 13, 8, 7, RED)
+    s.poly([(4, 13), (1, 8), (8, 11)], INK)
+    s.poly([(28, 13), (31, 8), (24, 11)], INK)
+    for x in (10, 14, 20, 24):
+        s.line([(x, 23), (x - 2, 29)], INK, 2)
+    s.line([(11, 14), (7, 8)], INK, 2)
+    s.line([(22, 14), (26, 8)], INK, 2)
+    s.px(13, 15, WHITE)
+    s.px(20, 15, WHITE)
+    s.px(14, 15, DEEP_INK)
+    s.px(21, 15, DEEP_INK)
+
+
+def draw_keg(s: Sprite) -> None:
+    s.poly([(8, 5), (12, 3), (21, 3), (25, 5), (27, 25), (23, 29), (10, 29), (6, 25)], INK)
+    s.poly([(10, 6), (13, 5), (20, 5), (23, 6), (25, 24), (22, 27), (11, 27), (8, 24)], WOOD)
+    s.rect(9, 8, 15, 3, STONE_DARK)
+    s.rect(8, 22, 17, 3, STONE_DARK)
+    s.line([(13, 6), (12, 26)], WOOD_HI)
+    s.line([(20, 6), (21, 26)], WOOD_HI)
+    s.rect(24, 14, 5, 3, INK)
+    s.rect(26, 16, 3, 5, WOOD_HI)
+    s.px(27, 21, WATER)
+
+
+def draw_jar(s: Sprite) -> None:
+    s.box(11, 3, 11, 5, STRAW)
+    s.poly([(10, 7), (7, 12), (6, 24), (10, 29), (23, 29), (27, 24), (26, 12), (22, 7)], INK)
+    s.poly([(12, 9), (9, 13), (8, 23), (11, 27), (22, 27), (24, 23), (24, 13), (21, 9)], PLASTER)
+    s.rect(9, 14, 15, 4, INDIGO)
+    s.rect(11, 15, 11, 2, GLASS)
+    s.poly([(12, 21), (16, 18), (21, 21), (18, 25), (13, 24)], ROOF)
+
+
+def draw_hive(s: Sprite) -> None:
+    s.box(6, 8, 21, 20, WOOD)
+    s.rect(8, 11, 17, 4, STRAW_HI)
+    s.rect(8, 17, 17, 4, STRAW)
+    s.rect(8, 23, 17, 3, WOOD_HI)
+    s.box(13, 17, 7, 6, DEEP_INK)
+    s.rect(14, 19, 5, 2, GOLD)
+    s.outlined_poly([(3, 9), (9, 4), (24, 4), (30, 9)], [(6, 8), (10, 5), (23, 5), (27, 8)], ROOF)
+    for x, y in ((3, 16), (28, 14), (27, 24)):
+        s.box(x, y, 3, 3, GOLD)
+        s.px(x + 2, y + 1, DEEP_INK)
+
+
+def draw_tapper(s: Sprite) -> None:
+    s.poly([(11, 2), (21, 2), (23, 29), (9, 29)], INK)
+    s.poly([(13, 3), (19, 3), (21, 28), (11, 28)], WOOD)
+    s.line([(16, 4), (15, 27)], WOOD_HI, 2)
+    s.line([(20, 8), (24, 5)], INK, 2)
+    s.line([(11, 13), (7, 10)], INK, 2)
+    s.rect(18, 13, 9, 3, STONE_DARK)
+    s.rect(24, 15, 3, 5, LIGHT_GREY)
+    s.box(21, 19, 8, 9, INDIGO_DARK)
+    s.rect(23, 20, 4, 2, WATER)
+    s.px(25, 17, GOLD)
+
+
+def draw_mushroom_box(s: Sprite) -> None:
+    s.box(4, 14, 24, 15, WOOD)
+    s.line([(5, 17), (27, 25)], WOOD_HI)
+    s.line([(27, 17), (5, 25)], WOOD_HI)
+    for x, y, cap in ((7, 10, RED), (14, 7, PLASTER_HI), (21, 11, PURPLE)):
+        s.rect(x + 2, y + 3, 3, 7, PLASTER)
+        s.poly([(x, y + 4), (x + 2, y), (x + 6, y), (x + 8, y + 4)], INK)
+        s.poly([(x + 2, y + 3), (x + 3, y + 1), (x + 5, y + 1), (x + 6, y + 3)], cap)
+
+
+def draw_recycle(s: Sprite) -> None:
+    s.box(6, 5, 21, 24, INDIGO_DARK)
+    s.rect(8, 8, 17, 5, STONE_DARK)
+    s.box(9, 15, 15, 11, WATER_DARK)
+    s.poly([(11, 20), (14, 16), (17, 18), (15, 20)], FOAM)
+    s.poly([(17, 18), (21, 20), (19, 24), (18, 21)], FOAM)
+    s.poly([(19, 24), (14, 24), (12, 21), (15, 22)], FOAM)
+    s.rect(10, 27, 4, 3, INK)
+    s.rect(20, 27, 4, 3, INK)
+    s.box(11, 7, 4, 4, GREEN)
+    s.box(18, 7, 4, 4, GOLD)
+
+
+def draw_incubator(s: Sprite) -> None:
+    s.box(4, 12, 24, 17, WOOD)
+    s.box(7, 15, 18, 11, STRAW)
+    s.line([(8, 23), (24, 17)], WOOD_HI, 2)
+    s.line([(8, 18), (23, 24)], WOOD_HI, 2)
+    s.poly([(12, 23), (11, 17), (14, 12), (18, 11), (22, 15), (22, 22), (19, 25), (15, 25)], INK)
+    s.poly([(14, 22), (13, 17), (15, 14), (18, 13), (20, 16), (20, 21), (18, 23)], PLASTER_HI)
+    s.rect(15, 3, 3, 9, INK)
+    s.box(11, 3, 11, 5, ROOF)
+    s.rect(13, 7, 7, 3, GOLD)
+
+
+DRAWERS: tuple[Callable[[Sprite], None], ...] = (
+    draw_coop, draw_barn, draw_hutch, draw_greenhouse, draw_smithy, draw_fruit_tree, draw_horse, draw_scarecrow,
+    draw_fish_pond, draw_travel_cart, draw_pet, draw_ladder, draw_anvil, draw_workbench, draw_hutch_pen, draw_cask,
+    draw_chicken, draw_duck, draw_cow, draw_goat, draw_brown_chicken, draw_void_chicken, draw_rabbit, draw_sheep,
+    draw_pig, draw_dinosaur, draw_slime_green, draw_slime_blue, draw_slime_red, draw_slime_purple, draw_slime_yellow,
+    draw_bat, draw_ghost, draw_skeleton, draw_mummy, draw_dust_sprite, draw_serpent, draw_dragon, draw_hutch_critter,
+    draw_keg, draw_jar, draw_hive, draw_tapper, draw_mushroom_box, draw_recycle, draw_incubator,
+)
+
+
+def build_atlas() -> Image.Image:
+    if len(SLOT_NAMES) != len(DRAWERS):
+        raise ValueError("slot-name and drawer counts differ")
+    atlas = Image.new("RGBA", (COLS * CELL, ROWS * CELL), TRANSPARENT)
+    for slot, draw_sprite in enumerate(DRAWERS):
+        sprite = Sprite()
+        draw_sprite(sprite)
+        x = (slot % COLS) * CELL
+        y = (slot // COLS) * CELL
+        atlas.alpha_composite(sprite.image, (x, y))
+    return atlas
+
+
+def main() -> None:
+    atlas = build_atlas()
+    atlas.save(OUT, format="PNG", optimize=False, compress_level=9)
+    print(f"wrote {OUT} ({atlas.width}x{atlas.height}, {len(DRAWERS)} populated slots)")
+
+
+if __name__ == "__main__":
+    main()

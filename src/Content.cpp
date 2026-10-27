@@ -1,0 +1,981 @@
+#include "Catalog.hpp"
+#include "Content.hpp"
+
+#include <vector>
+
+namespace tide {
+namespace {
+
+const ItemInfo kItems[] = {
+    {ItemId::None, "空", "", 0},
+    {ItemId::Clam, "蛤蜊", "埋在泥里的普通蛤。", 6},
+    {ItemId::FlowerClam, "花蛤", "壳上有细纹，沙地里最多。", 8},
+    {ItemId::RazorClam, "蛏子", "清明前后最肥。", 12},
+    {ItemId::Snail, "海螺", "潮沟里一颗一颗。", 5},
+    {ItemId::Urchin, "海胆", "礁石缝里，扎手。", 14},
+    {ItemId::Starfish, "海星", "小林说别卖，放回去更好。", 3},
+    {ItemId::Octopus, "章鱼", "翻石头偶尔能碰到。", 22},
+    {ItemId::Grouper, "石斑", "躲在石头底下。", 28},
+    {ItemId::Crab, "螃蟹", "深水桩的笼子里最常见。", 16},
+    {ItemId::Oyster, "牡蛎", "木桩上挂着养的。", 10},
+    {ItemId::Seaweed, "海藻", "天气一变，长势就不一样。", 4},
+    {ItemId::Sandworm, "沙虫", "钓鱼的好饵。", 7},
+    {ItemId::Fish, "海鱼", "延绳上碰运气。", 15},
+    {ItemId::RareSpecimen, "稀有标本", "给小林看，他会眼睛发亮。", 0},
+    {ItemId::SeedClam, "蛤苗", "埋下去，等三天。", 4},
+    {ItemId::OysterSpat, "牡蛎苗", "挂到木架上。", 5},
+    {ItemId::BoiledClam, "盐水蛤蜊", "最简单的鲜。", 14},
+    {ItemId::SteamedCrab, "清蒸螃蟹", "秋天的蟹黄最满。", 32},
+    {ItemId::GrandmaClam, "外婆的蛤蜊汤", "手账里那一页。", 0},
+    {ItemId::GrandmaCrab, "蟹粉豆腐", "要秋天的蟹，和一点耐心。", 0},
+    {ItemId::RiceWine, "米酒", "外婆坛子里剩下的。", 0},
+    {ItemId::Tea, "粗茶", "铺子里随时能泡。", 0},
+    {ItemId::Driftwood, "浮木", "阿强也许用得上。", 2},
+    {ItemId::Bottle, "塑料瓶", "捡起来，海会干净一点。", 0},
+    {ItemId::ForeignShell, "外地贝壳", "不知道从哪漂来的。", 4},
+    {ItemId::Buoy, "浮标", "漆已经掉了。", 3},
+    {ItemId::Plank, "带字木板", "字被水泡花了。", 2},
+    {ItemId::SeedVial, "瓶中种子", "种在堤坝边试试。", 0},
+    {ItemId::DiaryPage, "航海日记残页", "还能辨认几行字。", 0},
+    {ItemId::Bait, "鱼饵", "老陈和阿海都用这个。", 3},
+    {ItemId::BirdGift, "海鸟衔来的东西", "一小片亮鳞，或一根好线。", 0},
+    {ItemId::InjuredBird, "受伤的海鸟", "翅膀湿透。先安置，别装进竹筐。", 0},
+    {ItemId::SeedGreens, "青菜籽", "春天撒下去，浇水就会长。", 4},
+    {ItemId::SeedMelon, "甜瓜籽", "夏天的畦。", 6},
+    {ItemId::SeedTaro, "芋头种", "秋天埋。", 6},
+    {ItemId::SeedRadish, "萝卜籽", "冬天也能出芽。", 4},
+    {ItemId::CropGreens, "青菜", "畦里刚拔的。", 8},
+    {ItemId::CropMelon, "甜瓜", "夏天的甜。", 16},
+    {ItemId::CropTaro, "芋头", "煮一煮就软。", 14},
+    {ItemId::CropRadish, "萝卜", "脆的。", 10},
+    {ItemId::Keepsake, "红线", "灯会摊子上能求一根。八颗心再送。", 0},
+    {ItemId::CopperOre, "铜矿", "潮窟浅层敲出来的。", 8},
+    {ItemId::IronOre, "铁矿", "潮窟中层更硬。", 12},
+    {ItemId::GoldOre, "金砂", "深层岩壁里会亮一下。", 20},
+    {ItemId::CrystalOre, "砗磲晶", "深穴才有。", 40},
+    {ItemId::Geode, "潮石", "敲开才知道里面是什么。", 15},
+    {ItemId::CopperBar, "铜锭", "铁匠炉里炼的。", 40},
+    {ItemId::IronBar, "铁锭", "比铜硬。", 60},
+    {ItemId::GoldBar, "金锭", "工具升到这一档就不轻。", 100},
+    {ItemId::CrystalBar, "砗磲锭", "镇上最硬的金属。", 180},
+    {ItemId::Egg, "鸡蛋", "鸡舍里捡的。", 8},
+    {ItemId::Milk, "羊奶", "牲口棚里挤的。", 14},
+    {ItemId::Wool, "羊毛", "还能织。", 12},
+    {ItemId::Roe, "鱼子", "鱼塘隔夜会结一层。", 18},
+    {ItemId::Wood, "木材", "山上捡的，也能换。", 2},
+    {ItemId::Stone, "石块", "砌灶、砌箱都用。", 2},
+    {ItemId::Fertilizer, "肥泥", "撒在畦上，收成会多一捧。", 10},
+    {ItemId::SprinklerKit, "潮灌", "放在畦上，自己浇。", 80},
+    {ItemId::ScarecrowKit, "草人", "乌鸦会绕开。", 40},
+    {ItemId::ChestKit, "木箱", "放下就能装东西。", 20},
+    {ItemId::WeaponPole, "竹矛", "潮窟里防身。", 30},
+    {ItemId::Sap, "树脂", "果树上一碗一碗。", 6},
+    {ItemId::Fruit, "时鲜果", "自家树上的。", 12},
+    {ItemId::FriedEgg, "煎蛋", "鸡窝里捡的，锅里一煎。", 16},
+    {ItemId::FishSoup, "鱼汤", "海鱼配海藻。", 28},
+    {ItemId::TideFlower, "潮花", "四颗心，送出去就是约会。", 0},
+    {ItemId::TideFoam, "潮沫", "潮沫棚里过夜结的。", 12},
+    {ItemId::AgedWine, "陈酿", "酱窖里沉过的米酒。", 40},
+    {ItemId::Pickle, "腌果", "酱窖或灶上都能做。", 18},
+};
+static_assert(sizeof(kItems) / sizeof(kItems[0]) == static_cast<size_t>(ItemId::Pickle) + 1,
+              "kItems must match original named items through Pickle");
+
+const Recipe kRecipes[] = {
+    {ItemId::BoiledClam, "盐水蛤蜊", "水开，盐，蛤。就这样。", {ItemId::Clam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true},
+    {ItemId::BoiledClam, "盐水花蛤", "花蛤更适合这样煮。", {ItemId::FlowerClam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true},
+    {ItemId::SteamedCrab, "清蒸螃蟹", "蟹要活的，锅要热的。", {ItemId::Crab, ItemId::None, ItemId::None}, {1, 0, 0}, false, Season::Spring, true},
+    {ItemId::Tea, "粗茶", "开水就行。", {ItemId::None, ItemId::None, ItemId::None}, {0, 0, 0}, false, Season::Spring, true},
+    {ItemId::GrandmaClam, "外婆的蛤蜊汤", "手账写：姜两片，蛤一捧，别煮老。", {ItemId::Clam, ItemId::Seaweed, ItemId::None}, {6, 1, 0}, true, Season::Spring, true},
+    {ItemId::GrandmaCrab, "蟹粉豆腐", "秋蟹黄肥的时候才像那么回事。", {ItemId::Crab, ItemId::None, ItemId::None}, {2, 0, 0}, true, Season::Autumn, false},
+    {ItemId::RiceWine, "温一壶米酒", "坛子见底之前，还能温出几壶。", {ItemId::None, ItemId::None, ItemId::None}, {0, 0, 0}, false, Season::Winter, true},
+    {ItemId::FriedEgg, "煎蛋", "鸡窝里捡的，锅里一煎。", {ItemId::Egg, ItemId::None, ItemId::None}, {1, 0, 0}, false, Season::Spring, true},
+    {ItemId::FishSoup, "鱼汤", "海鱼配海藻，汤是白的。", {ItemId::Fish, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true},
+    {ItemId::Pickle, "腌果", "时鲜果加一把盐。", {ItemId::Fruit, ItemId::None, ItemId::None}, {2, 0, 0}, false, Season::Spring, true},
+    {ItemId::FriedEgg, "蛋炒青菜", "蛋和畦里的菜。", {ItemId::Egg, ItemId::CropGreens, ItemId::None}, {1, 1, 0}, false, Season::Spring, true},
+    {ItemId::FishSoup, "鱼子粥", "鱼子下锅，汤更厚。", {ItemId::Roe, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true},
+};
+
+const CraftRecipe kCraft[] = {
+    {ItemId::ChestKit, "木箱", "木头和石头钉起来。", {ItemId::Wood, ItemId::Stone, ItemId::None}, {20, 5, 0}},
+    {ItemId::Fertilizer, "肥泥", "海藻沤一夜。", {ItemId::Seaweed, ItemId::None, ItemId::None}, {2, 0, 0}},
+    {ItemId::ScarecrowKit, "草人", "木头扎海藻。", {ItemId::Wood, ItemId::Seaweed, ItemId::None}, {10, 1, 0}},
+    {ItemId::SprinklerKit, "潮灌", "铜锭铁锭各一块。", {ItemId::CopperBar, ItemId::IronBar, ItemId::None}, {1, 1, 0}},
+    {ItemId::WeaponPole, "竹矛", "浮木削尖。", {ItemId::Driftwood, ItemId::Wood, ItemId::None}, {1, 4, 0}},
+    {ItemId::TideFlower, "潮花", "时鲜果扎一把。", {ItemId::Fruit, ItemId::None, ItemId::None}, {2, 0, 0}},
+    {ItemId::HiveKit, "蜂箱", "木头和花。", {ItemId::Wood, ItemId::TideFlower, ItemId::None}, {20, 1, 0}},
+    {ItemId::TapperKit, "树液采集器", "铜碗挂树上。", {ItemId::CopperBar, ItemId::Wood, ItemId::None}, {1, 8, 0}},
+    {ItemId::KegKit, "酿酒桶", "木头箍铁。", {ItemId::Wood, ItemId::IronBar, ItemId::None}, {30, 1, 0}},
+    {ItemId::JarKit, "制罐机", "石头和木头。", {ItemId::Stone, ItemId::Wood, ItemId::None}, {20, 10, 0}},
+    {ItemId::MushroomBoxKit, "蘑菇箱", "木头和肥泥。", {ItemId::Wood, ItemId::Fertilizer, ItemId::None}, {15, 1, 0}},
+    {ItemId::IncubatorKit, "孵化器", "木头和铜。", {ItemId::Wood, ItemId::CopperBar, ItemId::None}, {20, 1, 0}},
+    {ItemId::RecycleKit, "回收机", "铁锭。", {ItemId::IronBar, ItemId::Stone, ItemId::None}, {1, 10, 0}},
+    {ItemId::Sword, "竹剑", "韧竹削成护身的短剑。", {ItemId::Wood, ItemId::Driftwood, ItemId::None}, {12, 2, 0}},
+    {ItemId::Dagger, "短匕", "铜刃配一截硬木柄。", {ItemId::CopperBar, ItemId::HardWood, ItemId::None}, {1, 2, 0}},
+    {ItemId::Hammer, "石锤", "石头箍在硬木柄上。", {ItemId::Stone, ItemId::HardWood, ItemId::None}, {18, 3, 0}},
+    {ItemId::Sling, "弹弓", "布条和硬木做的远手。", {ItemId::Cloth, ItemId::HardWood, ItemId::None}, {1, 2, 0}},
+    {ItemId::ShoeLeather, "皮鞋", "厚布纳成耐走的鞋。", {ItemId::Cloth, ItemId::Wood, ItemId::None}, {2, 4, 0}},
+    {ItemId::ShoeTide, "潮靴", "潮沫封住鞋面的针脚。", {ItemId::Cloth, ItemId::TideFoam, ItemId::None}, {2, 2, 0}},
+    {ItemId::ShoeMine, "矿靴", "铁片护住脚背。", {ItemId::Cloth, ItemId::IronBar, ItemId::None}, {2, 2, 0}},
+    {ItemId::RingAtk, "攻戒", "铜圈里嵌一粒史莱姆晶。", {ItemId::CopperBar, ItemId::Slime, ItemId::None}, {1, 3, 0}},
+    {ItemId::RingDef, "守戒", "铁圈里压进细石。", {ItemId::IronBar, ItemId::Stone, ItemId::None}, {1, 8, 0}},
+    {ItemId::RingMagnet, "磁戒", "铜铁相咬，能牵动小物。", {ItemId::CopperBar, ItemId::IronBar, ItemId::None}, {1, 1, 0}},
+    {ItemId::RingGlow, "光戒", "晶矿磨亮后嵌进铜圈。", {ItemId::CrystalOre, ItemId::CopperBar, ItemId::None}, {1, 1, 0}},
+};
+
+const JournalPage kPages[] = {
+    {"开篇",
+     "孩子，铺子和滩涂都交给你了。\n\n没有什么要你去完成。把这片滩涂照顾好，它会回报你的。\n\n潮水每天都不在同一个时辰。你跟着它走就行。\n\n—— 外婆",
+     Flag::ShopOpened, true},
+    {"潮汐",
+     "这片海一天两涨两落，但不是按钟点来的。今天卯时退，明天可能要等到巳时。\n\n涨潮时别下滩。整理渔网，和人说话，看海。偶尔潮水会把别处的东西送上来。\n\n退潮才是干活的时候。",
+     Flag::FirstHighTide, false},
+    {"赶海",
+     "泥要看颜色。发黑的地方藏蛤，发亮的沙地找花蛤。螺在潮沟，海胆贴礁石。\n\n别一次掏空。留一点，明天还在。",
+     Flag::FirstForage, false},
+    {"清明蛏",
+     "清明前后挖蛏最好。竹签斜着探，遇到硬壳再下手。挖完把洞填上，沙才不会塌。",
+     Flag::Qingming, false},
+    {"石头",
+     "翻开的石头下面是别人的家。石斑、海星、偶尔章鱼。看过、拿过，要把石头放回去。\n\n不放回去的滩，过两季会变得很安静。",
+     Flag::FirstRock, false},
+    {"雨后",
+     "下雨后天的沙地会冒泡。那是蛤蜊在呼吸。找气泡挖下去，比瞎挖准得多。",
+     Flag::FirstRain, false},
+    {"老陈",
+     "他清晨坐在堤坝上。话少，但这片海的脾气他都知道。台风那天他不会出来——看见堤坝空着，就别出门。\n\n米酒是开门的钥匙。",
+     Flag::MetChen, false},
+    {"阿珍",
+     "她只要新鲜的。隔夜的，她闻得出来。和她熟了，她会提前说城里兴什么。",
+     Flag::MetZhen, false},
+    {"小林",
+     "外来的学生，租在镇上写论文。帮他采标本，他教你认那些叫不出名字的东西。稀有的，别急着卖。",
+     Flag::MetLin, false},
+    {"阿强",
+     "船和架子他都能做。但不是给钱就干活的人。先把浮木收好，再把话说明白。朋友做成了，龙骨自然会给你。",
+     Flag::MetQiang, false},
+    {"贝壳床",
+     "阿婆说：沙地靠东，下雨后冒泡最多的那一小片。别一次挖完，它是老滩。",
+     Flag::PoToldShellBed, false},
+    {"大潮",
+     "老陈说的大退，礁石东侧会露出平时看不见的沟。去一次就明白了。",
+     Flag::ChenToldTide, false},
+    {"蛤蜊汤",
+     "姜两片，蛤一捧，海藻少许。水开下蛤，壳张就起锅。不要胡椒，不要葱花。她写：鲜是自己的味道。",
+     Flag::JournalSoup, false},
+    {"秋蟹",
+     "养了半年的，或笼子里最沉的那两只。豆腐在铺子后厨有一块。秋天以外做，黄是空的。",
+     Flag::CookedGrandma, false},
+    {"航海残页",
+     "字被水泡过。拼起来，像是一个走错海峡的人，把种子和日记都交给了潮水。",
+     Flag::Diary1, false},
+    {"残页二",
+     "写着一条偏南的航路，和一句：种子怕晒，怕淡水，不怕盐。",
+     Flag::Diary2, false},
+    {"残页三",
+     "最后能认的字：若有人捡到，种在会淹的地方。它认得潮。",
+     Flag::Diary3, false},
+    {"失落书·农事", "畦要浇，肥分三档。生长激素能少等一天。", Flag::FirstForage, false},
+    {"失落书·潮窟", "每五层电梯，每十层箱子。深穴没有电梯。", Flag::EnteredMine, false},
+    {"失落书·讨海", "竿、饵、钩会改绿条。传奇鱼一生一条。", Flag::FirstForage, false},
+    {"失落书·外岛", "阿强修好的远礁船先带人登岛。金潮果不是船票：十枚通火礁，三十枚亮雾灯人的牌。", Flag::IslandOpen, false},
+};
+
+// Compact Npc tables: indexed by static_cast<int>(NpcId), O(1) without switch.
+constexpr const char* kNpcNames[] = {
+    "老陈", "阿珍", "小林", "阿强", "阿婆", "阿福",
+    "小周", "林姨", "村长", "画家", "阿吉", "阿海",
+    "阿梅", "小云", "阿山", "阿禾", "阿桃", "阿军",
+    "仙婆", "潮贸店员", "货郎", "乐乐", "铁匠", "客栈",
+    "潜水员", "鹦鹉人", "海边老人", "雾灯人",
+};
+constexpr const char* kNpcRoles[] = {
+    "退休渔夫", "海鲜餐厅", "生物学研究生", "修船", "隔壁", "卖菜",
+    "邮局", "小学", "村长", "夏天来避暑", "灯塔", "码头",
+    "织网", "茶馆", "石匠", "花畦", "染坊", "民兵",
+    "巫师塔", "潮贸", "行商", "孩子", "铁匠铺", "客栈老板",
+    "潜水", "外岛", "潮誓坠", "赌场",
+};
+constexpr Vec2 kNpcHomes[] = {
+    {88, 200}, {248, 236}, {424, 236}, {336, 236}, {536, 236}, {200, 268},
+    {120, 280}, {280, 280}, {200, 300}, {500, 188}, {36, 212}, {400, 192},
+    {180, 292}, {220, 292}, {260, 292}, {300, 292}, {340, 292}, {380, 292},
+    {160, 312}, {232, 312}, {380, 204}, {140, 300}, {264, 312}, {448, 280},
+    {24, 220}, {176, 276}, {312, 220}, {360, 300},
+};
+constexpr ItemId kNpcPreferredGift[] = {
+    ItemId::RiceWine,  ItemId::FlowerClam, ItemId::RareSpecimen, ItemId::Driftwood,
+    ItemId::BoiledClam, ItemId::Seaweed,    ItemId::Tea,         ItemId::Tea,
+    ItemId::SteamedCrab, ItemId::ForeignShell, ItemId::Fish,     ItemId::Bait,
+    ItemId::Cloth, ItemId::Tea, ItemId::Stone, ItemId::Fruit, ItemId::Wool, ItemId::WeaponPole,
+    ItemId::PrismShard, ItemId::JojaCard, ItemId::ForeignShell, ItemId::FriedEgg, ItemId::CopperBar,
+    ItemId::Tea, ItemId::Urchin, ItemId::Walnut, ItemId::Keepsake, ItemId::Slime,
+};
+static_assert(sizeof(kNpcNames) / sizeof(kNpcNames[0]) == static_cast<size_t>(NpcId::COUNT),
+              "kNpcNames size mismatch");
+static_assert(sizeof(kNpcRoles) / sizeof(kNpcRoles[0]) == static_cast<size_t>(NpcId::COUNT),
+              "kNpcRoles size mismatch");
+static_assert(sizeof(kNpcHomes) / sizeof(kNpcHomes[0]) == static_cast<size_t>(NpcId::COUNT),
+              "kNpcHomes size mismatch");
+static_assert(sizeof(kNpcPreferredGift) / sizeof(kNpcPreferredGift[0]) ==
+                  static_cast<size_t>(NpcId::COUNT),
+              "kNpcPreferredGift size mismatch");
+
+}  // namespace
+
+const ItemInfo& GetItem(ItemId id) {
+  const int i = static_cast<int>(id);
+  if (i < 0 || i >= static_cast<int>(ItemId::COUNT)) return kItems[0];
+  if (i <= static_cast<int>(ItemId::Pickle)) return kItems[i];
+  if (i < static_cast<int>(ItemId::NAMED_COUNT)) return LookupNamedExtra(id);
+  static ItemInfo gen;
+  FillGeneratedItem(id, gen);
+  return gen;
+}
+
+const char* ItemName(ItemId id) { return GetItem(id).name; }
+
+int SellPrice(ItemId id, int freshnessDays, int quality) {
+  int p = GetItem(id).sellPrice;
+  if (IsSeafood(id) && freshnessDays > 0) p = std::max(1, p - freshnessDays * 3);
+  if (id == ItemId::Bottle) return 0;
+  p = static_cast<int>(p * QualityPriceMul(quality) + 0.5f);
+  return p;
+}
+
+const Recipe* Recipes(int* count) {
+  static std::vector<Recipe> all;
+  if (all.empty()) {
+    const int n0 = static_cast<int>(sizeof(kRecipes) / sizeof(kRecipes[0]));
+    all.insert(all.end(), kRecipes, kRecipes + n0);
+    const int n1 = ExtraRecipeCount();
+    const Recipe* extra = ExtraRecipes();
+    all.insert(all.end(), extra, extra + n1);
+  }
+  *count = static_cast<int>(all.size());
+  return all.data();
+}
+
+const CraftRecipe* CraftRecipes(int* count) {
+  *count = static_cast<int>(sizeof(kCraft) / sizeof(kCraft[0]));
+  return kCraft;
+}
+
+const JournalPage* JournalPages(int* count) {
+  static std::vector<JournalPage> all;
+  if (all.empty()) {
+    const int n0 = static_cast<int>(sizeof(kPages) / sizeof(kPages[0]));
+    all.insert(all.end(), kPages, kPages + n0);
+    AppendGeneratedJournal(all);
+  }
+  *count = static_cast<int>(all.size());
+  return all.data();
+}
+
+const char* NpcName(NpcId id) {
+  const int i = static_cast<int>(id);
+  if (i < 0 || i >= static_cast<int>(NpcId::COUNT)) return "";
+  return kNpcNames[i];
+}
+
+const char* NpcRole(NpcId id) {
+  const int i = static_cast<int>(id);
+  if (i < 0 || i >= static_cast<int>(NpcId::COUNT)) return "";
+  return kNpcRoles[i];
+}
+
+Vec2 NpcHome(NpcId id) {
+  const int i = static_cast<int>(id);
+  if (i < 0 || i >= static_cast<int>(NpcId::COUNT)) return {320, 240};
+  return kNpcHomes[i];
+}
+
+bool NpcInTown(NpcId id, Season season) {
+  if (id == NpcId::Painter) return season == Season::Summer;
+  return true;
+}
+
+Vec2 NpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, uint64_t flags) {
+  (void)flags;
+  const int m = static_cast<int>(c.minute);
+  if (!NpcInTown(id, GetSeason(c.day))) return {-999, -999};
+
+  switch (id) {
+    case NpcId::Chen:
+      if (!f.chenFishes) return NpcHome(id);
+      if (m >= 5 * 60 && m < 8 * 60 + 30) return {128, 204};
+      return NpcHome(id);
+    case NpcId::Zhen:
+      if (m >= 10 * 60 && m < 14 * 60) return {248, 220};
+      if (m >= 16 * 60 && m < 20 * 60) return {248, 236};
+      return NpcHome(id);
+    case NpcId::Lin:
+      if (lowTide && m >= 9 * 60 && m < 17 * 60) return {300, 130};
+      if (m >= 9 * 60 && m < 18 * 60) return {424, 228};
+      return NpcHome(id);
+    case NpcId::Qiang:
+      if (f.weather == Weather::Typhoon) return NpcHome(id);
+      if (m >= 8 * 60 && m < 17 * 60) return {340, 228};
+      return NpcHome(id);
+    case NpcId::Po:
+      if (m >= 7 * 60 && m < 10 * 60) return {160, 216};
+      if (lowTide && m >= 14 * 60 && m < 16 * 60) return {536, 152};
+      return NpcHome(id);
+    case NpcId::Fu:
+      if (m >= 6 * 60 + 30 && m < 11 * 60) return {200, 260};
+      return NpcHome(id);
+    case NpcId::Zhou:
+      if (m >= 9 * 60 && m < 16 * 60) return {120, 268};
+      return NpcHome(id);
+    case NpcId::Teacher:
+      if (m >= 7 * 60 && m < 16 * 60) return {280, 268};
+      return NpcHome(id);
+    case NpcId::Mayor:
+      if (m >= 9 * 60 && m < 12 * 60) return {200, 216};
+      return NpcHome(id);
+    case NpcId::Painter:
+      if (m >= 8 * 60 && m < 18 * 60) return {500, 188};
+      return NpcHome(id);
+    case NpcId::Ji:
+      if (m >= 16 * 60 && m < 19 * 60) return {40, 192};
+      return NpcHome(id);
+    case NpcId::Hai:
+      if (m >= 6 * 60 && m < 14 * 60) return {400, 192};
+      return NpcHome(id);
+    case NpcId::Mei:  // 阿梅 诊所医生
+      if (m >= 9 * 60 && m < 17 * 60) return {360, 268};
+      if (m >= 17 * 60 && m < 19 * 60) return {200, 216};  // 傍晚散步
+      return NpcHome(id);
+    case NpcId::Yun:  // 小云 书店
+      if (m >= 10 * 60 && m < 18 * 60) return {440, 268};
+      return NpcHome(id);
+    case NpcId::Shan:  // 阿山 矿工
+      if (m >= 7 * 60 && m < 16 * 60) return {420, 300};  // 矿井附近
+      if (lowTide && m >= 16 * 60 && m < 18 * 60) return {300, 140};  // 退潮采集
+      return NpcHome(id);
+    case NpcId::He:  // 阿禾 农田
+      if (m >= 6 * 60 && m < 12 * 60) return {500, 250};  // 早上田里
+      if (m >= 14 * 60 && m < 17 * 60) return {520, 240};  // 下午田边
+      return NpcHome(id);
+    case NpcId::Tao:  // 阿桃 木工学徒
+      if (m >= 8 * 60 && m < 17 * 60) return {340, 228};  // 船坞帮工
+      return NpcHome(id);
+    case NpcId::Jun:  // 阿军 卫兵（不可婚）
+      if (m >= 8 * 60 && m < 20 * 60) return {200, 300};  // 公所门口守卫
+      if (m >= 20 * 60 || m < 6 * 60) return {180, 288};  // 夜巡
+      return NpcHome(id);
+    case NpcId::Xian:  // 仙婆 巫师
+      if (m >= 10 * 60 && m < 17 * 60) return {560, 188};  // 塔中
+      if (m >= 18 * 60 && m < 20 * 60) return {500, 180};  // 黄昏户外
+      return NpcHome(id);
+    case NpcId::JojaClerk:  // 潮贸店员
+      if (m >= 9 * 60 && m < 21 * 60) return {360, 300};  // 潮贸商店
+      return NpcHome(id);
+    case NpcId::Cart:  // 行商 旅行货车
+      if ((c.day % 7) == 5 && m >= 8 * 60 && m < 17 * 60) return {600, 280};  // 每周五来
+      return {-999, -999};  // 不在镇上
+    case NpcId::Kid:  // 乐乐 孩子
+      if (m >= 8 * 60 && m < 15 * 60) return {280, 268};  // 学校
+      if (m >= 15 * 60 && m < 18 * 60) return {200, 200};  // 放学玩耍
+      return NpcHome(id);
+    case NpcId::SmithNpc:  // 铁匠
+      if (m >= 9 * 60 && m < 18 * 60) return {420, 250};  // 铁匠铺
+      return NpcHome(id);
+    case NpcId::Inn:  // 客栈老板
+      if (m >= 11 * 60 && m < 22 * 60) return {248, 220};  // 餐厅营业
+      return NpcHome(id);
+    case NpcId::Diver:  // 潜水员 夜市/外岛
+      if (IsNightMarketDay(c.day) && m >= 18 * 60 && m < 24 * 60) return {100, 200};  // 夜市摊
+      if (HasFlag(flags, Flag::IslandOpen)) return {-999, -999};  // 去了外岛
+      return NpcHome(id);
+    case NpcId::Parrot:  // 鹦鹉人 外岛
+      if (HasFlag(flags, Flag::IslandOpen) && m >= 8 * 60 && m < 18 * 60) return {-999, -999};  // 外岛
+      return {-999, -999};  // 不在镇上
+    case NpcId::GrannyShop:  // 海边老人 卖潮誓坠
+      if (m >= 10 * 60 && m < 17 * 60) return {36, 200};  // 海边摊位
+      return NpcHome(id);
+    case NpcId::QQ:  // 雾灯人 赌场/任务
+      if (m >= 20 * 60 || m < 5 * 60) return {-999, -999};  // 神秘地点
+      return {-999, -999};  // 难以捉摸
+    default:
+      return NpcHome(id);
+  }
+}
+
+ItemId PreferredGift(NpcId id) {
+  const int i = static_cast<int>(id);
+  if (i < 0 || i >= static_cast<int>(NpcId::COUNT)) return ItemId::None;
+  return kNpcPreferredGift[i];
+}
+
+int GiftRelationBoost(NpcId id, ItemId gift) {
+  if (gift == ItemId::None) return 0;
+  switch (GiftTasteOf(id, gift)) {
+    case GiftTaste::Love: return 14;
+    case GiftTaste::Like: return 8;
+    case GiftTaste::Dislike: return -2;
+    case GiftTaste::Hate: return -8;
+    default: return 3;
+  }
+}
+
+std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int relation,
+                            uint64_t flags, bool giftedJustNow, ItemId gift) {
+  std::vector<Line> L;
+  const char* n = NpcName(id);
+  const Season season = GetSeason(c.day);
+  const int m = static_cast<int>(c.minute);
+
+  if (giftedJustNow) {
+    if (id == NpcId::Chen && gift == ItemId::RiceWine) {
+      L.push_back({n, "……嗯。今晚前后会有一波大退。礁石东侧，沟会露出来。去吧。"});
+      return L;
+    }
+    if (id == NpcId::Lin && gift == ItemId::RareSpecimen) {
+      L.push_back({n, "这是鳞笠藤壶的近亲，这片滩涂记录里几乎没有。你翻石头的时候认一下壳上的纹。"});
+      return L;
+    }
+    if (id == NpcId::Qiang && gift == ItemId::Driftwood) {
+      if (relation >= 28) {
+        L.push_back({n, "木头倒是好木头。行，明天来，小船给你上好。不是钱的事。"});
+      } else {
+        L.push_back({n, "先放着。船的事，以后再说。"});
+      }
+      return L;
+    }
+    if (id == NpcId::Po && (gift == ItemId::BoiledClam || gift == ItemId::GrandmaClam)) {
+      L.push_back({n, "还是这个味道。贝壳床啊……沙地靠东，下雨后冒泡最多的那一小片。别一次挖完。"});
+      return L;
+    }
+    switch (GiftTasteOf(id, gift)) {
+      case GiftTaste::Love: L.push_back({n, "这个最好。"}); break;
+      case GiftTaste::Like: L.push_back({n, "喜欢。难得有人记得。"}); break;
+      case GiftTaste::Dislike: L.push_back({n, "……也不是不能收。"}); break;
+      case GiftTaste::Hate: L.push_back({n, "拿走。这个不必。"}); break;
+      default: L.push_back({n, "收下了。难得。"}); break;
+    }
+    return L;
+  }
+
+  switch (id) {
+    case NpcId::Chen:
+      if (!f.chenFishes) {
+        L.push_back({n, "这种天不要下海。"});
+      } else if (m < 8 * 60 + 30) {
+        if (relation < 8) L.push_back({n, "……潮水还早。"});
+        else L.push_back({n, "钩在下面。你要是问今天，看云比看表准。"});
+      } else {
+        L.push_back({n, "不钓了。风转了。"});
+      }
+      break;
+    case NpcId::Zhen:
+      if (relation < 10) L.push_back({n, "货要新鲜。死了的别拿来。"});
+      else if (season == Season::Summer)
+        L.push_back({n, "城里这阵子兴海葡萄。你那绳子再养一周，正好赶上。"});
+      else if (season == Season::Autumn)
+        L.push_back({n, "蟹要肥的。空壳我看都不看。"});
+      else
+        L.push_back({n, "今天厨房还缺一筐花蛤。有就送来。"});
+      break;
+    case NpcId::Lin:
+      if (relation < 8)
+        L.push_back({n, "这块滩涂的物种组成很有意思。你要是碰到叫不出名字的，可以带来。"});
+      else
+        L.push_back({n, "退潮后一小时，礁石区的多样性最高。别把石头翻乱。"});
+      break;
+    case NpcId::Qiang:
+      if (HasFlag(flags, Flag::QiangWillBuild) && !HasFlag(flags, Flag::BoatReady))
+        L.push_back({n, "明日来取。别催。"});
+      else if (relation < 20)
+        L.push_back({n, "船不是钱的事。你先在这片滩上站稳。"});
+      else
+        L.push_back({n, "架子要刷就刷干净。牡蛎最讨厌懒人。"});
+      break;
+    case NpcId::Po:
+      if (!HasFlag(flags, Flag::PoToldShellBed))
+        L.push_back({n, "你外婆在的时候，沙地东边那片贝壳床是留给年节的。你若是问，我就当没听见——除非你还记得她的汤。"});
+      else
+        L.push_back({n, "慢慢来。滩涂急不得。"});
+      break;
+    case NpcId::Fu:
+      L.push_back({n, "菜是菜，海是海。你若有海藻，我拿青菜跟你换。"});
+      break;
+    case NpcId::Zhou:
+      if (relation < 10) L.push_back({n, "城里来的信很少。漂流瓶不算邮递。"});
+      else L.push_back({n, "你外婆以前每周都写信寄到城里。现在这些信还在邮局抽屉里。"});
+      break;
+    case NpcId::Teacher:
+      L.push_back({n, "孩子们下午会来堤坝看潮。你要是摆摊，别占路。"});
+      break;
+    case NpcId::Mayor:
+      L.push_back({n, "铺子开着就好。这镇子靠的不是热闹，是还在。"});
+      break;
+    case NpcId::Painter:
+      if (relation < 10) L.push_back({n, "水色一天要换三次。我追不上，只好把傍晚留下来。"});
+      else L.push_back({n, "夏天快结束了。画完这一幅，我也该走了。你要是想要，留一张给你。"});
+      break;
+    case NpcId::Ji:
+      if (relation < 10) L.push_back({n, "灯还亮着。你们在滩上，我在这看着。"});
+      else L.push_back({n, "小时候也想出海。后来发现，守着一盏灯也挺好。"});
+      break;
+    case NpcId::Hai:
+      if (relation < 10) L.push_back({n, "深水桩要用小船。没船就别逞能，潮会骗人。"});
+      else L.push_back({n, "你外婆年轻时比谁都敢下水。我们这些人都是她教出来的。"});
+      break;
+    case NpcId::Mei:
+      if (relation < 10) L.push_back({n, "镇上人少，病也少。倒是台风前后要小心。"});
+      else L.push_back({n, "你要是累了就来诊所坐坐。有时候休息比吃药管用。"});
+      break;
+    case NpcId::Yun:
+      if (relation < 10) L.push_back({n, "书店开着，但镇上读书的人不多。你要借书随时来。"});
+      else L.push_back({n, "你外婆以前常来借海洋生物图鉴。她说认得名字，东西就不会白拿。"});
+      break;
+    case NpcId::Shan:
+      if (relation < 10) L.push_back({n, "潮窟越往下走越深。工具不够好，别硬撑。"});
+      else L.push_back({n, "第一百层下面还有深穴。不是谁都能下去的地方。"});
+      break;
+    case NpcId::He:
+      if (relation < 10) L.push_back({n, "田要看天，海要看潮。你懂一样，另一样也不难。"});
+      else L.push_back({n, "今年收成还行。分你一袋种子，明年试试看。"});
+      break;
+    case NpcId::Tao:
+      if (relation < 10) L.push_back({n, "跟阿强学手艺。他说要先学会听木头说话。"});
+      else L.push_back({n, "你那小船是阿强的得意作。我要学十年才能做出那样的。"});
+      break;
+    case NpcId::Jun:
+      L.push_back({n, "镇上太平。这份工作更像是站岗而已。"});
+      break;
+    case NpcId::Xian:
+      if (relation < 10) L.push_back({n, "潮汐的力量比你想象的更古老。尊重它，它会回应。"});
+      else L.push_back({n, "你身上有外婆的影子。她当年也是这样，不问神灵，只问潮水。"});
+      break;
+    case NpcId::JojaClerk:
+      L.push_back({n, "潮贸的服务很方便。办张会员卡吧。"});
+      break;
+    case NpcId::Cart:
+      L.push_back({n, "稀罕货这周就这些。下周再来看看。"});
+      break;
+    case NpcId::Kid:
+      L.push_back({n, "放学了！老师说退潮时能看到好多贝壳！"});
+      break;
+    case NpcId::SmithNpc:
+      if (relation < 10) L.push_back({n, "工具要升级就拿来。铜铁金砗磲，一档比一档硬。"});
+      else L.push_back({n, "你这把锄用得够狠。再给你淬一次火。"});
+      break;
+    case NpcId::Inn:
+      L.push_back({n, "今天的特价是盐水蛤蜊。新鲜的，阿珍刚送来的。"});
+      break;
+    case NpcId::Diver:
+      L.push_back({n, "深水壶是潜水时捡到的。卖你一个，记得小心熔岩。"});
+      break;
+    case NpcId::Parrot:
+      L.push_back({n, "呱——金潮果！金潮果换船票！"});
+      break;
+    case NpcId::GrannyShop:
+      L.push_back({n, "红线是老传统了。八颗心，诚心诚意，才能送出手。"});
+      break;
+    case NpcId::QQ:
+      L.push_back({n, "……有些事，做完了才知道值不值。"});
+      break;
+    default:
+      L.push_back({n, "潮还好。人还在。"});
+      break;
+  }
+  return L;
+}
+
+Place ShopRect() { return {"渔具铺", {160, 232}, 20}; }
+Place HomeRect() { return {"外婆的小屋", {72, 240}, 16}; }
+Place RestaurantRect() { return {"阿珍的餐厅", {248, 232}, 16}; }
+Place BoatyardRect() { return {"船坞", {336, 240}, 16}; }
+Place LabRect() { return {"小林租的房子", {424, 240}, 16}; }
+Place DikeSit() { return {"堤坝", {128, 188}, 16}; }
+Place ShellBed() { return {"贝壳床", {520, 140}, 14}; }
+Place StovePlace() { return {"灶台", {64, 228}, 12}; }
+Place BedPlace() { return {"床", {56, 244}, 12}; }
+Place JournalPlace() { return {"外婆的手账", {168, 220}, 12}; }
+Place StrangePlantSpot() { return {"堤坝花畦", {192, 196}, 10}; }
+Place QuestBoardPlace() { return {"告示板", {188, 214}, 14}; }
+Place ShippingBinPlace() { return {"出货箱", {20, 248}, 12}; }
+Place FestivalStallPlace() { return {"灯笼摊", {216, 196}, 14}; }
+Place BoatDock() { return {"小船", {112, 224}, 16}; }
+Place MineEntrance() { return {"潮窟", {568, 292}, 16}; }
+Place CoopRect() { return {"鸡舍", {100, 256}, 14}; }
+Place BarnRect() { return {"牲口棚", {100, 288}, 14}; }
+Place SmithRect() { return {"铁匠铺", {472, 216}, 14}; }
+Place CarpenterRect() { return {"木工棚", {348, 244}, 14}; }
+Place SaloonRect() { return {"阿珍的餐厅", {232, 228}, 14}; }
+Place HallRect() { return {"公所", {312, 216}, 14}; }
+Place MuseumRect() { return {"标本屋", {436, 244}, 14}; }
+Place GreenhouseRect() { return {"暖棚", {8, 268}, 12}; }
+Place FishSpotPlace() { return {"钓点", {144, 220}, 12}; }
+Place FishPondPlace() { return {"鱼塘", {108, 248}, 10}; }
+Place TravelCartPlace() { return {"货郎担", {300, 204}, 12}; }
+Place HorsePlace() { return {"骡", {132, 252}, 12}; }
+Place ScarecrowPlace() { return {"草人", {20, 268}, 10}; }
+Place HutchRect() { return {"潮沫棚", {132, 288}, 14}; }
+Place InteriorBed() { return {"床", {36, 40}, 12}; }
+Place InteriorStove() { return {"灶台", {112, 40}, 12}; }
+Place InteriorJournal() { return {"外婆的手账", {72, 52}, 10}; }
+Place InteriorDoor() { return {"门", {80, 88}, 20}; }
+Place InteriorCounter() { return {"柜台", {80, 48}, 14}; }
+Place InteriorCraft() { return {"工作台", {128, 40}, 12}; }
+Place InteriorChest() { return {"木箱", {128, 64}, 12}; }
+Place InteriorPet() { return {"猫", {48, 64}, 10}; }
+Place InteriorChild() { return {"孩子", {96, 56}, 10}; }
+Place InteriorAnvil() { return {"铁砧", {80, 48}, 14}; }
+Place InteriorDesk() { return {"木工桌", {80, 48}, 14}; }
+Place InteriorBar() { return {"酒柜", {80, 48}, 14}; }
+Place InteriorBundle() { return {"公所木牌", {80, 44}, 16}; }
+Place InteriorMuseum() { return {"文物柜", {80, 44}, 16}; }
+Place InteriorMuseumMineral() { return {"矿物柜", {128, 44}, 16}; }
+Place InteriorLadder() { return {"往下", {120, 36}, 12}; }
+Place InteriorCellarDoor() { return {"酱窖", {24, 88}, 12}; }
+Place InteriorHutchPen() { return {"潮池", {80, 48}, 14}; }
+Place InteriorCask(int i) {
+  const float x[] = {40.f, 80.f, 120.f};
+  return {"酒坛", {x[ClampInt(i, 0, 2)], 44.f}, 12};
+}
+Vec2 InteriorSpawn(Scene s) {
+  (void)s;
+  return {80, 72};
+}
+
+Vec2 FarmCellPos(int col, int row) {
+  return {kFarmOriginX + float(col) * float(kTile) + float(kTile) * 0.5f,
+          kFarmOriginY + float(row) * float(kTile) + float(kTile) * 0.5f};
+}
+
+Vec2 GhCellPos(int col, int row) {
+  return {kGhOriginX + float(col) * float(kTile) + float(kTile) * 0.5f,
+          kGhOriginY + float(row) * float(kTile) + float(kTile) * 0.5f};
+}
+
+Vec2 FruitTreePos(int i) {
+  static const Vec2 kPos[kFruitTreeN] = {{52, 216}, {380, 212}, {448, 212}, {512, 212}};
+  return kPos[ClampInt(i, 0, kFruitTreeN - 1)];
+}
+
+int HeartsOf(int relation) { return ClampInt(relation / kRelationPerHeart, 0, kHeartMax); }
+
+const char* QuestKindName(QuestKind k) {
+  switch (k) {
+    case QuestKind::Deliver: return "送货";
+    case QuestKind::Gather: return "收集";
+    case QuestKind::Talk: return "传话";
+    case QuestKind::Story: return "心事";
+    default: return "";
+  }
+}
+
+const char* ProfessionName(SkillId id, bool ten, int branch) {
+  const int b = branch;
+  if (id == SkillId::Farming) {
+    if (!ten) return b == 2 ? "圈养" : "畦主";
+    return b == 2 ? "早熟" : "巧手";
+  }
+  if (id == SkillId::Mining) {
+    if (!ten) return b == 2 ? "晶石" : "多矿";
+    return b == 2 ? "掘宝" : "炉匠";
+  }
+  if (id == SkillId::Foraging) {
+    if (!ten) return b == 2 ? "双拾" : "林子";
+    return b == 2 ? "全砗磲" : "硬木";
+  }
+  if (id == SkillId::Fishing) {
+    if (!ten) return b == 2 ? "笼手" : "渔获";
+    return b == 2 ? "宝箱" : "钓手";
+  }
+  if (!ten) return b == 2 ? "眼快" : "狠手";
+  return b == 2 ? "厚气" : "蛮力";
+}
+
+const char* HeartEventText(NpcId id, int hearts) {
+  // 2心事件
+  if (hearts == 2) {
+    switch (id) {
+      case NpcId::Chen: return "老陈把烟袋放下。说你外婆走的那年，潮也这样。他抬头看了看云。";
+      case NpcId::Zhen: return "阿珍把一碟小菜推过来。不收钱。她说，你外婆以前也爱这一口。";
+      case NpcId::Lin: return "小林让你看一页笔记。字很密，海很空。他说你外婆教过他认潮水。";
+      case NpcId::Qiang: return "阿强在刨木头。他头也不抬地说：你那铺子，门框该换了。";
+      case NpcId::Po: return "阿婆问你，外婆的蛤蜊汤还记得味道吗。她说记得就好。";
+      case NpcId::Fu: return "老福把一把青菜递过来。说地里多的，拿去。不要钱。";
+      case NpcId::Mei: return "阿梅给你看诊所后院的药草。她说有些东西，海边也有。";
+      case NpcId::Yun: return "小云从书架上抽出一本旧书。说你外婆常借这本。现在给你。";
+      case NpcId::Shan: return "阿山从矿里上来，手里攥着一块石头。他说，送你的。";
+      case NpcId::He: return "阿禾站在田埂上。她说，外婆以前也种过这块地。收成都不错。";
+      case NpcId::Tao: return "阿桃在船坞帮忙。她说，阿强很少夸人，但他说你做得不错。";
+      case NpcId::Painter: return "画家放下画笔。她说，这片海的颜色，她追了一个夏天。";
+      default: return "对方看了你一眼。比昨天长。";
+    }
+  }
+
+  // 4心事件
+  if (hearts == 4) {
+    switch (id) {
+      case NpcId::Chen: return "他说想带你去看一次真正的退潮。不是赶海，是看。他说你外婆懂这个。";
+      case NpcId::Zhen: return "她问你晚上铺子灭灯没有。语气像在问天气。然后说，一个人要小心。";
+      case NpcId::Lin: return "小林指着礁石区的一片水洼。他说那里有你外婆发现的物种，还没命名。";
+      case NpcId::Qiang: return "阿强停下手里的活。他说，你那船，龙骨是你外婆留的料。现在该给你了。";
+      case NpcId::Po: return "阿婆把你拉到一边。她说，外婆的贝壳床在沙地东边。雨后去挖，会有花蛤。";
+      case NpcId::Fu: return "老福说他年轻时想出海，但腿脚不好。你外婆总给他带海货。现在他还你菜。";
+      case NpcId::Mei: return "阿梅说，镇上人少，她有时候很闲。如果你累了，诊所的门一直开着。";
+      case NpcId::Yun: return "小云翻开一本旧账本。上面是你外婆借过的所有书。她说，现在轮到你了。";
+      case NpcId::Shan: return "阿山说，矿下一百层有条暗河。他带你下去过一次，水声像潮汐。";
+      case NpcId::He: return "阿禾分给你一包种子。她说，这是外婆留的老品种，别的地方没有了。";
+      case NpcId::Tao: return "阿桃带你看船坞后面的木料堆。她说，阿强把最好的木头藏在这里。";
+      case NpcId::Painter: return "画家说，她要走了。但她把这个夏天的画留给你。她说，这是你外婆的海。";
+      default: return "你们沿着堤走了一段。谁也没提明天。";
+    }
+  }
+
+  // 6心事件
+  if (hearts == 6) {
+    switch (id) {
+      case NpcId::Chen: return "老陈把一根老竿塞给你。说这是你外婆的。现在给你，别弄丢了。";
+      case NpcId::Zhen: return "阿珍说，她年轻时也想去城里。但你外婆说，这片海更需要懂它的人。";
+      case NpcId::Lin: return "小林的论文写完了。他说，致谢里写了你外婆的名字。没有她，写不出来。";
+      case NpcId::Qiang: return "阿强把一块刨好的木头塞给你。说手熟了，心也会稳。他难得笑了一下。";
+      case NpcId::Po: return "阿婆说，你外婆走的那天，她在贝壳床边坐了一夜。潮水来了又去。";
+      case NpcId::Fu: return "老福说，他这辈子没出过海，但不后悔。地里的菜，也是一种守望。";
+      case NpcId::Mei: return "阿梅说，她来镇上三年了。这里人少，但心近。她说，会一直开着诊所。";
+      case NpcId::Yun: return "小云说，书店不赚钱，但她不关。因为你外婆说过，镇上需要一家书店。";
+      case NpcId::Shan: return "阿山说，他在矿下见过奇怪的光。他不知道那是什么，但不害怕。";
+      case NpcId::He: return "阿禾说，她爷爷和你外婆是老相识。两家人种的地，挨着潮水，也挨着彼此。";
+      case NpcId::Tao: return "阿桃说，她想学会造船。不为别的，就是想留在这里，像你外婆一样。";
+      case NpcId::Painter: return "画家又回来了。她说，这片海，她还没画够。也许，永远画不够。";
+      default: return "有一句话说到一半停了。海风把它吹走。";
+    }
+  }
+
+  // 8心事件
+  if (hearts == 8) {
+    switch (id) {
+      case NpcId::Chen: return "八颗心。老陈说，你外婆在的时候，他也这样陪过她看潮。现在该你了。";
+      case NpcId::Zhen: return "八颗心。阿珍说，她的餐厅，你随时可以来。就像你外婆一样。";
+      case NpcId::Lin: return "八颗心。小林说，他会留在镇上。因为这片滩涂，还有很多秘密。";
+      case NpcId::Qiang: return "八颗心。阿强说，船造好了。龙骨是你外婆的，船身是他的，现在是你的。";
+      case NpcId::Po: return "八颗心。阿婆说，你外婆留下的，不只是铺子，还有这片滩涂的记忆。";
+      case NpcId::Fu: return "八颗心。老福说，地里的菜，海里的货，都是一样的。都是活着的证明。";
+      case NpcId::Mei: return "八颗心。阿梅说，她想一直开着诊所。因为这里需要她，就像需要你一样。";
+      case NpcId::Yun: return "八颗心。小云说，书店会一直开着。因为这是你外婆的愿望。";
+      case NpcId::Shan: return "八颗心。阿山说，他在矿下找到了一条暗河。那里的水，流向大海。";
+      case NpcId::He: return "八颗心。阿禾说，她会一直种地。因为这片土地，和潮水一样，值得守护。";
+      case NpcId::Tao: return "八颗心。阿桃说，她学会了造船。第一条船，她想送给你。";
+      case NpcId::Painter: return "八颗心。画家说，她决定留下来。因为这片海，她还没画完。";
+      default: return "八颗心。灯会的红线，就是为这一刻留的。";
+    }
+  }
+
+  // 10心事件
+  if (hearts == 10) {
+    switch (id) {
+      case NpcId::Chen: return "十颗心。老陈说，潮涨潮落，人都还在。你外婆走了，但你回来了。";
+      case NpcId::Zhen: return "十颗心。阿珍说，她的餐厅，你的铺子，都是镇上的灯。不能灭。";
+      case NpcId::Lin: return "十颗心。小林说，他会留在这里。因为这片滩涂，就是他的论文，也是他的家。";
+      case NpcId::Qiang: return "十颗心。阿强说，他这辈子造过很多船，但你的这条，他最满意。";
+      case NpcId::Po: return "十颗心。阿婆说，你外婆走的时候，她说过，铺子会有人回来的。现在，你回来了。";
+      case NpcId::Fu: return "十颗心。老福说，他这辈子种地，你外婆这辈子赶海，都是一样的。都是守着这片地方。";
+      case NpcId::Mei: return "十颗心。阿梅说，她会一直在镇上。因为这里需要医生，也需要朋友。";
+      case NpcId::Yun: return "十颗心。小云说，书店不关。因为这是镇上唯一的灯塔，在陆地上的那种。";
+      case NpcId::Shan: return "十颗心。阿山说，他在矿下找到了一条路，通向海。他说，所有的路，最后都通向海。";
+      case NpcId::He: return "十颗心。阿禾说，她会一直种地。因为这片土地，和你外婆一样，值得守护一辈子。";
+      case NpcId::Tao: return "十颗心。阿桃说，她学会了造船，也学会了留下。因为这里，就是家。";
+      case NpcId::Painter: return "十颗心。画家说，她不走了。因为这片海，她一辈子也画不完。";
+      default: return "十颗。潮涨潮落，人都还在。";
+    }
+  }
+
+  // 12心事件（结婚后）
+  if (hearts >= 12) {
+    switch (id) {
+      case NpcId::Chen: return "十二颗心。老陈说，灯还亮着，话反而少了。但他每天都来看你们。";
+      case NpcId::Zhen: return "十二颗心。阿珍说，你们的婚宴，她包了。因为你外婆当年也这样说过。";
+      case NpcId::Lin: return "十二颗心。小林说，他的论文，你们一起写。因为这片滩涂，是你们的。";
+      case NpcId::Qiang: return "十二颗心。阿强说，他会造更多船。因为你们的孩子，也需要船。";
+      case NpcId::Po: return "十二颗心。阿婆说，你外婆在天上看着，她会笑的。";
+      case NpcId::Fu: return "十二颗心。老福说，他的菜，你们的海货，镇上的灯，都还亮着。";
+      case NpcId::Mei: return "十二颗心。阿梅说，诊所会一直开着。因为你们，镇上又多了一个家。";
+      case NpcId::Yun: return "十二颗心。小云说，书店会一直开着。因为你们的孩子，也需要书。";
+      case NpcId::Shan: return "十二颗心。阿山说，矿下的暗河，他想带你们一起去看。那里很安静。";
+      case NpcId::He: return "十二颗心。阿禾说，她的田，你们的海，都是这片土地的一部分。会一直在。";
+      case NpcId::Tao: return "十二颗心。阿桃说，她会一直造船。因为你们的家，需要更多的船。";
+      case NpcId::Painter: return "十二颗心。画家说，她最好的画，是你们的婚礼。她会一直留着。";
+      default: return "十二颗。灯还亮着，话反而少了。";
+    }
+  }
+
+  return "心事还在路上。";
+}
+
+const char* IntroLetter() {
+  return "孩子：\n\n钥匙在抽屉第二层。铺子的门有点沉，侧着肩推。\n\n滩涂荒了两年，别着急。先跟潮水熟起来。\n\n把这片滩涂照顾好，它会回报你的。\n\n外婆";
+}
+
+const char* TitlePoem() {
+  return "没有宏大目标，也没有要拯救的世界。\n就是把这片地方慢慢打理好。";
+}
+
+void AllContentStrings(std::vector<const char*>& out) {
+  auto add = [&](const char* s) {
+    if (s && *s) out.push_back(s);
+  };
+  add("潮间带");
+  add("继续");
+  add("新的一天");
+  add("读档");
+  add("存档");
+  add("离开");
+  add("打开手账");
+  add("背包");
+  add("烹饪");
+  add("睡觉");
+  add("睡到天亮");
+  add("睡到下次退潮");
+  add("交谈");
+  add("赠送");
+  add("翻开");
+  add("放回去");
+  add("挖掘");
+  add("收获");
+  add("种植");
+  add("刷附着物");
+  add("查看笼子");
+  add("拾起");
+  add("看海");
+  add("上船");
+  add("下船");
+  add("开门");
+  add("出售");
+  add("零钱");
+  add("环保");
+  add("涨潮");
+  add("退潮");
+  add("满潮");
+  add("干潮");
+  add("滩涂");
+  add("渔具铺");
+  add("第一年");
+  add("第");
+  add("年");
+  add("日");
+  add("时");
+  add("清晨 上午 正午 午后 傍晚 夜里 深夜");
+  add("晴阴雨大风台风春夏秋冬");
+  add("子丑寅卯辰巳午未申酉戌亥");
+  add(IntroLetter());
+  add(TitlePoem());
+  add("把这片滩涂照顾好，它会回报你的。");
+  add("该回家了。手脚沉了。");
+  add("石头没放回去。潮水会记住。");
+  add("燕子飞得低。");
+  add("老陈今天没来钓鱼。");
+  add("沙滩上多了些东西。");
+  add("雨停了，沙地在冒泡。");
+  add("海藻长高了一截。");
+  add("铺子里来人了。");
+  add("第二年来了。滩涂比去年热闹一些。");
+  add("学会了赶海的基本功。");
+  add("镇上的人，都认得了。");
+  add("手账里的味道，做出来了。");
+  add("冬日的铺子，又开始聚人。");
+  add("受伤的海鸟在后仓养着。");
+  add("它飞走了。也许还会回来。");
+  add("需要退潮才能下滩。");
+  add("没有小船，深水去不了。");
+  add("阿珍摇头：不新鲜。");
+  add("关系还不够。阿强不接这种活。");
+  add("E 互动   J 手账   Tab 背包   C 烹饪   Esc 暂停   F2 两人");
+  add("WASD 走动   在堤坝上看海，时间会走得慢而清楚。");
+  add(ShopRect().name);
+  add(HomeRect().name);
+  add(RestaurantRect().name);
+  add(BoatyardRect().name);
+  add(LabRect().name);
+  add(DikeSit().name);
+  add(ShellBed().name);
+  add(StovePlace().name);
+  add(BedPlace().name);
+  add(JournalPlace().name);
+  add(StrangePlantSpot().name);
+  add("灶台 竹筐 暂停 小屋 阿珍餐厅 船坞 花畦 礁石 气泡 延绳 摆摊 种下 清理 看看 放下");
+  add("空蛤蜊床 空牡蛎架 空海藻绳 空蟹笼 坏掉的架子 成熟了 还在长 受伤的海鸟 小船 养着的海鸟");
+  add("捡回的瓶子 滩涂生机 不太新鲜 睡一会儿 走进铺子 从上次醒来 收起信 回去 记下今天");
+  add("没有失败。只有做得好，和更好。上下选择 还没到这一页 手账会慢慢展开");
+  add("四下无人 回来了 记下了 没能写下来 天亮了 包里没有合适的礼物 醒来时潮水正在往外走");
+  add("Enter 走进铺子 从上次醒来 睡到天亮 睡到下次退潮 卖给阿珍 在铺子换物资 合上");
+  add("钥匙还是热的。铺子的门，侧着肩就能推开。门开了。有人路过会进来。");
+  add("需要蛤苗 赶海时能捡到 埋下去 等三天 挂上了 每周记得刷一次 绳子沉下去了 看天吃饭");
+  add("清干净了 还可以再用 附着物刷掉了 牡蛎松了一口气 空的 深水桩就是这样 还在长 大约");
+  add("沙地 挖一挖 沙是松的，底下没有。坛子见底了。壶还温着。");
+  add("潮水把别处的东西送到堤边。");
+  add("没力气了。力气用尽了。回去睡一觉。告示板 力气 成亲 锄好了 种下了 浇过了");
+  add("接下了 交差了 心还不够 还缺一根红线 家里已经有人了 红线 青菜籽 甜瓜籽 芋头种 萝卜籽");
+  add("送货 收集 传话 进行中 未接 已完成 睡一觉，力气会回来。报酬");
+  add(QuestBoardPlace().name);
+  add(ShippingBinPlace().name);
+  add(FestivalStallPlace().name);
+  add(BoatDock().name);
+  add(MineEntrance().name);
+  add(CoopRect().name);
+  add(BarnRect().name);
+  add(SmithRect().name);
+  add(CarpenterRect().name);
+  add(SaloonRect().name);
+  add(HallRect().name);
+  add(MuseumRect().name);
+  add(InteriorMuseum().name);
+  add(InteriorMuseumMineral().name);
+  add(GreenhouseRect().name);
+  add(HutchRect().name);
+  add("进屋 出门 出货箱 存入 灯笼摊 秋汛 灯会 快捷栏 柜台 门 潮窟 鸡舍 牲口棚 铁匠 公所");
+  add("潮沫棚 酱窖 潮花 定情 专精 心事");
+  add("睡一觉，力气会回来。出货箱结了账。灯会的摊子。红线也在这里。今晚灯是给海看的。");
+  add(FishSpotPlace().name);
+  add(FishPondPlace().name);
+  add("进屋 出门 出货箱 存入 灯笼摊 秋汛 灯会 快捷栏 柜台 门 潮窟 鸡舍 牲口棚 铁匠 公所");
+  add("睡一觉，力气会回来。出货箱结了账。灯会的摊子。红线也在这里。今晚灯是给海看的。");
+  add("不太新鲜 生机 瓶子 力气 气血 农事 开石 拾荒 讨海 防身");
+  for (const auto& it : kItems) add(it.name), add(it.desc);
+  for (int i = 0, n = (int)(sizeof(kRecipes) / sizeof(kRecipes[0])); i < n; ++i)
+    add(kRecipes[i].name), add(kRecipes[i].desc);
+  for (int i = 0, n = (int)(sizeof(kCraft) / sizeof(kCraft[0])); i < n; ++i)
+    add(kCraft[i].name), add(kCraft[i].desc);
+  for (int i = 0, n = (int)(sizeof(kPages) / sizeof(kPages[0])); i < n; ++i)
+    add(kPages[i].title), add(kPages[i].body);
+  for (int i = 0; i < (int)NpcId::COUNT; ++i) {
+    add(NpcName(static_cast<NpcId>(i)));
+    add(NpcRole(static_cast<NpcId>(i)));
+  }
+  Clock dummy;
+  DayForecast f;
+  for (int i = 0; i < (int)NpcId::COUNT; ++i) {
+    auto lines = TalkLines(static_cast<NpcId>(i), dummy, f, 50, ~0ull, false, ItemId::None);
+    for (auto& ln : lines) add(ln.text);
+    auto g = TalkLines(static_cast<NpcId>(i), dummy, f, 50, ~0ull, true, PreferredGift(static_cast<NpcId>(i)));
+    for (auto& ln : g) add(ln.text);
+  }
+  add(DawnOmenText(f));
+  add(WeatherName(Weather::Clear));
+  for (int s = 0; s < (int)SkillId::COUNT; ++s) {
+    const auto id = static_cast<SkillId>(s);
+    add(ProfessionName(id, false, 1));
+    add(ProfessionName(id, false, 2));
+    add(ProfessionName(id, true, 1));
+    add(ProfessionName(id, true, 2));
+  }
+  add(HeartEventText(NpcId::Chen, 2));
+  add(HeartEventText(NpcId::Zhen, 4));
+  add(HeartEventText(NpcId::Qiang, 6));
+  add(HeartEventText(NpcId::Lin, 8));
+  add(HeartEventText(NpcId::Chen, 10));
+  add(TidePhaseName(TidePhase::Rising));
+  add(TidePhaseName(TidePhase::High));
+  add(TidePhaseName(TidePhase::Falling));
+  add(TidePhaseName(TidePhase::Low));
+  add(TideHint(TideInfo{}));
+  add("潮汐预告");
+  add("全自动 寻路 走过去 赶海 挖沙 看海 卖货 回家 睡觉 出门 老陈 手动了 走不过去");
+}
+
+}  // namespace tide

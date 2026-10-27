@@ -1,0 +1,592 @@
+#include "Catalog.hpp"
+#include "World.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace tide {
+namespace {
+
+const ItemInfo kNamedExtra[] = {
+    {ItemId::DuckEgg, "鸭蛋", "鸭窝里捡的。", 12},
+    {ItemId::BrownEgg, "褐蛋", "褐鸡下的。", 10},
+    {ItemId::VoidEgg, "虚空蛋", "颜色不对。", 40},
+    {ItemId::DinoEgg, "恐龙蛋", "还能孵。", 80},
+    {ItemId::RabbitFoot, "兔脚", "毛还是温的。", 36},
+    {ItemId::Truffle, "松露", "猪拱出来的。", 50},
+    {ItemId::Mayo, "蛋黄酱", "搅拌出来的。", 22},
+    {ItemId::Cheese, "奶酪", "奶结成块。", 28},
+    {ItemId::Cloth, "布", "羊毛织的。", 24},
+    {ItemId::Honey, "蜂蜜", "蜂箱里刮的。", 20},
+    {ItemId::MapleSyrup, "枫糖浆", "树液熬的。", 18},
+    {ItemId::OakResin, "橡树树脂", "碗里结的。", 16},
+    {ItemId::PineTar, "松焦油", "有一点苦。", 16},
+    {ItemId::Caviar, "鱼子酱", "塘里刮了再腌。", 40},
+    {ItemId::Mushroom, "蘑菇", "箱里或洞里。", 14},
+    {ItemId::Wine, "果酒", "酿酒桶里出来的。", 36},
+    {ItemId::Jam, "果酱", "制罐机里煮的。", 24},
+    {ItemId::FertilizerFine, "优质肥", "品质会高一档。", 20},
+    {ItemId::FertilizerBest, "高级肥", "砗磲星也有机会。", 40},
+    {ItemId::SpeedGro, "生长激素", "少长一天。", 24},
+    {ItemId::SprinklerFine, "优质潮灌", "浇周围一圈。", 160},
+    {ItemId::SprinklerBest, "砗磲质潮灌", "浇一大片。", 320},
+    {ItemId::HiveKit, "蜂箱", "旁边有花才甜。", 60},
+    {ItemId::TapperKit, "树液采集器", "挂到树上。", 40},
+    {ItemId::KegKit, "酿酒桶", "水果进，酒出。", 80},
+    {ItemId::JarKit, "制罐机", "菜成泡菜，果成果酱。", 70},
+    {ItemId::MushroomBoxKit, "蘑菇箱", "隔夜会长。", 50},
+    {ItemId::IncubatorKit, "孵化器", "蛋变幼崽。", 90},
+    {ItemId::AutoFeedKit, "自动喂食器", "牲口自己吃。", 120},
+    {ItemId::AutoCollectKit, "自动收集器", "蛋和奶会进箱。", 140},
+    {ItemId::Sword, "竹剑", "出手快。", 40},
+    {ItemId::Dagger, "短匕", "最快。", 36},
+    {ItemId::Hammer, "石锤", "范围大。", 44},
+    {ItemId::Sling, "弹弓", "远一点。", 28},
+    {ItemId::GalaxyBlade, "潮光刃", "棱镜碎片开过光。", 0},
+    {ItemId::HolyBlade, "圣剑", "潮窟深处拔出来的。", 0},
+    {ItemId::ObsidianBlade, "黑曜石刃", "火山顶上打的。", 0},
+    {ItemId::ShoeLeather, "皮鞋", "防御+1。", 30},
+    {ItemId::ShoeTide, "潮靴", "防御+2，滩上快一点。", 60},
+    {ItemId::ShoeMine, "矿靴", "防御+3，洞里稳。", 90},
+    {ItemId::RingAtk, "攻戒", "出手重一点。", 80},
+    {ItemId::RingDef, "守戒", "挨打轻一点。", 80},
+    {ItemId::RingMagnet, "磁戒", "掉落会吸过来。", 90},
+    {ItemId::RingGlow, "光戒", "潮窟里亮一圈。", 70},
+    {ItemId::AncientFruit, "古代水果", "暖棚里最值钱。", 80},
+    {ItemId::StarFruit, "星之果实", "吃了属性会留下。", 0},
+    {ItemId::PrismShard, "棱镜碎片", "开光潮光刃。", 0},
+    {ItemId::JojaCard, "潮贸会员卡", "用钱修镇上的东西。", 0},
+    {ItemId::Walnut, "金核桃", "外岛鹦鹉认这个。", 0},
+    {ItemId::Slime, "史莱姆", "黏的。", 8},
+    {ItemId::SlimeEgg, "史莱姆卵", "潮沫棚里能养。", 20},
+    {ItemId::SlimeBall, "史莱姆球", "打架赢来的。", 30},
+    {ItemId::Trash, "垃圾", "回收机还能用。", 0},
+    {ItemId::HardWood, "硬木", "林子里偶尔有。", 8},
+    {ItemId::SeedAncient, "古代种子", "暖棚里种。", 30},
+    {ItemId::CropAncient, "古代水果", "一季一茬。", 80},
+    {ItemId::SeedStar, "星籽", "吃了才知道。", 40},
+    {ItemId::CropStar, "星之果实", "永久加一点力气。", 0},
+    {ItemId::LavaKettle, "熔岩壶", "火山河里浇灭。", 0},
+    {ItemId::GoldenClockKit, "金钟", "完美度的最后一格。", 0},
+    {ItemId::ParrotToken, "鹦鹉信物", "外岛传送。", 0},
+    {ItemId::RecycleKit, "回收机", "垃圾变成材料。", 40},
+    {ItemId::HookBarbed, "倒钩", "钓鱼更难，品质更高。", 20},
+    {ItemId::HookQuality, "精钩", "品质倾向金星。", 40},
+    {ItemId::BaitDeluxe, "精饵", "鱼更肯咬。", 8},
+    {ItemId::CrabPot, "蟹笼饵", "隔天收蟹。", 6},
+    {ItemId::WeaponCopper, "铜兵", "铜这一档。", 80},
+    {ItemId::WeaponIron, "铁兵", "铁这一档。", 120},
+    {ItemId::WeaponGold, "金兵", "金这一档。", 180},
+    {ItemId::WeaponIrid, "砗磲兵", "砗磲这一档。", 280},
+    {ItemId::HatStraw, "草帽", "蛋节赢来的。", 0},
+};
+static_assert(sizeof(kNamedExtra) / sizeof(kNamedExtra[0]) ==
+                  static_cast<size_t>(ItemId::NAMED_COUNT) - static_cast<size_t>(ItemId::Pickle) - 1,
+              "named extras must match ItemId");
+
+struct CropRow {
+  CropId id;
+  Season season;
+  bool any;
+  bool giant;
+  ItemId seed;
+  ItemId harvest;
+};
+
+ItemId ExtraSeed(CropId c) {
+  return static_cast<ItemId>(static_cast<int>(ItemId::SeedExtraFirst) + static_cast<int>(c) - 5);
+}
+ItemId ExtraHarvest(CropId c) {
+  return static_cast<ItemId>(static_cast<int>(ItemId::CropExtraFirst) + static_cast<int>(c) - 5);
+}
+
+const CropRow kCrops[] = {
+    {CropId::Greens, Season::Spring, false, false, ItemId::SeedGreens, ItemId::CropGreens},
+    {CropId::Melon, Season::Summer, false, true, ItemId::SeedMelon, ItemId::CropMelon},
+    {CropId::Taro, Season::Autumn, false, false, ItemId::SeedTaro, ItemId::CropTaro},
+    {CropId::Radish, Season::Winter, false, false, ItemId::SeedRadish, ItemId::CropRadish},
+    {CropId::Potato, Season::Spring, false, false, ExtraSeed(CropId::Potato), ExtraHarvest(CropId::Potato)},
+    {CropId::Cauli, Season::Spring, false, true, ExtraSeed(CropId::Cauli), ExtraHarvest(CropId::Cauli)},
+    {CropId::Straw, Season::Spring, false, false, ExtraSeed(CropId::Straw), ExtraHarvest(CropId::Straw)},
+    {CropId::Garlic, Season::Spring, false, false, ExtraSeed(CropId::Garlic), ExtraHarvest(CropId::Garlic)},
+    {CropId::Bean, Season::Spring, false, false, ExtraSeed(CropId::Bean), ExtraHarvest(CropId::Bean)},
+    {CropId::Kale, Season::Spring, false, false, ExtraSeed(CropId::Kale), ExtraHarvest(CropId::Kale)},
+    {CropId::Blue, Season::Summer, false, false, ExtraSeed(CropId::Blue), ExtraHarvest(CropId::Blue)},
+    {CropId::Tomato, Season::Summer, false, false, ExtraSeed(CropId::Tomato), ExtraHarvest(CropId::Tomato)},
+    {CropId::Pepper, Season::Summer, false, false, ExtraSeed(CropId::Pepper), ExtraHarvest(CropId::Pepper)},
+    {CropId::Corn, Season::Summer, false, false, ExtraSeed(CropId::Corn), ExtraHarvest(CropId::Corn)},
+    {CropId::Hops, Season::Summer, false, false, ExtraSeed(CropId::Hops), ExtraHarvest(CropId::Hops)},
+    {CropId::Pumpkin, Season::Autumn, false, true, ExtraSeed(CropId::Pumpkin), ExtraHarvest(CropId::Pumpkin)},
+    {CropId::Yam, Season::Autumn, false, false, ExtraSeed(CropId::Yam), ExtraHarvest(CropId::Yam)},
+    {CropId::Eggplant, Season::Autumn, false, false, ExtraSeed(CropId::Eggplant), ExtraHarvest(CropId::Eggplant)},
+    {CropId::Cran, Season::Autumn, false, false, ExtraSeed(CropId::Cran), ExtraHarvest(CropId::Cran)},
+    {CropId::Grape, Season::Autumn, false, false, ExtraSeed(CropId::Grape), ExtraHarvest(CropId::Grape)},
+    {CropId::Wheat, Season::Autumn, false, false, ExtraSeed(CropId::Wheat), ExtraHarvest(CropId::Wheat)},
+    {CropId::Cabbage, Season::Winter, false, false, ExtraSeed(CropId::Cabbage), ExtraHarvest(CropId::Cabbage)},
+    {CropId::Leek, Season::Winter, false, false, ExtraSeed(CropId::Leek), ExtraHarvest(CropId::Leek)},
+    {CropId::WinterRoot, Season::Winter, false, false, ExtraSeed(CropId::WinterRoot), ExtraHarvest(CropId::WinterRoot)},
+    {CropId::CrystalFruit, Season::Winter, false, false, ExtraSeed(CropId::CrystalFruit), ExtraHarvest(CropId::CrystalFruit)},
+    {CropId::SnowYam, Season::Winter, false, false, ExtraSeed(CropId::SnowYam), ExtraHarvest(CropId::SnowYam)},
+    {CropId::Rice, Season::Summer, false, false, ExtraSeed(CropId::Rice), ExtraHarvest(CropId::Rice)},
+    {CropId::Beet, Season::Winter, false, false, ExtraSeed(CropId::Beet), ExtraHarvest(CropId::Beet)},
+    {CropId::Ancient, Season::Spring, true, false, ItemId::SeedAncient, ItemId::CropAncient},
+    {CropId::Starfruit, Season::Summer, false, false, ItemId::SeedStar, ItemId::CropStar},
+};
+static_assert(sizeof(kCrops) / sizeof(kCrops[0]) == static_cast<size_t>(CropId::COUNT) - 1,
+              "every CropId except None needs a row");
+
+const CropRow* FindCrop(CropId c) {
+  for (const auto& r : kCrops)
+    if (r.id == c) return &r;
+  return nullptr;
+}
+
+const char* kExtraCropNames[] = {
+    "土豆", "花菜", "草莓", "蒜", "豆", "芥蓝", "蓝莓", "番茄", "辣椒", "玉米",
+    "酒花", "南瓜", "山药", "茄子", "蔓越莓", "葡萄", "麦", "白菜", "葱", "冬根",
+    "冰晶果", "雪芋", "水稻", "甜菜",
+};
+static_assert(sizeof(kExtraCropNames) / sizeof(kExtraCropNames[0]) == static_cast<size_t>(kExtraCropN),
+              "extra crop names");
+
+struct FishRow {
+  const char* name;
+  Season season;
+  int h0, h1;
+  bool rain, sun;
+  FishSpotKind loc;
+  int diff;
+  bool legend;
+};
+
+const FishRow kFish[kFishSpeciesN + kLegendFishN] = {
+    {"鲤", Season::Spring, 6, 20, false, false, FishSpotKind::River, 20, false},
+    {"鲫", Season::Spring, 6, 18, false, false, FishSpotKind::Lake, 18, false},
+    {"鲈", Season::Spring, 12, 22, false, false, FishSpotKind::Ocean, 28, false},
+    {"鳀", Season::Spring, 6, 11, false, false, FishSpotKind::Ocean, 15, false},
+    {"蛤鱼", Season::Spring, 18, 26, true, false, FishSpotKind::River, 35, false},
+    {"沙丁", Season::Summer, 6, 19, false, true, FishSpotKind::Ocean, 16, false},
+    {"鲷", Season::Summer, 10, 18, false, false, FishSpotKind::Ocean, 40, false},
+    {"鳗", Season::Summer, 18, 26, true, false, FishSpotKind::Lake, 45, false},
+    {"河豚", Season::Summer, 12, 16, false, true, FishSpotKind::Ocean, 70, false},
+    {"鲟", Season::Summer, 6, 19, false, false, FishSpotKind::Lake, 55, false},
+    {"鲑", Season::Autumn, 6, 19, false, false, FishSpotKind::River, 42, false},
+    {"秋刀", Season::Autumn, 14, 20, false, false, FishSpotKind::Ocean, 30, false},
+    {"鲶", Season::Autumn, 18, 26, true, false, FishSpotKind::Lake, 50, false},
+    {"蟹鱼", Season::Autumn, 6, 11, false, false, FishSpotKind::Ocean, 22, false},
+    {"乌鱼", Season::Autumn, 6, 22, false, false, FishSpotKind::River, 38, false},
+    {"鳕", Season::Winter, 6, 19, false, false, FishSpotKind::Ocean, 33, false},
+    {"冰鱼", Season::Winter, 6, 16, false, false, FishSpotKind::Lake, 48, false},
+    {"雪鳕", Season::Winter, 18, 26, false, false, FishSpotKind::Ocean, 36, false},
+    {"灯笼鱼", Season::Winter, 20, 26, false, false, FishSpotKind::Ocean, 60, false},
+    {"霜鲈", Season::Winter, 10, 16, true, false, FishSpotKind::River, 44, false},
+    {"窟鲦", Season::Spring, 6, 26, false, false, FishSpotKind::Mine, 40, false},
+    {"幽灵鱼", Season::Summer, 0, 26, false, false, FishSpotKind::Mine, 65, false},
+    {"熔岩鳗", Season::Summer, 6, 26, false, false, FishSpotKind::Mine, 72, false},
+    {"阴沟鱼", Season::Spring, 0, 26, false, false, FishSpotKind::Sewer, 50, false},
+    {"沙鳐", Season::Summer, 6, 20, false, true, FishSpotKind::Desert, 58, false},
+    {"沙鲶", Season::Autumn, 6, 20, false, false, FishSpotKind::Desert, 52, false},
+    {"海鲤", Season::Spring, 6, 20, false, false, FishSpotKind::Ocean, 24, false},
+    {"河鲤", Season::Summer, 6, 20, false, false, FishSpotKind::River, 24, false},
+    {"湖鲤", Season::Autumn, 6, 20, false, false, FishSpotKind::Lake, 24, false},
+    {"夜鲈", Season::Winter, 18, 24, false, false, FishSpotKind::Ocean, 46, false},
+    {"雨鲫", Season::Spring, 8, 16, true, false, FishSpotKind::Lake, 32, false},
+    {"晴鲷", Season::Summer, 10, 16, false, true, FishSpotKind::Ocean, 38, false},
+    {"晨鳗", Season::Autumn, 5, 8, false, false, FishSpotKind::River, 41, false},
+    {"午鲈", Season::Winter, 11, 14, false, false, FishSpotKind::Lake, 34, false},
+    {"潮鱼", Season::Spring, 6, 22, false, false, FishSpotKind::Ocean, 26, false},
+    {"滩鱼", Season::Summer, 6, 22, false, false, FishSpotKind::Ocean, 26, false},
+    {"沟鱼", Season::Autumn, 6, 22, false, false, FishSpotKind::Sewer, 30, false},
+    {"泉鱼", Season::Winter, 6, 22, false, false, FishSpotKind::Lake, 30, false},
+    {"礁鱼", Season::Spring, 12, 18, false, false, FishSpotKind::Ocean, 36, false},
+    {"湾鱼", Season::Autumn, 12, 18, false, false, FishSpotKind::Ocean, 36, false},
+    {"潮王", Season::Winter, 20, 26, true, false, FishSpotKind::Ocean, 95, true},
+    {"堤坝鲈", Season::Summer, 6, 11, false, false, FishSpotKind::River, 92, true},
+    {"暴雨鳗", Season::Spring, 0, 26, false, false, FishSpotKind::Mine, 93, true},
+    {"矿脉鱼", Season::Winter, 6, 16, false, false, FishSpotKind::Lake, 90, true},
+    {"沙漠骨鱼", Season::Autumn, 12, 16, false, true, FishSpotKind::Desert, 94, true},
+};
+
+const char* kAchNames[kAchievementN] = {
+    "全作物",   "十二家常菜", "全钓鱼",   "全收集",   "满级农事", "满级开石", "满级拾荒", "满级讨海",
+    "满级防身", "全村民满心", "金钟",     "暖棚",     "公所",     "博物馆文物", "博物馆矿物", "结婚",
+    "两个孩子", "外岛",     "核桃",     "外婆四烛", "蛋节帽",   "花舞",     "海宴",     "水母夜",
+    "农展",     "夜游",     "冰钓",     "夜市",     "冬宴",     "灯会",     "传奇五鱼", "砗磲工具",
+    "史莱姆球", "潮光刃",   "恐龙",     "古代水果", "完美度",   "潮贸",     "巫师",     "影院",
+    "QQ",       "陨石",     "女巫",     "UFO",      "石猫头鹰", "回收",     "酿酒",     "养蜂",
+};
+
+Recipe MakeDish(int i) {
+  Recipe r;
+  r.result = static_cast<ItemId>(static_cast<int>(ItemId::FoodFirst) + (i % kCookFoodN));
+  static char names[80][24];
+  static char descs[80][40];
+  std::snprintf(names[i], 24, "灶上·%d", i + 1);
+  std::snprintf(descs[i], 40, "电视、村民或铺子学来的。");
+  r.name = names[i];
+  r.desc = descs[i];
+  const ItemId needA[] = {ItemId::Clam, ItemId::Egg, ItemId::Fish, ItemId::CropGreens, ItemId::Crab,
+                          ItemId::Milk, ItemId::Fruit, ItemId::Seaweed, ItemId::Roe, ItemId::CropTaro};
+  r.need[0] = needA[i % 10];
+  r.qty[0] = 1;
+  r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::None;
+  r.qty[1] = (i % 3 == 0) ? 1 : 0;
+  r.anySeason = true;
+  r.buff = static_cast<BuffId>(1 + (i % 6));
+  r.buffMin = 4 + (i % 8);
+  r.plated = (i % 7 == 0);
+  return r;
+}
+
+const Recipe* BuiltExtra() {
+  static Recipe extra[80];
+  static bool once = false;
+  if (!once) {
+    for (int i = 0; i < 80; ++i) extra[i] = MakeDish(i);
+    once = true;
+  }
+  return extra;
+}
+
+}  // namespace
+
+int ExtraRecipeCount() { return 80; }
+const Recipe* ExtraRecipes() { return BuiltExtra(); }
+
+int SeasonalCropCount() { return kSeasonCropN; }
+
+Season CropSeasonOf(CropId c) {
+  const CropRow* r = FindCrop(c);
+  return r ? r->season : Season::Spring;
+}
+bool CropAnySeason(CropId c) {
+  const CropRow* r = FindCrop(c);
+  return r && r->any;
+}
+bool CropCanGiant(CropId c) {
+  const CropRow* r = FindCrop(c);
+  return r && r->giant;
+}
+ItemId CropSeedOf(CropId c) {
+  const CropRow* r = FindCrop(c);
+  return r ? r->seed : ItemId::None;
+}
+ItemId CropHarvestOf(CropId c) {
+  const CropRow* r = FindCrop(c);
+  return r ? r->harvest : ItemId::None;
+}
+CropId CropFromSeed(ItemId id) {
+  for (const auto& r : kCrops)
+    if (r.seed == id) return r.id;
+  return CropId::None;
+}
+const char* CropName(CropId c) {
+  if (c == CropId::None) return "";
+  if (c == CropId::Ancient) return "古代水果";
+  if (c == CropId::Starfruit) return "星之果实";
+  if (static_cast<int>(c) >= 5 && static_cast<int>(c) <= static_cast<int>(CropId::Beet))
+    return kExtraCropNames[static_cast<int>(c) - 5];
+  return ItemName(CropHarvestOf(c));
+}
+
+bool CanMarry(NpcId id) {
+  switch (id) {
+    case NpcId::Chen:
+    case NpcId::Lin:
+    case NpcId::Qiang:
+    case NpcId::Ji:
+    case NpcId::Hai:
+    case NpcId::Shan:
+    case NpcId::Zhen:
+    case NpcId::Zhou:
+    case NpcId::Painter:
+    case NpcId::Mei:
+    case NpcId::Yun:
+    case NpcId::He:
+      return true;
+    default:
+      return false;
+  }
+}
+bool NpcIsMale(NpcId id) {
+  switch (id) {
+    case NpcId::Chen:
+    case NpcId::Lin:
+    case NpcId::Qiang:
+    case NpcId::Fu:
+    case NpcId::Mayor:
+    case NpcId::Ji:
+    case NpcId::Hai:
+    case NpcId::Shan:
+    case NpcId::Jun:
+    case NpcId::JojaClerk:
+    case NpcId::Cart:
+    case NpcId::Kid:
+    case NpcId::SmithNpc:
+    case NpcId::Diver:
+    case NpcId::Parrot:
+    case NpcId::QQ:
+      return true;
+    default:
+      return false;
+  }
+}
+int NpcBirthdayDay(NpcId id) { return 1 + (static_cast<int>(id) * 4) % kDaysPerYear; }
+
+GiftTaste GiftTasteOf(NpcId id, ItemId gift) {
+  if (gift == ItemId::None) return GiftTaste::Neutral;
+  if (gift == PreferredGift(id)) return GiftTaste::Love;
+  if (gift == ItemId::GrandmaClam || gift == ItemId::GrandmaCrab) return GiftTaste::Love;
+  if (gift == ItemId::Trash || gift == ItemId::Bottle) return GiftTaste::Hate;
+  if (gift == ItemId::Stone || gift == ItemId::Sap) return GiftTaste::Dislike;
+  if (gift == ItemId::BoiledClam || gift == ItemId::SteamedCrab || gift == ItemId::FriedEgg ||
+      gift == ItemId::Wine || gift == ItemId::AgedWine)
+    return GiftTaste::Like;
+  if (gift == ItemId::Tea) return GiftTaste::Neutral;
+  (void)id;
+  return GiftTaste::Neutral;
+}
+
+const char* AnimalName(AnimalKind k) {
+  switch (k) {
+    case AnimalKind::Chicken: return "白鸡";
+    case AnimalKind::BrownChicken: return "褐鸡";
+    case AnimalKind::VoidChicken: return "虚空鸡";
+    case AnimalKind::Duck: return "鸭";
+    case AnimalKind::Rabbit: return "兔";
+    case AnimalKind::Cow: return "牛";
+    case AnimalKind::Goat: return "羊";
+    case AnimalKind::Sheep: return "绵羊";
+    case AnimalKind::Pig: return "猪";
+    case AnimalKind::Dinosaur: return "恐龙";
+    default: return "牲口";
+  }
+}
+
+const char* AchievementName(int id) {
+  if (id < 0 || id >= kAchievementN) return "";
+  return kAchNames[id];
+}
+const char* LostBookTitle(int i) {
+  static char b[32];
+  std::snprintf(b, 32, "失落书页·%d", ClampInt(i, 0, 20) + 1);
+  return b;
+}
+const char* SecretNoteHint(int i) {
+  static char b[40];
+  std::snprintf(b, 40, "秘密纸条·%d：去滩东数步。", ClampInt(i, 0, 24) + 1);
+  return b;
+}
+const char* FurnitureName(int i) {
+  static char b[24];
+  const char* k[] = {"椅", "桌", "柜", "灯", "毯", "瓶", "画", "钟", "屏", "凳"};
+  i = ClampInt(i, 0, kFurnitureN - 1);
+  std::snprintf(b, 24, "%s·%d", k[i % 10], i / 10 + 1);
+  return b;
+}
+const char* FarmLayoutName(FarmLayout l) {
+  switch (l) {
+    case FarmLayout::Standard: return "标准农场";
+    case FarmLayout::River: return "河边农场";
+    case FarmLayout::Forest: return "森林农场";
+    case FarmLayout::Hilltop: return "山顶农场";
+    case FarmLayout::Wilderness: return "荒野农场";
+    case FarmLayout::FourCorners: return "四角农场";
+    case FarmLayout::Beach: return "海滩农场";
+    default: return "";
+  }
+}
+
+int FishSpeciesCount() { return kFishSpeciesN + kLegendFishN; }
+ItemId FishItem(int species) {
+  species = ClampInt(species, 0, FishSpeciesCount() - 1);
+  return static_cast<ItemId>(static_cast<int>(ItemId::FishFirst) + species);
+}
+const char* FishName(int species) {
+  species = ClampInt(species, 0, FishSpeciesCount() - 1);
+  return kFish[species].name;
+}
+bool FishIsLegend(int species) {
+  species = ClampInt(species, 0, FishSpeciesCount() - 1);
+  return kFish[species].legend;
+}
+Season FishSeason(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].season; }
+int FishHourMin(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].h0; }
+int FishHourMax(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].h1; }
+bool FishNeedsRain(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].rain; }
+bool FishNeedsSun(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].sun; }
+FishSpotKind FishLocation(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].loc; }
+int FishDifficulty(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].diff; }
+int LegendIndex(int species) {
+  if (!FishIsLegend(species)) return -1;
+  int n = 0;
+  for (int i = 0; i < species; ++i)
+    if (kFish[i].legend) n++;
+  return n;
+}
+FishSpotKind FishSpotOfPlace(int place) {
+  if (place == 1) return FishSpotKind::River;
+  if (place == 2) return FishSpotKind::Lake;
+  if (place == 3) return FishSpotKind::Mine;
+  if (place == 4) return FishSpotKind::Sewer;
+  if (place == 5) return FishSpotKind::Desert;
+  return FishSpotKind::Ocean;
+}
+
+bool IsArtifact(ItemId id) {
+  const int i = static_cast<int>(id);
+  return i >= static_cast<int>(ItemId::ArtFirst) && i < static_cast<int>(ItemId::MinFirst);
+}
+bool IsMineral(ItemId id) {
+  const int i = static_cast<int>(id);
+  return i >= static_cast<int>(ItemId::MinFirst) && i < static_cast<int>(ItemId::BookFirst);
+}
+bool IsFishItem(ItemId id) {
+  const int i = static_cast<int>(id);
+  return id == ItemId::Fish || id == ItemId::Grouper ||
+         (i >= static_cast<int>(ItemId::FishFirst) && i < static_cast<int>(ItemId::SeedExtraFirst));
+}
+bool IsArtisan(ItemId id) {
+  switch (id) {
+    case ItemId::Wine:
+    case ItemId::Jam:
+    case ItemId::Honey:
+    case ItemId::AgedWine:
+    case ItemId::Pickle:
+    case ItemId::Mayo:
+    case ItemId::Cheese:
+    case ItemId::Cloth:
+    case ItemId::MapleSyrup:
+    case ItemId::OakResin:
+    case ItemId::PineTar:
+    case ItemId::Caviar:
+      return true;
+    default:
+      return false;
+  }
+}
+bool IsAnimalProduct(ItemId id) {
+  switch (id) {
+    case ItemId::Egg:
+    case ItemId::BrownEgg:
+    case ItemId::DuckEgg:
+    case ItemId::VoidEgg:
+    case ItemId::DinoEgg:
+    case ItemId::Milk:
+    case ItemId::Wool:
+    case ItemId::RabbitFoot:
+    case ItemId::Truffle:
+      return true;
+    default:
+      return false;
+  }
+}
+bool IsCropHarvest(ItemId id) {
+  for (const auto& r : kCrops)
+    if (r.harvest == id) return true;
+  return false;
+}
+bool IsCookFood(ItemId id) {
+  const int i = static_cast<int>(id);
+  return id == ItemId::BoiledClam || id == ItemId::FriedEgg || id == ItemId::FishSoup ||
+         id == ItemId::GrandmaClam || id == ItemId::SteamedCrab ||
+         (i >= static_cast<int>(ItemId::FoodFirst) && i < static_cast<int>(ItemId::FishFirst));
+}
+WeaponKind WeaponKindOf(ItemId id) {
+  if (id == ItemId::Dagger) return WeaponKind::Dagger;
+  if (id == ItemId::Hammer) return WeaponKind::Hammer;
+  if (id == ItemId::Sling) return WeaponKind::Sling;
+  if (id == ItemId::WeaponPole) return WeaponKind::Pole;
+  if (id == ItemId::Sword || id == ItemId::GalaxyBlade || id == ItemId::HolyBlade ||
+      id == ItemId::ObsidianBlade || id == ItemId::WeaponCopper || id == ItemId::WeaponIron ||
+      id == ItemId::WeaponGold || id == ItemId::WeaponIrid)
+    return WeaponKind::Sword;
+  return WeaponKind::None;
+}
+
+void FillGeneratedItem(ItemId id, ItemInfo& out) {
+  static char names[640][48];
+  const int i = static_cast<int>(id);
+  const int slot = ClampInt(i, 0, 639);
+  out.id = id;
+  out.desc = "";
+  out.sellPrice = 10;
+  if (IsArtifact(id)) {
+    std::snprintf(names[slot], 48, "文物%d", i - static_cast<int>(ItemId::ArtFirst) + 1);
+    out.name = names[slot];
+    out.desc = "挖掘或钓鱼宝箱里的旧物。";
+    out.sellPrice = 20;
+    return;
+  }
+  if (IsMineral(id)) {
+    std::snprintf(names[slot], 48, "矿物%d", i - static_cast<int>(ItemId::MinFirst) + 1);
+    out.name = names[slot];
+    out.desc = "采矿或潮石里的晶。";
+    out.sellPrice = 18;
+    return;
+  }
+  if (i >= static_cast<int>(ItemId::BookFirst) && i < static_cast<int>(ItemId::NoteFirst)) {
+    std::snprintf(names[slot], 48, "失落书页%d", i - static_cast<int>(ItemId::BookFirst) + 1);
+    out.name = names[slot];
+    out.desc = "拼起来是镇子的旧事。";
+    out.sellPrice = 0;
+    return;
+  }
+  if (i >= static_cast<int>(ItemId::NoteFirst) && i < static_cast<int>(ItemId::FurnFirst)) {
+    std::snprintf(names[slot], 48, "秘密纸条%d", i - static_cast<int>(ItemId::NoteFirst) + 1);
+    out.name = names[slot];
+    out.desc = "有人把藏宝写在纸上。";
+    out.sellPrice = 0;
+    return;
+  }
+  if (i >= static_cast<int>(ItemId::FurnFirst) && i < static_cast<int>(ItemId::FoodFirst)) {
+    out.name = FurnitureName(i - static_cast<int>(ItemId::FurnFirst));
+    out.desc = "屋里能摆。";
+    out.sellPrice = 15;
+    return;
+  }
+  if (i >= static_cast<int>(ItemId::FoodFirst) && i < static_cast<int>(ItemId::FishFirst)) {
+    std::snprintf(names[slot], 48, "菜%d", i - static_cast<int>(ItemId::FoodFirst) + 1);
+    out.name = names[slot];
+    out.desc = "吃了有劲。";
+    out.sellPrice = 20;
+    return;
+  }
+  if (i >= static_cast<int>(ItemId::FishFirst) && i < static_cast<int>(ItemId::SeedExtraFirst)) {
+    out.name = FishName(i - static_cast<int>(ItemId::FishFirst));
+    out.desc = "钓上来的。";
+    out.sellPrice = 12 + FishDifficulty(i - static_cast<int>(ItemId::FishFirst));
+    return;
+  }
+  if (i >= static_cast<int>(ItemId::SeedExtraFirst) && i < static_cast<int>(ItemId::CropExtraFirst)) {
+    const int c = i - static_cast<int>(ItemId::SeedExtraFirst);
+    std::snprintf(names[slot], 48, "%s籽", kExtraCropNames[ClampInt(c, 0, kExtraCropN - 1)]);
+    out.name = names[slot];
+    out.desc = "按季节下种。";
+    out.sellPrice = 6;
+    return;
+  }
+  if (i >= static_cast<int>(ItemId::CropExtraFirst) && i < static_cast<int>(ItemId::COUNT)) {
+    const int c = i - static_cast<int>(ItemId::CropExtraFirst);
+    out.name = kExtraCropNames[ClampInt(c, 0, kExtraCropN - 1)];
+    out.desc = "畦里收的。";
+    out.sellPrice = 12 + c;
+    return;
+  }
+  out.name = "未知";
+}
+
+const ItemInfo* NamedExtraItem(int index) {
+  if (index < 0 || index >= (int)(sizeof(kNamedExtra) / sizeof(kNamedExtra[0]))) return nullptr;
+  return &kNamedExtra[index];
+}
+
+const ItemInfo& LookupNamedExtra(ItemId id) {
+  const int i = static_cast<int>(id) - static_cast<int>(ItemId::Pickle) - 1;
+  const ItemInfo* p = NamedExtraItem(i);
+  return p ? *p : kNamedExtra[0];
+}
+
+
+}  // namespace tide

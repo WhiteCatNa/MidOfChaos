@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3 uid="uid://e9x3m6p1k8v2c"]
+
+[ext_resource type="Script" path="res://data/ItemData.gd" id="1_bottle"]
+
+[resource]
+script = ExtResource("1_bottle")
+id = "bottle"
+display_name = "瓶子"
+rare = false
+sell_price = 0

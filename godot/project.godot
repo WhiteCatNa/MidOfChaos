@@ -1,0 +1,87 @@
+; Engine configuration file.
+; Godot 4.7 《潮间带》 slice — Compatibility renderer, 640×360 canvas_items expand.
+
+config_version=5
+
+[application]
+
+config/name="潮间带"
+config/description="外婆留下的渔具铺，和一片跟着潮水呼吸的滩涂。"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[autoload]
+
+InputSetup="*res://core/InputSetup.gd"
+GameClock="*res://core/GameClock.gd"
+WeatherSystem="*res://core/WeatherSystem.gd"
+TideSystem="*res://core/TideSystem.gd"
+Inventory="*res://core/Inventory.gd"
+Affinity="*res://systems/Affinity.gd"
+SaveManager="*res://core/SaveManager.gd"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/vsync/vsync_mode=1
+
+[input]
+
+move_up={
+"deadzone": 0.2,
+"events": []
+}
+move_down={
+"deadzone": 0.2,
+"events": []
+}
+move_left={
+"deadzone": 0.2,
+"events": []
+}
+move_right={
+"deadzone": 0.2,
+"events": []
+}
+interact={
+"deadzone": 0.2,
+"events": []
+}
+inventory={
+"deadzone": 0.2,
+"events": []
+}
+journal={
+"deadzone": 0.2,
+"events": []
+}
+sleep={
+"deadzone": 0.2,
+"events": []
+}
+save_game={
+"deadzone": 0.2,
+"events": []
+}
+load_game={
+"deadzone": 0.2,
+"events": []
+}
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+2d/snap/snap_2d_transforms_to_pixel=true
+2d/snap/snap_2d_vertices_to_pixel=true
+
+[physics]
+
+2d/default_gravity=0.0

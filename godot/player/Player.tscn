@@ -1,0 +1,87 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://player/Player.gd" id="1_player"]
+
+[sub_resource type="RectangleShape2D" id="1_rect"]
+size = Vector2(8, 12)
+
+[sub_resource type="CircleShape2D" id="2_circle"]
+radius = 14.0
+
+[node name="Player" type="CharacterBody2D" groups=["player"]]
+script = ExtResource("1_player")
+position = Vector2(160, 236)
+collision_layer = 1
+collision_mask = 1
+motion_mode = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("1_rect")
+debug_color = Color(0.282353, 0.819608, 0.411765, 0.42)
+
+[node name="VillagerBody" type="ColorRect" parent="."]
+offset_left = -4.0
+offset_top = -10.0
+offset_right = 4.0
+offset_bottom = 2.0
+color = Color(0.901961, 0.823529, 0.54902, 1)
+z_index = 1
+
+[node name="VillagerHat" type="ColorRect" parent="."]
+offset_left = -5.0
+offset_top = -12.0
+offset_right = 5.0
+offset_bottom = -8.5
+color = Color(0.545098, 0.380392, 0.278431, 1)
+z_index = 1
+
+[node name="Camera2D" type="Camera2D" parent="."]
+enabled = false
+zoom = Vector2(1, 1)
+limit_left = 0
+limit_top = 0
+limit_right = 640
+limit_bottom = 360
+limit_smoothed = true
+position_smoothing_enabled = true
+drag_horizontal_enabled = true
+drag_vertical_enabled = true
+editor_draw_limits = true
+editor_draw_drag_margin = false
+
+[node name="InteractArea" type="Area2D" parent="."]
+position = Vector2(0, 10)
+monitoring = true
+monitorable = true
+collision_layer = 0
+collision_mask = 2
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="InteractArea"]
+shape = SubResource("2_circle")
+debug_color = Color(0.901961, 0.219608, 0.219608, 0.239216)
+
+[node name="SplashParticles" type="CPUParticles2D" parent="."]
+position = Vector2(0, 4)
+emitting = false
+amount = 10
+lifetime = 0.34
+one_shot = true
+speed_scale = 1.0
+explosiveness = 0.82
+randomness = 0.36
+fixed_fps = 0
+fract_delta = true
+direction = Vector2(0, -1)
+spread = 32.0
+gravity = Vector2(0, 98)
+initial_velocity_min = 18.0
+initial_velocity_max = 36.0
+angular_velocity_min = -90.0
+angular_velocity_max = 90.0
+scale_amount_min = 1.0
+scale_amount_max = 2.2
+scale_amount_curve = null
+color = Color(0.6, 0.85, 0.98, 0.9)
+z_index = 10
+show_behind_parent = false
+top_level = false

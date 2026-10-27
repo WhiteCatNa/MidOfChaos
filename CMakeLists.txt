@@ -1,0 +1,120 @@
+cmake_minimum_required(VERSION 3.16)
+
+# Must be set before project(): Apple clang 16 cannot parse macOS 26 libc++.
+if(APPLE AND NOT CMAKE_OSX_SYSROOT)
+  execute_process(
+    COMMAND xcrun --sdk macosx --show-sdk-path
+    OUTPUT_VARIABLE CMAKE_OSX_SYSROOT
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+
+project(intertidal LANGUAGES CXX)
+
+# Default to Release if user did not specify build type (single-config generators)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
+  set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "RelWithDebInfo" "MinSizeRel")
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(APPLE AND EXISTS "/opt/homebrew/opt/raylib")
+  list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/raylib")
+endif()
+
+find_package(raylib REQUIRED)
+
+# Per-config optimization for non-MSVC:
+#   Release / RelWithDebInfo => -O2 + NDEBUG
+#   Debug => -O0 -g, no NDEBUG, keeps -Wall -Wextra
+if(NOT MSVC)
+  if(NOT CMAKE_CXX_FLAGS_RELEASE STREQUAL "-O2 -DNDEBUG")
+    set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG" CACHE STRING "Flags for Release" FORCE)
+  endif()
+  if(NOT CMAKE_CXX_FLAGS_RELWITHDEBINFO STREQUAL "-O2 -g -DNDEBUG")
+    set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g -DNDEBUG" CACHE STRING "Flags for RelWithDebInfo" FORCE)
+  endif()
+  if(NOT CMAKE_CXX_FLAGS_MINSIZEREL STREQUAL "-Os -DNDEBUG")
+    set(CMAKE_CXX_FLAGS_MINSIZEREL "-Os -DNDEBUG" CACHE STRING "Flags for MinSizeRel" FORCE)
+  endif()
+  if(NOT CMAKE_CXX_FLAGS_DEBUG STREQUAL "-O0 -g")
+    set(CMAKE_CXX_FLAGS_DEBUG "-O0 -g" CACHE STRING "Flags for Debug" FORCE)
+  endif()
+  # Guarantee NDEBUG for multi-config generators as well
+  add_compile_definitions($<$<CONFIG:Release>:NDEBUG> $<$<CONFIG:RelWithDebInfo>:NDEBUG> $<$<CONFIG:MinSizeRel>:NDEBUG>)
+endif()
+
+set(SIM_SOURCES
+  src/Sim.cpp
+  src/Content.cpp
+  src/World.cpp
+  src/WorldPlay.cpp
+  src/Catalog.cpp
+  src/Play.cpp
+  src/Path.cpp
+  src/Auto.cpp
+)
+
+add_executable(intertidal
+  src/main.cpp
+  src/Game.cpp
+  src/Render.cpp
+  ${SIM_SOURCES}
+)
+target_include_directories(intertidal PRIVATE src)
+target_link_libraries(intertidal PRIVATE raylib)
+if(MSVC)
+  target_compile_options(intertidal PRIVATE /W4)
+else()
+  target_compile_options(intertidal PRIVATE -Wall -Wextra)
+endif()
+
+if(APPLE)
+  target_link_libraries(intertidal PRIVATE
+    "-framework OpenGL"
+    "-framework Cocoa"
+    "-framework IOKit"
+    "-framework CoreAudio"
+    "-framework CoreVideo")
+endif()
+
+add_custom_command(TARGET intertidal POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          ${CMAKE_SOURCE_DIR}/assets
+          $<TARGET_FILE_DIR:intertidal>/assets)
+
+enable_testing()
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
+function(add_sim_test target test_name source)
+  add_executable(${target} ${source} ${SIM_SOURCES})
+  target_include_directories(${target} PRIVATE src tests)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra)
+  endif()
+  add_test(NAME ${test_name} COMMAND ${target})
+endfunction()
+
+add_sim_test(test_sim sim tests/test_sim.cpp)
+add_sim_test(test_play play tests/test_play.cpp)
+add_sim_test(test_stress stress tests/test_stress.cpp)
+add_sim_test(test_complete complete tests/test_complete.cpp)
+add_sim_test(test_autoflow autoflow tests/test_autoflow.cpp)
+add_sim_test(test_regressions regressions tests/test_regressions.cpp)
+add_sim_test(test_playbook playbook tests/test_playbook.cpp)
+add_sim_test(test_auto auto tests/test_auto.cpp)
+add_sim_test(test_catalog catalog tests/test_catalog.cpp)
+
+# Asset contracts are intentionally checked outside the C++ renderer so a
+# missing/transparent atlas cell cannot be hidden by a successful headless boot.
+add_test(NAME assets
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/check_assets.py
+          --root ${CMAKE_SOURCE_DIR})
+set_tests_properties(assets PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME art
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_art.py)
+set_tests_properties(art PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

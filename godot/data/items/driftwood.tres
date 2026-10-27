@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3 uid="uid://d4k7q2w8n5z0a"]
+
+[ext_resource type="Script" path="res://data/ItemData.gd" id="1_drift"]
+
+[resource]
+script = ExtResource("1_drift")
+id = "driftwood"
+display_name = "浮木"
+rare = false
+sell_price = 2
