@@ -38,6 +38,7 @@ struct Render {
   void TextWrap(float x, float y, float w, const char* s, float size, Color c) const;
   float Measure(const char* s, float size) const;
   void PaperCard(float x, float y, float w, float h, float alpha = 0.92f) const;
+  void DrawIcon(int propId, float x, float y, float w, float h) const;
   void PlayPickup();
   void PlayDoor();
   void PlayTill();

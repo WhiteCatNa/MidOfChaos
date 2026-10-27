@@ -63,12 +63,12 @@ Camera2D PlayCam(const World& w) {
     cam.target.x = std::floor(kRoomW * 0.5f);
     cam.target.y = std::floor(kRoomH * 0.45f);
   } else {
-    cam.target.x = std::floor(w.player.x);
-    cam.target.y = std::floor(w.player.y - 8.f);
-    cam.target.x =
-        std::floor(std::clamp(cam.target.x, float(kViewW) * 0.5f, kWorldW - kViewW * 0.5f));
-    cam.target.y =
-        std::floor(std::clamp(cam.target.y, float(kViewH) * 0.5f, kWorldH - kViewH * 0.5f));
+    // Same half-unit snap as Render::DrawWorld so clicks match what is drawn.
+    auto snap = [](float v) { return std::floor(v * kRenderScale) / kRenderScale; };
+    cam.target.x = snap(w.player.x);
+    cam.target.y = snap(w.player.y - 8.f);
+    cam.target.x = snap(std::clamp(cam.target.x, float(kViewW) * 0.5f, kWorldW - kViewW * 0.5f));
+    cam.target.y = snap(std::clamp(cam.target.y, float(kViewH) * 0.5f, kWorldH - kViewH * 0.5f));
   }
   return cam;
 }
@@ -730,9 +730,7 @@ void Game::DrawHud() {
                     i == world_.hotbarSel ? Color{232, 208, 120, 255} : Color{220, 204, 150, 255});
       if (i < kInvSlots && world_.inv[i].count > 0) {
         const int pid = ItemPropId(world_.inv[i].id);
-        const float pc = float(pid % 8), pr = float(pid) / 8.f;
-        DrawTexturePro(rend_.props, Rectangle{pc * 16.f, pr * 16.f, 16, 16},
-                       Rectangle{float(x + 2), hy + 2, 16, 16}, {0, 0}, 0, WHITE);
+        rend_.DrawIcon(pid, float(x + 2), hy + 2, 16, 16);
         char n[8];
         std::snprintf(n, sizeof(n), "%d", world_.inv[i].count);
         rend_.Text(float(x + 11), hy + 9, n, 10, Ink());
@@ -761,7 +759,7 @@ void Game::DrawHud() {
                Color{52, 44, 36, (unsigned char)(240 * a)});
   }
 
-  if (hintAge_ < 50.f && world_.AbsDay() == 0) {
+  if (hintAge_ < 50.f && world_.AbsDay() == 0 && panel_ == Panel::None) {
     const char* keys = "WASD 走动  鼠标点地  O 全自动  E 互动  J 手账  Tab 背包";
     const float fade = 1.f - hintAge_ / 50.f;
     rend_.PaperCard(4, kPixelH - 15, rend_.Measure(keys, 12) + 8, 15, 0.8f * fade);

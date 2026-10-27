@@ -489,6 +489,7 @@ ctest --test-dir build --output-on-failure
 | D 社交 | | §10.1 D |
 | E 收集技能 | 游戏开发工程师 | §10.1 E 分柜+成就列表 |
 | F 节日后期 | | §10.1 F |
+| 存档审查 | 已完成 · Codex | 原子 Save、LoadInPlace 输入校验；test_regressions 写失败保旧档/坏档拒绝；全新 ASan+UBSan 12/12 通过（2026-10-27） |
 
 ### S 共享
 
