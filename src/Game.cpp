@@ -148,7 +148,11 @@ bool Game::Init() {
 void Game::Shutdown() { rend_.Shutdown(); }
 
 std::string Game::SavePath() const {
-  std::filesystem::path dir = std::filesystem::path(GetApplicationDirectory()) / "save";
+  // Built from the source tree (./build/intertidal): keep saves in the project's
+  // save/ folder so wiping build/ does not delete them.
+  std::filesystem::path dir = std::filesystem::path(GetApplicationDirectory());
+  if (std::filesystem::exists(dir.parent_path() / "CMakeLists.txt")) dir = dir.parent_path();
+  dir /= "save";
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
   return (dir / "slot1.txt").string();
@@ -712,7 +716,8 @@ void Game::DrawHud() {
   } else {
     std::snprintf(luck, sizeof(luck), "运势 %+d  完美 %.0f", world_.luckToday, world_.Perfection());
   }
-  rend_.Text(14, 22, luck, 10, Mute());
+  rend_.PaperCard(10, 20, rend_.Measure(luck, 10) + 8, 14, 0.75f);
+  rend_.Text(14, 22, luck, 10, Ink());
 
   if (panel_ != Panel::Dialog) {
     const int slot = 22;
@@ -757,8 +762,10 @@ void Game::DrawHud() {
   }
 
   if (hintAge_ < 50.f && world_.AbsDay() == 0) {
-    rend_.Text(8, kPixelH - 12, "WASD 走动  鼠标点地  O 全自动  E 互动  J 手账  Tab 背包", 12,
-               Color{80, 70, 60, (unsigned char)(180 * (1.f - hintAge_ / 50.f))});
+    const char* keys = "WASD 走动  鼠标点地  O 全自动  E 互动  J 手账  Tab 背包";
+    const float fade = 1.f - hintAge_ / 50.f;
+    rend_.PaperCard(4, kPixelH - 15, rend_.Measure(keys, 12) + 8, 15, 0.8f * fade);
+    rend_.Text(8, kPixelH - 13, keys, 12, Color{52, 44, 36, (unsigned char)(230 * fade)});
   }
 
   // A-UI2: 洒水器预览 - 显示将要浇灌的格子
@@ -845,7 +852,7 @@ void Game::DrawPanels() {
       std::snprintf(giftInfo, sizeof(giftInfo), "本周已送 %d/2", npc->giftsThisWeek);
       rend_.Text(380, kPixelH - 80, giftInfo, 10, Mute());
       if (isBirthday) {
-        rend_.Text(480, kPixelH - 80, "🎂生日", 10, Color{200, 120, 80, 255});
+        rend_.Text(480, kPixelH - 80, "★生日", 10, Color{200, 120, 80, 255});
       }
     }
 

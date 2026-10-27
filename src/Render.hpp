@@ -9,6 +9,7 @@ namespace tide {
 struct Render {
   Font font{};
   Font fontSmall{};
+  Font fontTiny{};  // baked at 10px so small HUD text is not rescaled
   RenderTexture2D scene{};
   Texture2D tiles{};
   Texture2D buildings{};

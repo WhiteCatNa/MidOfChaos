@@ -118,3 +118,6 @@ set_tests_properties(assets PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME art
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_art.py)
 set_tests_properties(art PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Every character in a string literal must be baked into the font atlas.
+add_test(NAME glyphs
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_glyphs.py --check)
