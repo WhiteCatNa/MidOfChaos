@@ -9,17 +9,25 @@ struct AutoMem {
   int fishN = 0;
   int mineN = 0;
   int rockN = 0;
+  int forageN = 0;
   int talkN = 0;
   int farmN = 0;
   int smithN = 0;
+  int floorActs = 0;
   int carpN = 0;
+  int woodN = 0;
+  int legendN = 0;
   int carpDay = -100;  // last 木匠铺 visit; not reset daily
+  int islandN = 0;
+  int islandDay = -100;  // last 外岛 trip; not reset daily
+  int movieDay = -1;     // day of the (single) cinema try
   int giftDay = -1;
   int sandI = 0;
   int npcCursor = 0;
   int rockCursor = 0;
   int lastRockI = -1;
   bool sleepLow = false;
+  bool sleepFest = false;
   bool soldZhen = false;
   bool openedShop = false;
   const char* why = "";
@@ -61,6 +69,11 @@ bool AutoInstant(World& w, AutoMem& mem, std::string* log);
 AutoGoal AutoRockGoal(World& w, AutoMem& mem);
 AutoGoal AutoDecide(World& w, AutoMem& mem);
 
+std::string AutoAct(World& w, AutoMem& mem, const Interactable& it, const char* why,
+                    AutoRunStats* stats = nullptr, std::string* log = nullptr);
+// Used by both the windowed O-key controller and the headless runner.
+void AutoAfterAct(World& w, AutoMem& mem, const Interactable& it, const std::string& result,
+                  const char* why, AutoRunStats* stats = nullptr, std::string* log = nullptr);
 void AutoSleepDawn(World& w);
 void AutoSleepLow(World& w);
 Vec2 AutoSnapWalkable(const World& w, Vec2 goal);

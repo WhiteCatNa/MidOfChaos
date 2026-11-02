@@ -2,6 +2,7 @@
 
 #include "Auto.hpp"
 #include "Catalog.hpp"
+#include "Path.hpp"
 #include "World.hpp"
 #include "test_paths.hpp"
 
@@ -1212,6 +1213,225 @@ int main() {
     w.AddItem(ItemId::Clam, 1, 9);
     CHECK(AutoCountSlots(w) == 3);
     CHECK(w.CountItem(ItemId::Tea) == 2);
+  }
+
+  // Natural meteor nights must run the same reward side effect as scripted
+  // events; a full bag keeps a saveable reward that the player can claim once.
+  {
+    World meteor;
+    meteor.Init(771);
+    meteor.AdvanceTo(330.f, 1);
+    CHECK(meteor.secretEvent == 3);
+    CHECK((meteor.flags2 & uint64_t(Flag2::EventMeteor)) != 0);
+    CHECK(meteor.CountItem(ItemId::PrismShard) == 1);
+    CHECK(!meteor.HasPendingMeteorShard());
+
+    World full;
+    full.Init(771);
+    CHECK(FillInventory(full));
+    full.AdvanceTo(330.f, 1);
+    CHECK(full.secretEvent == 3 && full.HasPendingMeteorShard());
+    CHECK(full.CountItem(ItemId::PrismShard) == 0);
+    World loaded;
+    CHECK(SaveReload(full, "pending_meteor", &loaded));
+    CHECK(loaded.HasPendingMeteorShard());
+    loaded.EnterScene(Scene::Home);
+    loaded.player = InteriorJournal().pos;
+    const auto claim = loaded.Query(loaded.player);
+    CHECK(claim.kind == InteractKind::Journal && claim.index == 0);
+    CHECK(std::strcmp(claim.title, "陨石碎片") == 0);
+    loaded.Act(claim, nullptr);  // Still full: the reward remains available.
+    CHECK(loaded.HasPendingMeteorShard() && loaded.CountItem(ItemId::PrismShard) == 0);
+    loaded.hotbarSel = 0;
+    CHECK(loaded.TryDiscardSelected(nullptr));
+    loaded.Act(loaded.Query(loaded.player), nullptr);
+    CHECK(!loaded.HasPendingMeteorShard() && loaded.CountItem(ItemId::PrismShard) == 1);
+    loaded.Act(loaded.Query(loaded.player), nullptr);
+    CHECK(loaded.CountItem(ItemId::PrismShard) == 1);
+    World claimed;
+    CHECK(SaveReload(loaded, "claimed_meteor", &claimed));
+    CHECK(!claimed.HasPendingMeteorShard() && claimed.CountItem(ItemId::PrismShard) == 1);
+
+    // Deep mining is an ordinary, repeatable source, independent of the rare
+    // night schedule. Acquire a real generated drop through Query -> Act.
+    bool foundShard = false;
+    for (uint64_t seed = 1; seed <= 128 && !foundShard; ++seed) {
+      World mine;
+      mine.Init(seed);
+      mine.EnterScene(Scene::Mine);
+      mine.mineFloor = 110;
+      mine.GenerateMineFloor();
+      for (const auto& rock : mine.mineRocks) {
+        if (rock.drop != ItemId::PrismShard) continue;
+        mine.player = rock.pos;
+        const auto it = mine.Query(mine.player);
+        CHECK(it.kind == InteractKind::MineRock);
+        mine.Act(it, nullptr);
+        CHECK(mine.CountItem(ItemId::PrismShard) >= 1);
+        foundShard = true;
+        break;
+      }
+    }
+    CHECK(foundShard);
+  }
+
+  // Seaweed must be obtainable after the two starter pieces are consumed:
+  // otherwise cooking and reseeding the ropes can permanently block each other.
+  {
+    World shore;
+    shore.Init(20261028);
+    shore.TakeItem(ItemId::Seaweed, shore.CountItem(ItemId::Seaweed));
+    bool gathered = false;
+    for (int day = 0; day < 80 && !gathered; ++day) {
+      shore.AdvanceTo(6 * 60.f, 1);
+      for (int i = 0; i < 144 && !gathered; ++i) {
+        for (const auto& bit : shore.drift) {
+          if (bit.taken || bit.item != ItemId::Seaweed || !shore.CanWalk(bit.pos)) continue;
+          shore.player = bit.pos;
+          const auto it = shore.Query(shore.player);
+          if (it.kind != InteractKind::Drift) continue;
+          shore.Act(it, nullptr);
+          gathered = shore.CountItem(ItemId::Seaweed) > 0;
+          break;
+        }
+        shore.Tick(10.f / kGameMinutesPerRealSecond, true, 1.f);
+      }
+    }
+    CHECK(gathered);
+  }
+
+  // Every fishing water type needs a reachable player interaction, not merely
+  // a table entry that can be exercised by calling TryCatchFish in a fixture.
+  {
+    std::array<bool, static_cast<size_t>(FishSpotKind::COUNT)> covered{};
+    for (const auto& spot : FishSpots()) {
+      World w;
+      w.Init(20261027);
+      w.EnterScene(spot.scene);
+      if (spot.scene == Scene::Mine || spot.scene == Scene::Skull) {
+        w.mineKind = spot.scene == Scene::Mine ? MineKind::Town : MineKind::Skull;
+        w.mineFloor = 1;
+        w.GenerateMineFloor();
+      }
+      CHECK(FishWaterAt(spot.scene, spot.place.pos) == spot.water);
+      const auto route = FindPath(w, w.player, spot.place.pos, spot.place.radius * 0.5f);
+      CHECK(!route.empty());
+      if (!route.empty()) {
+        CHECK(Dist(route.back(), spot.place.pos) <= spot.place.radius);
+        for (Vec2 p : route) CHECK(w.CanWalk(p));
+      }
+      w.player = spot.place.pos;
+      const auto interaction = w.Query(w.player);
+      CHECK(interaction.kind == InteractKind::FishSpot);
+      covered[static_cast<size_t>(spot.water)] = true;
+      int sample = -1;
+      for (int i = 0; i < FishSpeciesCount(); ++i)
+        if (FishLocation(i) == spot.water) { sample = i; break; }
+      CHECK(sample >= 0);
+      if (sample < 0) continue;
+      const FishDef fish = FishOf(sample);
+      w.clock.day = SeasonStart(fish.season);
+      w.clock.minute = float(fish.t0);
+      w.forecast.weather = ValidWeather(fish);
+      w.skillXp[int(SkillId::Fishing)] = 6000;
+      w.toolTier[int(ToolId::Rod)] = 4;
+      w.StartFishGame();
+      const int hooked = w.fishGameId;
+      CHECK(hooked >= 0 && FishLocation(hooked) == spot.water);
+      // Follow the same state machine Game::HandlePlay ticks after pressing E.
+      w.fishGameProg = 0.999f;
+      w.TickFishGame(0.01f, 0.f);
+      CHECK(w.fishGameId == -1);
+      if (hooked >= 0) CHECK(w.CountItem(FishItem(hooked)) == 1);
+    }
+    for (bool water : covered) CHECK(water);
+  }
+
+  // The sewer fishing landmark must have an actual town entrance and return.
+  {
+    World w;
+    w.Init(9920);
+    const Place entrance = w.PlayPlace(InteractKind::SewerStatue);
+    CHECK(entrance.radius > 0 && w.CanWalk(entrance.pos));
+    CHECK(!FindPath(w, w.player, entrance.pos, 5.f).empty());
+    w.player = entrance.pos;
+    auto door = w.Query(w.player);
+    CHECK(door.kind == InteractKind::SewerStatue);
+    w.Act(door, nullptr);
+    CHECK(w.scene == Scene::Sewer);
+    w.player = InteriorDoor().pos;
+    door = w.Query(w.player);
+    CHECK(door.kind == InteractKind::DoorOut);
+    w.Act(door, nullptr);
+    CHECK(w.scene == Scene::Overworld && w.CanWalk(w.player));
+    CHECK(std::fabs(w.player.x - entrance.pos.x) < 0.001f &&
+          std::fabs(w.player.y - (entrance.pos.y + entrance.radius + 6.f)) < 0.001f);
+  }
+
+  // A fresh world can obtain building wood from renewable tide debris without
+  // injecting money/items; the shop also exposes a normal Query -> Act purchase.
+  {
+    int recipeCount = 0;
+    const CraftRecipe* recipes = CraftRecipes(&recipeCount);
+    int woodRecipe = -1;
+    for (int i = 0; i < recipeCount; ++i)
+      if (recipes[i].result == ItemId::Wood) woodRecipe = i;
+    CHECK(woodRecipe >= 0);
+    World gather;
+    gather.Init(9921);
+    for (int cycle = 0; cycle < 400 && gather.CountItem(ItemId::Wood) < 120; ++cycle) {
+      AutoSleepLow(gather);
+      for (int i = 0; i < int(gather.drift.size()); ++i) {
+        if (gather.drift[i].taken || gather.drift[i].item != ItemId::Driftwood) continue;
+        gather.player = gather.drift[i].pos;
+        const auto it = gather.Query(gather.player);
+        if (it.kind == InteractKind::Drift) gather.Act(it, nullptr);
+      }
+      gather.EnterScene(Scene::Home);
+      gather.player = InteriorCraft().pos;
+      CHECK(gather.Query(gather.player).kind == InteractKind::Craft);
+      while (woodRecipe >= 0 && gather.CountItem(ItemId::Driftwood) > 0) {
+        if (!gather.TryCraftIndex(woodRecipe, nullptr)) break;
+      }
+      gather.ExitInterior();
+    }
+    CHECK(gather.CountItem(ItemId::Wood) >= 120);
+
+    World shop;
+    shop.Init(9922);
+    shop.EnterScene(Scene::Carpenter);
+    shop.money = 960;  // Fixture for pricing/transaction boundaries, not the gather proof.
+    shop.player = InteriorWoodPile().pos;
+    const auto route = FindPath(shop, InteriorSpawn(Scene::Carpenter), shop.player, 5.f);
+    CHECK(!route.empty());
+    const int initialWood = shop.CountItem(ItemId::Wood);
+    for (int i = 0; i < 8; ++i) {
+      const auto it = shop.Query(shop.player);
+      CHECK(it.kind == InteractKind::CarpenterDesk && it.index == 1);
+      shop.Act(it, nullptr);
+    }
+    CHECK(shop.CountItem(ItemId::Wood) == initialWood + 80 && shop.money == 0);
+    const auto before = shop.inv;
+    CHECK(!shop.TryBuyWood(10, nullptr));
+    CHECK(SameInventory(before, shop.inv) && shop.money == 0);
+    CHECK(!shop.TryBuyWood(-1, nullptr));
+    CHECK(!shop.TryBuyWood(std::numeric_limits<int>::max(), nullptr));
+    shop.money = 120;
+    CHECK(FillInventory(shop));
+    const auto full = shop.inv;
+    CHECK(!shop.TryBuyWood(10, nullptr));
+    CHECK(shop.money == 120 && SameInventory(full, shop.inv));
+
+    World clock;
+    clock.Init(9923);
+    clock.EnterScene(Scene::Carpenter);
+    CHECK(clock.houseLevel == 0 && !HasFlag(clock.flags, Flag::HasGreenhouse));
+    CHECK(clock.AddItem(ItemId::GoldenClockKit, 1, clock.AbsDay()) == 1);
+    clock.player = InteriorDesk().pos;
+    clock.Act(clock.Query(clock.player), nullptr);
+    CHECK(HasFlag(clock.flags, Flag::GoldenClock));
+    CHECK((clock.achBits & (1ull << 10)) != 0);
+    CHECK(clock.CountItem(ItemId::GoldenClockKit) == 0 && clock.houseLevel == 0);
   }
 
   if (gFails) {

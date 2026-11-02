@@ -11,6 +11,7 @@ class Game {
   void Shutdown();
   void Run();
   int DumpShots();
+  int BenchmarkRender();
 
  private:
   enum class Screen { Title, Intro, Play, Pause };
@@ -28,6 +29,7 @@ class Game {
   double discardArmAt_ = -10.0;  // Z must be pressed twice within 2 s
   int journalPage_ = 0;
   int collectionScroll_ = 0;
+  int bagSel_ = 0;
   int cookSel_ = 0;
   int craftSel_ = 0;
   int questSel_ = 0;
@@ -51,6 +53,7 @@ class Game {
   int hudBubbleN_{-1};
   bool hudHasBoat_{false};
   bool hudInBoat_{false};
+  bool tideForecastOpen_ = false;
   int hudFcYear_{-1};
   int hudFcDay_{-1};
   std::string hudFcLine_[3];

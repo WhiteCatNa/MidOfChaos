@@ -1389,8 +1389,9 @@ int main() {
       CHECK(IsTravelCartDay(cart.clock.day));
       Interactable stall;
       stall.kind = InteractKind::TravelCart;
-      for (int buy = 0; buy < 6; ++buy)
+      for (int buy = 0; buy < 7; ++buy)
         CHECK(cart.Act(stall, nullptr).find("货郎给了") != std::string::npos);
+      CHECK(cart.CountItem(CropSeedOf(static_cast<CropId>(si + 1))) > 0);
       int seasonalSeeds = 0;
       for (int c = static_cast<int>(CropId::Potato); c <= static_cast<int>(CropId::Beet); ++c) {
         const CropId crop = static_cast<CropId>(c);

@@ -8,6 +8,10 @@
 
 namespace tide {
 
+// flags2 bits 16..57 hold crop/recipe milestones; bit 58 persists an unclaimed
+// meteor reward without adding a record to the append-compatible save format.
+constexpr uint64_t kPendingMeteorShard = 1ull << 58;
+
 constexpr int kInvSlots = 24;
 
 struct InvSlot {
@@ -435,7 +439,7 @@ struct World {
   bool TideForecastUnlocked() const;
   void EnterScene(Scene s);
   void ExitInterior();
-  bool TryShipSelected(std::string* msg);
+  bool TryShipSelected(std::string* msg, int count = -1);
   void SettleBin();
   ItemId HotbarItem() const;
   bool IsFestivalToday() const;
@@ -463,6 +467,7 @@ struct World {
   bool TryEraseMemory(std::string* msg);
   bool TryJoinJoja(std::string* msg);
   bool TryBuyJojaRepair(int which, std::string* msg);
+  bool TryBuyWood(int count, std::string* msg = nullptr);
   bool TryBuyKeepsake(std::string* msg);
   bool TryInviteMovie(NpcId id, std::string* msg);
   bool TryChangeAppearance(int look, std::string* msg);
@@ -478,11 +483,15 @@ struct World {
   bool TryLetOutAnimals(std::string* msg);
   bool UnlockAchievement(int id, const char* name);
   int AchievementCount() const;
+  bool HasGrownCrop(CropId crop) const;
+  bool HasCookedRecipe(int recipe) const;
   void TickPlayDaily();
   std::string ActPlayKind(const Interactable& it);
   void ApplySprinklers();
   void TryFormGiantCrops(bool greenhouse);
   void TriggerSecret(int id);
+  bool HasPendingMeteorShard() const;
+  bool TryCollectMeteorShard(std::string* msg = nullptr);
   void StartFishGame();
   void TickFishGame(float dt, float holdDir);
   int MuseumArtifactCount() const;
