@@ -48,28 +48,111 @@ int CreditMoney(World& w, int64_t value) {
   return credited;
 }
 
+int AutoCookingNeed(const World& w, ItemId id) {
+  int n = 0, need = 0;
+  const Recipe* rs = Recipes(&n);
+  for (int i = 0; i < 12 && i < n; ++i)
+    if (!w.HasCookedRecipe(i))
+      for (int k = 0; k < 3; ++k)
+        if (rs[i].need[k] == id) need = std::max(need, rs[i].qty[k]);
+  return need;
+}
+
 void CookAll(World& w, std::string* log) {
   int n = 0;
   const Recipe* rs = Recipes(&n);
-  for (int i = 0; i < n; ++i) {
-    const Recipe& r = rs[i];
-    if (r.result == ItemId::Tea && w.CountItem(ItemId::Tea) >= 2) continue;
-    if (r.result == ItemId::RiceWine && w.CountItem(ItemId::RiceWine) >= 2) continue;
-    bool ok = true;
-    for (int k = 0; k < 3; ++k) {
-      if (r.need[k] == ItemId::None || r.qty[k] <= 0) continue;
-      if (AutoFreeCount(w, r.need[k]) < r.qty[k]) {
-        ok = false;
-        break;
+  // Finish unfamiliar dishes before using their ingredients in repeat meals.
+  for (int pass = 0; pass < 2; ++pass)
+    for (int i = n - 1; i >= 0; --i) {
+      const bool first = i < 12 && !w.HasCookedRecipe(i);
+      if (first != (pass == 0)) continue;
+      const Recipe& r = rs[i];
+      if (!first && (w.CountItem(r.result) >= 3 || AutoCountSlots(w) >= 14)) continue;
+      bool ok = true;
+      for (int k = 0; k < 3; ++k) {
+        if (r.need[k] == ItemId::None || r.qty[k] <= 0) continue;
+        const int reserved = AutoQuestNeed(w, r.need[k]) -
+                             (first ? AutoCookingNeed(w, r.need[k]) : 0);
+        const int free = w.CountItem(r.need[k]) - std::max(0, reserved);
+        if (free < r.qty[k]) ok = false;
+      }
+      std::string msg;
+      if (ok && w.TryCook(i, &msg) && log) {
+        if (!log->empty()) *log += " ";
+        *log += msg;
       }
     }
-    if (!ok) continue;
-    std::string msg;
-    if (w.TryCook(i, &msg) && log) {
-      if (!log->empty()) *log += " ";
-      *log += msg;
+}
+
+bool AutoHasMachine(const World& w, MachineKind kind) {
+  for (const auto& m : w.machines)
+    if (m.kind == kind) return true;
+  return false;
+}
+
+// One of each machine an achievement asks for (回收 / 酿酒 / 养蜂).
+struct AutoMachineGoal {
+  MachineKind kind;
+  ItemId kit;
+};
+constexpr AutoMachineGoal kMachineGoals[] = {{MachineKind::Recycle, ItemId::RecycleKit},
+                                             {MachineKind::Keg, ItemId::KegKit},
+                                             {MachineKind::Hive, ItemId::HiveKit}};
+
+int AutoCraftIndex(ItemId result) {
+  int n = 0;
+  const CraftRecipe* rs = CraftRecipes(&n);
+  for (int i = 0; i < n; ++i)
+    if (rs[i].result == result) return i;
+  return -1;
+}
+
+// The first achievement machine not yet built and whose kit is not in the bag.
+const CraftRecipe* AutoNextMachineRecipe(const World& w) {
+  int n = 0;
+  const CraftRecipe* rs = CraftRecipes(&n);
+  for (const auto& g : kMachineGoals) {
+    if (AutoHasMachine(w, g.kind) || w.CountItem(g.kit) > 0) continue;
+    const int i = AutoCraftIndex(g.kit);
+    return i >= 0 ? &rs[i] : nullptr;
+  }
+  return nullptr;
+}
+
+// The carpenter chain (暖棚 → 骡 → 潮沫棚 → 房子) and the wooden machines all eat
+// wood, which only the 木工铺 pile sells in bulk.
+bool AutoBuildingsLeft(const World& w) {
+  return !HasFlag(w.flags, Flag::HasGreenhouse) || !HasFlag(w.flags, Flag::HasHorse) ||
+         !HasFlag(w.flags, Flag::HasHutch) || w.houseLevel < 3 ||
+         (!HasFlag(w.flags, Flag::GoldenClock) && w.CountItem(ItemId::GoldenClockKit) > 0);
+}
+
+bool AutoNeedsWood(const World& w) {
+  if (AutoBuildingsLeft(w)) return true;
+  const CraftRecipe* r = AutoNextMachineRecipe(w);
+  return r && (r->need[0] == ItemId::Wood || r->need[1] == ItemId::Wood);
+}
+
+// Craft and set down the achievement machines at home.
+bool AutoBuildMachines(World& w, std::string* log) {
+  if (w.scene != Scene::Home) return false;
+  bool did = false;
+  std::string msg;
+  for (const auto& g : kMachineGoals) {
+    if (AutoHasMachine(w, g.kind)) continue;
+    if (w.CountItem(g.kit) == 0) {
+      const int i = AutoCraftIndex(g.kit);
+      if (i < 0 || !w.TryCraftIndex(i, &msg)) continue;
+    }
+    if (w.TryPlaceMachine(g.kind, &msg)) {
+      did = true;
+      if (log) {
+        if (!log->empty()) *log += " ";
+        *log += msg;
+      }
     }
   }
+  return did;
 }
 
 void DonateAll(World& w, std::string* log) {
@@ -78,7 +161,8 @@ void DonateAll(World& w, std::string* log) {
     if (b.done) continue;
     for (int i = 0; i < kBundleSlots; ++i) {
       if (b.have[i] != 0) continue;
-      if (AutoFreeCount(w, b.need[i]) <= 0) continue;
+      // Bundle slots outrank every other reservation (ores for tools, 潮石, wood).
+      if (w.CountItem(b.need[i]) <= 0) continue;
       if (!AutoSelectHotbar(w, b.need[i])) continue;
       if (w.TryDonateBundle(&msg) && log) {
         if (!log->empty()) *log += " ";
@@ -122,9 +206,46 @@ bool AutoSeaFishNow(const World& w) {
   return false;
 }
 
+// Tools climb 铜→铁→金→砗磲 one tier at a time, five bars per step: work on the
+// lowest tool.  Returns false once all five are 砗磲.
+bool AutoToolTarget(const World& w, ItemId* bar, ItemId* ore, int* orePerBar, int* pay) {
+  int low = 4;
+  for (int i = 0; i < (int)ToolId::COUNT; ++i) low = std::min(low, w.toolTier[i]);
+  if (low >= 4) return false;
+  static const ItemId kBar[] = {ItemId::CopperBar, ItemId::IronBar, ItemId::GoldBar, ItemId::CrystalBar};
+  static const ItemId kOre[] = {ItemId::CopperOre, ItemId::IronOre, ItemId::GoldOre, ItemId::CrystalOre};
+  static const int kPer[] = {3, 4, 5, 5};  // TrySmelt
+  *bar = kBar[low];
+  *ore = kOre[low];
+  *orePerBar = kPer[low];
+  *pay = 80 * (low + 1);
+  return true;
+}
+
+// An uncaught legend that bites right now, and the landmark it bites at.
+const FishSpotDef* AutoLegendSpot(const World& w) {
+  for (int i = 0; i < FishSpeciesCount(); ++i) {
+    if (!FishIsLegend(i)) continue;
+    const int li = LegendIndex(i);
+    if (li < 0 || (w.legendCaught & (1u << li))) continue;
+    for (const auto& d : FishSpots())
+      if (FishAvailable(i, w.clock, w.forecast.weather, d.water)) return &d;
+  }
+  return nullptr;
+}
+
 // 潮石 only open at the smith's furnace; ore there also smelts into bars.
 bool AutoSmithWork(const World& w) {
-  return w.CountItem(ItemId::Geode) > 0 && AutoCountSlots(w) < kInvSlots - 2;
+  if (AutoCountSlots(w) >= kInvSlots - 2) return false;
+  if (w.CountItem(ItemId::Geode) > 0) return true;
+  ItemId bar, ore;
+  int per = 0, pay = 0;
+  if (AutoToolTarget(w, &bar, &ore, &per, &pay) &&
+      (w.CountItem(ore) >= per || (w.CountItem(bar) >= 5 && w.money >= pay + 500)))
+    return true;
+  const CraftRecipe* r = AutoNextMachineRecipe(w);
+  const bool wantBar = r && (r->need[0] == ItemId::IronBar || r->need[1] == ItemId::IronBar);
+  return wantBar && w.CountItem(ItemId::IronBar) == 0 && w.CountItem(ItemId::IronOre) >= 4;
 }
 
 }  // namespace
@@ -134,12 +255,64 @@ bool AutoSmithWork(const World& w) {
 // specimen not yet in the museum).
 int AutoQuestNeed(const World& w, ItemId id) {
   if (id == ItemId::None) return 0;
-  int n = 0;
+  int n = AutoCookingNeed(w, id);
+  for (const auto& npc : w.npcs)
+    if (HeartsOf(npc.relation) < kFriendHeartMax && PreferredGift(npc.id) == id) {
+      n += 1;
+      break;
+    }
+  if (CropFromSeed(id) != CropId::None) n += w.CountItem(id);
+  if ((id == ItemId::Slime || id == ItemId::SlimeEgg) && w.hutchCritter == ItemId::None &&
+      !(w.achBits & (1ull << 32))) n += 1;
+  if (id == ItemId::Fish && w.pondFish == ItemId::None && !w.HasCookedRecipe(11)) n += 1;
   for (const auto& q : w.quests) {
     if (!q.accepted || q.completed) continue;
     if (q.item == id) n += std::max(1, q.qty);
   }
   if (id == ItemId::Geode && w.MuseumMineralCount() < kMineralN) n += w.CountItem(id);
+  // One-off rewards with no second source, and items an achievement checks in
+  // the bag: never sell, eat or gift these.
+  if (id == ItemId::Wood && AutoNeedsWood(w)) n += w.CountItem(id);
+  for (const auto& b : w.bundles)
+    for (int i = 0; i < kBundleSlots && !b.done; ++i)
+      if (b.need[i] == id && b.have[i] == 0) n += 1;
+  switch (id) {
+    case ItemId::GoldenClockKit: case ItemId::SeedStar: case ItemId::SeedAncient:
+    case ItemId::BirdGift: case ItemId::SeedVial:
+    case ItemId::GalaxyBlade:
+      n += w.CountItem(id);
+      break;
+    case ItemId::PrismShard:
+      n += (!(w.achBits & (1ull << 33)) ? 1 : 0) +
+           (!HasFlag(w.flags, Flag::WizardMet) ? 1 : 0);
+      break;
+    case ItemId::Keepsake:
+      if (!HasFlag(w.flags, Flag::Married)) n += 1;
+      break;
+    case ItemId::SlimeBall:
+      if (!(w.achBits & (1ull << 32))) n += 1;
+      break;
+    case ItemId::HatStraw:
+      if (!(w.achBits & (1ull << 20))) n += 1;
+      break;
+    case ItemId::SeedClam: case ItemId::OysterSpat:
+      n += w.CountItem(id);
+      break;
+    default:
+      break;
+  }
+  {
+    ItemId bar, ore;
+    int per = 0, pay = 0;
+    if (AutoToolTarget(w, &bar, &ore, &per, &pay) && (id == bar || id == ore)) n += w.CountItem(id);
+  }
+  if (const CraftRecipe* r = AutoNextMachineRecipe(w))
+    for (int i = 0; i < 3; ++i) {
+      if (r->need[i] == id) n += r->qty[i];
+      // The bar comes from ore at the smith's furnace.
+      if (r->need[i] == ItemId::IronBar && id == ItemId::IronOre && w.CountItem(ItemId::IronBar) == 0)
+        n += 4;
+    }
   if (IsArtifact(id) || IsMineral(id)) {
     const auto end = w.museum.begin() + w.museumN;
     if (std::find(w.museum.begin(), end, id) == end) n += 1;
@@ -165,7 +338,6 @@ int AutoCountSellable(const World& w) {
   std::array<int, size_t(ItemId::COUNT)> reserved{};
   for (const auto& s : w.inv) {
     if (s.count <= 0) continue;
-    if (ShopKeepsItem(s.id)) continue;
     if (w.ValueOf(s.id, ItemFreshnessDays(s.id, s.day, w.AbsDay()), s.quality) <= 0) continue;
     int& r = reserved[size_t(s.id)];
     if (r == 0) r = AutoQuestNeed(w, s.id) + 1;  // +1 marks "initialised"
@@ -197,8 +369,7 @@ int AutoSellSurplus(World& w, bool zhen, std::string* msg) {
     if (zhen) {
       if (!ZhenAccepts(s.id, s.day, w.AbsDay())) continue;
     } else {
-      if (ShopKeepsItem(s.id)) continue;
-      if (w.ValueOf(s.id, ItemFreshnessDays(s.id, s.day, w.AbsDay()), s.quality) <= 0) continue;
+        if (w.ValueOf(s.id, ItemFreshnessDays(s.id, s.day, w.AbsDay()), s.quality) <= 0) continue;
     }
     const int others = w.CountItem(s.id) - s.count;
     const int must = std::max(0, AutoQuestNeed(w, s.id) - others);
@@ -226,10 +397,14 @@ void AutoResetDay(World& w, AutoMem& mem) {
   mem.fishN = 0;
   mem.mineN = 0;
   mem.rockN = 0;
+  mem.forageN = 0;
   mem.talkN = 0;
   mem.farmN = 0;
   mem.smithN = 0;
   mem.carpN = 0;
+  mem.woodN = 0;
+  mem.legendN = 0;
+  mem.islandN = 0;
   mem.giftDay = -1;
   mem.soldZhen = false;
   mem.openedShop = false;
@@ -237,28 +412,21 @@ void AutoResetDay(World& w, AutoMem& mem) {
 
 ItemId AutoSeasonSeed(const World& w) {
   const Season season = GetSeason(w.clock.day);
-  for (int c = 1; c < (int)CropId::COUNT; ++c) {
-    const auto id = static_cast<CropId>(c);
-    if (CropAnySeason(id)) continue;
-    if (CropSeasonOf(id) != season) continue;
-    const ItemId seed = CropSeedOf(id);
-    if (seed != ItemId::None && w.CountItem(seed) > 0) return seed;
-  }
-  for (int c = 1; c < (int)CropId::COUNT; ++c) {
-    const ItemId seed = CropSeedOf(static_cast<CropId>(c));
-    if (seed != ItemId::None && w.CountItem(seed) > 0) return seed;
-  }
+  for (int pass = 0; pass < 2; ++pass)
+    for (int c = 1; c < (int)CropId::COUNT; ++c) {
+      const auto id = static_cast<CropId>(c);
+      if (!CropGrowsIn(id, season) || (pass == 0 && w.HasGrownCrop(id))) continue;
+      const ItemId seed = CropSeedOf(id);
+      if (seed != ItemId::None && w.CountItem(seed) > 0) return seed;
+    }
   return ItemId::None;
 }
 
 int AutoSeasonSeedCount(const World& w) {
-  const Season season = GetSeason(w.clock.day);
   int n = 0;
-  for (int c = 1; c < (int)CropId::COUNT; ++c) {
-    const auto id = static_cast<CropId>(c);
-    if (CropAnySeason(id)) continue;
-    if (CropSeasonOf(id) == season) n += w.CountItem(CropSeedOf(id));
-  }
+  for (int c = 1; c < (int)CropId::COUNT; ++c)
+    if (CropGrowsIn(static_cast<CropId>(c), GetSeason(w.clock.day)))
+      n += w.CountItem(CropSeedOf(static_cast<CropId>(c)));
   return n;
 }
 
@@ -288,7 +456,7 @@ AutoGoal AutoFarmGoal(World& w, AutoMem& mem) {
     }
   }
   auto cell = [](int i) { return FarmCellPos(i % kFarmCols, i / kFarmCols); };
-  if (harvestI >= 0 && AutoCountSlots(w) < 20) {
+  if (harvestI >= 0 && AutoCountSlots(w) < kInvSlots - 1) {
     return Go(cell(harvestI), true, "收获");
   }
   if (waterI >= 0 && w.stamina > 12.f) {
@@ -318,7 +486,7 @@ AutoGoal AutoRockGoal(World& w, AutoMem& mem) {
     if (r.flipped && !r.replaced) return Go(r.pos, true, "放石");
   }
 
-  if (mem.rockN >= 4 || AutoCountSlots(w) >= 20) return {};
+  if (mem.rockN >= 4 || AutoCountSlots(w) >= kInvSlots - 1) return {};
 
   for (int k = 0; k < n; ++k) {
     const int i = (mem.rockCursor + k) % n;
@@ -335,7 +503,15 @@ AutoGoal AutoRockGoal(World& w, AutoMem& mem) {
 }
 
 AutoGoal AutoForageGoal(World& w, AutoMem& mem) {
-  if (!w.tide.flatsWalkable || AutoCountSlots(w) >= 20 || w.stamina < 12.f) return {};
+  if (AutoCountSlots(w) >= kInvSlots - 1 || w.stamina < 12.f) return {};
+  if (w.inBoat) {
+    for (const auto& p : w.plots)
+      if ((p.kind == PlotKind::CrabCage || p.kind == PlotKind::Longline) &&
+          (p.ruined || !p.occupied || p.growth >= 0.98f))
+        return Go(p.pos, true, "赶海");
+    return {};
+  }
+  if (!w.tide.flatsWalkable) return {};
   Vec2 best{};
   float bestD = 1e9f;
   bool found = false;
@@ -347,6 +523,12 @@ AutoGoal AutoForageGoal(World& w, AutoMem& mem) {
       found = true;
     }
   };
+  if (w.CountItem(ItemId::Clam) < AutoCookingNeed(w, ItemId::Clam))
+    for (const auto& p : w.plots)
+      if (p.kind == PlotKind::ClamBed && p.pos.y >= w.WaterlineY() - 2.f &&
+          ((!p.occupied && w.CountItem(ItemId::SeedClam) > 0) || p.ruined ||
+           (p.occupied && p.growth >= 0.98f)))
+        return Go(p.pos, true, "赶海");
   for (const auto& b : w.bubbles)
     if (!b.dug && b.pos.y >= w.WaterlineY()) consider(b.pos);
   for (const auto& d : w.drift)
@@ -383,10 +565,12 @@ AutoGoal AutoForageGoal(World& w, AutoMem& mem) {
 AutoGoal AutoTalkGoal(World& w, AutoMem& mem, int cap) {
   if (mem.talkN >= cap) return {};
   if (w.scene != Scene::Overworld && w.scene != Scene::Shop && w.scene != Scene::Home &&
-      w.scene != Scene::Saloon)
+      w.scene != Scene::Saloon && w.scene != Scene::Island && w.scene != Scene::Desert)
     return {};
   auto tryTalk = [&](const Npc& n, const char* why) -> AutoGoal {
     if (!NpcOnMap(n) || n.lastTalkDay == w.AbsDay()) return {};
+    const auto it = w.Query(n.pos);
+    if (it.kind != InteractKind::Npc || it.index < 0 || w.npcs[it.index].id != n.id) return {};
     return Go(n.pos, true, why);
   };
   for (const auto& q : w.quests) {
@@ -405,6 +589,7 @@ AutoGoal AutoTalkGoal(World& w, AutoMem& mem, int cap) {
   float bestScore = 0.f;
   for (const auto& n : w.npcs) {
     if (!NpcOnMap(n) || n.lastTalkDay == w.AbsDay()) continue;
+    if (tryTalk(n, "交谈").op == AutoOp::Idle) continue;
     if (HeartsOf(n.relation) >= kFriendHeartMax) continue;
     const float score = float(n.relation) * 4.f + Dist(w.player, n.pos);
     if (!best || score < bestScore) best = &n, bestScore = score;
@@ -453,7 +638,7 @@ Vec2 AutoSnapWalkable(const World& w, Vec2 goal) {
 // Keep the bag from silting up with things nothing will ever consume: junk,
 // and cooked dishes beyond a few kept for gifts (eaten instead, for stamina).
 bool AutoTidyPack(World& w) {
-  if (AutoCountSlots(w) < kInvSlots - 4) return false;
+  if (AutoCountSlots(w) < kInvSlots - 6) return false;
   bool did = false;
   const int sel = w.hotbarSel;
   for (int i = 0; i < kInvSlots; ++i) {
@@ -465,11 +650,14 @@ bool AutoTidyPack(World& w) {
   for (int i = 0; i < kInvSlots; ++i) {
     const ItemId id = w.inv[i].id;
     const int raw = static_cast<int>(id);
-    const bool food = raw >= static_cast<int>(ItemId::FoodFirst) &&
-                      raw < static_cast<int>(ItemId::FishFirst);
+    bool food = raw >= static_cast<int>(ItemId::FoodFirst) &&
+                raw < static_cast<int>(ItemId::FishFirst);
+    int recipeN = 0;
+    const Recipe* recipes = Recipes(&recipeN);
+    for (int r = 0; r < recipeN; ++r) food = food || recipes[r].result == id;
     if (w.inv[i].count <= 0 || !food) continue;
-    while (w.CountItem(id) > 3 + AutoQuestNeed(w, id) && AutoSelectHotbar(w, id) &&
-           w.TryEatSelected(nullptr))
+    while (AutoCountSlots(w) >= kInvSlots - 6 && AutoFreeCount(w, id) > 0 &&
+           AutoSelectHotbar(w, id) && w.TryEatSelected(nullptr))
       did = true;
   }
   w.hotbarSel = sel;
@@ -519,6 +707,14 @@ bool AutoInstant(World& w, AutoMem& mem, std::string* log) {
   CookAll(w, log);
   if (AutoCountSlots(w) != cookBefore) did = true;
   DonateAll(w, log);
+  if (AutoBuildMachines(w, log)) did = true;
+  if (w.scene == Scene::Home && w.HasPendingMeteorShard() && w.TryCollectMeteorShard(&msg)) {
+    did = true;
+    if (log) {
+      if (!log->empty()) *log += " ";
+      *log += msg;
+    }
+  }
 
   if (w.scene == Scene::Home && AutoFreeCount(w, ItemId::Seaweed) >= 4) {
     if (w.TryCraftIndex(1, &msg)) {
@@ -562,6 +758,10 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   const bool morning = minute >= 5 * 60 && minute < 12 * 60;
   auto leave = [&]() { return Go(InteriorDoor().pos, true, "出门"); };
 
+  const bool festivalDue = IsFestivalDay(w.clock.day) && w.festLootDay != w.AbsDay() &&
+                           minute >= 15 * 60 + 30 && minute < 22 * 60;
+  if (festivalDue && w.scene != Scene::Overworld) return leave();
+
   // —— interiors ——
   if (w.scene == Scene::Home) {
     if (tired || late || mem.sleepLow) return Go(InteriorBed().pos, true, "睡觉");
@@ -593,7 +793,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     return leave();
   }
   if (w.scene == Scene::Coop) {
-    if (AutoCountSlots(w) >= 20) return leave();
+    if (AutoCountSlots(w) >= kInvSlots - 1) return leave();
     for (int i = 0; i < (int)w.coopAnimals.size(); ++i) {
       auto& a = w.coopAnimals[i];
       if (!a.fed || a.produceReady) return Go(a.pos, true, "鸡舍");
@@ -601,29 +801,94 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     return leave();
   }
   if (w.scene == Scene::Barn) {
-    if (AutoCountSlots(w) >= 20) return leave();
+    if (AutoCountSlots(w) >= kInvSlots - 1) return leave();
     for (int i = 0; i < (int)w.barnAnimals.size(); ++i) {
       auto& a = w.barnAnimals[i];
       if (!a.fed || a.produceReady) return Go(a.pos, true, "牲口");
     }
     return leave();
   }
-  if (w.scene == Scene::Mine || w.scene == Scene::Skull || w.scene == Scene::Volcano) {
-    if (w.hp < 28.f || mem.mineN >= 12 || tired) return leave();
-    for (const auto& m : w.mineMobs)
-      if (!m.dead) return Go(m.pos, true, "打怪");
-    for (const auto& r : w.mineRocks)
-      if (!r.broken) return Go(r.pos, true, "挖矿");
-    // clear floor → go deeper for more combat/loot
+  // Legends: cast at the landmark when already in its scene.
+  const FishSpotDef* legend = mem.legendN < 8 && w.SkillLevel(SkillId::Fishing) >= 6 && !tired ? AutoLegendSpot(w) : nullptr;
+  if (legend && legend->scene == w.scene) return Go(legend->place.pos, true, "传奇鱼");
+
+  // The 25th secret note waits on the first floor of the 深穴 (desert → cave).
+  const bool deepNote = w.secretNotes[kSecretNoteN - 1] == 0;
+  if (w.scene == Scene::Island || w.scene == Scene::Desert) {
+    const auto talk = AutoTalkGoal(w, mem, 6);
+    if (talk.op != AutoOp::Idle) return talk;
+  }
+  if (w.scene == Scene::Desert) {
+    if (deepNote && !legend) return Go(w.PlayPlace(InteractKind::SkullDoor).pos, true, "深穴");
+    return leave();
+  }
+  if (w.scene == Scene::Skull) return leave();
+  if (w.scene == Scene::Volcano) {
+    if (tired || w.hp < 28.f || mem.mineN >= 24) return leave();
+    if (w.mineFloor >= kVolcanoFloors) return Go(w.PlayPlace(InteractKind::Forge).pos, true, "打造");
+    if (w.mineFloor >= 3 && !w.lavaWet)
+      return Go(w.PlayPlace(InteractKind::LavaKettleUse).pos, true, "浇熔岩");
     return Go(InteriorLadder().pos, true, "下矿");
+  }
+  if (w.scene == Scene::Mine) {
+    const bool notesLeft = w.mineKind == MineKind::Town && w.mineFloor < kMineTownFloors;
+    if (w.hp < 28.f || mem.mineN >= (notesLeft ? 30 : 12) || tired) return leave();
+    // A few hits per floor, then down: the secret notes sit on every fifth
+    // landing to floor 120, and a full clear of each floor never got past 12.
+    const int perFloor = !notesLeft ? 99 : (w.mineFloor % 10 == 0 ? 8 : 4);
+    if (mem.floorActs < perFloor) {
+      // Rocks before mobs once the notes are in: deep mobs end the trip early
+      // and the rocks carry the 潮石 the mineral cabinet still needs.
+      if (!notesLeft)
+        for (const auto& r : w.mineRocks)
+          if (!r.broken) return Go(r.pos, true, "挖矿");
+      for (const auto& m : w.mineMobs)
+        if (!m.dead) return Go(m.pos, true, "打怪");
+      for (const auto& r : w.mineRocks)
+        if (!r.broken) return Go(r.pos, true, "挖矿");
+    }
+    return Go(InteriorLadder().pos, true, "下矿");
+  }
+  if (w.scene == Scene::Wizard) {
+    if (!HasFlag(w.flags, Flag::WizardMet) && w.CountItem(ItemId::PrismShard) > 0)
+      return Go(w.PlayPlace(InteractKind::DarkShrine).pos, true, "暗殿");
+    return leave();
+  }
+  if (w.scene == Scene::Hutch) {
+    if (!(w.achBits & (1ull << 32))) {
+      if (w.hutchCritter == ItemId::None) {
+        if (AutoSelectHotbar(w, ItemId::Slime) || AutoSelectHotbar(w, ItemId::SlimeEgg))
+          return Go(InteriorHutchPen().pos, true, "潮池");
+      } else if (w.hutchReady) return Go(InteriorHutchPen().pos, true, "潮池");
+    }
+    return leave();
   }
   if (w.scene == Scene::Smith) {
     if (mem.smithN < 24 && AutoSmithWork(w)) return Go(InteriorAnvil().pos, true, "开潮石");
     return leave();
   }
+  if (w.scene == Scene::Island) {
+    mem.islandDay = w.AbsDay();
+    if (w.walnuts < kWalnutGoal && AutoCountSlots(w) < kInvSlots && mem.islandN < 40)
+      return Go(w.PlayPlace(InteractKind::WalnutBush).pos, true, "金潮果");
+    if (w.walnuts >= 30 && w.qiQuests < 4 && mem.islandN < 44)
+      return Go(w.PlayPlace(InteractKind::QiBoard).pos, true, "雾灯人");
+    if (!(w.achBits & (1ull << 33)) && w.CountItem(ItemId::PrismShard) > 0 &&
+        w.stamina > 35.f && w.hp > 50.f && mem.mineN < 12)
+      return Go(w.PlayPlace(InteractKind::VolcanoDoor).pos, true, "火礁");
+    return leave();
+  }
+  if (w.scene == Scene::Movie) {
+    if (!HasFlag(w.flags, Flag::HasMovie) && mem.movieDay != w.AbsDay())
+      return Go(w.PlayPlace(InteractKind::MovieSeat).pos, true, "看电影");
+    return leave();
+  }
   if (w.scene == Scene::Carpenter) {
-    // ActCarpenter does one build step per talk (暖棚 → 骡 → 潮沫棚 → 房子 → 金钟).
-    if (mem.carpN < 3) return Go(InteriorDesk().pos, true, "木工");
+    // Wood first (ten a time from the pile), then one build step per talk at the
+    // desk (金钟 kit first, then 暖棚 → 骡 → 潮沫棚 → 房子).
+    if (AutoNeedsWood(w) && w.CountItem(ItemId::Wood) < 60 && w.money >= 1500 && mem.woodN < 6)
+      return Go(InteriorWoodPile().pos, true, "买木");
+    if (AutoBuildingsLeft(w) && mem.carpN < 3) return Go(InteriorDesk().pos, true, "木工");
     return leave();
   }
   if (w.scene == Scene::Hall || w.scene == Scene::Museum) return leave();
@@ -653,8 +918,50 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     AutoGoal rock = AutoRockGoal(w, mem);
     if (rock.op != AutoOp::Idle && rock.why && std::strcmp(rock.why, "放石") == 0) return rock;
   }
+  // —— boat: set the empty crab cages / long lines (the only crab and plain-fish
+  // source for the 公所 sea bundle), then tie up again ——
+  {
+    bool emptyCage = false;
+    for (const auto& p : w.plots)
+      if (!p.occupied && !p.ruined &&
+          (p.kind == PlotKind::CrabCage || p.kind == PlotKind::Longline))
+        emptyCage = true;
+    bool readyCage = false;
+    for (const auto& p : w.plots)
+      if ((p.kind == PlotKind::CrabCage || p.kind == PlotKind::Longline) &&
+          (p.ruined || (p.occupied && p.growth >= 0.98f))) readyCage = true;
+    if (w.hasBoat && !w.inBoat && (emptyCage || readyCage) && AutoCountSlots(w) < kInvSlots - 1 && w.stamina > 20.f && minute < 17 * 60)
+      return Go(BoatDock().pos, true, "上船");
+    if (w.inBoat) {
+      AutoGoal sea = AutoForageGoal(w, mem);
+      if (sea.op != AutoOp::Idle) return sea;
+      return Go(BoatDock().pos, true, "下船");
+    }
+  }
+
+
+  // —— legend fish: go to whichever landmark has an uncaught legend biting ——
+  if (legend) {
+    switch (legend->scene) {
+      case Scene::Overworld: return Go(legend->place.pos, true, "传奇鱼");
+      case Scene::Mine: return Go(MineEntrance().pos, true, "潮窟");
+      case Scene::Sewer: return Go(w.PlayPlace(InteractKind::SewerStatue).pos, true, "水道");
+      case Scene::Desert:
+        if (HasFlag(w.flags, Flag::HasBus))
+          return Go(w.PlayPlace(InteractKind::SkullDoor).pos, true, "荒滩车");
+        break;
+      default: break;
+    }
+  }
+
+  // —— festivals: every stall visit is its own achievement (and 灯会 gives 红线) ——
+  if (IsFestivalDay(w.clock.day) && minute >= 16 * 60 && minute < 22 * 60 &&
+      w.festLootDay != w.AbsDay())
+    return Go(FestivalStallPlace().pos, true, "灯会");
   if (tired) {
-    mem.sleepLow = !low && w.tide.minutesToNextLow > 70.f;
+    // A tired afternoon on a festival day is a nap until the stall opens.
+    mem.sleepFest = IsFestivalDay(w.clock.day) && w.festLootDay != w.AbsDay() && minute < 16 * 60;
+    mem.sleepLow = !mem.sleepFest && !low && w.tide.minutesToNextLow > 70.f;
     return Go(HomeRect().pos, true, "回家");
   }
 
@@ -685,8 +992,76 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (farm.op != AutoOp::Idle) return farm;
   }
 
+  if (IsTravelCartDay(w.clock.day) && w.money >= 30 && AutoCountSlots(w) < kInvSlots - 1) {
+    bool needSeed = w.SkillLevel(SkillId::Farming) < 10 && AutoSeasonSeedCount(w) == 0;
+    for (int c = 1; c < (int)CropId::COUNT; ++c) {
+      const CropId crop = static_cast<CropId>(c);
+      if (!CropAnySeason(crop) && CropSeasonOf(crop) == GetSeason(w.clock.day) &&
+          !w.HasGrownCrop(crop) && w.CountItem(CropSeedOf(crop)) == 0) needSeed = true;
+    }
+    for (const auto& bundle : w.bundles)
+      for (int i = 0; i < kBundleSlots && !bundle.done; ++i)
+        if (!bundle.have[i])
+          for (int c = 1; c < (int)CropId::COUNT; ++c) {
+            const auto crop = static_cast<CropId>(c);
+            if (CropHarvestOf(crop) == bundle.need[i] &&
+                CropGrowsIn(crop, GetSeason(w.clock.day)) &&
+                w.CountItem(CropSeedOf(crop)) == 0) needSeed = true;
+          }
+    if (GetSeason(w.clock.day) == Season::Spring && !w.HasCookedRecipe(10) &&
+        w.CountItem(ItemId::SeedGreens) == 0 && w.CountItem(ItemId::CropGreens) == 0) needSeed = true;
+    if (needSeed) return Go(TravelCartPlace().pos, true, "货郎");
+  }
+
+
+  if (w.clock.year >= 3 && w.grandpaCandles < 4 && w.GrandpaScore() >= 16)
+    return Go(w.PlayPlace(InteractKind::GrandpaShrine).pos, true, "外婆龛");
+
+  // —— museum: 潮石 → minerals (one smith trip a day, daytime) ——
+  if (mem.smithN == 0 && AutoSmithWork(w) && minute >= 9 * 60 && minute < 18 * 60)
+    return Go(SmithRect().pos, true, "铁匠铺");
+
+  // —— 外岛: 金潮果 and the 雾灯人 board, every few days once 阿强's boat is ready ——
+  if (w.hasBoat && (w.walnuts < kWalnutGoal || w.qiQuests < 4 ||
+      (!(w.achBits & (1ull << 33)) && w.CountItem(ItemId::PrismShard) > 0) ||
+      w.HeartsOfNpc(NpcId::Parrot) < kFriendHeartMax ||
+      w.HeartsOfNpc(NpcId::QQ) < kFriendHeartMax) && w.AbsDay() - mem.islandDay >= 3 &&
+      minute >= 8 * 60 && minute < 15 * 60 && AutoCountSlots(w) < kInvSlots - 2)
+    return Go(w.PlayPlace(InteractKind::IslandWarp).pos, true, "远礁");
+
+  // —— 荒滩车 to the desert once the bus runs, for the 深穴 note ——
+  if (deepNote && HasFlag(w.flags, Flag::HasBus) && minute >= 8 * 60 && minute < 17 * 60 &&
+      w.hp > 50.f)
+    return Go(w.PlayPlace(InteractKind::SkullDoor).pos, true, "荒滩车");
+
+  // —— one film with a villager (影院 achievement) ——
+  if (!HasFlag(w.flags, Flag::HasMovie) && mem.movieDay < 0 && minute >= 12 * 60 && minute < 18 * 60)
+    return Go(w.PlayPlace(InteractKind::MovieDoor).pos, true, "影院");
+
+  // —— carpenter: build chain ending in the golden clock (weekly, cash-gated) ——
+  if (AutoNeedsWood(w) && w.money >= 1500 && w.AbsDay() - mem.carpDay >= 7 &&
+      minute >= 9 * 60 && minute < 17 * 60)
+    return Go(CarpenterRect().pos, true, "木匠铺");
+
+  if (!HasFlag(w.flags, Flag::WizardMet) && w.CountItem(ItemId::PrismShard) > 0 &&
+      minute >= 8 * 60 && minute < 18 * 60)
+    return Go(w.PlayPlace(InteractKind::WizardDoor).pos, true, "巫师塔");
+  if (HasFlag(w.flags, Flag::HasHutch) && !(w.achBits & (1ull << 32)) &&
+      ((w.hutchCritter == ItemId::None &&
+        (w.CountItem(ItemId::Slime) > 0 || w.CountItem(ItemId::SlimeEgg) > 0)) || w.hutchReady))
+    return Go(HutchRect().pos, true, "潮沫棚");
+
+  // Finish collection ingredients before an optional fishing/mining trip
+  // consumes all the stamina. A daily cap still leaves time for other loops.
+  if (mem.forageN < 6 &&
+      (w.CountItem(ItemId::Clam) < AutoCookingNeed(w, ItemId::Clam) ||
+       w.CountItem(ItemId::Seaweed) < AutoCookingNeed(w, ItemId::Seaweed))) {
+    const auto forage = AutoForageGoal(w, mem);
+    if (forage.op != AutoOp::Idle) return forage;
+  }
+
   // —— fish early so it is not starved by animals/mine ——
-  if (mem.fishN < 6 && w.stamina > 22.f && AutoCountSlots(w) < 20 && AutoSeaFishNow(w)) {
+  if (mem.fishN < 6 && w.stamina > 22.f && AutoCountSlots(w) < kInvSlots - 1 && AutoSeaFishNow(w)) {
     if (w.CountItem(ItemId::BaitDeluxe) > 0)
       AutoSelectHotbar(w, ItemId::BaitDeluxe);
     else if (w.CountItem(ItemId::Bait) > 0)
@@ -695,21 +1070,12 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   }
 
   // —— combat / mine (before forage so sand-digging cannot starve it) ——
-  if (mem.mineN < 10 && w.stamina > 28.f && w.hp > 35.f && minute >= 7 * 60 && minute < 19 * 60) {
+  if (mem.mineN < (w.mineFloor < kMineTownFloors ? 24 : 10) && w.stamina > 28.f && w.hp > 35.f && minute >= 7 * 60 && minute < 19 * 60) {
     if (w.CountItem(ItemId::WeaponPole) > 0) AutoSelectHotbar(w, ItemId::WeaponPole);
     else if (w.weaponEq == ItemId::None && w.CountItem(ItemId::Sword) > 0)
       AutoSelectHotbar(w, ItemId::Sword);
     return Go(MineEntrance().pos, true, "潮窟");
   }
-
-  // —— museum: 潮石 → minerals (one smith trip a day, daytime) ——
-  if (mem.smithN == 0 && AutoSmithWork(w) && minute >= 9 * 60 && minute < 18 * 60)
-    return Go(SmithRect().pos, true, "铁匠铺");
-
-  // —— carpenter: build chain ending in the golden clock (weekly, cash-gated) ——
-  if (!HasFlag(w.flags, Flag::GoldenClock) && w.money >= 1000 && w.AbsDay() - mem.carpDay >= 7 &&
-      minute >= 9 * 60 && minute < 17 * 60)
-    return Go(CarpenterRect().pos, true, "木匠铺");
 
   // —— animals (skip when pack cannot take produce) ——
   if (AutoCountSlots(w) < 18) {
@@ -730,7 +1096,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   }
 
   // —— trade / earn (after productive loops; urgent if pack nearly full) ——
-  if (invFull) {
+  if (invFull && AutoCountSellable(w) > 0) {
     const int fresh = AutoFreshSellCount(w);
     if (fresh > 0 && !mem.soldZhen) {
       const Npc* z = FindNpc(w, NpcId::Zhen);
@@ -769,7 +1135,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     }
   }
   if (w.pondRoe) return Go(FishPondPlace().pos, true, "鱼塘");
-  if (w.pondFish == ItemId::None && AutoFreeCount(w, ItemId::Fish) > 1) {
+  if (w.pondFish == ItemId::None && w.CountItem(ItemId::Fish) > AutoCookingNeed(w, ItemId::Fish)) {
     AutoSelectHotbar(w, ItemId::Fish);
     return Go(FishPondPlace().pos, true, "鱼塘");
   }
@@ -785,9 +1151,6 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (talk.op != AutoOp::Idle) return talk;
   }
 
-  if (IsFestivalDay(w.clock.day) && minute >= 16 * 60 && !HasFlag(w.flags, Flag::FestivalSeen))
-    return Go(FestivalStallPlace().pos, true, "灯会");
-  if (IsTravelCartDay(w.clock.day) && w.money >= 30) return Go(TravelCartPlace().pos, true, "货郎");
 
   if (HasFlag(w.flags, Flag::HasGreenhouse)) {
     for (int i = 0; i < (int)w.ghFarm.size(); ++i) {
@@ -825,6 +1188,137 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   return {};
 }
 
+std::string AutoAct(World& w, AutoMem& mem, const Interactable& it, const char* why,
+                    AutoRunStats* stats, std::string* log) {
+  std::string result;
+  if (it.kind == InteractKind::ShippingBin) {
+    // Ship only surplus, even when the current hotbar holds a unique reward.
+    for (const auto& slot : w.inv) {
+      const ItemId id = slot.id;
+      if (slot.count <= 0 || AutoFreeCount(w, id) <= 0 ||
+          w.ValueOf(id, ItemFreshnessDays(id, slot.day, w.AbsDay()), slot.quality) <= 0) continue;
+      const int count = AutoFreeCount(w, id);
+      AutoSelectHotbar(w, id);
+      w.TryShipSelected(&result, count);
+      break;
+    }
+  } else {
+    result = w.Act(it, nullptr);
+  }
+  AutoAfterAct(w, mem, it, result, why, stats, log);
+  return result;
+}
+
+void AutoAfterAct(World& w, AutoMem& mem, const Interactable& it, const std::string& r,
+                  const char* why, AutoRunStats* stats, std::string* log) {
+  AutoRunStats local{};
+  if (!stats) stats = &local;
+  stats->acts++;
+  if (why) {
+    if (std::strcmp(why, "收获") == 0 || std::strcmp(why, "浇水") == 0 ||
+        std::strcmp(why, "下种") == 0 || std::strcmp(why, "锄地") == 0 ||
+        std::strcmp(why, "暖棚") == 0 || std::strcmp(why, "果树") == 0) {
+      stats->farms++;
+      mem.farmN++;
+    } else if (std::strcmp(why, "翻石") == 0 || std::strcmp(why, "放石") == 0 ||
+               std::strcmp(why, "赶海") == 0 || std::strcmp(why, "挖沙") == 0) {
+      if (std::strcmp(why, "翻石") == 0 || std::strcmp(why, "放石") == 0) mem.rockN++;
+      else mem.forageN++;
+    } else if (std::strcmp(why, "开潮石") == 0) {
+      mem.smithN++;
+    } else if (std::strcmp(why, "金潮果") == 0 || std::strcmp(why, "雾灯人") == 0) {
+      mem.islandN++;
+      // Stop on any refusal (full pack, a daily limit, board not lit).
+      if (r.find("又一枚") == std::string::npos && r.find("给了") == std::string::npos)
+        mem.islandN = std::strcmp(why, "金潮果") == 0 ? 40 : 44;
+    } else if (std::strcmp(why, "看电影") == 0) {
+      mem.movieDay = w.AbsDay();
+    } else if (std::strcmp(why, "买木") == 0) {
+      mem.carpDay = w.AbsDay();
+      mem.woodN++;
+      if (r.find("买到了") == std::string::npos) mem.woodN = 6;
+    } else if (std::strcmp(why, "木工") == 0) {
+      mem.carpDay = w.AbsDay();
+      mem.carpN++;
+      // A "要…" reply means the next step lacks money or material: stop for this week.
+      if (r.find("要") != std::string::npos) mem.carpN = 3;
+    } else if (std::strcmp(why, "传奇鱼") == 0) {
+      mem.legendN++;
+      stats->fishes++;
+    } else if (std::strcmp(why, "钓鱼") == 0) {
+      stats->fishes++;
+      mem.fishN++;
+    } else if (std::strcmp(why, "打怪") == 0 || std::strcmp(why, "挖矿") == 0 ||
+               std::strcmp(why, "下矿") == 0 || std::strcmp(why, "潮窟") == 0) {
+      stats->mines++;
+      mem.mineN++;
+      // A ladder or a fresh entry generates a new floor (also at the bottom).
+      if (std::strcmp(why, "下矿") == 0 || std::strcmp(why, "潮窟") == 0)
+        mem.floorActs = 0;
+      else
+        mem.floorActs++;
+    } else if (std::strcmp(why, "交易") == 0 || std::strcmp(why, "出货") == 0 ||
+               std::strcmp(why, "开铺") == 0) {
+      stats->sells++;
+    }
+  }
+  if (why && (std::strcmp(why, "鸡舍") == 0 || std::strcmp(why, "牲口") == 0)) {
+    if (r.find("满了") != std::string::npos || AutoCountSlots(w) >= 18) {
+      std::string msg;
+      AutoSellSurplus(w, true, &msg);
+      AutoSellSurplus(w, false, &msg);
+      stats->sells++;
+    }
+  }
+  if (r == "sleep") {
+    stats->sleeps++;
+    if (mem.sleepFest && w.clock.minute < 16 * 60) {
+      w.AdvanceTo(16 * 60 + 5.f, 0);
+      w.sitting = false;
+    } else if (mem.sleepLow) {
+      AutoSleepLow(w);
+    } else {
+      AutoSleepDawn(w);
+    }
+    mem.sleepLow = false;
+    mem.sleepFest = false;
+    return;
+  }
+  if (r == "talk") {
+    stats->talks++;
+    mem.talkN++;
+    NpcId id = NpcId::Chen;
+    if (it.index >= 0 && it.index < (int)w.npcs.size()) id = w.npcs[it.index].id;
+    w.Talk(id, false);
+    // Proposal is the dialog's M key: 12 hearts plus a 红线.
+    if (!HasFlag(w.flags, Flag::Married) && w.weddingOn < 0 && CanMarry(id) &&
+        w.HeartsOfNpc(id) >= kMarryHearts && w.CountItem(ItemId::Keepsake) > 0) {
+      std::string msg;
+      w.TryMarry(id, &msg);
+    }
+    // TryGift itself enforces two gifts per villager per week.
+    ItemId gift = PreferredGift(id);
+    if (gift != ItemId::None && AutoFreeCount(w, gift) > 0) {
+      AutoSelectHotbar(w, gift);
+      std::vector<Line> lines;
+      if (w.TryGift(id, &lines)) mem.giftDay = w.AbsDay();
+    }
+    return;
+  }
+  if (r == "cook") CookAll(w, log);
+  if (r == "quests") {
+    std::string msg;
+    for (int i = 0; i < (int)w.quests.size(); ++i) {
+      auto& q = w.quests[i];
+      if (q.kind == QuestKind::None) continue;
+      if (!q.accepted)
+        w.TryAcceptQuest(i, &msg);
+      else if (!q.completed && q.item != ItemId::None && w.CountItem(q.item) >= q.qty)
+        w.TryTurnInQuest(i, &msg);
+    }
+  }
+}
+
 int AutoRun(World& w, AutoMem& mem, int maxSteps, int wantDays, AutoRunStats* stats,
             std::string* log) {
   AutoRunStats local{};
@@ -836,81 +1330,6 @@ int AutoRun(World& w, AutoMem& mem, int maxSteps, int wantDays, AutoRunStats* st
   const char* lastWhy = "";
   int stuck = 0;
 
-  auto handleAct = [&](const Interactable& it, const std::string& r, const char* why) {
-    stats->acts++;
-    if (why) {
-      if (std::strcmp(why, "收获") == 0 || std::strcmp(why, "浇水") == 0 ||
-          std::strcmp(why, "下种") == 0 || std::strcmp(why, "锄地") == 0 ||
-          std::strcmp(why, "暖棚") == 0 || std::strcmp(why, "果树") == 0) {
-        stats->farms++;
-        mem.farmN++;
-      } else if (std::strcmp(why, "翻石") == 0 || std::strcmp(why, "放石") == 0 ||
-                 std::strcmp(why, "赶海") == 0 || std::strcmp(why, "挖沙") == 0) {
-        if (std::strcmp(why, "翻石") == 0 || std::strcmp(why, "放石") == 0) mem.rockN++;
-      } else if (std::strcmp(why, "开潮石") == 0) {
-        mem.smithN++;
-      } else if (std::strcmp(why, "木工") == 0) {
-        mem.carpDay = w.AbsDay();
-        mem.carpN++;
-        // A "要…" reply means the next step lacks money or material: stop for this week.
-        if (r.find("要") != std::string::npos) mem.carpN = 3;
-      } else if (std::strcmp(why, "钓鱼") == 0) {
-        stats->fishes++;
-        mem.fishN++;
-      } else if (std::strcmp(why, "打怪") == 0 || std::strcmp(why, "挖矿") == 0 ||
-                 std::strcmp(why, "下矿") == 0 || std::strcmp(why, "潮窟") == 0) {
-        stats->mines++;
-        mem.mineN++;
-      } else if (std::strcmp(why, "交易") == 0 || std::strcmp(why, "出货") == 0 ||
-                 std::strcmp(why, "开铺") == 0) {
-        stats->sells++;
-      }
-    }
-    if (why && (std::strcmp(why, "鸡舍") == 0 || std::strcmp(why, "牲口") == 0)) {
-      if (r.find("满了") != std::string::npos || AutoCountSlots(w) >= 18) {
-        std::string msg;
-        AutoSellSurplus(w, true, &msg);
-        AutoSellSurplus(w, false, &msg);
-        stats->sells++;
-      }
-    }
-    if (r == "sleep") {
-      stats->sleeps++;
-      if (mem.sleepLow)
-        AutoSleepLow(w);
-      else
-        AutoSleepDawn(w);
-      mem.sleepLow = false;
-      return;
-    }
-    if (r == "talk") {
-      stats->talks++;
-      mem.talkN++;
-      NpcId id = NpcId::Chen;
-      if (it.index >= 0 && it.index < (int)w.npcs.size()) id = w.npcs[it.index].id;
-      w.Talk(id, false);
-      // TryGift itself enforces two gifts per villager per week.
-      ItemId gift = PreferredGift(id);
-      if (gift != ItemId::None && AutoFreeCount(w, gift) > 0) {
-        AutoSelectHotbar(w, gift);
-        std::vector<Line> lines;
-        if (w.TryGift(id, &lines)) mem.giftDay = w.AbsDay();
-      }
-      return;
-    }
-    if (r == "cook") CookAll(w, log);
-    if (r == "quests") {
-      std::string msg;
-      for (int i = 0; i < (int)w.quests.size(); ++i) {
-        auto& q = w.quests[i];
-        if (q.kind == QuestKind::None) continue;
-        if (!q.accepted)
-          w.TryAcceptQuest(i, &msg);
-        else if (!q.completed && q.item != ItemId::None && w.CountItem(q.item) >= q.qty)
-          w.TryTurnInQuest(i, &msg);
-      }
-    }
-  };
 
   for (int step = 0; step < maxSteps; ++step) {
     stats->steps = step + 1;
@@ -951,9 +1370,7 @@ int AutoRun(World& w, AutoMem& mem, int maxSteps, int wantDays, AutoRunStats* st
     if (g.act) {
       Interactable it = w.Query(w.player);
       if (it.kind == InteractKind::None) it = w.Query(g.pos);
-      std::string speaker;
-      const std::string r = w.Act(it, &speaker);
-      handleAct(it, r, g.why);
+      AutoAct(w, mem, it, g.why, stats, log);
     }
     w.Tick(2.f / kGameMinutesPerRealSecond, true, w.sitting ? kSitTimeScale : 1.f);
   }

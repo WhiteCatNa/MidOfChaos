@@ -2,6 +2,7 @@
 // Expects loops: talk, forage/collect, farm, fish, mine/combat, trade/earn.
 
 #include "Auto.hpp"
+#include "Catalog.hpp"
 
 #include <cstdio>
 #include <cmath>
@@ -98,6 +99,84 @@ int main() {
     AutoGoal g3 = AutoRockGoal(w, mem);
     if (g3.op != AutoOp::Idle && g3.why && std::strcmp(g3.why, "翻石") == 0)
       CHECK(std::fabs(g3.pos.x - w.rocks[i0].pos.x) > 0.5f);
+  }
+
+  // Both controllers use the same action completion path: daily caps, naps,
+  // proposals, and partial shipping may not live only in the headless runner.
+  {
+    World w;
+    w.Init(20261028);
+    AutoMem mem;
+    AutoResetDay(w, mem);
+    AutoAfterAct(w, mem, {}, "", "传奇鱼");
+    AutoAfterAct(w, mem, {}, "", "开潮石");
+    CHECK(mem.legendN == 1 && mem.smithN == 1);
+    w.clock.day = 24;
+    w.clock.minute = 12 * 60;
+    w.scene = Scene::Home;
+    mem.sleepFest = true;
+    const int day = w.AbsDay();
+    AutoAfterAct(w, mem, {}, "sleep", "睡觉");
+    CHECK(w.AbsDay() == day);
+    CHECK(w.clock.minute >= 16 * 60 && w.clock.minute < 17 * 60);
+    CHECK(!mem.sleepFest);
+  }
+  {
+    World w;
+    w.Init(8);
+    w.inv = {};
+    w.inv[0] = {ItemId::GoldenClockKit, 1, w.AbsDay()};
+    w.inv[1] = {ItemId::Stone, 10, w.AbsDay()};
+    w.hotbarSel = 0;
+    AutoMem mem;
+    AutoAct(w, mem, {InteractKind::ShippingBin}, "出货");
+    CHECK(w.CountItem(ItemId::GoldenClockKit) == 1);
+    for (const auto& slot : w.bin) CHECK(slot.id != ItemId::GoldenClockKit);
+    // Keep outstanding recipe/bundle materials even when shipping a stack.
+    w.inv = {};
+    w.inv[0] = {ItemId::Clam, 20, w.AbsDay()};
+    const int keep = AutoQuestNeed(w, ItemId::Clam);
+    CHECK(keep >= 6 && keep < 20);
+    AutoAct(w, mem, {InteractKind::ShippingBin}, "出货");
+    CHECK(w.CountItem(ItemId::Clam) == keep);
+  }
+  {
+    World w;
+    w.Init(11);
+    w.hasBoat = true;
+    w.inBoat = true;
+    w.player = BoatDock().pos;
+    w.tide.flatsWalkable = true;
+    for (auto& p : w.plots) {
+      if (p.kind == PlotKind::CrabCage || p.kind == PlotKind::Longline) {
+        p.occupied = true;
+        p.growth = 1.f;
+      }
+    }
+    AutoMem mem;
+    const auto goal = AutoDecide(w, mem);
+    CHECK(goal.why && std::strcmp(goal.why, "赶海") == 0);
+    CHECK(goal.pos.y < 100.f);
+  }
+  // A fresh save must reach completion through actions, without injected items,
+  // achievements, event flags or skill XP. This seed's last rare event is day1720.
+  {
+    World w;
+    w.Init(20261027);
+    AutoMem mem;
+    for (int season = 0; season < 80; ++season) {
+      AutoRunStats stats;
+      AutoRun(w, mem, 400 * 28, 28, &stats, nullptr);
+      CHECK(stats.days >= 28);
+    }
+    std::printf("auto20 day=%d perfection=%.2f achievements=%d legend=%u\n",
+                w.AbsDay(), w.Perfection(), w.AchievementCount(), w.legendCaught);
+    CHECK(w.Perfection() >= 100.f);
+    CHECK(w.AchievementCount() == kAchievementN - 1);
+    CHECK(w.BundlesDone() == kBundleCount);
+    CHECK(w.legendCaught == (1u << kLegendFishN) - 1u);
+    CHECK(w.MuseumArtifactCount() == kArtifactN);
+    CHECK(w.MuseumMineralCount() == kMineralN);
   }
 
   if (gFails) {

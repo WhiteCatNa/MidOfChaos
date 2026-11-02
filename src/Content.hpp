@@ -50,6 +50,16 @@ struct Place {
   float radius;
 };
 
+struct FishSpotDef {
+  Scene scene;
+  Place place;
+  FishSpotKind water;
+};
+
+// Interaction, simulation, rendering and automation share these landmarks.
+const std::vector<FishSpotDef>& FishSpots();
+FishSpotKind FishWaterAt(Scene scene, Vec2 pos);
+
 const ItemInfo& GetItem(ItemId id);
 const char* ItemName(ItemId id);
 int SellPrice(ItemId id, int freshnessDays, int quality = 0);
@@ -115,6 +125,7 @@ Place InteriorPet();
 Place InteriorChild();
 Place InteriorAnvil();
 Place InteriorDesk();
+Place InteriorWoodPile();
 Place InteriorBar();
 Place InteriorBundle();
 Place InteriorMuseum();

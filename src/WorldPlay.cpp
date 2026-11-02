@@ -9,13 +9,7 @@ namespace tide {
 namespace {
 
 FishSpotKind CurrentFishSpot(const World& w) {
-  if (w.scene == Scene::Mine || w.scene == Scene::Skull) return FishSpotKind::Mine;
-  if (w.scene == Scene::Sewer) return FishSpotKind::Sewer;
-  if (w.scene == Scene::Desert) return FishSpotKind::Desert;
-  if (Dist(w.player, FishSpotPlace().pos) <= 48.f) return FishSpotKind::Ocean;
-  if (w.player.x < 180.f) return FishSpotKind::River;
-  if (w.player.y > kHillsTop - 20.f) return FishSpotKind::Lake;
-  return FishSpotKind::Ocean;
+  return FishWaterAt(w.scene, w.player);
 }
 
 bool FishMatchesNow(const World& w, int index, bool includeCaughtLegend = false) {
@@ -176,6 +170,7 @@ Place World::PlayPlace(InteractKind k) const {
     case InteractKind::AutoFeeder:
       return scene == Scene::Coop ? Place{"自动喂食器", {64, 72}, 10} : none;
     case InteractKind::SewerStatue:
+      if (over) return Place{"水道入口", {208, 320}, 10};
       return scene == Scene::Sewer ? Place{"重置像", {80, 48}, 12} : none;
     case InteractKind::WizardDoor:
       return over ? Place{"巫师塔", {560, 188}, 14} : none;
@@ -928,6 +923,7 @@ bool World::TryLetOutAnimals(std::string* msg) {
 }
 
 void World::TickPlayDaily() {
+  TryCollectMeteorShard(nullptr);
   luckToday = int(Mix(seed ^ uint64_t(AbsDay()) * 17) % 5) - 2;
   forecast.luck = luckToday;
   hiveHasFlower = CountItem(ItemId::TideFlower) > 0 || CountItem(ItemId::FlowerClam) > 0;
@@ -1014,11 +1010,7 @@ void World::TickPlayDaily() {
   if (HasFlag(flags, Flag::HasBus)) desertVisits++;
   Rng ev(Mix(seed ^ uint64_t(AbsDay()) * 99));
   if (ev.Chance(0.004f)) {
-    secretEvent = 1 + ev.Int(0, 3);
-    if (secretEvent == 1) flags2 |= static_cast<uint64_t>(Flag2::EventUfo);
-    if (secretEvent == 2) flags2 |= static_cast<uint64_t>(Flag2::EventWitch);
-    if (secretEvent == 3) flags2 |= static_cast<uint64_t>(Flag2::EventMeteor);
-    if (secretEvent == 4) SetFlag(flags, Flag::SecretOwl);
+    TriggerSecret(1 + ev.Int(0, 3));
   }
   int rec = 0;
   for (int i = 0; i < ExtraRecipeCount() + 12; ++i) rec++;
@@ -1068,6 +1060,10 @@ std::string World::ActPlayKind(const Interactable& it) {
       SetFlag(flags, Flag::HasAutoFeed);
       return "槽里会自己有料。";
     case InteractKind::SewerStatue:
+      if (scene == Scene::Overworld) {
+        EnterScene(Scene::Sewer);
+        return "沿着石阶走进水道。";
+      }
       TryResetSkills(&m);
       return m;
     case InteractKind::WizardDoor:
@@ -1216,7 +1212,8 @@ void World::TriggerSecret(int id) {
     Discover("有人从屋顶飞过去。");
   } else if (id == 3) {
     flags2 |= static_cast<uint64_t>(Flag2::EventMeteor);
-    AddItem(ItemId::PrismShard, 1, AbsDay());
+    flags2 |= kPendingMeteorShard;
+    TryCollectMeteorShard(nullptr);
     Discover("一块亮的东西砸进畦里。");
   } else if (id == 5) {
     flags2 |= static_cast<uint64_t>(Flag2::DevHouse);
@@ -1227,6 +1224,19 @@ void World::TriggerSecret(int id) {
     Discover("石猫头鹰立在堤上。");
   }
   CheckSeasonAchievements();
+}
+
+bool World::HasPendingMeteorShard() const { return (flags2 & kPendingMeteorShard) != 0; }
+
+bool World::TryCollectMeteorShard(std::string* msg) {
+  if (!HasPendingMeteorShard()) return false;
+  if (AddItem(ItemId::PrismShard, 1, AbsDay()) < 1) {
+    if (msg) *msg = "手账旁有陨石碎片，先腾出位置。";
+    return false;
+  }
+  flags2 &= ~kPendingMeteorShard;
+  if (msg) *msg = "收起了手账旁的棱镜碎片。";
+  return true;
 }
 
 void World::StartFishGame() {
