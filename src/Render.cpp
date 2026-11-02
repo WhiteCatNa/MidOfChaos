@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <unordered_set>
 
@@ -50,12 +51,16 @@ Pal PalFor(const World& w) {
   Pal s = noon;
   const float m = w.clock.minute;
   const auto we = w.forecast.weather;
-  if (we == Weather::Rain || we == Weather::Storm || we == Weather::Typhoon) s = rain;
-  else if (m < 5 * 60 || m >= 20 * 60) s = night;
+  if (m < 5 * 60 || m >= 20 * 60) s = night;
   else if (m < 8 * 60) s = dawn;
   else if (m < 16 * 60) s = noon;
   else if (m < 19 * 60) s = dusk;
   else s = night;
+  if (we == Weather::Rain || we == Weather::Storm || we == Weather::Typhoon) {
+    s.rain = true;
+    s.tint = MixC(s.tint, rain.tint, s.night ? .18f : .62f);
+    s.foam = MixC(s.foam, rain.foam, .35f);
+  }
   if (we == Weather::Cloudy && !s.rain) s.tint = MixC(s.tint, C(180, 190, 185, 255), 0.35f);
   return s;
 }
@@ -130,6 +135,47 @@ enum WorldObjectId {
 Texture2D s_worldObjects{};
 bool s_worldObjectsOk = false;
 
+struct CoastalSprite {
+  Texture2D texture{};
+};
+CoastalSprite s_coastalBuildings[7];
+CoastalSprite s_coastalNpcs[28];
+CoastalSprite s_coastalWalk[3][8];
+CoastalSprite s_coastalStructures[8];
+CoastalSprite s_coastalSmall[8];
+CoastalSprite s_coastalPlants[5];
+CoastalSprite s_coastalProps[16];
+CoastalSprite s_furniture[15];
+CoastalSprite s_landmarks[8];
+
+Color TintMaterial(Color material, Color light) {
+  return {static_cast<unsigned char>(int(material.r) * light.r / 255),
+          static_cast<unsigned char>(int(material.g) * light.g / 255),
+          static_cast<unsigned char>(int(material.b) * light.b / 255), material.a};
+}
+
+void DrawCoastal(const CoastalSprite& sprite, Rectangle box, Color tint) {
+  if (!sprite.texture.id) return;
+  const auto& t = sprite.texture;
+  const float scale = std::min(box.width / t.width, box.height / t.height);
+  const float width = std::floor(t.width * scale * kRenderScale) / kRenderScale;
+  const float height = std::floor(t.height * scale * kRenderScale) / kRenderScale;
+  DrawTexturePro(t, {0, 0, float(t.width), float(t.height)},
+                 {box.x + (box.width - width) * .5f, box.y + box.height - height, width, height},
+                 {0, 0}, 0, tint);
+}
+
+// Keep the reviewed door on the simulation's interaction point. The cropped
+// silhouette has its own proportions; stretching it to the old atlas loses them.
+Rectangle CoastalBuildingBox(int id, Vec2 door) {
+  const auto& t = s_coastalBuildings[id].texture;
+  const float heights[] = {42.f, 42.f, 57.f, 40.f, 46.f, 36.f, 68.f};
+  const float anchors[] = {.78f, .50f, .50f, .50f, .50f, .50f, .50f};
+  const float height = heights[id];
+  const float width = t.height > 0 ? height * t.width / t.height : 32.f;
+  return {door.x - width * anchors[id], door.y - height, width, height};
+}
+
 // Atlas texel density relative to the original 1x layout (2 for *@2x.png).
 struct ArtScale {
   unsigned id;
@@ -195,16 +241,54 @@ void DrawBuilding(const Texture2D& tex, int id, float cx, float feetY, Color tin
 
 void DrawActor(const Texture2D& tex, int col, int row, float feetX, float feetY, Color tint,
                bool flip = false) {
+  const CoastalSprite* sprite = nullptr;
+  bool mirror = flip;
+  if (row >= 4) {
+    const int npc = (row - 4) * 8 + col;
+    if (npc >= 0 && npc < 28) sprite = &s_coastalNpcs[npc];
+  } else if (row >= 0 && row <= 3) {
+    // The side-view source changes direction in its second row. Use its four
+    // reviewed west-facing poses and mirror those for east, never mix rows.
+    const int sideCycle[] = {0, 1, 2, 3, 2, 1, 0, 2};
+    const int sheet = row == 0 ? 0 : row == 3 ? 2 : 1;
+    const int frame = sheet == 1 ? sideCycle[col % 8] : col % 8;
+    sprite = &s_coastalWalk[sheet][frame];
+    mirror = (row == 2) != flip;
+  }
+  if (sprite && sprite->texture.id) {
+    const auto& image = sprite->texture;
+    // Constant source-pixel scale preserves body size, tools and child heights.
+    const float scale = 16.f / 400.f;
+    const float width = image.width * scale;
+    const float height = image.height * scale;
+    DrawTexturePro(image, {0, 0, mirror ? -float(image.width) : float(image.width), float(image.height)},
+                   {feetX - width * .5f, feetY - height, width, height}, {0, 0}, 0, tint);
+    return;
+  }
   Blit(tex, {col * 32.f, row * 32.f, 32, 32}, feetX - 8, feetY - 16, 16, 16, tint, flip);
 }
 
 void DrawProp(const Texture2D& tex, int id, float x, float y, float w, float h, Color tint) {
+  if (id >= 0 && id < 16 && s_coastalProps[id].texture.id) {
+    DrawCoastal(s_coastalProps[id], {x, y, w, h}, tint);
+    return;
+  }
   const int col = id % 8, row = id / 8;
   Blit(tex, {col * 16.f, row * 16.f, 16, 16}, x, y, w, h, tint);
 }
 
 void DrawWorldObject(const Texture2D& tex, int id, float feetX, float feetY, float w, float h,
                      Color tint) {
+  const int small[] = {-1, -1, -1, -1, -1, -1, 0, 1, -1, -1, 2, 3, 4, 5, 6, 7};
+  if (id >= 0 && id < 16 && small[id] >= 0 && s_coastalSmall[small[id]].texture.id) {
+    DrawCoastal(s_coastalSmall[small[id]], {feetX - w * .5f, feetY - h, w, h}, tint);
+    return;
+  }
+  const int revised[] = {0, 1, 2, 3, 4, 5, -1, -1, 7, 6};
+  if (id >= 0 && id < 10 && revised[id] >= 0 && s_coastalStructures[revised[id]].texture.id) {
+    DrawCoastal(s_coastalStructures[revised[id]], {feetX - w * .5f, feetY - h, w, h}, tint);
+    return;
+  }
   const int col = id % 8, row = id / 8;
   Blit(tex, {col * 32.f, row * 32.f, 32, 32}, feetX - w * 0.5f, feetY - h, w, h, tint);
 }
@@ -269,6 +353,95 @@ const char* FindAsset(const char* folder, const char* name) {
 const char* FindArt(const char* name) { return FindAsset("art", name); }
 const char* FindAudio(const char* name) { return FindAsset("audio", name); }
 
+void LoadCoastalPiece(CoastalSprite& out, const char* name, int columns = 1, int rows = 1,
+                      int column = 0, int row = 0) {
+  const char* path = FindArt(name);
+  if (!path) return;
+  Image image = LoadImage(path);
+  if (!image.data) return;
+  ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  auto* pixels = static_cast<Color*>(image.data);
+  for (int i = 0; i < image.width * image.height; ++i) {
+    auto& p = pixels[i];
+    // Match the .1 alpha crop threshold; discard barely visible generator halos.
+    if (p.a < 26) p = {0,0,0,0};
+    // Decode the source sheet's key at import, including near-magenta edge pixels.
+    if (p.r > 175 && p.b > 150 && p.g < 110 && p.r > p.g + 70 && p.b > p.g + 70)
+      p = {0, 0, 0, 0};
+  }
+  if (columns > 1 || rows > 1) {
+    int x = column * image.width / columns;
+    int y = row * image.height / rows;
+    int right = (column + 1) * image.width / columns;
+    int bottom = (row + 1) * image.height / rows;
+    // Generated sheets are not always uniform grids. Keep reviewed exceptions
+    // in one manifest shared with tools/check_art.py, not in two crop tables.
+#define COASTAL_REGION(file, c, r, l, t, rr, bb) \
+    if (std::strcmp(name, file) == 0 && column == c && row == r) { \
+      x = l * image.width / 1536; y = t * image.height / 1024; \
+      right = rr * image.width / 1536; bottom = bb * image.height / 1024; \
+    }
+#include "../assets/art/coastal-v2/regions.inc"
+#undef COASTAL_REGION
+    ImageCrop(&image, {float(x), float(y), float(right - x), float(bottom - y)});
+  }
+  const auto bounds = GetImageAlphaBorder(image, .1f);
+  if (bounds.width > 0 && bounds.height > 0) {
+    ImageCrop(&image, bounds);
+    out.texture = LoadTextureFromImage(image);
+    SetTextureFilter(out.texture, TEXTURE_FILTER_POINT);
+  }
+  UnloadImage(image);
+}
+
+void LoadCoastalArt() {
+  const char* buildings[] = {"bld_fishmonger", "bld_cottage", "bld_restaurant",
+                             "bld_boatyard", "bld_scholar", "bld_thatch", "bld_lighthouse"};
+  for (int i = 0; i < 7; ++i) {
+    const std::string name = std::string("coastal-v2/") + buildings[i] + ".png";
+    LoadCoastalPiece(s_coastalBuildings[i], name.c_str());
+  }
+  // Reviewed furniture cells retain their source aspect ratio and transparent silhouette.
+  for (int i = 0; i < 3; ++i)
+    LoadCoastalPiece(s_furniture[i], "coastal-v2/props_c.png", 4, 2, i + 1, 1);
+  LoadCoastalPiece(s_furniture[3], "coastal-v2/props_d.png", 4, 2, 0, 0);
+  LoadCoastalPiece(s_furniture[4], "coastal-v2/props_e.png", 4, 2, 2, 0);
+  LoadCoastalPiece(s_furniture[5], "coastal-v2/props_e.png", 4, 2, 3, 0);
+  LoadCoastalPiece(s_furniture[6], "coastal-v2/props_e.png", 4, 2, 1, 0);
+  LoadCoastalPiece(s_furniture[7], "coastal-v2/props_e.png", 4, 2, 0, 0);
+  LoadCoastalPiece(s_furniture[8], "coastal-v2/props_f.png", 4, 2, 0, 1);
+  LoadCoastalPiece(s_furniture[9], "coastal-v2/props_f.png", 4, 2, 3, 0);
+  LoadCoastalPiece(s_furniture[10], "coastal-v2/props_d.png", 4, 2, 3, 1);
+  LoadCoastalPiece(s_furniture[11], "coastal-v2/props_d.png", 4, 2, 1, 0);
+  LoadCoastalPiece(s_furniture[12], "coastal-v2/props_f.png", 4, 2, 2, 1);
+  LoadCoastalPiece(s_furniture[13], "coastal-v2/props_f.png", 4, 2, 3, 1);
+  LoadCoastalPiece(s_furniture[14], "coastal-v2/props_d.png", 4, 2, 2, 0);
+  for (int i=0;i<8;++i) LoadCoastalPiece(s_landmarks[i], "coastal-v2/landmarks-v3.png",4,2,i%4,i/4);
+  const char* casts[] = {"npc_a", "npc_b", "npc_c", "npc_d"};
+  for (int i = 0; i < 28; ++i) {
+    const std::string name = std::string("coastal-v2/") + casts[i / 7] + ".png";
+    LoadCoastalPiece(s_coastalNpcs[i], name.c_str(), 4, 2, (i % 7) % 4, (i % 7) / 4);
+  }
+  const char* walks[] = {"walk_down", "walk_left", "walk_up"};
+  for (int direction = 0; direction < 3; ++direction)
+    for (int i = 0; i < (direction == 1 ? 4 : 8); ++i) {
+      const std::string name = std::string("coastal-v2/") + walks[direction] + ".png";
+      LoadCoastalPiece(s_coastalWalk[direction][i], name.c_str(), 4, 2, i % 4, i / 4);
+    }
+  for (int i = 0; i < 8; ++i)
+    LoadCoastalPiece(s_coastalStructures[i], i < 4 ? "coastal-v2/wo_struct_a.png" :
+                     "coastal-v2/wo_struct_b.png", 4, 1, i % 4, 0);
+
+  for (int i = 0; i < 8; ++i)
+    LoadCoastalPiece(s_coastalSmall[i], "coastal-v2/wo_small.png", 4, 2, i % 4, i / 4);
+  for (int i : {0, 1, 2, 4})
+    LoadCoastalPiece(s_coastalPlants[i], "coastal-v2/plants.png", 5, 2, i, 0);
+  for (int i : {0, 1, 3, 4, 5, 6, 7})
+    LoadCoastalPiece(s_coastalProps[i], "coastal-v2/props_a.png", 4, 2, i % 4, i / 4);
+  for (int i : {1, 3, 4, 5, 6, 7})
+    LoadCoastalPiece(s_coastalProps[i + 8], "coastal-v2/props_b.png", 4, 2, i % 4, i / 4);
+}
+
 Sound LoadSfxOr(const char* name, Sound fallback) {
   const char* p = FindAudio(name);
   if (!p) return fallback;
@@ -332,11 +505,88 @@ struct TerrainCache {
 };
 
 static TerrainCache s_terrainCache;
+Texture2D s_villageGround{};
+
+// Irregular, broad bends rather than a repeating sine-wave boulevard.
+float StreetY(float x) {
+  return 247.f + 3.5f*std::sin(x*.013f+.7f) + 2.5f*std::sin(x*.037f+1.3f);
+}
+float SegmentDistance(Vec2 p, Vec2 a, Vec2 b) {
+  const float dx=b.x-a.x, dy=b.y-a.y;
+  const float t=std::clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/std::max(.01f,dx*dx+dy*dy),0.f,1.f);
+  return std::hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
+}
+
+void BuildVillageGround(uint64_t seed) {
+  if (s_villageGround.id) UnloadTexture(s_villageGround);
+  const int width = int(kWorldW) * 2;
+  const int height = int(kWorldH - kFlatsTop) * 2;
+  Image image = GenImageColor(width, height, BLANK);
+  auto* pixels = static_cast<Color*>(image.data);
+  const Vec2 doors[] = {HomeRect().pos, ShopRect().pos, SaloonRect().pos,
+                       BoatyardRect().pos, LabRect().pos, {536,236}, BarnRect().pos,
+                       HallRect().pos, {232,300}, {360,300}, MineEntrance().pos};
+  struct Trail { Vec2 a,b,c; };
+  std::vector<Trail> trails;
+  for (int i=0;i<int(sizeof(doors)/sizeof(doors[0]));++i) {
+    const auto door=doors[i];
+    const Vec2 end{door.x+((i%3)-1)*8.f,StreetY(door.x)};
+    trails.push_back({door,{(door.x+end.x)*.5f+((i%2)?3.f:-4.f),(door.y+end.y)*.5f},end});
+  }
+  for (int y=0;y<height;++y) {
+    const float wy=kFlatsTop+y*.5f;
+    for (int x=0;x<width;++x) {
+      const float wx=x*.5f;
+      const float broad=ValueNoise(wx*.025f,wy*.025f,seed^717ull);
+      const float patch=ValueNoise(wx*.073f,wy*.066f,seed^911ull);
+      const float grain=ValueNoise(wx*.65f,wy*.65f,seed^39ull);
+      const float edge=ValueNoise(wx*.18f,wy*.18f,seed^37ull);
+      Color color;
+      if (wy < kVillageTop) {
+        const float beach=std::clamp((wy-(kBeachTop-13.f)+(broad-.5f)*24.f)/30.f,0.f,1.f);
+        color=MixC(MixC(C(132,132,108),C(161,154,120),patch),
+                   MixC(C(191,177,137),C(214,197,153),broad),beach);
+        color=MixC(color,C(108,120,105),std::max(0.f,patch-.55f)*.25f*(1-beach));
+      } else {
+        color=MixC(C(105,133,88),C(145,156,103),broad*.72f+patch*.28f);
+        const float bare=std::clamp((patch-.56f)*1.1f,0.f,.3f);
+        color=MixC(color,C(164,153,112),bare);
+        float pathDist=std::fabs(wy-StreetY(wx));
+        float roadWidth=3.8f+ValueNoise(wx*.055f,2.f,seed)*2.7f;
+        float road=std::clamp((roadWidth+(edge-.5f)*3.f-pathDist)*.32f,0.f,1.f);
+        for (const auto& trail:trails) {
+          const float dist=std::min(SegmentDistance({wx,wy},trail.a,trail.b),SegmentDistance({wx,wy},trail.b,trail.c));
+          road=std::max(road,std::clamp((3.5f+(edge-.5f)*2.f-dist)*.35f,0.f,1.f)*.8f);
+        }
+        // Soft, worn garden soil remains legible before cultivation, without a rectangular slab.
+        const float fx=(wx-(kFarmOriginX+kFarmCols*kTile*.5f))/(kFarmCols*kTile*.58f);
+        const float fy=(wy-(kFarmOriginY+kFarmRows*kTile*.5f))/(kFarmRows*kTile*.62f);
+        const float garden=std::clamp((1.f-fx*fx-fy*fy+(patch-.5f)*.5f)*.6f,0.f,.55f);
+        color=MixC(color,C(150,139,101),garden);
+        color=MixC(color,MixC(C(163,145,106),C(190,173,129),patch),road*.86f);
+        // A broken verge softens the engineered sea-wall's contact with the meadow.
+        const float verge=std::clamp((5.f+(broad-.5f)*7.f-(wy-kVillageTop))*.09f,0.f,.45f);
+        color=MixC(color,C(123,137,101),verge);
+      }
+      // Small pigment clusters keep the ground crisp; avoid smooth airbrush noise.
+      const float pigment=std::floor(grain*5.f)/4.f;
+      color=MixC(color,pigment>.5f?C(203,190,145):C(70,96,71),std::fabs(pigment-.5f)*.13f);
+      const auto fleck=Mix(seed^uint64_t((x/3)*379+(y/2)*65537));
+      if(wy>kVillageTop+4 && std::fabs(wy-StreetY(wx))>10 && patch>.58f && fleck%17==0)
+        color=MixC(color,C(77,112,73),.22f);
+      pixels[y*width+x]=color;
+    }
+  }
+  s_villageGround=LoadTextureFromImage(image);
+  SetTextureFilter(s_villageGround,TEXTURE_FILTER_POINT);
+  UnloadImage(image);
+}
 
 inline void BuildTerrainCache(TerrainCache& c, uint64_t seed) {
   if (c.valid && c.seed == seed) return;
   c.seed = seed;
   c.valid = true;
+  BuildVillageGround(seed);
   float pathYcol[kCacheCols];
   float pathWcol[kCacheCols];
   for (int col = 0; col < kCacheCols; ++col) {
@@ -405,7 +655,8 @@ void CollectGameCodepoints(std::vector<int>& cps) {
   for (auto* s : strs) {
     std::vector<int> tmp;
     CollectCodepoints(s, tmp);
-    for (int cp : tmp) set.insert(cp);
+    for (int cp : tmp)
+      if (cp >= 32) set.insert(cp);
   }
   cps.assign(set.begin(), set.end());
 }
@@ -448,6 +699,7 @@ bool Render::Init() {
   artOk = load("tiles.png", 256, &tiles) && load("buildings.png", 256, &buildings) &&
           load("actors.png", 256, &actors) && load("props.png", 128, &props);
   s_worldObjectsOk = load("world_objects.png", 256, &s_worldObjects);
+  LoadCoastalArt();
 
   if (!IsAudioDeviceReady()) InitAudioDevice();
   audioReady = IsAudioDeviceReady();
@@ -487,6 +739,45 @@ bool Render::Init() {
 }
 
 void Render::Shutdown() {
+  if (s_villageGround.id) UnloadTexture(s_villageGround);
+  s_villageGround = {};
+  s_terrainCache.valid = false;
+  for (auto& sprite : s_coastalBuildings) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
+  for (auto& sprite : s_coastalPlants) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
+  for (auto& sprite : s_coastalProps) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
+  for (auto& sprite : s_landmarks) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
+  for (auto& sprite : s_furniture) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
+  for (auto& sprite : s_coastalNpcs) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
+  for (auto& row : s_coastalWalk) for (auto& sprite : row) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
+  for (auto& sprite : s_coastalStructures) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
+  for (auto& sprite : s_coastalSmall) {
+    if (sprite.texture.id) UnloadTexture(sprite.texture);
+    sprite = {};
+  }
   if (audioReady) {
     if (musicOk) {
       StopMusicStream(village);
@@ -526,6 +817,24 @@ float Render::Measure(const char* s, float size) const {
   return MeasureTextEx(f, s, size, 0.f).x;
 }
 
+void Render::TextEllipsized(float x, float y, float width, const char* s, float size, Color c) const {
+  if (!s || width <= 0) return;
+  if (Measure(s, size) <= width) { Text(x, y, s, size, c); return; }
+  const float suffixWidth = Measure("…", size);
+  if (suffixWidth > width) return;
+  std::string line;
+  for (const char* p = s; *p;) {
+    int cp = 0;
+    const char* next = Utf8Next(p, &cp);
+    const std::string trial = line + std::string(p, next);
+    if (Measure(trial.c_str(), size) + suffixWidth > width) break;
+    line = trial;
+    p = next;
+  }
+  line += "…";
+  Text(x, y, line.c_str(), size, c);
+}
+
 void Render::TextWrap(float x, float y, float w, const char* s, float size, Color c) const {
   if (!s) return;
   std::string line;
@@ -560,11 +869,11 @@ void Render::PaperCard(float x, float y, float w, float h, float alpha) const {
   const int iy = int(std::floor(y));
   const int iw = int(std::floor(w));
   const int ih = int(std::floor(h));
-  Fill(ix, iy, iw, ih, Fade(C(40, 28, 22), alpha));
-  Fill(ix + 1, iy + 1, iw - 2, ih - 2, Fade(C(92, 64, 44), alpha));
-  Fill(ix + 2, iy + 2, iw - 4, ih - 4, Fade(C(232, 214, 168), alpha));
-  Fill(ix + 3, iy + 3, iw - 6, 1, Fade(C(248, 236, 200), alpha));
-  Fill(ix + iw - 4, iy + 4, 1, ih - 7, Fade(C(168, 132, 88), alpha));
+  Fill(ix + 2, iy + 3, iw, ih, Fade(C(25, 43, 43), alpha * .20f));
+  Fill(ix, iy, iw, ih, Fade(C(77, 103, 98), alpha));
+  Fill(ix + 1, iy + 1, iw - 2, ih - 2, Fade(C(239, 231, 207), alpha));
+  Fill(ix + 2, iy + 2, iw - 4, 1, Fade(C(255, 250, 229), alpha));
+  Fill(ix + 2, iy + ih - 2, iw - 4, 1, Fade(C(207, 205, 178), alpha));
 }
 
 void Render::OverlayBegin() {
@@ -579,6 +888,11 @@ void Render::OverlayPresent() {
 }
 
 void Render::DrawIcon(int propId, float x, float y, float w, float h) const {
+  const int furniture=propId==32?7:propId==23?2:propId==46?12:propId==47?13:propId==13?3:-1;
+  if(furniture>=0 && s_furniture[furniture].texture.id) {
+    DrawCoastal(s_furniture[furniture],{x,y,w,h},WHITE);
+    return;
+  }
   DrawProp(props, propId, x, y, w, h, WHITE);
 }
 
@@ -617,16 +931,152 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   const float mineLight = dungeon ? w.MineLightRadius() : 0.f;
   const bool glowRing = dungeon && w.WearingRing(ItemId::RingGlow);
 
+  std::vector<std::pair<float, std::function<void()>>> foreground;
+  foreground.reserve(48);
+  auto actorAt = [&](int col, int row, Vec2 feet, Color light) {
+    auto paint = [=]() {
+      DrawEllipse(int(feet.x), int(feet.y) - 1, 4.5f, 1.8f, C(32, 44, 40, 65));
+      DrawActor(actors, col, row, std::floor(feet.x), std::floor(feet.y), light);
+    };
+    foreground.emplace_back(feet.y, paint);
+  };
+
+  auto worldObjectAt = [&](const Texture2D& texture, int id, float x, float y,
+                            float width, float height, Color light) {
+    auto paint = [=, &w]() {
+      Color color = light;
+      const bool occluder = id <= WOSmithy || id == WOFruitTree;
+      if (!interior && occluder && w.player.y < y &&
+          CheckCollisionPointRec({w.player.x, w.player.y - 6}, {x - width*.5f, y - height, width, height}))
+        color.a = 140;
+      DrawWorldObject(texture, id, x, y, width, height, color);
+    };
+    foreground.emplace_back(y, paint);
+  };
+
+  auto furnitureAt = [&](int id, Vec2 feet, float width, float height) {
+    DrawEllipse(int(feet.x), int(feet.y), width * .4f, 1.8f, C(42, 34, 28, 38));
+    foreground.emplace_back(feet.y, [=, &w]() {
+      const Rectangle box{feet.x-width*.5f, feet.y-height, width, height};
+      Color light = WHITE;
+      if (w.player.y < feet.y && CheckCollisionPointRec({w.player.x, w.player.y-5}, box)) light.a = 155;
+      DrawCoastal(s_furniture[id], box, light);
+    });
+  };
+  auto rugAt = [&](int x, int y, int width, int height) {
+    Fill(x, y, width, height, C(67, 106, 111));
+    DrawRectangleLines(x+1, y+1, width-2, height-2, C(177, 191, 168));
+    DrawRectangleLines(x+3, y+3, width-6, height-6, C(101, 139, 135));
+    for (int xx=x+2; xx<x+width; xx+=3) {
+      Fill(xx,y-1,1,1,C(205,196,160)); Fill(xx,y+height,1,1,C(205,196,160));
+    }
+  };
+
+  // Full silhouettes share foot anchors with Query/Act, including adjacent workshop annexes.
+  auto landmarkAt = [&](Vec2 p, int style, const char* label) {
+    const int spriteId = style <= 5 ? style : style==7 ? 6 : style==8 ? 7 : style==11 ? 4 : -1;
+    const float heights[] = {33,34,32,48,31,20,22,28,18,20,23,30};
+    const float height=heights[style];
+    float width=style==6?36.f:22.f;
+    if(spriteId>=0 && s_landmarks[spriteId].texture.id) {
+      const auto& t=s_landmarks[spriteId].texture;
+      width=height*float(t.width)/t.height;
+    }
+    DrawEllipse(int(p.x+1),int(p.y),width*.48f,2.5f,C(28,42,35,42));
+    foreground.emplace_back(p.y, [=, &w]() {
+      const Rectangle box{p.x-width*.5f,p.y-height,width,height};
+      Color light=tint;
+      if(w.player.y<p.y && CheckCollisionPointRec({w.player.x,w.player.y-5},box)) light.a=145;
+      if(spriteId>=0) {
+        if(s_landmarks[spriteId].texture.id) DrawCoastal(s_landmarks[spriteId],box,light);
+        else DrawProp(props,20,box.x,box.y,box.width,box.height,light);
+      } else if(style==6) {
+        for(int y=-3;y<=3;y+=3) Fill(int(p.x)-19,int(p.y)+y,38,2,TintMaterial(C(152,116,72),light));
+        DrawCoastal(s_coastalProps[9],box,light);
+      } else {
+        DrawCoastal(s_furniture[14],box,light);
+        if(style==9) DrawCoastal(s_coastalSmall[5],{p.x-9,p.y-12,18,12},light);
+        else DrawCoastal(s_furniture[4],{p.x-7,p.y-16,14,16},light);
+      }
+      const float textWidth=Measure(label,5);
+      Fill(int(p.x-textWidth*.5f)-2,int(p.y)+4,int(textWidth)+4,7,TintMaterial(C(227,216,185),light));
+      Text(p.x-textWidth*.5f,p.y+4,label,5,TintMaterial(C(61,79,69),light));
+    });
+  };
+
   // Soil plus growth sprite; shared by the home farm, greenhouse and island.
   auto drawPlot = [&](const FarmTile& t, Vec2 p) {
     if (!artOk) return;
-    DrawTile(tiles, t.tilled ? (t.watered ? TFarmWet : TFarmDry) : TMud, p.x - 4, p.y - 4, WHITE);
+    const Color soil = t.tilled ? (t.watered ? C(105, 87, 62) : C(150, 121, 80)) : C(158, 146, 106);
+    // Unworked cells belong to the meadow; only cultivated ground gets visible furrows.
+    if (t.tilled || t.crop != CropId::None) {
+      for(int row=-4;row<4;++row) {
+        const int inset=(row==-4||row==3)?1:0;
+        Fill(int(p.x)-4+inset,int(p.y)+row,8-inset*2,1,TintMaterial(soil,tint));
+      }
+    }
+    if (t.tilled) {
+      for (int row = -2; row <= 2; row += 3)
+        Fill(int(p.x) - 3, int(p.y) + row, 6, 1, TintMaterial(MixC(soil, C(65, 60, 45), .2f), tint));
+    }
     if (t.crop == CropId::None) return;
     const int need = std::max(1, w.GrowNeed(t.crop));
     const int visualStage = t.giant ? 3 : std::min(3, (t.stage * 4) / need);
     const int cid = visualStage >= 3 ? TCrop3 :
                     (visualStage >= 2 ? TCrop2 : (visualStage >= 1 ? TCrop1 : TCrop0));
     DrawTile(tiles, cid, p.x - 4, p.y - 6, WHITE);
+  };
+
+  auto drawFishing = [&]() {
+    for (const auto& spot : FishSpots()) {
+      if (spot.scene != w.scene) continue;
+      const Vec2 p = spot.place.pos;
+      if (spot.water != FishSpotKind::Ocean) {
+        // Water lies beside the shared interaction point; the point is a bank.
+        const int x = int(p.x) + 8;
+        const int y = int(p.y) - (spot.water == FishSpotKind::River ? 32 : 16);
+        const int h = spot.water == FishSpotKind::River ? 64 : 32;
+        const int width = spot.water == FishSpotKind::River ? 16 : 32;
+        const bool river = spot.water == FishSpotKind::River;
+        for (int dy = 0; dy < h; ++dy) {
+          const float t = (dy + .5f) / h;
+          const float half = river ? width * .5f - 1 + std::sin(dy * .14f) * 1.3f :
+                             width * .5f * std::sqrt(std::max(0.f, 1 - (2*t-1)*(2*t-1)));
+          const float bend=std::sin(dy*.19f+.4f)*1.5f+std::sin(dy*.41f)*.7f;
+          const float uneven=river?0.f:1.f+std::sin(dy*.23f+1.f)*1.1f;
+          const int l=std::clamp(int(width*.5f-half+bend+uneven),0,width-1);
+          const int r=std::clamp(int(width*.5f+half+bend-uneven*.4f),l+1,width);
+          Fill(x + l - 2, y + dy, r - l + 4, 1, TintMaterial(C(146, 144, 104), tint));
+          Fill(x + l, y + dy, r - l, 1, TintMaterial(C(68, 137, 139), tint));
+          for (int dx = l; dx < r; dx += 8) {
+            const int span = std::min(8, r - dx);
+            Color waterTint = tint;
+            waterTint.a = 90;
+            Blit(tiles, {float((TWaterS0 + wave) % kAtlasCols * 16),
+                         float((TWaterS0 + wave) / kAtlasCols * 16 + (dy % 8) * 2),
+                         float(span * 2), 2}, float(x + dx), float(y + dy), float(span), 1, waterTint);
+          }
+          if (dy % 9 == 0 && r - l > 8)
+            Fill(x + l + 3, y + dy, std::min(5, r - l - 6), 1,
+                 TintMaterial(C(124, 176, 164), tint));
+        }
+        if (river && w.scene == Scene::Overworld) {
+          for (int dx = -kTile; dx < width + kTile; dx += kTile)
+            for (int dy = 0; dy < 2 * kTile; dy += kTile)
+              DrawTile(tiles, TDeck, float(x + dx), kDikeTop + float(dy), tint);
+          Fill(x - kTile, int(kDikeTop) - 1, width + 2 * kTile, 1, C(91, 69, 40));
+          Fill(x - kTile, int(kDikeTop) + 2 * kTile, width + 2 * kTile, 1, C(91, 69, 40));
+        }
+      }
+      // A low fishing platform replaces the upright placeholder boat/door.
+      for (int plank = 0; plank < 4; ++plank) {
+        Fill(int(p.x) - 5, int(p.y) - 5 + plank * 2, 13, 2,
+             TintMaterial(plank % 2 ? C(143, 112, 72) : C(164, 132, 87), tint));
+        Fill(int(p.x) - 4, int(p.y) - 5 + plank * 2, 1, 1, TintMaterial(C(82, 70, 49), tint));
+      }
+      DrawLine(int(p.x) + 5, int(p.y) - 3, int(p.x) + 10, int(p.y) - 10,
+               TintMaterial(C(103, 87, 50), tint));
+    }
   };
 
   auto drawActors = [&]() {
@@ -656,7 +1106,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
         continue;
       }
       const int i = int(n.id);
-      DrawActor(actors, i % 8, 4 + i / 8, std::floor(npcPos.x), std::floor(npcPos.y), tint);
+      actorAt(i % 8, 4 + i / 8, npcPos, tint);
     }
     const int d = Dir4(w.facing);
     int dirRow = 0;  // south
@@ -667,7 +1117,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
       DrawProp(props, 9, BoatDock().pos.x - 10, BoatDock().pos.y - 4, 16, 8, tint);
     if (w.inBoat && !interior)
       DrawProp(props, 9, std::floor(w.player.x) - 10, std::floor(w.player.y) - 4, 16, 8, tint);
-    DrawActor(actors, walkFrame, dirRow, std::floor(w.player.x), std::floor(w.player.y), tint, false);
+    actorAt(walkFrame, dirRow, w.player, tint);
     if (w.coopOn) {
       const int d2 = Dir4(w.coopFacing);
       int row2 = 0;
@@ -675,41 +1125,67 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
       else if (d2 == 0) row2 = 2;
       else if (d2 == 3) row2 = 3;
       const int wf2 = w.coopMoving ? (int(time * 10.f) % 8) : 0;
-      DrawActor(actors, wf2, row2, std::floor(w.coopPos.x), std::floor(w.coopPos.y),
-                Color{220, 196, 160, 255}, false);
+      actorAt(wf2, row2, w.coopPos, TintMaterial(C(220, 196, 160), tint));
     }
   };
 
   if (interior && artOk) {
-    for (int ty = 0; ty < int(kRoomH); ty += kTile) {
-      for (int tx = 0; tx < int(kRoomW); tx += kTile) {
-        int id = TFloor;
-        if (ty < 16 || ty >= int(kRoomH) - 16 || tx < 8 || tx >= int(kRoomW) - 8) id = TWall;
-        DrawTile(tiles, id, float(tx), float(ty), WHITE);
+    // Oyster-plaster walls, wood planks and blue-green textiles share the village palette.
+    const bool stoneRoom = dungeon || w.scene == Scene::Cellar || w.scene == Scene::Sewer;
+    Fill(0, 0, int(kRoomW), int(kRoomH), C(65, 64, 53));
+    Fill(8, 16, int(kRoomW)-16, int(kRoomH)-24, stoneRoom ? C(117, 123, 109) : C(170, 144, 103));
+    for (int y=16; y<int(kRoomH)-8; y+=8) {
+      for (int x=8; x<int(kRoomW)-8; ++x) {
+        if ((x+y*3)%37==0) Fill(x,y+4,3,1,stoneRoom ? C(127,132,117) : C(182,155,112));
       }
+      Fill(8,y,int(kRoomW)-16,1,stoneRoom ? C(99,108,99) : C(145,119,86));
+      for (int x=8+((y/8)%2)*20; x<int(kRoomW)-8; x+=40)
+        Fill(x,y,1,8,stoneRoom ? C(99,108,99) : C(145,119,86));
     }
-    DrawTile(tiles, TRug, 72, 40, WHITE);
+    Fill(4, 2, int(kRoomW)-8, 14, stoneRoom ? C(102,111,102) : C(221,211,179));
+    Fill(4, 15, int(kRoomW)-8, 2, C(97,77,56));
+    Fill(4, 2, int(kRoomW)-8, 2, C(89,71,54));
+    for (int x : {4, 76, 152}) Fill(x,2,3,15,C(110,86,58));
+    Fill(4,16,4,int(kRoomH)-20,C(110,89,62));
+    Fill(int(kRoomW)-8,16,4,int(kRoomH)-20,C(110,89,62));
+    if (!stoneRoom) {
+      for (int x : {24, 112}) {
+        Fill(x,4,20,11,C(99,77,56)); Fill(x+2,5,16,8,C(128,174,170));
+        Fill(x+9,5,2,8,C(226,217,185)); Fill(x+2,9,16,1,C(226,217,185));
+        Fill(x-1,4,3,12,C(62,103,113)); Fill(x+18,4,3,12,C(62,103,113));
+        DrawTriangle({float(x+2),18}, {float(x+25),36}, {float(x+17),18}, C(244,226,170,24));
+      }
+      rugAt(60,68,40,14);
+    }
+    // Storage stays along the back wall, leaving the central aisle and exit open.
+    if (!dungeon && w.scene != Scene::Greenhouse && w.scene != Scene::Island &&
+        w.scene != Scene::Desert && w.scene != Scene::Sewer && w.scene != Scene::Movie) {
+      furnitureAt(4,{58,28},17,22);
+      furnitureAt(10,{140,27},10,13);
+    }
     if (w.scene == Scene::Home) {
-      DrawProp(props, 21, InteriorBed().pos.x - 10, InteriorBed().pos.y - 14, 22, 16, WHITE);
-      DrawProp(props, 22, InteriorStove().pos.x - 8, InteriorStove().pos.y - 14, 18, 16, WHITE);
-      DrawProp(props, 23, InteriorJournal().pos.x - 8, InteriorJournal().pos.y - 8, 16, 16, WHITE);
-      DrawProp(props, 31, 24, 64, 12, 12, WHITE);
-      DrawProp(props, 33, 120, 64, 12, 12, WHITE);
-      DrawProp(props, 32, 40, 64, 10, 10, WHITE);
-      DrawProp(props, 13, InteriorChest().pos.x - 8, InteriorChest().pos.y - 8, 16, 16, WHITE);
+      rugAt(22,30,29,20);
+      furnitureAt(0,InteriorBed().pos,18,26);
+      furnitureAt(1,InteriorStove().pos,17,20);
+      furnitureAt(2,InteriorJournal().pos,21,15);
+      furnitureAt(3,InteriorChest().pos,16,14);
+      furnitureAt(6,{72,65},10,13);
+      furnitureAt(7,{24,67},9,11);
       if (s_worldObjectsOk) {
-        DrawWorldObject(s_worldObjects, WOWorkbench, InteriorCraft().pos.x, InteriorCraft().pos.y + 6,
-                        18, 14, WHITE);
-        DrawWorldObject(s_worldObjects, WOPet, InteriorPet().pos.x, InteriorPet().pos.y + 4, 12, 12,
-                        WHITE);
+        worldObjectAt(s_worldObjects, WOWorkbench, InteriorCraft().pos.x, InteriorCraft().pos.y,
+                      18, 14, WHITE);
+        worldObjectAt(s_worldObjects, WOPet, InteriorPet().pos.x, InteriorPet().pos.y + 4, 12, 12, WHITE);
       }
       if (HasFlag(w.flags, Flag::HasChild)) {
         const int kid = int(NpcId::Kid);
         DrawActor(actors, kid % 8, 4 + kid / 8, InteriorChild().pos.x, InteriorChild().pos.y, tint);
       }
-      if (w.houseLevel >= 3 || HasFlag(w.flags, Flag::House3))
-        DrawProp(props, 20, InteriorCellarDoor().pos.x - 8, InteriorCellarDoor().pos.y - 10, 16, 16,
-                 WHITE);
+      if (w.houseLevel >= 3 || HasFlag(w.flags, Flag::House3)) {
+        const auto hatch=InteriorCellarDoor().pos;
+        Fill(int(hatch.x)-7,int(hatch.y)-5,14,10,C(73,59,43));
+        for(int y=-4;y<5;y+=2) Fill(int(hatch.x)-6,int(hatch.y)+y,12,1,C(143,110,70));
+        Fill(int(hatch.x)+3,int(hatch.y),2,2,C(192,168,112));
+      }
     } else if (dungeon) {
       for (int ty = 0; ty < int(kRoomH); ty += kTile) {
         for (int tx = 0; tx < int(kRoomW); tx += kTile) {
@@ -729,62 +1205,113 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
         if (m.dead || !s_worldObjectsOk) continue;
         const float dx = m.pos.x - w.player.x, dy = m.pos.y - w.player.y;
         if (dx * dx + dy * dy > lightR2) continue;
-        DrawWorldObject(s_worldObjects, WOMobFirst + int(m.kind), m.pos.x, m.pos.y + 4, 12, 12,
+        worldObjectAt(s_worldObjects, WOMobFirst + int(m.kind), m.pos.x, m.pos.y + 4, 12, 12,
                         WHITE);
       }
       if (w.scene == Scene::Mine && s_worldObjectsOk)
-        DrawWorldObject(s_worldObjects, WOLadder, InteriorLadder().pos.x, InteriorLadder().pos.y + 8,
+        worldObjectAt(s_worldObjects, WOLadder, InteriorLadder().pos.x, InteriorLadder().pos.y + 8,
                         16, 16, WHITE);
     } else if (w.scene == Scene::Coop || w.scene == Scene::Barn) {
       const auto& list = (w.scene == Scene::Coop) ? w.coopAnimals : w.barnAnimals;
       for (const auto& a : list)
         if (s_worldObjectsOk)
-          DrawWorldObject(s_worldObjects, WOAnimalFirst + int(a.kind), a.pos.x, a.pos.y + 4, 12, 12,
+          worldObjectAt(s_worldObjects, WOAnimalFirst + int(a.kind), a.pos.x, a.pos.y + 4, 12, 12,
                           WHITE);
     } else if (w.scene == Scene::Hall) {
-      DrawProp(props, 25, InteriorBundle().pos.x - 8, InteriorBundle().pos.y - 10, 16, 16, WHITE);
+      rugAt(55,39,50,24);
+      furnitureAt(11,InteriorBundle().pos,26,28);
+      furnitureAt(2,{30,59},20,15);
+      furnitureAt(6,{30,72},10,13);
+      furnitureAt(8,{130,55},12,30);
     } else if (w.scene == Scene::Museum) {
-      DrawProp(props, 34, InteriorMuseum().pos.x - 8, InteriorMuseum().pos.y - 10, 16, 16, WHITE);
-      DrawProp(props, 34, InteriorMuseumMineral().pos.x - 8, InteriorMuseumMineral().pos.y - 10, 16, 16,
-               WHITE);
+      rugAt(60,38,34,22);
+      furnitureAt(4,InteriorMuseum().pos,23,28);
+      furnitureAt(4,InteriorMuseumMineral().pos,23,28);
+      furnitureAt(2,{30,54},20,15);
     } else if (w.scene == Scene::Smith) {
       if (s_worldObjectsOk)
-        DrawWorldObject(s_worldObjects, WOAnvil, InteriorAnvil().pos.x, InteriorAnvil().pos.y + 6,
+        worldObjectAt(s_worldObjects, WOAnvil, InteriorAnvil().pos.x, InteriorAnvil().pos.y + 6,
                         16, 16, WHITE);
     } else if (w.scene == Scene::Carpenter) {
+      const auto pile = InteriorWoodPile().pos;
+      for (int i = 0; i < 3; ++i)
+        DrawProp(props, 13, pile.x - 10 + i * 6, pile.y - 8 + (i % 2) * 3, 10, 10, WHITE);
       if (s_worldObjectsOk)
-        DrawWorldObject(s_worldObjects, WOWorkbench, InteriorDesk().pos.x, InteriorDesk().pos.y + 6,
+        worldObjectAt(s_worldObjects, WOWorkbench, InteriorDesk().pos.x, InteriorDesk().pos.y + 6,
                         18, 14, WHITE);
     } else if (w.scene == Scene::Saloon) {
-      DrawProp(props, 35, InteriorBar().pos.x - 12, InteriorBar().pos.y - 10, 24, 14, WHITE);
+      furnitureAt(5,InteriorBar().pos,35,23);
+      for (int x : {36,120}) {
+        rugAt(x-13,51,27,25);
+        furnitureAt(2,{float(x),60},20,14);
+        furnitureAt(6,{float(x),76},10,13);
+      }
+    } else if (w.scene == Scene::Movie) {
+      Fill(43,17,74,25,C(83,72,61)); Fill(47,19,66,20,C(217,212,182));
+      Fill(41,17,6,28,C(63,101,112)); Fill(113,17,6,28,C(63,101,112));
+      Fill(48,20,64,18,C(167,191,173)); Fill(48,30,64,8,C(91,145,145));
+      DrawTriangle({48,30},{76,30},{62,24},C(116,139,118));
+      DrawCoastal(s_coastalBuildings[6],{96,21,9,16},C(224,221,186));
+      for(int x=52;x<110;x+=11) Fill(x,34,6,1,C(181,202,177));
+      rugAt(65,46,30,33);
+      for(int y : {56,73}) for(int x : {38,60,100,122}) furnitureAt(6,{float(x),float(y)},12,16);
+    } else if (w.scene == Scene::Wizard) {
+      rugAt(30,36,40,28);
+      furnitureAt(4,{116,40},24,31);
+      furnitureAt(2,{100,63},23,16);
+      furnitureAt(9,{32,30},5,16);
+      furnitureAt(9,{67,30},5,16);
+    } else if (w.scene == Scene::Joja) {
+      for(int x : {30,130}) { furnitureAt(4,{float(x),43},23,29); furnitureAt(3,{float(x),68},17,14); }
+      furnitureAt(5,w.PlayPlace(InteractKind::JojaCounter).pos,34,23);
     } else if (w.scene == Scene::Greenhouse) {
       for (int i = 0; i < (int)w.ghFarm.size(); ++i)
         drawPlot(w.ghFarm[i], GhCellPos(i % kGhCols, i / kGhCols));
     } else if (w.scene == Scene::Hutch) {
       if (s_worldObjectsOk) {
-        DrawWorldObject(s_worldObjects, WOHutchPen, InteriorHutchPen().pos.x,
+        worldObjectAt(s_worldObjects, WOHutchPen, InteriorHutchPen().pos.x,
                         InteriorHutchPen().pos.y + 8, 24, 18, WHITE);
         if (w.hutchCritter != ItemId::None)
-          DrawWorldObject(s_worldObjects, WOHutchCritter, InteriorHutchPen().pos.x,
+          worldObjectAt(s_worldObjects, WOHutchCritter, InteriorHutchPen().pos.x,
                           InteriorHutchPen().pos.y + 6, 10, 10, WHITE);
       }
     } else if (w.scene == Scene::Cellar) {
       for (int i = 0; i < (int)w.casks.size(); ++i) {
         const Vec2 p = InteriorCask(i).pos;
-        if (s_worldObjectsOk) DrawWorldObject(s_worldObjects, WOCask, p.x, p.y + 6, 14, 16, WHITE);
+        if (s_worldObjectsOk) worldObjectAt(s_worldObjects, WOCask, p.x, p.y + 6, 14, 16, WHITE);
       }
     } else {
-      DrawProp(props, 35, InteriorCounter().pos.x - 12, InteriorCounter().pos.y - 10, 24, 14, WHITE);
-      DrawProp(props, 34, 24, 32, 16, 16, WHITE);
-      DrawProp(props, 13, 120, 32, 12, 12, WHITE);
-      DrawProp(props, 31, 28, 64, 12, 12, WHITE);
-      DrawProp(props, 14, 48, 64, 10, 10, WHITE);
+      furnitureAt(5,InteriorCounter().pos,36,24);
+      furnitureAt(4,{30,40},19,25);
+      furnitureAt(3,{130,58},16,14);
+      furnitureAt(7,{28,68},10,12);
+      furnitureAt(10,{42,68},10,13);
     }
     if (w.scene == Scene::Island)
       for (int i = 0; i < (int)w.islandFarm.size(); ++i) drawPlot(w.islandFarm[i], IslandFarmCellPos(i));
-    DrawProp(props, 20, InteriorDoor().pos.x - 8, InteriorDoor().pos.y - 8, 16, 16, WHITE);
-    if (dungeon) DrawDungeonShade(w.player.x, w.player.y, mineLight);
+    const auto exit = InteriorDoor().pos;
+    Fill(int(exit.x)-10,int(exit.y)-3,20,8,C(211,195,151));
+    for (int x : {-12,10}) Fill(int(exit.x)+x,int(exit.y)-5,2,10,C(95,71,49));
+    Fill(int(exit.x)-9,int(exit.y)+3,18,1,C(122,100,71));
+    drawFishing();
+    if (w.scene == Scene::Island) {
+      const auto p = w.PlayPlace(InteractKind::VolcanoDoor).pos;
+      landmarkAt(p, 11, "火礁");
+    }
+    if (w.scene == Scene::Desert) {
+      const auto p = w.PlayPlace(InteractKind::SkullDoor).pos;
+      landmarkAt(p, 4, "深穴");
+    }
+    if (w.scene == Scene::Wizard || w.scene == Scene::Volcano || w.scene == Scene::Sewer) {
+      const auto kind = w.scene == Scene::Wizard ? InteractKind::DarkShrine :
+                        (w.scene == Scene::Volcano ? InteractKind::Forge : InteractKind::SewerStatue);
+      const auto p = w.PlayPlace(kind).pos;
+      DrawProp(props, 34, p.x - 7, p.y - 12, 14, 14, tint);
+    }
     drawActors();
+    std::stable_sort(foreground.begin(), foreground.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& entry : foreground) entry.second();
+    if (dungeon) DrawDungeonShade(w.player.x, w.player.y, mineLight);
     if (glowRing) DrawGlowRing(w.player.x, w.player.y - 4.f, time);
     if (route) {
       for (size_t i = 0; i < route->size(); ++i) {
@@ -800,12 +1327,6 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   Fill(0, 0, int(kWorldW), int(kDeepTop), pal.skyTop);
   Fill(0, int(kDeepTop) - 16, int(kWorldW), 10, pal.skyMid);
   Fill(0, int(kDeepTop) - 6, int(kWorldW), 6, pal.skyBot);
-  if (artOk) {
-    const float sunX = 40.f + (w.clock.minute / 1440.f) * 520.f;
-    DrawProp(props, pal.night ? 17 : 16, sunX, 8, 12, 12, WHITE);
-    DrawProp(props, 18, std::fmod(80.f + time * 4.f, kWorldW), 14, 14, 8, WHITE);
-    DrawProp(props, 19, std::fmod(280.f + time * 2.5f, kWorldW), 22, 16, 8, WHITE);
-  }
 
   auto nearHouse = [&](int tx, int ty) {
     const float hx[] = {160, 72, 248, 336, 424, 536, 24, 568, 100, 100, 472, 348, 232, 312, 436, 8,
@@ -840,117 +1361,244 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
         int base = s_terrainCache.ids[row][col];
         int id = base;
         if (base == TWaterD0) id = TWaterD0 + wave;
-        DrawTile(tiles, id, float(tx), float(ty), tint);
+        const bool grass = id == TGrass0 || id == TGrass1 || id == TGrass2 ||
+                           id == TGrass3 || id == TGrass4 || id == TFlower ||
+                           id == TPebble || id == THill;
+        const bool sand = id == TSand || id == TSand2 || id == TWetSand;
+        const bool mud = id == TMud || id == TMudWet || id == TReef;
+        const bool path = id == TPath || id == TPathEdge;
+        if (grass || sand || mud || path) {
+          Color material = grass ? C(126, 148, 96) : sand ? C(210, 193, 147) :
+                           mud ? C(139, 130, 103) : C(180, 163, 120);
+          const float patch = ValueNoise(tx * .018f, ty * .018f, seed ^ 717ull);
+          material = MixC(material, grass ? C(146, 159, 106) : C(197, 181, 140), patch * .24f);
+          Fill(tx, ty, kTile, kTile, TintMaterial(material, tint));
+          Color detail = tint;
+          detail.a = grass ? 24 : 42;
+          DrawTile(tiles, id, float(tx), float(ty), detail);
+        } else {
+          DrawTile(tiles, id, float(tx), float(ty), tint);
+        }
       }
     }
+    if (s_villageGround.id)
+      DrawTexturePro(s_villageGround,
+                     {0, 0, float(s_villageGround.width), float(s_villageGround.height)},
+                     {0, kFlatsTop, kWorldW, kWorldH - kFlatsTop}, {0, 0}, 0, tint);
     for (int col = col0; col <= col1; ++col) {
       const int tx = col * kTile;
       const int dy = s_terrainCache.dikeDy[col];
       DrawTile(tiles, TDikeTop, float(tx), kDikeTop + float(dy), tint);
-      DrawTile(tiles, TDikeFace, float(tx), kDikeTop + kTile + float(dy), WHITE);
+      DrawTile(tiles, TDikeFace, float(tx), kDikeTop + kTile + float(dy), tint);
     }
+    float waterline[kCacheCols * kTile];
+    for (int x = col0 * kTile; x < (col1 + 1) * kTile; ++x)
+      waterline[x] = WaterlineAtX(w.WaterlineY(), float(x), seed);
+    // Batch the solid water pass before its texture pass to avoid one texture
+    // switch per shoreline strip; vertical gradients also remove depth bands.
+    for(int x=col0*kTile;x<(col1+1)*kTile;++x) {
+      const int topY=std::max(0,int(std::floor(top)));
+      const int bottomY=std::min(int(std::ceil(bottom)),int(std::ceil(waterline[x])));
+      if(bottomY<=topY) continue;
+      const auto depthColor=[&](float y) {
+        const float depth=std::clamp((waterline[x]-y)/65.f,0.f,1.f);
+        return TintMaterial(MixC(C(91,153,146),C(37,101,111),depth),tint);
+      };
+      // Separate deep span so a tall camera view does not stretch the shallow band.
+      const int knee=std::clamp(int(waterline[x])-65,topY,bottomY);
+      if(knee>topY) DrawRectangle(x,topY,1,knee-topY,depthColor(float(topY)));
+      if(bottomY>knee) DrawRectangleGradientV(x,knee,1,bottomY-knee,depthColor(float(knee)),depthColor(float(bottomY)));
+    }
+    // Clip water texels to the same per-column waterline used by CanWalk.
+    // A whole foam tile used to paint stairs far inland of the actual shore.
     for (int row = row0; row <= row1; ++row) {
       const int ty = row * kTile;
       for (int col = col0; col <= col1; ++col) {
         const int tx = col * kTile;
-        const float localWl = std::min(kDikeTop, float(wl) + s_terrainCache.shoreJog[col]);
-        if (ty + kTile < localWl) {
-          int id = (ty > int(localWl * 0.66f)) ? TWaterS0 + wave : TWaterD0 + wave;
-          DrawTile(tiles, id, float(tx), float(ty), WHITE);
-        } else if (ty < localWl) {
-          const int ground = s_terrainCache.ids[row][col];
-          const bool grassish = ground == TGrass0 || ground == TGrass1 || ground == TGrass2 ||
-                                ground == TGrass3 || ground == TGrass4 || ground == TFlower ||
-                                ground == TPebble || ground == THill;
-          DrawTile(tiles, grassish ? TWaterEdge : TFoam, float(tx), float(ty), WHITE);
+        for (int dx = 0; dx < kTile; ++dx) {
+          const float localWl = waterline[tx + dx];
+          const float height = std::clamp(localWl - ty, 0.f, float(kTile));
+          if (height <= 0) continue;
+          Color detail=tint; detail.a=22;
+          const int id=TWaterD0+wave;
+          Blit(tiles,{float(id%kAtlasCols*16+dx*2),float(id/kAtlasCols*16),2,height*2},
+               float(tx+dx),float(ty),1,height,detail);
         }
       }
     }
     {
       const int x0 = std::max(0, col0 * kTile);
-      const int x1 = std::min(int(kWorldW) - 1, (col1 + 1) * kTile);
+      const int x1 = std::min(int(kWorldW) - 1, (col1 + 1) * kTile - 1);
       for (int x = x0; x <= x1; ++x) {
-        const float localWl = WaterlineAtX(float(wl), float(x), seed);
-        const float wobble = std::sin(float(x) * 0.21f + time * 1.35f) * 1.7f +
-                             std::sin(float(x) * 0.07f - time * 0.72f) * 2.1f;
+        const float localWl = waterline[x];
+        const float wobble = std::sin(float(x) * 0.21f + time * 1.35f) * .4f +
+                             std::sin(float(x) * 0.07f - time * 0.72f) * .5f;
         const int fy = int(localWl + wobble);
         if (fy < int(top) - 2 || fy > int(bottom) + 2) continue;
-        DrawRectangle(x, fy, 1, 1, pal.foam);
-        if (((x + int(time * 3.f)) & 3) == 0)
-          DrawRectangle(x, fy - 1, 1, 1, Color{255, 255, 255, 180});
-      }
-    }
-    {
-      const int decorRowMin = int(kVillageTop) / kTile;
-      const int decorRowMax = int(kHillsTop) / kTile - 1;
-      int dr0 = std::max(decorRowMin, row0);
-      int dr1 = std::min(decorRowMax, row1);
-      for (int row = dr0; row <= dr1; ++row) {
-        const int ty = row * kTile;
-        for (int col = col0; col <= col1; ++col) {
-          const int tx = col * kTile;
-          if (tx < 8 || tx >= int(kWorldW) - 8) continue;
-          if (nearHouse(tx, ty)) continue;
-          const float c = ValueNoise(float(tx) * 0.13f, float(ty) * 0.13f, seed ^ 0xC1A11);
-          // Sparse natural scatter only; man-made props (lanterns, barrels,
-          // wells, torches) belong to houses and stalls, not random grass.
-          if (c < 0.88f) continue;
-          static const int kDecor[] = {29, 30, 38, 12, 29, 30, 0, 28};
-          const int k = int(std::floor(c * 97.f)) % 8;
-          const int id = kDecor[k];
-          const bool tall = id == 28;
-          DrawProp(props, id, float(tx) + 1, float(ty) - (tall ? 8.f : 2.f), tall ? 12.f : 9.f,
-                   tall ? 16.f : 9.f, tint);
+        const float foam=ValueNoise(x*.13f,time*.22f,seed^413ull);
+        if(foam>.3f) {
+          Color crest=pal.foam; crest.a=static_cast<unsigned char>(80+foam*135);
+          DrawRectangle(x,fy,1,1,crest);
+          if(foam>.66f) DrawRectangle(x,fy-1,1,1,Color{231,239,212,100});
         }
       }
     }
-    for (int x = 12; x < 170; x += 18) {
-      if (float(x) + 12.f < left - float(kTile) * kMargin ||
-          float(x) > right + float(kTile) * kMargin)
-        continue;
-      DrawTile(tiles, TReed, float(x), float(kBeachTop - 8) + ShoreJog(float(x), seed) * 0.2f, tint);
+    for(int i=0;i<86;++i) {
+      const uint64_t h=Mix(seed^uint64_t(i*3917+913));
+      const float x=18.f+float(h%6000)/10.f;
+      const float y=216.f+float((h>>16)%1250)/10.f;
+      if (nearHouse(int(x),int(y)) || std::fabs(y-StreetY(x))<10.f) continue;
+      if (x<kFarmOriginX+kFarmCols*kTile+9 && x>kFarmOriginX-9 &&
+          y>kFarmOriginY-9 && y<kFarmOriginY+kFarmRows*kTile+9) continue;
+      bool busy=false;
+      for(const auto& spot:FishSpots()) if(spot.scene==Scene::Overworld && Dist({x,y},spot.place.pos)<45) busy=true;
+      for(const auto p:{MineEntrance().pos,HallRect().pos,Vec2{232,300},Vec2{360,300},Vec2{600,280}})
+        if(Dist({x,y},p)<24) busy=true;
+      if(busy || ValueNoise(x*.035f,y*.035f,seed^311ull)<.52f) continue;
+      const int id=(h%7==0)?2:0;
+      const float size=4.f+float((h>>28)%5);
+      foreground.emplace_back(y,[=]() {
+        DrawCoastal(s_coastalPlants[id],{x-size*.5f,y-size*.7f,size,size*.7f},TintMaterial(C(190,207,164),tint));
+      });
+    }
+    // Reeds grow in irregular pockets rather than in evenly spaced rows.
+    for(int i=0;i<21;++i) {
+      const uint64_t h=Mix(seed^uint64_t(661+i*97));
+      const float x=14.f+float(h%1500)/10.f;
+      const float y=kBeachTop-9.f+float((h>>17)%130)/10.f;
+      if(ValueNoise(x*.055f,y*.055f,seed^77ull)<.48f ||
+         y < WaterlineAtX(w.WaterlineY(),x,seed)) continue;
+      const float size=6.f+float((h>>32)%5);
+      DrawCoastal(s_coastalPlants[1],{x,y-size,size*.7f,size},TintMaterial(C(190,208,165),tint));
     }
 
-    DrawBuilding(buildings, 0, 160, 232, tint);
-    DrawBuilding(buildings, 1, 72, 240, tint);
-    DrawBuilding(buildings, 2, 248, 232, tint);
-    DrawBuilding(buildings, 3, 336, 240, tint);
-    DrawBuilding(buildings, 4, 424, 240, tint);
-    DrawBuilding(buildings, 5, 536, 236, tint);
-    DrawBuilding(buildings, 6, 24, 120, tint);
-    DrawProp(props, 20, MineEntrance().pos.x - 8, MineEntrance().pos.y - 16, 16, 16, tint);
+    const Place coastalPlaces[] = {ShopRect(), HomeRect(), SaloonRect(), BoatyardRect(),
+                                    LabRect(), {"渔舍", {536, 236}, 16}, {"灯塔", {24, 120}, 12}};
+    for (int i = 0; i < 7; ++i) {
+      const Vec2 door = coastalPlaces[i].pos;
+      if (!s_coastalBuildings[i].texture.id) {
+        DrawBuilding(buildings, i, door.x, door.y, tint);
+        continue;
+      }
+      const Rectangle box = CoastalBuildingBox(i, door);
+      // A short apron joins the threshold to the street without moving Query.
+      for(int step=0;step<3;++step) {
+        const int sx=int(door.x)-3+(step%2)*2;
+        Fill(sx,int(door.y)+step*3,5-step%2,2,TintMaterial(C(171,165,133),tint));
+      }
+      DrawEllipse(int(box.x + box.width * .5f + 2), int(door.y),
+                  box.width * .49f, 4.f, C(32, 44, 40, 65));
+      foreground.emplace_back(door.y, [=, &w]() {
+        Color light = tint;
+        // Buildings are visual occluders, not new collision. Reveal the player
+        // under the roof so walking behind the larger art stays legible.
+        if (w.player.y < door.y && CheckCollisionPointRec({w.player.x, w.player.y - 6}, box))
+          light.a = 135;
+        DrawCoastal(s_coastalBuildings[i], box, light);
+        if (pal.night || w.clock.minute >= 18 * 60) {
+          const float glowX = i == 0 ? box.x + box.width * .34f : door.x;
+          BeginBlendMode(BLEND_ADDITIVE);
+#if RAYLIB_VERSION_MAJOR >= 6
+          DrawCircleGradient({glowX, door.y - 4}, 13.f,
+                             C(255, 183, 78, 48), C(255, 183, 78, 0));
+#else
+          DrawCircleGradient(int(glowX), int(door.y - 4), 13.f,
+                             C(255, 183, 78, 48), C(255, 183, 78, 0));
+#endif
+          EndBlendMode();
+        }
+      });
+    }
+    auto yardWall = [&](int x,int y,int length) {
+      for(int offset=0;offset<length;) {
+        const auto h=Mix(uint64_t(x*97+offset*719));
+        const int stoneW=std::min(4+int(h%4),length-offset);
+        const int sy=y+int((h>>8)%3)-1;
+        Fill(x+offset,sy,stoneW,2,TintMaterial(C(129,132,103),tint));
+        Fill(x+offset,sy,stoneW-1,1,TintMaterial(C(180,176,138),tint));
+        offset+=stoneW+1;
+      }
+    };
+    yardWall(37, 244, 24);
+    yardWall(82, 244, 10);
+    yardWall(126, 238, 22);
+    yardWall(173, 239, 17);
+    yardWall(254, 239, 25);
+    // Plant groups frame the yards; keep the doors, board and boat approach open.
+    struct Plant { int id; Vec2 feet; float width; float height; };
+    const Plant plants[] = {
+        {4, {38, 224}, 22, 30}, {0, {43, 236}, 13, 10},
+        {2, {92, 239}, 10, 8}, {0, {126, 236}, 11, 9},
+        {4, {180, 233}, 20, 28}, {2, {174, 242}, 9, 7},
+        {0, {265, 235}, 14, 10}, {4, {282, 226}, 23, 31},
+        {1, {90, 180}, 11, 13}, {1, {102, 178}, 10, 12},
+        {0, {46, 242}, 12, 9}, {2, {55, 241}, 7, 6},
+        {0, {139, 236}, 10, 8}, {2, {146, 237}, 7, 6},
+        {0, {270, 237}, 12, 9}, {2, {262, 237}, 8, 6},
+        {4, {288, 279}, 26, 34}, {0, {278, 286}, 13, 10},
+        {4, {161, 298}, 24, 33}, {0, {172, 303}, 13, 10},
+        {4, {365, 278}, 26, 34}, {2, {357, 287}, 9, 7},
+    };
+    for (const auto& plant : plants) {
+      if (!s_coastalPlants[plant.id].texture.id) continue;
+      if (plant.id==1 && plant.feet.y < WaterlineAtX(w.WaterlineY(),plant.feet.x,seed)) continue;
+      DrawEllipse(int(plant.feet.x), int(plant.feet.y), plant.width * .36f, 2,
+                  C(32, 44, 40, 45));
+      foreground.emplace_back(plant.feet.y, [=, &w]() {
+        const Rectangle box = {plant.feet.x - plant.width * .5f,
+                               plant.feet.y - plant.height, plant.width, plant.height};
+        Color light = TintMaterial(C(212, 222, 190), tint);
+        if (w.player.y < plant.feet.y && CheckCollisionPointRec({w.player.x, w.player.y - 6}, box))
+          light.a = 140;
+        DrawCoastal(s_coastalPlants[plant.id], box, light);
+      });
+    }
+    landmarkAt(MineEntrance().pos, 4, "潮窟");
     if (s_worldObjectsOk) {
-      DrawWorldObject(s_worldObjects, WOCoop, CoopRect().pos.x, CoopRect().pos.y + 4, 24, 24, tint);
-      DrawWorldObject(s_worldObjects, WOBarn, BarnRect().pos.x, BarnRect().pos.y + 4, 24, 24, tint);
-      DrawWorldObject(s_worldObjects, WOSmithy, SmithRect().pos.x, SmithRect().pos.y + 4, 24, 24,
+      worldObjectAt(s_worldObjects, WOCoop, CoopRect().pos.x, CoopRect().pos.y + 4, 24, 24, tint);
+      worldObjectAt(s_worldObjects, WOBarn, BarnRect().pos.x, BarnRect().pos.y + 4, 24, 24, tint);
+      worldObjectAt(s_worldObjects, WOSmithy, SmithRect().pos.x, SmithRect().pos.y + 4, 24, 24,
                       tint);
     }
-    DrawProp(props, 25, HallRect().pos.x - 8, HallRect().pos.y - 12, 16, 16, tint);
+    landmarkAt(HallRect().pos, 0, "公所");
+    landmarkAt(CarpenterRect().pos, 9, "木工棚");
+    landmarkAt(MuseumRect().pos, 10, "标本屋");
     if (s_worldObjectsOk) {
       if (HasFlag(w.flags, Flag::HasGreenhouse))
-        DrawWorldObject(s_worldObjects, WOGreenhouse, GreenhouseRect().pos.x,
+        worldObjectAt(s_worldObjects, WOGreenhouse, GreenhouseRect().pos.x,
                         GreenhouseRect().pos.y + 4, 24, 24, tint);
       if (HasFlag(w.flags, Flag::HasHutch))
-        DrawWorldObject(s_worldObjects, WOHutch, HutchRect().pos.x, HutchRect().pos.y + 4, 24, 24,
+        worldObjectAt(s_worldObjects, WOHutch, HutchRect().pos.x, HutchRect().pos.y + 4, 24, 24,
                         tint);
-      DrawWorldObject(s_worldObjects, WOFishPond, FishPondPlace().pos.x, FishPondPlace().pos.y + 6,
-                      24, 18, tint);
+      worldObjectAt(s_worldObjects, WOFishPond, FishPondPlace().pos.x + 14, FishPondPlace().pos.y + 3,
+                      18, 14, tint);
     }
-    DrawProp(props, 9, FishSpotPlace().pos.x - 8, FishSpotPlace().pos.y - 4, 16, 8, tint);
+    drawFishing();
+    struct Landmark { InteractKind kind; int style; };
+    for (const auto entry : {Landmark{InteractKind::SewerStatue,5},
+                             Landmark{InteractKind::WizardDoor,3},
+                             Landmark{InteractKind::MovieDoor,1},
+                             Landmark{InteractKind::JojaDoor,2},
+                             Landmark{InteractKind::IslandWarp,6},
+                             Landmark{InteractKind::SkullDoor,7},
+                             Landmark{InteractKind::QuarryRock,8}}) {
+      const auto place=w.PlayPlace(entry.kind);
+      landmarkAt(place.pos,entry.style,place.name);
+    }
     if (s_worldObjectsOk) {
       for (const auto& t : w.fruitTrees)
-        DrawWorldObject(s_worldObjects, WOFruitTree, t.pos.x, t.pos.y + 3, 18, 20, tint);
+        worldObjectAt(s_worldObjects, WOFruitTree, t.pos.x, t.pos.y + 3, 18, 20, tint);
       if (HasFlag(w.flags, Flag::HasScarecrow) || w.scarecrowOnFarm)
-        DrawWorldObject(s_worldObjects, WOScarecrow, ScarecrowPlace().pos.x,
+        worldObjectAt(s_worldObjects, WOScarecrow, ScarecrowPlace().pos.x,
                         ScarecrowPlace().pos.y + 3, 16, 18, tint);
       if (HasFlag(w.flags, Flag::HasHorse))
-        DrawWorldObject(s_worldObjects, WOHorse, HorsePlace().pos.x, HorsePlace().pos.y + 4, 18,
+        worldObjectAt(s_worldObjects, WOHorse, HorsePlace().pos.x, HorsePlace().pos.y + 4, 18,
                         16, tint);
       if (IsTravelCartDay(w.clock.day))
-        DrawWorldObject(s_worldObjects, WOTravelCart, TravelCartPlace().pos.x,
+        worldObjectAt(s_worldObjects, WOTravelCart, TravelCartPlace().pos.x,
                         TravelCartPlace().pos.y + 4, 22, 18, tint);
       for (const auto& machine : w.machines) {
-        DrawWorldObject(s_worldObjects, WOMachineFirst + int(machine.kind), machine.pos.x,
+        worldObjectAt(s_worldObjects, WOMachineFirst + int(machine.kind), machine.pos.x,
                         machine.pos.y + 4, 14, 16, tint);
         if (machine.output != ItemId::None) {
           DrawRectangle(int(machine.pos.x) - 2, int(machine.pos.y) - 14, 4, 2,
@@ -1018,6 +1666,9 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   }
 
   drawActors();
+  std::stable_sort(foreground.begin(), foreground.end(),
+                   [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (const auto& sprite : foreground) sprite.second();
 
   if (w.moving && !w.sitting && !w.inBoat) {
     const float localWl = WaterlineAtX(w.WaterlineY(), w.player.x, w.seed);
@@ -1052,16 +1703,6 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   EndMode2D();
   BeginMode2D(UiCam());
 
-  // Horizon sky (pixel, does not cover the whole view).
-  Fill(0, 0, kPixelW, 14, pal.skyTop);
-  Fill(0, 14, kPixelW, 10, pal.skyMid);
-  Fill(0, 24, kPixelW, 6, pal.skyBot);
-  if (artOk) {
-    const int sx = int(24 + (w.clock.minute / 1440.f) * 560);
-    DrawProp(props, pal.night ? 17 : 16, float(sx), 4, 16, 16, WHITE);
-    DrawProp(props, 18, 80, 10, 18, 10, WHITE);
-    DrawProp(props, 19, 420, 8, 20, 10, WHITE);
-  }
   if (pal.rain) {
     const int n = w.forecast.weather == Weather::Typhoon ? 90 : 48;
     for (int i = 0; i < n; ++i) {

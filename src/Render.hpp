@@ -35,6 +35,7 @@ struct Render {
   void OverlayPresent();
   void Present();
   void Text(float x, float y, const char* s, float size, Color c) const;
+  void TextEllipsized(float x, float y, float width, const char* s, float size, Color c) const;
   void TextWrap(float x, float y, float w, const char* s, float size, Color c) const;
   float Measure(const char* s, float size) const;
   void PaperCard(float x, float y, float w, float h, float alpha = 0.92f) const;

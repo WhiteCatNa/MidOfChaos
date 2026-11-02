@@ -50,6 +50,8 @@ constexpr uint64_t CoreRecipeSeenMask() {
 constexpr uint64_t CropSeenMask() {
   return SeasonCropSeenMask() | (3ull << kSpecialCropSeenShift);
 }
+static_assert((kPendingMeteorShard & (CropSeenMask() | CoreRecipeSeenMask())) == 0,
+              "pending meteor reward must not overlap collection milestones");
 
 Vec2 SpecialNpcPosition(Scene scene, NpcId id) {
   if (scene == Scene::Island) {
@@ -531,6 +533,10 @@ void World::SpawnDrift() {
     d.taken = false;
     drift.push_back(d);
   }
+  // A separate washed-up strand replenishes rope seed after starter seaweed
+  // is cooked or donated, without reducing the existing driftwood supply.
+  if (rng.Chance(0.4f))
+    drift.push_back(DriftBit{{40.f + rng.F01() * 540.f, 176.f}, ItemId::Seaweed, false});
   Discover("潮水退下去，沙滩上多了些东西。");
 }
 
@@ -900,6 +906,11 @@ void World::GenerateMineFloor() {
     MineRock r;
     r.pos = {28.f + rng.F01() * 104.f, 28.f + rng.F01() * 44.f};
     r.drop = MineDropForFloor(mineFloor, rng);
+    // Rare seams refresh each day, even at the bottom floor. The layout and
+    // ordinary ore stay deterministic; repeatedly loading today cannot reroll.
+    Rng rare(Mix(seed) ^ Mix(uint64_t(AbsDay())) ^
+             Mix(uint64_t(mineFloor * 31 + i)) ^ uint64_t(mineKind));
+    if (mineFloor >= 100 && rare.Chance(0.01f)) r.drop = ItemId::PrismShard;
     if (mineKind == MineKind::Skull) {
       if (rng.Chance(0.12f)) r.drop = ItemId::CrystalOre;
       if (rng.Chance(0.04f)) r.drop = ItemId::SeedAncient;
@@ -1701,6 +1712,15 @@ bool World::CanWalk(Vec2 p) const {
 Interactable World::Query(Vec2 pos) const {
   Interactable best;
   float bestD2 = 1e12f;
+  for (const auto& spot : FishSpots()) {
+    if (spot.scene != scene) continue;
+    const float d = Dist(pos, spot.place.pos);
+    const float d2 = d * d;
+    if (d <= spot.place.radius && d2 < bestD2) {
+      bestD2 = d2;
+      best = {InteractKind::FishSpot, spot.place.pos, spot.place.radius, "钓", spot.place.name, 0};
+    }
+  }
   auto rectDist2 = [&](float l, float r, float t, float b) -> float {
     float dx = 0.f;
     if (pos.x < l) dx = l - pos.x;
@@ -1735,7 +1755,7 @@ Interactable World::Query(Vec2 pos) const {
       Vec2 p = InteriorStove().pos; float r = 12; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Stove, p, r, "烹饪", "灶台", 0}; }
     }
     {
-      Vec2 p = InteriorJournal().pos; float r = 12; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Journal, p, r, "翻开", "外婆的手账", 0}; }
+      Vec2 p = InteriorJournal().pos; float r = 12; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Journal, p, r, HasPendingMeteorShard() ? "领取" : "翻开", HasPendingMeteorShard() ? "陨石碎片" : "外婆的手账", 0}; }
     }
     {
       Vec2 p{108.f, 40.f}; float r = 10; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Journal, p, r, "看", "电视机", 1}; }
@@ -1845,6 +1865,14 @@ Interactable World::Query(Vec2 pos) const {
   if (scene == Scene::Carpenter) {
     {
       Vec2 p = InteriorDesk().pos; float r = 14; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::CarpenterDesk, p, r, "谈", "木工桌", 0}; }
+    }
+    {
+      const Place p = InteriorWoodPile();
+      const float d = Dist(pos, p.pos);
+      if (d <= p.radius && d * d < bestD2) {
+        bestD2 = d * d;
+        best = {InteractKind::CarpenterDesk, p.pos, p.radius, "买", p.name, 1};
+      }
     }
     {
       Place d = InteriorDoor(); Vec2 p = d.pos; float r = d.radius; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorOut, p, r, "出门", "门", 0}; }
@@ -2004,6 +2032,14 @@ Interactable World::Query(Vec2 pos) const {
     best.title = NpcName(npcs[i].id);
     best.index = i;
   }
+  {
+    const Place p = PlayPlace(InteractKind::SewerStatue);
+    const float d = Dist(pos, p.pos);
+    if (p.radius > 0 && d <= p.radius && d * d < bestD2) {
+      bestD2 = d * d;
+      best = {InteractKind::SewerStatue, p.pos, p.radius, "进去", p.name, 0};
+    }
+  }
   if (tide.flatsWalkable) {
     for (int i = 0; i < (int)plots.size(); ++i) {
       const auto& p = plots[i];
@@ -2105,9 +2141,6 @@ Interactable World::Query(Vec2 pos) const {
     }
     {
       Place p = ShippingBinPlace(); Vec2 pp = p.pos; float r = 12; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::ShippingBin, pp, r, "存入", "出货箱", 0}; }
-    }
-    {
-      Place p = FishSpotPlace(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::FishSpot, pp, r, "钓", "钓点", 0}; }
     }
     {
       Place p = FishPondPlace(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::FishPond, pp, r, "看", "鱼塘", 0}; }
@@ -2528,6 +2561,11 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
     case InteractKind::Stove:
       return "cook";
     case InteractKind::Journal:
+      if (scene == Scene::Home && it.index == 0 && HasPendingMeteorShard()) {
+        std::string msg;
+        TryCollectMeteorShard(&msg);
+        return msg;
+      }
       if (it.index == 1) {
         if (luckToday > 0) return "电视说明日运势偏顺。";
         if (luckToday < 0) return "电视说明日潮气不顺。";
@@ -2871,16 +2909,15 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       if (money < 24) return "货郎摇头：今天这价。";
       const Season season = GetSeason(clock.day);
       ItemId got = ItemId::None;
-      // The cart carries every extra crop seed for the current season.  Pick
-      // the first one the farmer does not own so a normal player can complete
-      // the full 28-crop catalogue without save injection or a lucky roll.
-      for (int pass = 0; pass < 2 && got == ItemId::None; ++pass) {
-        for (int c = static_cast<int>(CropId::Potato);
-             c <= static_cast<int>(CropId::Beet); ++c) {
+      // Restock every seasonal seed, including the four starter crops. Prioritize
+      // unplanted varieties so repeated visits can fill the crop journal.
+      for (int pass = 0; pass < 3 && got == ItemId::None; ++pass) {
+        for (int c = 1; c < static_cast<int>(CropId::COUNT); ++c) {
           const CropId crop = static_cast<CropId>(c);
-          if (CropSeasonOf(crop) != season) continue;
+          if (CropAnySeason(crop) || CropSeasonOf(crop) != season) continue;
           const ItemId seed = CropSeedOf(crop);
-          if (pass == 0 && CountItem(seed) > 0) continue;
+          if (pass == 0 && (CountItem(seed) > 0 || HasGrownCrop(crop))) continue;
+          if (pass == 1 && CountItem(seed) > 0) continue;
           got = seed;
           break;
         }
@@ -2930,6 +2967,11 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return m.empty() ? "铁还是冷的。" : m;
     }
     case InteractKind::CarpenterDesk:
+      if (it.index == 1) {
+        std::string msg;
+        TryBuyWood(10, &msg);
+        return msg;
+      }
       return ActCarpenter();
     case InteractKind::HutchPen: {
       const ItemId hand = HotbarItem();
@@ -3190,7 +3232,32 @@ int World::SellAtShop(std::string* msg) {
   return gained;
 }
 
+bool World::TryBuyWood(int count, std::string* msg) {
+  const auto fail = [&](const char* text) { if (msg) *msg = text; return false; };
+  if (scene != Scene::Carpenter) return fail("要去木工铺买木材。");
+  constexpr int price = 12;
+  if (count <= 0 || count > std::numeric_limits<int>::max() / price)
+    return fail("木材数量不对。");
+  const int cost = count * price;
+  if (money < cost) return fail("木材每根十二金，钱还不够。");
+  const auto before = inv;
+  if (AddItem(ItemId::Wood, count, AbsDay()) < count) {
+    inv = before;
+    return fail("背包满了，先腾出放木材的位置。");
+  }
+  money -= cost;
+  if (msg) *msg = std::string("买到了木材。花了") + std::to_string(cost) + "金。";
+  return true;
+}
+
 std::string World::ActCarpenter() {
+  // A museum reward should not wait behind unrelated house purchases.
+  if (!HasFlag(flags, Flag::GoldenClock) && CountItem(ItemId::GoldenClockKit) > 0) {
+    TakeItem(ItemId::GoldenClockKit, 1);
+    SetFlag(flags, Flag::GoldenClock);
+    CheckSeasonAchievements();
+    return "金钟立上了。乌鸦也不来了。";
+  }
   if (!HasFlag(flags, Flag::HasGreenhouse)) {
     if (money < 350 || CountItem(ItemId::Wood) < 40) return "暖棚要 350 和四十根木头。";
     money -= 350;
@@ -3235,11 +3302,6 @@ std::string World::ActCarpenter() {
     SetFlag(flags, Flag::House3);
     return "酱窖挖好了。屋里往西能下去。";
   }
-  if (CountItem(ItemId::GoldenClockKit) > 0) {
-    TakeItem(ItemId::GoldenClockKit, 1);
-    SetFlag(flags, Flag::GoldenClock);
-    return "金钟立上了。乌鸦也不来了。";
-  }
   wallpaper = (wallpaper + 1) % 12;
   floorStyle = (floorStyle + 1) % 12;
   furnitureOwned = std::max(furnitureOwned, 1);
@@ -3249,6 +3311,16 @@ std::string World::ActCarpenter() {
 void World::UnlockJournalFromFlags() {
   if (GetSeason(clock.day) == Season::Spring && ((clock.day - 1) % kDaysPerSeason) >= 12)
     SetFlag(flags, Flag::Qingming);
+}
+
+bool World::HasGrownCrop(CropId crop) const {
+  const auto bit = SeasonCropSeenBit(crop);
+  return bit != 0 && (flags2 & bit) != 0;
+}
+
+bool World::HasCookedRecipe(int recipe) const {
+  return recipe >= 0 && recipe < kCoreRecipeCount &&
+         (flags2 & (1ull << (kCoreRecipeSeenShift + recipe))) != 0;
 }
 
 void World::CheckSeasonAchievements() {
@@ -4368,7 +4440,7 @@ ItemId World::HotbarItem() const {
 
 bool World::IsFestivalToday() const { return IsFestivalDay(clock.day); }
 
-bool World::TryShipSelected(std::string* msg) {
+bool World::TryShipSelected(std::string* msg, int count) {
   auto fail = [&](const char* t) {
     if (msg) *msg = t;
     return false;
@@ -4376,11 +4448,14 @@ bool World::TryShipSelected(std::string* msg) {
   if (hotbarSel < 0 || hotbarSel >= kInvSlots) return fail("快捷栏是空的。");
   InvSlot& src = inv[hotbarSel];
   if (src.count <= 0 || src.id == ItemId::None) return fail("快捷栏是空的。");
+  const int quantity = count < 0 ? src.count : std::min(src.count, count);
+  if (quantity <= 0) return fail("没有要出货的数量。");
   for (auto& b : bin) {
     if (b.id == src.id && b.day == src.day && b.quality == src.quality && b.count >= 0 &&
-        src.count <= std::numeric_limits<int>::max() - b.count) {
-      b.count += src.count;
-      src = {};
+        quantity <= std::numeric_limits<int>::max() - b.count) {
+      b.count += quantity;
+      src.count -= quantity;
+      if (src.count == 0) src = {};
       if (msg) *msg = "放进出货箱。明早结账。";
       return true;
     }
@@ -4388,7 +4463,9 @@ bool World::TryShipSelected(std::string* msg) {
   for (auto& b : bin) {
     if (b.count <= 0) {
       b = src;
-      src = {};
+      b.count = quantity;
+      src.count -= quantity;
+      if (src.count == 0) src = {};
       if (msg) *msg = "放进出货箱。明早结账。";
       return true;
     }
