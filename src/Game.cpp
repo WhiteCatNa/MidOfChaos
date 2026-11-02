@@ -73,7 +73,20 @@ Camera2D PlayCam(const World& w) {
   return cam;
 }
 
+Rectangle BagCell(int i) { return {36.f + (i % 6) * 58.f, 92.f + (i / 6) * 49.f, 54, 45}; }
+const char* BagCategory(ItemId id) {
+  if (IsSeafood(id) || IsFishItem(id)) return "赶海与渔获";
+  if (CropFromSeed(id) != CropId::None) return "田间种子";
+  if (IsCropHarvest(id) || IsAnimalProduct(id)) return "农场收成";
+  if (IsCookFood(id) || IsArtisan(id)) return "料理与酿造";
+  if (IsArtifact(id) || IsMineral(id)) return "标本与收藏";
+  return "材料与用品";
+}
+
 int ItemPropId(ItemId id) {
+  if (CropFromSeed(id) != CropId::None) return 32;
+  if (IsFishItem(id)) return 46;
+  if (IsCropHarvest(id)) return 36;
   switch (id) {
     case ItemId::Clam:
     case ItemId::FlowerClam:
@@ -148,10 +161,13 @@ bool Game::Init() {
 void Game::Shutdown() { rend_.Shutdown(); }
 
 std::string Game::SavePath() const {
-  // Built from the source tree (./build/intertidal): keep saves in the project's
-  // save/ folder so wiping build/ does not delete them.
+  // Both the build executable and the local .app use the project's save/ folder.
+  // Walking ancestors also handles Contents/MacOS without storing saves in a bundle.
   std::filesystem::path dir = std::filesystem::path(GetApplicationDirectory());
-  if (std::filesystem::exists(dir.parent_path() / "CMakeLists.txt")) dir = dir.parent_path();
+  for (auto parent = dir; !parent.empty(); parent = parent.parent_path()) {
+    if (std::filesystem::exists(parent / "CMakeLists.txt")) { dir = parent; break; }
+    if (parent == parent.parent_path()) break;
+  }
   dir /= "save";
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
@@ -281,13 +297,27 @@ void Game::Update(float dt) {
     }
     if (KeyHit(KEY_J) || KeyHit(KEY_ESCAPE) || InteractPressed()) panel_ = Panel::None;
   } else if (panel_ == Panel::Bag) {
-    if (KeyHit(KEY_TAB) || KeyHit(KEY_ESCAPE)) panel_ = Panel::None;
-    if (KeyHit(KEY_ONE)) {
+    if (KeyHit(KEY_TAB) || KeyHit(KEY_ESCAPE) || Clicked({584, 30, 24, 24})) {
+      panel_ = Panel::None;
+      return;
+    }
+    if (KeyHit(KEY_LEFT) || KeyHit(KEY_A)) bagSel_ = std::max(0, bagSel_ - 1);
+    if (KeyHit(KEY_RIGHT) || KeyHit(KEY_D)) bagSel_ = std::min(kInvSlots - 1, bagSel_ + 1);
+    if (KeyHit(KEY_UP) || KeyHit(KEY_W)) bagSel_ = std::max(0, bagSel_ - 6);
+    if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) bagSel_ = std::min(kInvSlots - 1, bagSel_ + 6);
+    for (int i = 0; i < kInvSlots; ++i) if (Clicked(BagCell(i))) bagSel_ = i;
+    if ((KeyHit(KEY_E) || KeyHit(KEY_ENTER) || Clicked({408, 249, 188, 26})) &&
+        world_.inv[bagSel_].count > 0) {
+      if (bagSel_ < 9) world_.hotbarSel = bagSel_;
+      else std::swap(world_.inv[bagSel_], world_.inv[world_.hotbarSel]);
+      Note("已经放到手边了。");
+    }
+    if (KeyHit(KEY_ONE) || Clicked({36, 299, 156, 26})) {
       std::string m;
       world_.SellToZhen(&m);
       Note(m);
     }
-    if (KeyHit(KEY_TWO)) {
+    if (KeyHit(KEY_TWO) || Clicked({202, 299, 176, 26})) {
       std::string m;
       world_.SellAtShop(&m);
       Note(m);
@@ -359,6 +389,11 @@ void Game::Update(float dt) {
 }
 
 void Game::HandlePlay(float dt) {
+  if (world_.TideForecastUnlocked() && (KeyHit(KEY_T) || Clicked({8, 8, 206, 48}))) {
+    tideForecastOpen_ = !tideForecastOpen_;
+    return;  // A HUD click must not also start a walking route.
+  }
+  if (tideForecastOpen_ && Clicked({8, 60, 240, 84})) return;
   if (world_.fishGameId >= 0) {
     float hold = 0.f;
     if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) hold = 1.f;
@@ -379,6 +414,7 @@ void Game::HandlePlay(float dt) {
     return;
   }
   if (KeyHit(KEY_ESCAPE)) {
+    if (tideForecastOpen_) { tideForecastOpen_ = false; return; }
     screen_ = Screen::Pause;
     return;
   }
@@ -600,20 +636,20 @@ void Game::DrawPause() {
 
 void Game::DrawHud() {
   const bool forecastOn = world_.TideForecastUnlocked();
-  const float cardH = forecastOn ? 112.f : 56.f;
-  rend_.PaperCard(8, 34, 248, cardH, 0.9f);
+  rend_.PaperCard(8, 8, 206, 48, 0.94f);
   const std::string clock = FormatClockShort(world_.clock);
-  rend_.Text(14, 38, clock.c_str(), 12, Ink());
-  char phaseLine[96];
-  std::snprintf(phaseLine, sizeof(phaseLine), "%s  %s", TidePhaseName(world_.tide.phase),
-                TideHint(world_.tide));
-  rend_.Text(14, 52, phaseLine, 12, Mute());
-  DrawRectangle(14, 68, 176, 10, Color{96, 88, 76, 255});
-  DrawRectangle(15, 69, 174, 8, Color{217, 210, 190, 255});
-  const int fillW = 2 + int(world_.tide.height * 170.f);
-  DrawRectangle(16, 70, fillW, 6, Color{83, 105, 117, 255});
+  rend_.Text(16, 14, clock.c_str(), 12, Ink());
+  rend_.Text(162, 15, WeatherName(world_.forecast.weather), 10, Mute());
+  rend_.Text(16, 32, TidePhaseName(world_.tide.phase), 10, Ink());
+  DrawRectangle(54, 35, 82, 5, Color{178, 176, 151, 255});
+  DrawRectangle(54, 35, int(std::clamp(world_.tide.height, 0.f, 1.f) * 82), 5,
+                Color{69, 119, 130, 255});
+  if (forecastOn)
+    rend_.Text(147, 32, tideForecastOpen_ ? "T 收起" : "T 预报", 10, Mute());
+  else
+    rend_.Text(147, 32, world_.tide.flatsWalkable ? "可赶海" : "待退潮", 10, Mute());
 
-  if (forecastOn) {
+  if (forecastOn && tideForecastOpen_ && panel_ == Panel::None) {
     if (hudFcYear_ != world_.clock.year || hudFcDay_ != world_.clock.day) {
       const auto lows = ForecastLows(world_.clock, 3);
       hudFcYear_ = world_.clock.year;
@@ -621,26 +657,36 @@ void Game::DrawHud() {
       for (int i = 0; i < 3; ++i)
         hudFcLine_[i] = i < (int)lows.size() ? FormatTideLow(lows[i]) : std::string{};
     }
-    rend_.Text(14, 82, "潮汐预告", 12, Ink());
+    rend_.PaperCard(8, 60, 240, 84, 0.94f);
+    rend_.Text(16, 66, TideHint(world_.tide), 10, Ink());
+    char forecastLabel[64];
+    std::snprintf(forecastLabel, sizeof(forecastLabel), "低潮时刻    气运%+d", world_.luckToday);
+    rend_.Text(16, 82, forecastLabel, 10, Mute());
     for (int i = 0; i < 3; ++i) {
       if (hudFcLine_[i].empty()) continue;
-      rend_.Text(14, 96.f + float(i) * 14.f, hudFcLine_[i].c_str(), 12, Mute());
+      rend_.Text(16, 98.f + float(i) * 13.f, hudFcLine_[i].c_str(), 10, Ink());
     }
   }
 
-  rend_.PaperCard(kPixelW - 96, 34, 88, 40, 0.9f);
-  rend_.Text(kPixelW - 88, 38, WeatherName(world_.forecast.weather), 12, Ink());
-  char pf[40];
-  std::snprintf(pf, sizeof(pf), "气运%+d", world_.luckToday);
-  rend_.Text(kPixelW - 88, 52, pf, 12, Mute());
+  rend_.PaperCard(kPixelW - 136, 8, 128, 48, 0.94f);
+  char purse[64];
+  std::snprintf(purse, sizeof(purse), "零钱 %d", world_.money);
+  rend_.Text(kPixelW - 128, 14, purse, 12, Ink());
+  char energy[64];
+  std::snprintf(energy, sizeof(energy), "力气 %.0f", double(world_.stamina));
+  rend_.Text(kPixelW - 128, 32, energy, 10, Ink());
+  DrawRectangle(kPixelW - 70, 35, 52, 5, Color{178, 176, 151, 255});
+  DrawRectangle(kPixelW - 70, 35,
+                int(std::clamp(world_.stamina / kStaminaMax, 0.f, 1.f) * 52), 5,
+                world_.stamina < 25 ? Color{184, 103, 71, 255} : Color{90, 134, 100, 255});
   if (world_.foodBuff != BuffId::None && world_.foodBuffDays > 0) {
     char buff[64];
     std::snprintf(buff, sizeof(buff), "食效 %s 余%d天", BuffName(world_.foodBuff),
                   world_.foodBuffDays);
     const float bw = rend_.Measure(buff, 10) + 12;
-    const float bx = kPixelW - 102.f - bw;
-    rend_.PaperCard(bx, 34, bw, 18, 0.88f);
-    rend_.Text(bx + 6, 38, buff, 10, Color{70, 98, 72, 240});
+    const float bx = kPixelW - 8.f - bw;
+    rend_.PaperCard(bx, 60, bw, 18, 0.88f);
+    rend_.Text(bx + 6, 64, buff, 10, Color{70, 98, 72, 240});
   }
   if (autoOn_ || !route_.empty()) {
     const char* tag = autoOn_ ? (autoWhy_[0] ? autoWhy_ : "自动") : "寻路";
@@ -705,7 +751,8 @@ void Game::DrawHud() {
       hudPromptW_ = std::min(220.f, hudMeasured_ + 16);
     }
     rend_.PaperCard(kPixelW * 0.5f - hudPromptW_ * 0.5f, kPixelH - 52, hudPromptW_, 20, 0.9f);
-    rend_.Text(kPixelW * 0.5f - hudMeasured_ * 0.5f, kPixelH - 48, hudPrompt_.c_str(), 12, Ink());
+    rend_.TextEllipsized(kPixelW * .5f - hudPromptW_ * .5f + 8, kPixelH - 48,
+                         hudPromptW_ - 16, hudPrompt_.c_str(), 12, Ink());
   }
 
   if (world_.fishGameId >= 0) {
@@ -720,29 +767,29 @@ void Game::DrawHud() {
     DrawRectangle(208, 158, int(world_.fishGameProg * 224.f), 4, Color{70, 140, 90, 255});
   }
 
-  char luck[80];
   const bool dungeon = world_.scene == Scene::Mine || world_.scene == Scene::Skull ||
                        world_.scene == Scene::Volcano;
   if (dungeon) {
-    std::snprintf(luck, sizeof(luck), "运势 %+d  完美 %.0f  %s %.0f", world_.luckToday,
-                  world_.Perfection(),
-                  world_.WearingRing(ItemId::RingGlow) ? "矿灯光戒" : "矿灯昏暗",
-                  double(world_.MineLightRadius()));
-  } else {
-    std::snprintf(luck, sizeof(luck), "运势 %+d  完美 %.0f", world_.luckToday, world_.Perfection());
+    char status[128];
+    std::snprintf(status, sizeof(status), "生命 %.0f/%.0f  %s  气运%+d", double(world_.hp),
+                  double(world_.hpMax), world_.WearingRing(ItemId::RingGlow) ? "矿灯光戒" : "矿灯昏暗",
+                  world_.luckToday);
+    const float statusY = tideForecastOpen_ && forecastOn ? 148.f : 60.f;
+    rend_.PaperCard(8, statusY, rend_.Measure(status, 10) + 16, 20, 0.92f);
+    rend_.Text(16, statusY + 5, status, 10, Ink());
   }
-  rend_.PaperCard(10, 20, rend_.Measure(luck, 10) + 8, 14, 0.75f);
-  rend_.Text(14, 22, luck, 10, Ink());
 
   if (panel_ != Panel::Dialog) {
     const int slot = 22;
     const float hx = kPixelW * 0.5f - (kHotbarSlots * slot) * 0.5f;
-    const float hy = float(kPixelH - 26);
+    const float hy = float(kPixelH - 28);
+    rend_.PaperCard(hx - 5, hy - 5, kHotbarSlots * slot + 8, 29, 0.94f);
     for (int i = 0; i < kHotbarSlots; ++i) {
       const int x = int(hx + i * slot);
       DrawRectangle(x, int(hy), 20, 20, Color{48, 40, 32, 230});
       DrawRectangle(x + 1, int(hy) + 1, 18, 18,
-                    i == world_.hotbarSel ? Color{232, 208, 120, 255} : Color{220, 204, 150, 255});
+                    i == world_.hotbarSel ? Color{246, 224, 165, 255} : Color{201, 193, 155, 255});
+      if (i == world_.hotbarSel) DrawRectangle(x + 3, int(hy) + 19, 14, 2, Color{66, 116, 121, 255});
       if (i < kInvSlots && world_.inv[i].count > 0) {
         const int pid = ItemPropId(world_.inv[i].id);
         rend_.DrawIcon(pid, float(x + 2), hy + 2, 16, 16);
@@ -753,14 +800,14 @@ void Game::DrawHud() {
     }
   }
 
-  float y = 72;
+  float y = noticeAge_ < 4.2f && !notice_.empty() && panel_ == Panel::None ? 100.f : 84.f;
   for (int i = (int)world_.toasts.size() - 1; i >= 0; --i) {
     const auto& t = world_.toasts[i];
     const float a = t.age < 0.4f ? t.age / 0.4f : (t.age > 5.4f ? (6.5f - t.age) / 1.1f : 1.f);
     if (a <= 0) continue;
     const float w = std::min(240.f, rend_.Measure(t.text.c_str(), 12) + 12);
     rend_.PaperCard(kPixelW - 12 - w, y, w, 18, 0.8f * a);
-    rend_.Text(kPixelW - 6 - w, y + 4, t.text.c_str(), 12,
+    rend_.TextEllipsized(kPixelW - 6 - w, y + 4, w - 12, t.text.c_str(), 12,
                Color{52, 44, 36, (unsigned char)(230 * a)});
     y += 20;
   }
@@ -770,15 +817,15 @@ void Game::DrawHud() {
         noticeAge_ < 0.3f ? noticeAge_ / 0.3f : (noticeAge_ > 3.4f ? (4.2f - noticeAge_) / 0.8f : 1.f);
     const float w = std::min(280.f, rend_.Measure(notice_.c_str(), 12) + 16);
     rend_.PaperCard(kPixelW * 0.5f - w * 0.5f, 72, w, 20, 0.9f * a);
-    rend_.Text(kPixelW * 0.5f - rend_.Measure(notice_.c_str(), 12) * 0.5f, 76, notice_.c_str(), 12,
+    rend_.TextEllipsized(kPixelW * .5f - w * .5f + 8, 76, w - 16, notice_.c_str(), 12,
                Color{52, 44, 36, (unsigned char)(240 * a)});
   }
 
   if (hintAge_ < 50.f && world_.AbsDay() == 0 && panel_ == Panel::None) {
     const char* keys = "WASD 走动  鼠标点地  O 全自动  E 互动  J 手账  Tab 背包";
     const float fade = 1.f - hintAge_ / 50.f;
-    rend_.PaperCard(4, kPixelH - 15, rend_.Measure(keys, 12) + 8, 15, 0.8f * fade);
-    rend_.Text(8, kPixelH - 13, keys, 12, Color{52, 44, 36, (unsigned char)(230 * fade)});
+    rend_.PaperCard(8, kPixelH - 78, rend_.Measure(keys, 10) + 12, 18, 0.8f * fade);
+    rend_.Text(14, kPixelH - 74, keys, 10, Color{52, 44, 36, (unsigned char)(230 * fade)});
   }
 
   // A-UI2: 洒水器预览 - 显示将要浇灌的格子
@@ -929,31 +976,66 @@ void Game::DrawPanels() {
     rend_.Text(52, kPixelH - 36, foot, 12, Mute());
   }
   if (panel_ == Panel::Bag) {
-    rend_.PaperCard(24, 32, kPixelW - 48, kPixelH - 48, 0.96f);
-    rend_.Text(36, 40, "竹筐", 16, Ink());
-    char money[96];
-    std::snprintf(money, sizeof(money), "零钱 %d    瓶子 %d    生机 %.0f", world_.money, world_.eco,
-                  double(world_.ecology * 100));
-    rend_.Text(36, 60, money, 12, Mute());
-    float x = 36, y = 80;
-    int shown = 0;
-    for (const auto& s : world_.inv) {
-      if (s.count <= 0) continue;
-      char line[96];
-      const int fresh = ItemFreshnessDays(s.id, s.day, world_.AbsDay());
-      std::snprintf(line, sizeof(line), "%s%s  x%d%s", ItemName(s.id),
-                    s.quality > 0 ? QualityName(s.quality) : "", s.count,
-                    (IsSeafood(s.id) && fresh > 1) ? "  (不太新鲜)" : "");
-      rend_.Text(x, y, line, 12, Ink());
-      y += 14;
-      shown++;
-      if (y > kPixelH - 64) {
-        x += 200;
-        y = 80;
+    DrawRectangle(0, 0, kPixelW, kPixelH, Color{22, 43, 40, 105});
+    rend_.PaperCard(24, 24, 592, 312, 1.f);
+    const Color sea{48, 100, 96, 255};
+    const Color pale{218, 225, 207, 255};
+    rend_.Text(38, 34, "随身竹筐", 18, Ink());
+    int used = 0;
+    for (const auto& item : world_.inv) if (item.count > 0) ++used;
+    char line[128];
+    std::snprintf(line, sizeof(line), "%d / %d 格    零钱 %d", used, kInvSlots, world_.money);
+    rend_.Text(180, 39, line, 12, sea);
+    rend_.Text(590, 34, "×", 16, sea);
+    rend_.Text(38, 67, "随身物品  ·  数字角标对应快捷栏", 10, Mute());
+    DrawLine(38, 84, 600, 84, Color{184, 191, 170, 255});
+    for (int i = 0; i < kInvSlots; ++i) {
+      const Rectangle cell = BagCell(i);
+      const auto& item = world_.inv[i];
+      DrawRectangleRec(cell, i == bagSel_ ? pale : Color{234, 229, 211, 255});
+      DrawRectangleLinesEx(cell, i == bagSel_ ? 2.f : 1.f,
+                           i == bagSel_ ? sea : Color{204, 198, 178, 255});
+      if (item.count > 0) {
+        rend_.DrawIcon(ItemPropId(item.id), cell.x + 14, cell.y + 4, 26, 26);
+        std::snprintf(line, sizeof(line), "%d", item.count);
+        rend_.Text(cell.x + cell.width - 4 - rend_.Measure(line, 10), cell.y + 31, line, 10, Ink());
+        if (item.quality > 0) {
+          const Color q[] = {{0,0,0,0}, {113,133,143,255}, {182,132,46,255}, {134,96,156,255}};
+          rend_.Text(cell.x + 3, cell.y + 29, "★", 10, q[std::min(3, int(item.quality))]);
+        }
+      }
+      if (i < 9) {
+        std::snprintf(line, sizeof(line), "%d", i + 1);
+        rend_.Text(cell.x + 4, cell.y + 2, line, 10, i == world_.hotbarSel ? sea : Mute());
       }
     }
-    if (!shown) rend_.Text(36, 80, "还是空的。退潮以后就不会是了。", 12, Mute());
-    rend_.Text(36, kPixelH - 36, "1 卖给阿珍   2 铺子换物资   Tab 合上", 12, Mute());
+    DrawRectangle(396, 92, 204, 190, Color{226, 225, 205, 255});
+    const auto& item = world_.inv[bagSel_];
+    if (item.count > 0) {
+      rend_.DrawIcon(ItemPropId(item.id), 420, 99, 42, 42);
+      rend_.Text(474, 110, BagCategory(item.id), 10, sea);
+      rend_.TextEllipsized(408, 148, 188, ItemName(item.id), 16, Ink());
+      std::snprintf(line, sizeof(line), "%s  ·  %d 件", item.quality ? QualityName(item.quality) : "普通品质", item.count);
+      rend_.TextEllipsized(408, 173, 188, line, 12, Mute());
+      const int fresh = ItemFreshnessDays(item.id, item.day, world_.AbsDay());
+      const int price = world_.ValueOf(item.id, fresh, item.quality);
+      std::snprintf(line, sizeof(line), "估值 %d 金 / 件", price);
+      rend_.Text(408, 195, line, 12, Ink());
+      rend_.Text(408, 218, IsSeafood(item.id) ? (fresh > 1 ? "已放久，尽早处理" : "渔获新鲜") : "收好这一份小小的日常。", 10, Mute());
+      DrawRectangle(408, 249, 188, 26, sea);
+      if (bagSel_ < 9) std::snprintf(line,sizeof(line),"E  选为手持物品");
+      else std::snprintf(line,sizeof(line),"E  与快捷栏 %d 交换",world_.hotbarSel+1);
+      rend_.Text(425, 255, line, 12, Color{248, 242, 218, 255});
+    } else {
+      rend_.Text(418, 123, "空着的一格", 16, sea);
+      rend_.TextWrap(418, 159, 164, "给下一次退潮的收获，留一点位置。", 12, Mute());
+    }
+    DrawRectangle(36, 299, 156, 26, pale);
+    DrawRectangle(202, 299, 176, 26, pale);
+    rend_.Text(45, 305, "1  批量售卖渔获", 12, sea);
+    rend_.Text(211, 305, "2  批量换物资", 12, sea);
+    rend_.Text(402, 304, "方向键 / 点击选择", 10, Mute());
+    rend_.Text(402, 318, "Tab / Esc 合上", 10, Mute());
   }
   if (panel_ == Panel::Cook) {
     int n = 0;
@@ -1093,7 +1175,41 @@ void Game::Draw() {
   }
 }
 
+int Game::BenchmarkRender() {
+  // Rendering only: no ticking, saving or input; VSync and frame limiting are off.
+  const Weather weather[] = {Weather::Clear, Weather::Rain, Weather::Clear, Weather::Clear};
+  const float minute[] = {720, 720, 1260, 360};
+  const char* name[] = {"village", "rain", "night", "high_tide"};
+  world_ = World{};
+  world_.Init(20261027);
+  panel_ = Panel::None;
+  hintAge_ = 60;
+  for (int scene = 0; scene < 4; ++scene) {
+    world_.PoseForShot(minute[scene], weather[scene], scene == 3 ? Vec2{200, 120} : Vec2{200, 236});
+    std::vector<double> samples;
+    samples.reserve(240);
+    for (int frame = 0; frame < 270; ++frame) {
+      const double start = GetTime();
+      BeginDrawing();
+      ClearBackground(BLACK);
+      rend_.DrawWorld(world_, 1.f / 60.f);
+      rend_.OverlayBegin();
+      DrawHud();
+      rend_.OverlayPresent();
+      EndDrawing();
+      if (frame >= 30) samples.push_back((GetTime() - start) * 1000);
+    }
+    double total = 0;
+    for (double ms : samples) total += ms;
+    std::sort(samples.begin(), samples.end());
+    std::printf("render %s frames=%zu mean_ms=%.3f p95_ms=%.3f max_ms=%.3f\n", name[scene],
+                 samples.size(), total / samples.size(), samples[size_t(samples.size() * .95)], samples.back());
+  }
+  return 0;
+}
+
 int Game::DumpShots() {
+  world_.Init(20261027);  // Stable framing, terrain and villagers for visual comparisons.
   std::filesystem::path dir = std::filesystem::current_path();
   if (!std::filesystem::exists(dir / "CMakeLists.txt") &&
       std::filesystem::exists(dir.parent_path() / "CMakeLists.txt")) {
@@ -1445,7 +1561,114 @@ int Game::DumpShots() {
   if (capture("profession")) ++ok;
   panel_ = Panel::None;
 
-  const int want = wantBase + 23;
+  struct LandmarkShot { const char* name; Scene scene; Vec2 pos; };
+  const LandmarkShot landmarks[] = {
+      {"river_bank", Scene::Overworld, {100, 180}},
+      {"lake_bank", Scene::Overworld, {240, 304}},
+      {"sewer_entrance", Scene::Overworld, {208, 320}},
+      {"wood_pile", Scene::Carpenter, InteriorWoodPile().pos},
+      {"room_home", Scene::Home, {80,72}},
+      {"room_shop", Scene::Shop, {80,72}},
+      {"room_hall", Scene::Hall, {80,72}},
+      {"room_museum", Scene::Museum, {80,72}},
+      {"room_saloon", Scene::Saloon, {80,72}},
+      {"room_smith", Scene::Smith, {80,72}},
+      {"room_cinema", Scene::Movie, {80,72}},
+      {"room_wizard", Scene::Wizard, {80,72}},
+      {"room_joja", Scene::Joja, {80,72}},
+      {"island_gate", Scene::Island, {80,82}},
+      {"sewer_pool", Scene::Sewer, {112, 72}},
+      {"desert_pool", Scene::Desert, {80, 50}},
+  };
+  for (const auto& shot : landmarks) {
+    world_.PoseForShot(12 * 60.f, Weather::Clear, shot.pos);
+    world_.EnterScene(shot.scene);
+    world_.player = shot.pos;
+    for (int i = 0; i < 3; ++i) {
+      BeginDrawing();
+      ClearBackground(Color{0, 0, 0, 255});
+      rend_.DrawWorld(world_, 0.1f);
+      rend_.OverlayBegin();
+      DrawHud();
+      rend_.OverlayPresent();
+      EndDrawing();
+    }
+    if (capture(shot.name)) ++ok;
+  }
+
+  const Shot coastalShots[] = {
+      {"coastal_clear", 12 * 60.f, Weather::Clear, {200, 236}},
+      {"coastal_dusk", 18 * 60.f + 30, Weather::Clear, {200, 236}},
+      {"coastal_rain", 12 * 60.f, Weather::Rain, {200, 236}},
+      {"coastal_night", 21 * 60.f, Weather::Clear, {200, 236}},
+      {"coastal_forecast", 12 * 60.f, Weather::Clear, {200, 236}},
+      {"coastal_occlusion", 12 * 60.f, Weather::Clear, {154, 217}},
+      {"coastal_rain_night", 21 * 60.f, Weather::Rain, {200, 236}},
+      {"village_east", 12 * 60.f, Weather::Clear, {450, 248}},
+      {"farmyard", 12 * 60.f, Weather::Clear, {140, 276}},
+      {"village_civic", 12 * 60.f, Weather::Clear, {330,242}},
+      {"village_south", 12 * 60.f, Weather::Clear, {280,300}},
+      {"village_gates", 12 * 60.f, Weather::Clear, {540,250}},
+      {"coastal_long_notice", 12 * 60.f, Weather::Clear, {200, 236}},
+  };
+  world_ = World{};
+  world_.Init(20261027);
+  SetFlag(world_.flags, Flag::ChenToldTide);
+  panel_ = Panel::None;
+  hintAge_ = 60;
+  notice_.clear();
+  for (const auto& shot : coastalShots) {
+    world_.PoseForShot(shot.minute, shot.weather, shot.at);
+    tideForecastOpen_ = std::strcmp(shot.name, "coastal_forecast") == 0;
+    if (std::strcmp(shot.name, "coastal_long_notice") == 0) {
+      notice_ = "做成了：温一壶米酒。没有失败，只有更好。做成了：粗茶。没有失败，只有更好。做成了：清蒸蟹。没有失败，只有更好。";
+      noticeAge_ = 1;
+      world_.Discover(notice_);
+      if (!world_.toasts.empty()) world_.toasts.back().age = 1;
+    }
+    // Present both buffers before reading the screen (macOS swaps asynchronously).
+    for (int frame = 0; frame < 3; ++frame) {
+      rend_.time = 10;
+      BeginDrawing();
+      ClearBackground(BLACK);
+      rend_.DrawWorld(world_, 0);
+      rend_.OverlayBegin();
+      DrawHud();
+      rend_.OverlayPresent();
+      EndDrawing();
+    }
+    if (capture(shot.name)) ++ok;
+  }
+  tideForecastOpen_ = false;
+  notice_.clear(); world_.toasts.clear();
+  world_.EnterScene(Scene::Home);
+  const auto savedInv=world_.inv;
+  const ItemId samples[] = {ItemId::Clam,ItemId::Fish,ItemId::SeedGreens,ItemId::Plank,
+                            ItemId::RiceWine,ItemId::ForeignShell};
+  for (int mode=0; mode<3; ++mode) {
+    world_.inv=savedInv;
+    if (mode==1) for (int i=0;i<kInvSlots;++i)
+      world_.inv[i]={samples[i%6],i==23?999:12+i,world_.AbsDay()-3,static_cast<uint8_t>(i%4)};
+    if (mode==2) for (auto& item:world_.inv) item=InvSlot{};
+    panel_=Panel::Bag; bagSel_=mode==1?23:0;
+    for(int frame=0;frame<3;++frame) {
+      BeginDrawing(); ClearBackground(BLACK); rend_.DrawWorld(world_,0);
+      rend_.OverlayBegin(); DrawHud(); DrawPanels(); rend_.OverlayPresent(); EndDrawing();
+    }
+    if(capture(mode==0?"bag_default":mode==1?"bag_full":"bag_empty")) ++ok;
+  }
+  world_.inv=savedInv; bagSel_=0;
+  for (int size=0;size<2;++size) {
+    SetWindowSize(size==0?960:1920,size==0?540:1080);
+    for(int frame=0;frame<3;++frame) {
+      BeginDrawing(); ClearBackground(BLACK); rend_.DrawWorld(world_,0);
+      rend_.OverlayBegin(); DrawHud(); DrawPanels(); rend_.OverlayPresent(); EndDrawing();
+    }
+    if(capture(size==0?"bag_960":"bag_1920")) ++ok;
+  }
+  SetWindowSize(kScreenW,kScreenH); panel_=Panel::None;
+  const int want = wantBase + 28 + int(sizeof(landmarks) / sizeof(landmarks[0])) +
+                   int(sizeof(coastalShots) / sizeof(coastalShots[0]));
   std::printf("shots dir %s  %d/%d\n", dir.string().c_str(), ok, want);
   return ok == want ? 0 : 1;
 }
@@ -1501,6 +1724,15 @@ void Game::DoInteract() {
   hudInBoat_ = world_.inBoat;
   if (it.kind == InteractKind::None) {
     if (!autoOn_) Note(world_.tide.flatsWalkable ? "四下无人。" : TideHint(world_.tide));
+    return;
+  }
+  if (autoOn_) {
+    std::string log;
+    const std::string result = AutoAct(world_, autoMem_, it, autoWhy_, nullptr, &log);
+    if (!log.empty()) Note(log);
+    else if (!result.empty() && result != "talk" && result != "sleep" && result != "cook" &&
+             result != "quests" && result != "journal" && result != "craft") Note(result);
+    hudItFrame_ = -10000;
     return;
   }
   if (it.kind == InteractKind::FishSpot) {
@@ -1728,12 +1960,6 @@ void Game::AutoThink() {
 
   // 防止重复交互：如果已经在执行路径或已到达目标，不要重复GoTo
   if (!route_.empty()) return;  // 正在走路，不要打断
-
-  // 如果已经很接近目标且刚交互过，跳过
-  const float dist = Dist(world_.player, g.pos);
-  if (dist < 12.f && g.act && hudItFrame_ + 30 > hudFrameCounter_) {
-    return;  // 刚刚交互过同一位置，等待一会儿
-  }
 
   GoTo(g.pos, g.act || g.op == AutoOp::GoAct, g.why);
 }

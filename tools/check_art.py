@@ -7,6 +7,7 @@ before a window is available: ``python3 tools/check_art.py``.
 from __future__ import annotations
 
 import sys
+import re
 from pathlib import Path
 
 from PIL import Image
@@ -42,6 +43,87 @@ def edge_signature(im: Image.Image, edge: str) -> tuple[tuple[int, int, int, int
 
 def fail(errors: list[str], message: str) -> None:
     errors.append(message)
+
+
+
+def check_coastal(errors: list[str]) -> None:
+    """Validate source cells after the runtime key decode, before alpha cropping.
+
+    Alpha bounds alone cannot distinguish a valid sprite from a blank magenta
+    cell or a neighbouring sprite clipped by an incorrect sheet grid.
+    """
+    specs = {
+        "bld_fishmonger": (1, 1, [0]),
+        "bld_cottage": (1, 1, [0]),
+        "bld_restaurant": (1, 1, [0]),
+        "bld_boatyard": (1, 1, [0]),
+        "bld_scholar": (1, 1, [0]),
+        "bld_thatch": (1, 1, [0]),
+        "bld_lighthouse": (1, 1, [0]),
+        "wo_struct_a": (4, 1, list(range(4))),
+        "wo_struct_b": (4, 1, list(range(4))),
+        "wo_small": (4, 2, list(range(8))),
+        **{name: (4, 2, list(range(7))) for name in ("npc_a", "npc_b", "npc_c", "npc_d")},
+        **{name: (4, 2, list(range(8))) for name in ("walk_down", "walk_up")},
+        "walk_left": (4, 2, list(range(4))),
+        "plants": (5, 2, [0, 1, 2, 4]),
+        "props_a": (4, 2, [0, 1, 3, 4, 5, 6, 7]),
+        "props_b": (4, 2, [1, 3, 4, 5, 6, 7]),
+        "props_c": (4, 2, [5, 6, 7]),
+        "props_d": (4, 2, [0, 1, 2, 7]),
+        "props_e": (4, 2, [0, 1, 2, 3]),
+        "props_f": (4, 2, [3, 4, 6, 7]),
+        "landmarks-v3": (4, 2, list(range(8))),
+    }
+    overrides = {}
+    manifest = ART / "coastal-v2" / "regions.inc"
+    try:
+        for line in manifest.read_text().splitlines():
+            if not line.startswith("COASTAL_REGION("):
+                continue
+            match = re.fullmatch(r'COASTAL_REGION\("coastal-v2/([^"/]+)\.png", (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\)', line)
+            if not match:
+                fail(errors, f"invalid coastal crop: {line}")
+                continue
+            name, col, row, left, top, right, bottom = match.groups()
+            overrides[(name, int(col), int(row))] = tuple(map(int, (left, top, right, bottom)))
+    except OSError as exc:
+        fail(errors, f"coastal crop manifest: {exc}")
+    for name, (cols, rows, selected) in specs.items():
+        path = ART / "coastal-v2" / (name + ".png")
+        try:
+            source = Image.open(path).convert("RGBA")
+        except (OSError, ValueError) as exc:
+            fail(errors, f"coastal {name}: {exc}")
+            continue
+        if source.size != ((1024, 1536) if name == "bld_lighthouse" else (1536, 1024)):
+            fail(errors, f"coastal {name}: source size changed; review crop manifest")
+            continue
+        # Same alpha threshold and near-magenta rule as LoadCoastalPiece; no source edits.
+        mask = Image.new("L", source.size)
+        mask.putdata([0 if a < 26 or (r > 175 and b > 150 and g < 110 and r > g + 70 and b > g + 70)
+                      else a for r, g, b, a in source.getdata()])
+        for index in selected:
+            col, row = index % cols, index // cols
+            region = overrides.get((name, col, row),
+                                   (col * source.width // cols, row * source.height // rows,
+                                    (col + 1) * source.width // cols, (row + 1) * source.height // rows))
+            crop = mask.crop(region)
+            bounds = crop.getbbox()
+            label = f"coastal {name} cell {index}"
+            if bounds is None:
+                fail(errors, f"{label}: empty after key removal")
+                continue
+            left, top, right, bottom = bounds
+            if left == 0 or top == 0 or right == crop.width or bottom == crop.height:
+                fail(errors, f"{label}: silhouette touches cell boundary; check slicing")
+            visible = sum(n for value, n in enumerate(crop.histogram()) if value >= 26)
+            if visible < crop.width * crop.height * .025:
+                fail(errors, f"{label}: too few opaque pixels ({visible})")
+            if name.startswith("bld_") and name != "bld_lighthouse":
+                aspect = (right - left) / max(1, bottom - top)
+                if not .8 <= aspect <= 1.8:
+                    fail(errors, f"{label}: unexpected building proportions {aspect:.2f}")
 
 
 def main() -> int:
@@ -202,11 +284,12 @@ def main() -> int:
                     continue
                 break
 
+    check_coastal(errors)
     if errors:
         for error in errors:
             print(f"FAIL: {error}")
         return 1
-    print("art check ok: atlas dimensions, actors, 46 world objects, seamless terrain RGBA, animated water, shared palette, building feet")
+    print("art check ok: atlas dimensions, actors, 46 world objects, seamless terrain RGBA, animated water, shared palette, building feet, coastal source cells")
     return 0
 
 

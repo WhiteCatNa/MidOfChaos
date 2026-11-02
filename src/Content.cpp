@@ -121,6 +121,7 @@ const CraftRecipe kCraft[] = {
     {ItemId::RingDef, "守戒", "铁圈里压进细石。", {ItemId::IronBar, ItemId::Stone, ItemId::None}, {1, 8, 0}},
     {ItemId::RingMagnet, "磁戒", "铜铁相咬，能牵动小物。", {ItemId::CopperBar, ItemId::IronBar, ItemId::None}, {1, 1, 0}},
     {ItemId::RingGlow, "光戒", "晶矿磨亮后嵌进铜圈。", {ItemId::CrystalOre, ItemId::CopperBar, ItemId::None}, {1, 1, 0}},
+    {ItemId::Wood, "整理浮木", "把浮木整理成一根木材。", {ItemId::Driftwood, ItemId::None, ItemId::None}, {1, 0, 0}},
 };
 
 const JournalPage kPages[] = {
@@ -608,7 +609,34 @@ Place SaloonRect() { return {"阿珍的餐厅", {232, 228}, 14}; }
 Place HallRect() { return {"公所", {312, 216}, 14}; }
 Place MuseumRect() { return {"标本屋", {436, 244}, 14}; }
 Place GreenhouseRect() { return {"暖棚", {8, 268}, 12}; }
-Place FishSpotPlace() { return {"钓点", {144, 220}, 12}; }
+const std::vector<FishSpotDef>& FishSpots() {
+  static const std::vector<FishSpotDef> spots = {
+      {Scene::Overworld, {"钓点", {144, 220}, 12}, FishSpotKind::Ocean},
+      {Scene::Overworld, {"河边钓点", {100, 180}, 12}, FishSpotKind::River},
+      {Scene::Overworld, {"湖边钓点", {240, 304}, 12}, FishSpotKind::Lake},
+      {Scene::Mine, {"矿洞钓点", {40, 80}, 10}, FishSpotKind::Mine},
+      {Scene::Skull, {"深穴钓点", {40, 80}, 10}, FishSpotKind::Mine},
+      {Scene::Sewer, {"水道钓点", {112, 72}, 10}, FishSpotKind::Sewer},
+      {Scene::Desert, {"荒滩钓点", {80, 50}, 10}, FishSpotKind::Desert},
+  };
+  return spots;
+}
+
+FishSpotKind FishWaterAt(Scene scene, Vec2 pos) {
+  const FishSpotDef* nearest = nullptr;
+  float distance = 48.f;
+  for (const auto& spot : FishSpots()) {
+    if (spot.scene != scene) continue;
+    // Each interior has one water type. Keep legacy scripted fishing poses
+    // valid while actual player interactions use the landmark's smaller radius.
+    if (scene != Scene::Overworld) return spot.water;
+    const float d = Dist(pos, spot.place.pos);
+    if (d <= distance) { nearest = &spot; distance = d; }
+  }
+  return nearest ? nearest->water : FishSpots().front().water;
+}
+
+Place FishSpotPlace() { return FishSpots().front().place; }
 Place FishPondPlace() { return {"鱼塘", {108, 248}, 10}; }
 Place TravelCartPlace() { return {"货郎担", {300, 204}, 12}; }
 Place HorsePlace() { return {"骡", {132, 252}, 12}; }
@@ -625,6 +653,7 @@ Place InteriorPet() { return {"猫", {48, 64}, 10}; }
 Place InteriorChild() { return {"孩子", {96, 56}, 10}; }
 Place InteriorAnvil() { return {"铁砧", {80, 48}, 14}; }
 Place InteriorDesk() { return {"木工桌", {80, 48}, 14}; }
+Place InteriorWoodPile() { return {"木材 十根120金", {128, 72}, 10}; }
 Place InteriorBar() { return {"酒柜", {80, 48}, 14}; }
 Place InteriorBundle() { return {"公所木牌", {80, 44}, 16}; }
 Place InteriorMuseum() { return {"文物柜", {80, 44}, 16}; }
