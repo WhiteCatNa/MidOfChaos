@@ -124,3 +124,12 @@ set_tests_properties(art PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 # Every character in a string literal must be baked into the font atlas.
 add_test(NAME glyphs
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_glyphs.py --check)
+
+# Input state regressions run the real controller with deterministic input and a
+# recording renderer, without opening a graphics context or touching saves.
+add_sim_test(test_game_input game_input tests/test_game_input.cpp)
+target_sources(test_game_input PRIVATE src/Game.cpp)
+target_link_libraries(test_game_input PRIVATE $<TARGET_PROPERTY:intertidal,LINK_LIBRARIES>)
+target_compile_definitions(test_game_input PRIVATE
+  IsKeyPressed=TestKeyPressed IsKeyDown=TestKeyDown
+  IsMouseButtonPressed=TestMousePressed GetTime=TestTime)
