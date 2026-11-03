@@ -199,11 +199,23 @@ void Game::Run() {
 }
 
 void Game::Update(float dt) {
+  // A confirmation belongs to one unchanged stack, never just a time window.
+  if (discardSlot_ >= 0) {
+    const auto& item = world_.inv[discardSlot_];
+    if (screen_ != Screen::Play || panel_ != Panel::None ||
+        world_.hotbarSel != discardSlot_ || item.id != discardItem_.id ||
+        item.count != discardItem_.count || item.day != discardItem_.day ||
+        item.quality != discardItem_.quality) {
+      discardSlot_ = -1;
+      discardArmAt_ = -10.0;
+    }
+  }
   noticeAge_ += dt;
   hintAge_ += dt;
   attackCooldown_ = std::max(0.f, attackCooldown_ - dt);
   const Panel panelWas = panel_;
-  if (screen_ == Screen::Play && autoOn_) AutoPanels(dt);
+  if (screen_ == Screen::Play && autoOn_ &&
+      panel_ != Panel::Bag && panel_ != Panel::Journal) AutoPanels(dt);
 
   // Tab键全局可用，可以在任何时候打开/关闭背包
   if (screen_ == Screen::Play && panel_ != Panel::Dialog && KeyHit(KEY_TAB)) {
@@ -295,7 +307,7 @@ void Game::Update(float dt) {
       if (KeyHit(KEY_DOWN) || KeyHit(KEY_S))
         collectionScroll_ = std::min(maxScroll, collectionScroll_ + 1);
     }
-    if (KeyHit(KEY_J) || KeyHit(KEY_ESCAPE) || InteractPressed()) panel_ = Panel::None;
+    if (KeyHit(KEY_B) || (!world_.coopOn && KeyHit(KEY_J)) || KeyHit(KEY_ESCAPE) || InteractPressed()) panel_ = Panel::None;
   } else if (panel_ == Panel::Bag) {
     if (KeyHit(KEY_TAB) || KeyHit(KEY_ESCAPE) || Clicked({584, 30, 24, 24})) {
       panel_ = Panel::None;
@@ -418,7 +430,7 @@ void Game::HandlePlay(float dt) {
     screen_ = Screen::Pause;
     return;
   }
-  if (KeyHit(KEY_J)) {
+  if (KeyHit(KEY_B) || (!world_.coopOn && KeyHit(KEY_J))) {
     panel_ = Panel::Journal;
     return;
   }
@@ -438,11 +450,14 @@ void Game::HandlePlay(float dt) {
     const ItemId held = world_.HotbarItem();
     if (held == ItemId::None) {
       Note("手里是空的。");
-    } else if (GetTime() - discardArmAt_ > 2.0) {
+    } else if (discardSlot_ < 0 || GetTime() - discardArmAt_ > 2.0) {
       discardArmAt_ = GetTime();
+      discardSlot_ = world_.hotbarSel;
+      discardItem_ = world_.inv[discardSlot_];
       Note(std::string("再按一次 Z 丢掉：") + ItemName(held));
     } else {
       discardArmAt_ = -10.0;
+      discardSlot_ = -1;
       world_.TryDiscardSelected(&m);
       Note(m);
     }
@@ -634,6 +649,18 @@ void Game::DrawPause() {
   rend_.OverlayPresent();
 }
 
+void Game::DrawNotice() {
+  if (noticeAge_ < 4.2f && !notice_.empty()) {
+    const float a =
+        noticeAge_ < 0.3f ? noticeAge_ / 0.3f : (noticeAge_ > 3.4f ? (4.2f - noticeAge_) / 0.8f : 1.f);
+    const float y = panel_ == Panel::None ? 72.f : 338.f;
+    const float w = std::min(280.f, rend_.Measure(notice_.c_str(), 12) + 16);
+    rend_.PaperCard(kPixelW * 0.5f - w * 0.5f, y, w, 20, 0.9f * a);
+    rend_.TextEllipsized(kPixelW * .5f - w * .5f + 8, y + 4, w - 16, notice_.c_str(), 12,
+               Color{52, 44, 36, (unsigned char)(240 * a)});
+  }
+}
+
 void Game::DrawHud() {
   const bool forecastOn = world_.TideForecastUnlocked();
   rend_.PaperCard(8, 8, 206, 48, 0.94f);
@@ -812,17 +839,8 @@ void Game::DrawHud() {
     y += 20;
   }
 
-  if (noticeAge_ < 4.2f && !notice_.empty() && panel_ == Panel::None) {
-    const float a =
-        noticeAge_ < 0.3f ? noticeAge_ / 0.3f : (noticeAge_ > 3.4f ? (4.2f - noticeAge_) / 0.8f : 1.f);
-    const float w = std::min(280.f, rend_.Measure(notice_.c_str(), 12) + 16);
-    rend_.PaperCard(kPixelW * 0.5f - w * 0.5f, 72, w, 20, 0.9f * a);
-    rend_.TextEllipsized(kPixelW * .5f - w * .5f + 8, 76, w - 16, notice_.c_str(), 12,
-               Color{52, 44, 36, (unsigned char)(240 * a)});
-  }
-
   if (hintAge_ < 50.f && world_.AbsDay() == 0 && panel_ == Panel::None) {
-    const char* keys = "WASD 走动  鼠标点地  O 全自动  E 互动  J 手账  Tab 背包";
+    const char* keys = "WASD 走动  鼠标点地  O 全自动  E 互动  B 手账  Tab 背包";
     const float fade = 1.f - hintAge_ / 50.f;
     rend_.PaperCard(8, kPixelH - 78, rend_.Measure(keys, 10) + 12, 18, 0.8f * fade);
     rend_.Text(14, kPixelH - 74, keys, 10, Color{52, 44, 36, (unsigned char)(230 * fade)});
@@ -1167,6 +1185,7 @@ void Game::Draw() {
       rend_.OverlayBegin();
       DrawHud();
       DrawPanels();
+      DrawNotice();
       rend_.OverlayPresent();
       break;
     case Screen::Pause:
@@ -1284,6 +1303,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1302,6 +1322,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1315,6 +1336,7 @@ int Game::DumpShots() {
     rend_.OverlayBegin();
     DrawHud();
     DrawPanels();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1330,6 +1352,7 @@ int Game::DumpShots() {
     rend_.OverlayBegin();
     DrawHud();
     DrawPanels();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1343,6 +1366,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1357,6 +1381,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1371,6 +1396,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1384,6 +1410,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1417,6 +1444,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1428,6 +1456,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1442,6 +1471,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1480,6 +1510,7 @@ int Game::DumpShots() {
     rend_.OverlayBegin();
     DrawHud();
     DrawPanels();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1494,6 +1525,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1511,6 +1543,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1526,6 +1559,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1540,6 +1574,7 @@ int Game::DumpShots() {
     rend_.DrawWorld(world_, 99.f);
     rend_.OverlayBegin();
     DrawHud();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1555,6 +1590,7 @@ int Game::DumpShots() {
     rend_.OverlayBegin();
     DrawHud();
     DrawPanels();
+    DrawNotice();
     rend_.OverlayPresent();
     EndDrawing();
   }
@@ -1590,6 +1626,7 @@ int Game::DumpShots() {
       rend_.DrawWorld(world_, 0.1f);
       rend_.OverlayBegin();
       DrawHud();
+      DrawNotice();
       rend_.OverlayPresent();
       EndDrawing();
     }
@@ -1634,6 +1671,7 @@ int Game::DumpShots() {
       rend_.DrawWorld(world_, 0);
       rend_.OverlayBegin();
       DrawHud();
+      DrawNotice();
       rend_.OverlayPresent();
       EndDrawing();
     }
@@ -1653,21 +1691,31 @@ int Game::DumpShots() {
     panel_=Panel::Bag; bagSel_=mode==1?23:0;
     for(int frame=0;frame<3;++frame) {
       BeginDrawing(); ClearBackground(BLACK); rend_.DrawWorld(world_,0);
-      rend_.OverlayBegin(); DrawHud(); DrawPanels(); rend_.OverlayPresent(); EndDrawing();
+      rend_.OverlayBegin(); DrawHud(); DrawPanels(); DrawNotice(); rend_.OverlayPresent(); EndDrawing();
     }
     if(capture(mode==0?"bag_default":mode==1?"bag_full":"bag_empty")) ++ok;
+    if (mode == 0) {
+      Note("已经放到手边了。"); noticeAge_ = 1.f;
+      for (int frame=0; frame<3; ++frame) {
+        BeginDrawing(); ClearBackground(BLACK); rend_.DrawWorld(world_,0);
+        rend_.OverlayBegin(); DrawHud(); DrawPanels(); DrawNotice();
+        rend_.OverlayPresent(); EndDrawing();
+      }
+      if (capture("bag_notice")) ++ok;
+      notice_.clear();
+    }
   }
   world_.inv=savedInv; bagSel_=0;
   for (int size=0;size<2;++size) {
     SetWindowSize(size==0?960:1920,size==0?540:1080);
     for(int frame=0;frame<3;++frame) {
       BeginDrawing(); ClearBackground(BLACK); rend_.DrawWorld(world_,0);
-      rend_.OverlayBegin(); DrawHud(); DrawPanels(); rend_.OverlayPresent(); EndDrawing();
+      rend_.OverlayBegin(); DrawHud(); DrawPanels(); DrawNotice(); rend_.OverlayPresent(); EndDrawing();
     }
     if(capture(size==0?"bag_960":"bag_1920")) ++ok;
   }
   SetWindowSize(kScreenW,kScreenH); panel_=Panel::None;
-  const int want = wantBase + 28 + int(sizeof(landmarks) / sizeof(landmarks[0])) +
+  const int want = wantBase + 29 + int(sizeof(landmarks) / sizeof(landmarks[0])) +
                    int(sizeof(coastalShots) / sizeof(coastalShots[0]));
   std::printf("shots dir %s  %d/%d\n", dir.string().c_str(), ok, want);
   return ok == want ? 0 : 1;
@@ -1945,9 +1993,7 @@ void Game::AutoPanels(float dt) {
     if (world_.PendingProfession(nullptr) < 0) panel_ = Panel::None;
     return;
   }
-  if (panel_ == Panel::Journal || panel_ == Panel::Bag) {
-    panel_ = Panel::None;
-  }
+  // Manual inventory/journal panels pause automation until the player closes them.
 }
 
 void Game::AutoThink() {
