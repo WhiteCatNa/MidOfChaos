@@ -14,6 +14,7 @@ class Game {
   int BenchmarkRender();
 
  private:
+  friend struct GameInputTestAccess;
   enum class Screen { Title, Intro, Play, Pause };
   enum class Panel { None, Dialog, Journal, Bag, Cook, Craft, Sleep, Quest, Profession, Elevator };
 
@@ -27,6 +28,8 @@ class Game {
   std::string notice_;
   float noticeAge_ = 0;
   double discardArmAt_ = -10.0;  // Z must be pressed twice within 2 s
+  int discardSlot_ = -1;
+  InvSlot discardItem_{};
   int journalPage_ = 0;
   int collectionScroll_ = 0;
   int bagSel_ = 0;
@@ -79,6 +82,7 @@ class Game {
   void Draw();
   void HandlePlay(float dt);
   void DrawHud();
+  void DrawNotice();
   void DrawPanels();
   void DrawTitle();
   void DrawIntro();
