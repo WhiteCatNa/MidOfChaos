@@ -1,0 +1,75 @@
+# 《潮间带 · 海风新章》Godot 可玩样板
+
+Godot 重建的第一版可玩样板。场景、界面与输入由 Godot 负责，时间、潮汐、物品、交易、社交、任务及存档继续使用现有 C++ Core。`godot/` 旧原型没有被用来替换当前玩法。
+
+## 本版可玩范围
+
+- 主街、潮滩、外婆的小屋、渔具铺和阿珍的餐厅。
+- 自然地表和道路、共享潮线、人物/建筑/家具前后遮挡、昼夜与雨天表现。
+- 新 HUD、24 槽背包、9 槽快捷栏、物品详情、对话/赠礼/交易、睡眠、暂停与存读档；灶台配方和告示板委托提供基本可操作入口。
+- 老陈、阿珍、小林、阿强、阿婆五位核心角色沿用 C++ 日程与关系；按实际场景显示并验证就近交互。阿婆是邻居，与留下小屋的外婆是不同角色。
+- 其余地图、完整农牧/矿洞/后期界面、设置菜单、双人模式和窗口自动游玩仍待后续迁移；本版未把全部 C++ 玩法都接入 Godot。
+
+## 直接游玩
+
+本机交付应用：`~/Applications/潮间带·海风新章.app`，版本 `20261106.1`，面向 macOS 26 / Apple Silicon Mac，已在本机 macOS 26.5.2 验证。
+
+| 操作 | 作用 |
+| --- | --- |
+| WASD / 方向键 | 移动 |
+| 鼠标点地面 | 寻路走近；到达后按 E 互动 |
+| E / 空格 | 与最近对象互动；对话中继续 |
+| Tab | 背包开合；面板内方向键或点击选格，E 选为手持或与快捷栏交换 |
+| 1–9 | 选择快捷栏 |
+| G | 对话中赠礼（依 C++ 喜好与每周次数规则） |
+| Esc | 关闭当前面板／打开暂停 |
+| 睡眠面板 1 / 2 | 睡到次日清晨／下一次退潮 |
+| 交易面板 1 / 2 | 按当前服务类型出售；不满足地点或角色条件会拒绝 |
+| 暂停面板 S / L | 保存／读取样板存档 |
+
+新档从满潮清晨开始，可以先去左侧小屋床边，选择歇到退潮。醒后到潮滩翻石或挖沙，收好物品后当面找阿珍收购，或去家门西侧出货箱，睡到次日结账。
+
+样板存档位于独立 `user://saves/sample-slot1.txt`，自定义用户目录为 `MidOfChaos-Godot-sample`。不自动覆盖旧版 `save/slot1.txt`。旧档位于尚未重建的场景时会拒绝导入并保留当前状态；本版没有提供旧档选择器，兼容测试通过独立副本验证。
+
+## 构建与验证
+
+已验证引擎为官方 Godot **4.7.2**；C++ 绑定固定为 `godot-4.5-stable` / `e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77`，使用 4.5 API 兼容基线。需要 Xcode Command Line Tools、CMake、Python 3、Git；验证脚本还需要 ripgrep（`rg`）。
+
+```bash
+GODOT_CPP_DIR=/path/to/godot-cpp bash godot-rebuild/tools/build_sample.sh
+/path/to/Godot.app/Contents/MacOS/Godot --path godot-rebuild/project --editor --import --quit
+/path/to/Godot.app/Contents/MacOS/Godot --path godot-rebuild/project
+```
+
+未指定 `GODOT_CPP_DIR` 时，构建脚本会将指定官方绑定版本克隆到忽略的 `.deps/godot-cpp`。本版构建脚本与扩展配置面向 macOS arm64，不宣称已支持其他平台。
+
+运行真实扩展与输入回归：
+
+```bash
+GODOT_CPP_DIR=/path/to/godot-cpp \
+GODOT_BIN=/path/to/Godot.app/Contents/MacOS/Godot \
+MOC_RUN_UI=1 bash godot-rebuild/tools/verify_sample.sh
+```
+
+- `test_bridge.gd`：原生 World 与扩展初态对比，真实 move/tick 走通采集、对话赠礼、交易、出货、次日和存读档。
+- `test_compat.gd`：旧档选中槽兼容、损坏或缺失存档保当前状态、读档或新游戏清旧路线、面板同步停止动画。
+- `test_ui_flow.gd`：真实 OpenGL 中派发键鼠事件，验证实际输入、模态暂停、移动与场景切换，导出多尺寸截图。测试用 `Engine.time_scale=3` 加速，未使用 teleport 或直接修改玩法状态。
+- 旧项目 CTest 继续单独执行；不能以旧控制器测试代替 Godot 输入测试。
+
+打包本机应用（本样板使用现有编辑器运行时和 PCK，因此包体较大，最低macOS版本从实际原生二进制自动检测）：
+
+```bash
+python3 godot-rebuild/tools/pack_macos.py \
+  --project godot-rebuild/project \
+  --godot-app /path/to/Godot.app \
+  --output "$HOME/Applications/潮间带·海风新章.app" \
+  --name '潮间带·海风新章' --version 20261106.1
+```
+
+打包在临时副本中完成，保留现有输出备份，生成本机 ad-hoc 签名应用与 ZIP。已在交付路径验证签名及实际 OpenGL 启动；该包没有 Developer ID 公证，正式发布阶段再使用 release export template 和发布签名。
+
+## 素材与视觉证据
+
+`project/assets/art/coastal-v2` 复用已审核的原始海滨素材，运行中按共享 `regions.inc` 裁切，保留源文件。新增 `ui-v3/items.png`、`tools.png` 与 `seafood.png` 使用 ChatGPT 内置图像生成，运行清理低 alpha 像素后裁边显示；提示词、用途和哈希见同目录 `README.md`。
+
+`shots/` 保存本版真实运行截图：9张界面/流程截图和4张晴雨昼夜截图，包含主街、背包、采集后背包、家中、对话、交易、暂停及960×540/1920×1080背包。视觉检查与代码测试分别记录，详见 [验收记录](VALIDATION.md)；截图不能证明全部后期内容已经迁移。
