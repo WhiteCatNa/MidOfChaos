@@ -19,6 +19,9 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary dialog_for(int index, const std::vector<tide::Line>& lines);
   godot::Dictionary result(bool ok, const std::string& message) const;
   int item_icon(tide::ItemId id) const;
+  float movement_speed() const;
+  bool can_traverse(godot::Vector2 from, godot::Vector2 to) const;
+  void move_step(godot::Vector2 step, godot::Vector2 facing);
  protected:
   static void _bind_methods();
  public:
@@ -28,6 +31,7 @@ class TideGameBridge : public godot::RefCounted {
   void tick(double delta);
   bool can_walk(godot::Vector2 at) const;
   void move(godot::Vector2 direction, double delta);
+  double move_towards(godot::Vector2 target, double delta);
   godot::Dictionary snapshot() const;
   godot::Dictionary interact();
   godot::Array path_to(godot::Vector2 at) const;

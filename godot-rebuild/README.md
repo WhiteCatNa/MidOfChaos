@@ -2,6 +2,12 @@
 
 Godot 重建的第一版可玩样板。场景、界面与输入由 Godot 负责，时间、潮汐、物品、交易、社交、任务及存档继续使用现有 C++ Core。`godot/` 旧原型没有被用来替换当前玩法。
 
+## 本轮更新
+
+按用户指定的《星露谷物语》视觉方向，改为鲜明的16-bit像素画面：草绿、麦黄、泥土棕和蓝色水面；新增原创建筑、树木、家具、村民与四方向行走帧；木框背包/HUD/工具栏及Fusion Pixel中文像素字体统一。原稿、提示规格和哈希见 `assets/art/farm-v4/README.md`；字体来源与许可证见 `assets/fonts/FusionPixel-README.md`。
+
+修复点击行走逐路点停顿、近处点击不走、失焦残留移动、墙角穿越、失效路径顶墙；角色动画使用同尺寸脚底画布，镜头与角色共用像素圆整方法。合法旧档落在新增建筑底座中时，先在候选World内寻找最近安全点，再完整提交，物品元数据保持。
+
 ## 本版可玩范围
 
 - 主街、潮滩、外婆的小屋、渔具铺和阿珍的餐厅。
@@ -12,7 +18,7 @@ Godot 重建的第一版可玩样板。场景、界面与输入由 Godot 负责�
 
 ## 直接游玩
 
-本机交付应用：`~/Applications/潮间带·海风新章.app`，版本 `20261106.1`，面向 macOS 26 / Apple Silicon Mac，已在本机 macOS 26.5.2 验证。
+本机交付应用：`~/Applications/潮间带·海风新章.app`，版本 `20261106.2`，面向 macOS 26 / Apple Silicon Mac，已在本机 macOS 26.5.2 验证。
 
 | 操作 | 作用 |
 | --- | --- |
@@ -52,6 +58,8 @@ MOC_RUN_UI=1 bash godot-rebuild/tools/verify_sample.sh
 ```
 
 - `test_bridge.gd`：原生 World 与扩展初态对比，真实 move/tick 走通采集、对话赠礼、交易、出货、次日和存读档。
+- `test_movement.gd`：真实输入/步进验证路点、近距离、不同帧率与速度、墙角、键盘中断、失焦、旧档站位和镜头逐帧相位。
+- `test_art_contract.gd`：检查16帧固定画布与脚底线、独立行走姿态、原生图标尺寸、统一色板和硬透明边缘。
 - `test_compat.gd`：旧档选中槽兼容、损坏或缺失存档保当前状态、读档或新游戏清旧路线、面板同步停止动画。
 - `test_ui_flow.gd`：真实 OpenGL 中派发键鼠事件，验证实际输入、模态暂停、移动与场景切换，导出多尺寸截图。测试用 `Engine.time_scale=3` 加速，未使用 teleport 或直接修改玩法状态。
 - 旧项目 CTest 继续单独执行；不能以旧控制器测试代替 Godot 输入测试。
@@ -63,13 +71,13 @@ python3 godot-rebuild/tools/pack_macos.py \
   --project godot-rebuild/project \
   --godot-app /path/to/Godot.app \
   --output "$HOME/Applications/潮间带·海风新章.app" \
-  --name '潮间带·海风新章' --version 20261106.1
+  --name '潮间带·海风新章' --version 20261106.2
 ```
 
 打包在临时副本中完成，保留现有输出备份，生成本机 ad-hoc 签名应用与 ZIP。已在交付路径验证签名及实际 OpenGL 启动；该包没有 Developer ID 公证，正式发布阶段再使用 release export template 和发布签名。
 
 ## 素材与视觉证据
 
-`project/assets/art/coastal-v2` 复用已审核的原始海滨素材，运行中按共享 `regions.inc` 裁切，保留源文件。新增 `ui-v3/items.png`、`tools.png` 与 `seafood.png` 使用 ChatGPT 内置图像生成，运行清理低 alpha 像素后裁边显示；提示词、用途和哈希见同目录 `README.md`。
+当前主要画面使用新增的 `project/assets/art/farm-v4` 原创像素素材，均通过ChatGPT内置图像生成。保留原稿，运行时清理低alpha边缘、按审核边界裁切并缩为原生像素，映射共享色板；行走帧保留固定24×28画布和脚底线。物品沿用 `ui-v3` 原稿，并统一转为24px原生像素图标。旧 `coastal-v2` 素材作为未迁移地点的回退资源保留。
 
 `shots/` 保存本版真实运行截图：9张界面/流程截图和4张晴雨昼夜截图，包含主街、背包、采集后背包、家中、对话、交易、暂停及960×540/1920×1080背包。视觉检查与代码测试分别记录，详见 [验收记录](VALIDATION.md)；截图不能证明全部后期内容已经迁移。

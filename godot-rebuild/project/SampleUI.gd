@@ -6,16 +6,16 @@ class_name SampleUI
 signal command(action: String, payload: Dictionary)
 
 const DESIGN := Vector2(1280, 720)
-const INK := Color("293f38")
-const MUTED := Color("778174")
-const PAPER := Color("f3ead5")
-const PAPER_LIGHT := Color("fff8e7")
-const PAPER_DARK := Color("e2d7bc")
-const SEA := Color("315e57")
-const SEA_LIGHT := Color("d8e2cd")
-const WOOD := Color("766044")
-const GOLD := Color("b28c43")
-const RUST := Color("a2583d")
+const INK := Color("512e1c")
+const MUTED := Color("956443")
+const PAPER := Color("f6d79b")
+const PAPER_LIGHT := Color("ffedbf")
+const PAPER_DARK := Color("eabd7e")
+const ACCENT := Color("a65329")
+const SELECTED_FILL := Color("ffd08a")
+const WOOD := Color("a96432")
+const GOLD := Color("e6a438")
+const RUST := Color("bd492a")
 
 var _root: Control
 var _hud: Control
@@ -54,6 +54,7 @@ var _inventory_signature := ""
 var _save_button: Button
 var _load_button: Button
 var _trade_summary: Label
+var _box_cache: Dictionary = {}
 
 func build_ui(font: Font, icon_provider: Callable) -> void:
 	_font = font
@@ -66,6 +67,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_root.size = DESIGN
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.theme = _theme
+	_root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(_root)
 	_hud = Control.new()
 	_hud.size = DESIGN
@@ -73,7 +75,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_root.add_child(_hud)
 	_build_hud()
 	_shade = ColorRect.new()
-	_shade.color = Color(0.08, 0.15, 0.13, 0.66)
+	_shade.color = Color(0.14, 0.08, 0.04, 0.61)
 	_shade.size = DESIGN
 	_shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_shade.visible = false
@@ -82,7 +84,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_modal_layer.size = DESIGN
 	_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_modal_layer)
-	_notice = _paper(Vector2(350, 610), Vector2(580, 42), PAPER_LIGHT)
+	_notice = _paper(Vector2(210, 158), Vector2(860, 48), PAPER_LIGHT)
 	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_notice)
 	_notice_text = _label("", 18, INK)
@@ -110,56 +112,102 @@ func _process(delta: float) -> void:
 	_message_age += delta
 	_notice.visible = _message_age < 5.0
 	if _notice.visible:
-		_notice.position.y = 664.0 if is_modal_open() else 126.0
+		_notice.position.y = DESIGN.y - _notice.size.y - 8.0 if is_modal_open() else 158.0
 		_notice.modulate.a = minf(1.0, (5.0 - _message_age) / 0.45)
 
 func _make_theme() -> Theme:
 	var result := Theme.new()
 	if _font != null:
 		result.default_font = _font
-	result.default_font_size = 20
+	result.default_font_size = 24
 	result.set_color("font_color", "Label", INK)
 	result.set_color("font_color", "Button", INK)
-	result.set_color("font_hover_color", "Button", SEA)
+	result.set_color("font_hover_color", "Button", ACCENT)
 	result.set_color("font_pressed_color", "Button", PAPER_LIGHT)
-	result.set_color("font_focus_color", "Button", SEA)
+	result.set_color("font_focus_color", "Button", ACCENT)
 	result.set_color("font_disabled_color", "Button", MUTED)
-	result.set_stylebox("normal", "Button", _box(PAPER_DARK, Color("c9bea4"), 1, 6))
-	result.set_stylebox("hover", "Button", _box(SEA_LIGHT, SEA, 2, 6))
-	result.set_stylebox("pressed", "Button", _box(SEA, SEA, 2, 6))
-	result.set_stylebox("focus", "Button", _box(Color.TRANSPARENT, GOLD, 2, 6))
-	result.set_stylebox("disabled", "Button", _box(Color("e8dfca"), Color("d5cbb6"), 1, 6))
+	result.set_stylebox("normal", "Button", _box(PAPER_DARK, WOOD, 1))
+	result.set_stylebox("hover", "Button", _box(SELECTED_FILL, ACCENT, 2))
+	result.set_stylebox("pressed", "Button", _box(ACCENT, INK, 2))
+	result.set_stylebox("focus", "Button", _box(Color.TRANSPARENT, GOLD, 2))
+	result.set_stylebox("disabled", "Button", _box(Color("d9be91"), Color("a98a62"), 1))
+	result.set_stylebox("panel", "TooltipPanel", _box(PAPER_LIGHT, WOOD, 2))
+	result.set_color("font_color", "TooltipLabel", INK)
+	result.set_font_size("font_size", "TooltipLabel", 24)
+	for scrollbar: String in ["VScrollBar", "HScrollBar"]:
+		result.set_stylebox("scroll", scrollbar, _box(PAPER_DARK))
+		result.set_stylebox("grabber", scrollbar, _box(WOOD))
+		result.set_stylebox("grabber_highlight", scrollbar, _box(GOLD))
+		result.set_stylebox("grabber_pressed", scrollbar, _box(ACCENT))
 	result.set_constant("outline_size", "Button", 0)
 	result.set_constant("h_separation", "Button", 8)
 	result.set_constant("separation", "VBoxContainer", 12)
 	result.set_constant("separation", "HBoxContainer", 10)
-	result.set_stylebox("background", "ProgressBar", _box(Color("d3d0b5"), Color.TRANSPARENT, 0, 3))
-	result.set_stylebox("fill", "ProgressBar", _box(SEA, Color.TRANSPARENT, 0, 3))
+	result.set_stylebox("background", "ProgressBar", _box(Color("98633a"), Color.TRANSPARENT))
+	result.set_stylebox("fill", "ProgressBar", _box(Color("6b923a"), Color.TRANSPARENT))
 	return result
 
-func _box(fill: Color, stroke: Color = Color.TRANSPARENT, thickness: int = 0, radius: int = 0) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = stroke
-	box.set_border_width_all(thickness)
-	box.set_corner_radius_all(radius)
+func _box(fill: Color, stroke: Color = Color.TRANSPARENT, thickness: int = 0) -> StyleBox:
+	# A tiny nine-slice frame keeps every edge square, stepped and sharply sampled.
+	var key := "%s:%s:%d" % [fill.to_html(), stroke.to_html(), thickness]
+	if _box_cache.has(key):
+		return _box_cache[key] as StyleBox
+	if thickness == 0 or fill.a == 0.0:
+		var flat := StyleBoxFlat.new()
+		flat.bg_color = fill
+		flat.border_color = stroke
+		flat.set_border_width_all(thickness)
+		flat.set_content_margin_all(0)
+		_box_cache[key] = flat
+		return flat
+	var edge := 8 if thickness >= 3 else 6 if thickness == 2 else 4
+	var image := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	image.fill(Color.TRANSPARENT)
+	var outer := stroke.darkened(0.44)
+	image.fill_rect(Rect2i(0, 2, 32, 28), outer)
+	image.fill_rect(Rect2i(2, 0, 28, 32), outer)
+	image.fill_rect(Rect2i(2, 2, 28, 28), stroke)
+	image.fill_rect(Rect2i(2, 2, 28, 2), stroke.lightened(0.34))
+	image.fill_rect(Rect2i(2, 4, 2, 24), stroke.lightened(0.23))
+	image.fill_rect(Rect2i(4, 28, 26, 2), stroke.darkened(0.22))
+	if edge >= 6:
+		image.fill_rect(Rect2i(4, 4, 24, 24), stroke.lightened(0.14))
+		image.fill_rect(Rect2i(edge - 2, edge - 2, 36 - edge * 2, 36 - edge * 2), outer)
+	image.fill_rect(Rect2i(edge, edge, 32 - edge * 2, 32 - edge * 2), fill)
+	# The inner top edge is a shadow; the lower edge catches the light.
+	image.fill_rect(Rect2i(edge, edge - 1, 32 - edge * 2, 1), fill.darkened(0.17))
+	image.fill_rect(Rect2i(edge, 32 - edge, 32 - edge * 2, 1), fill.lightened(0.12))
+	if edge >= 8:
+		for corner in [Vector2i(4, 4), Vector2i(26, 4), Vector2i(4, 26), Vector2i(26, 26)]:
+			image.fill_rect(Rect2i(corner, Vector2i(2, 2)), GOLD.lightened(0.2))
+	var box := StyleBoxTexture.new()
+	box.texture = ImageTexture.create_from_image(image)
+	box.texture_margin_left = edge
+	box.texture_margin_right = edge
+	box.texture_margin_top = edge
+	box.texture_margin_bottom = edge
 	box.content_margin_left = 12
 	box.content_margin_right = 12
 	box.content_margin_top = 8
 	box.content_margin_bottom = 8
+	_box_cache[key] = box
 	return box
 
 func _paper(at: Vector2, dimensions: Vector2, fill: Color = PAPER) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.position = at
 	panel.size = dimensions
-	panel.add_theme_stylebox_override("panel", _box(fill, Color("b4ad91"), 1, 7))
+	panel.add_theme_stylebox_override("panel", _box(fill, WOOD, 3))
 	return panel
 
-func _label(text: String, font_size: int = 20, color: Color = INK) -> Label:
+func _pixel_font_size(requested: int) -> int:
+	# Fusion Pixel has a native 12px grid; use whole multiples at design size.
+	return 36 if requested >= 27 else 24 if requested >= 18 else 12
+
+func _label(text: String, font_size: int = 24, color: Color = INK) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", _pixel_font_size(font_size))
 	label.add_theme_color_override("font_color", color)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
@@ -167,11 +215,11 @@ func _label(text: String, font_size: int = 20, color: Color = INK) -> Label:
 func _button(text: String, action: Callable, primary: bool = false) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size.y = 42
+	button.custom_minimum_size.y = 48
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.pressed.connect(action)
 	if primary:
-		button.add_theme_stylebox_override("normal", _box(SEA, SEA, 1, 6))
+		button.add_theme_stylebox_override("normal", _box(ACCENT, INK, 1))
 		button.add_theme_color_override("font_color", PAPER_LIGHT)
 		button.add_theme_color_override("font_hover_color", INK)
 	return button
@@ -183,62 +231,62 @@ func _place(node: Control, parent: Node, at: Vector2, dimensions: Vector2) -> vo
 
 func _rule(parent: Node, at: Vector2, width: float) -> void:
 	var line := ColorRect.new()
-	line.color = Color("c9c1a8")
+	line.color = Color("ba7a42")
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(line, parent, at, Vector2(width, 1))
+	_place(line, parent, at, Vector2(width, 2))
 
 func _build_hud() -> void:
-	var calendar := _paper(Vector2(24, 22), Vector2(288, 92))
-	_hud.add_child(calendar)
-	var time_rows := VBoxContainer.new()
-	time_rows.add_theme_constant_override("separation", 5)
-	calendar.add_child(time_rows)
-	var top := HBoxContainer.new()
-	time_rows.add_child(top)
-	_date = _label("", 21)
-	_date.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_date)
-	_weather = _label("", 17, MUTED)
-	top.add_child(_weather)
-	var tide_row := HBoxContainer.new()
-	time_rows.add_child(tide_row)
-	_tide = _label("", 17, SEA)
-	_tide.custom_minimum_size.x = 116
-	tide_row.add_child(_tide)
+	var tide_sign := _paper(Vector2(24, 22), Vector2(232, 76))
+	_hud.add_child(tide_sign)
+	var tide_rows := VBoxContainer.new()
+	tide_rows.add_theme_constant_override("separation", 7)
+	tide_sign.add_child(tide_rows)
+	_tide = _label("", 18)
+	tide_rows.add_child(_tide)
 	_tide_bar = ProgressBar.new()
 	_tide_bar.show_percentage = false
 	_tide_bar.max_value = 1.0
-	_tide_bar.custom_minimum_size = Vector2(110, 7)
-	_tide_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tide_row.add_child(_tide_bar)
-	var purse := _paper(Vector2(1020, 22), Vector2(236, 92))
-	_hud.add_child(purse)
-	var purse_rows := VBoxContainer.new()
-	purse_rows.add_theme_constant_override("separation", 5)
-	purse.add_child(purse_rows)
-	_money = _label("", 21)
-	purse_rows.add_child(_money)
+	_tide_bar.custom_minimum_size = Vector2(204, 10)
+	_tide_bar.add_theme_stylebox_override("fill", _box(Color("749aa1")))
+	tide_rows.add_child(_tide_bar)
+
+	var calendar := _paper(Vector2(972, 20), Vector2(284, 128))
+	_hud.add_child(calendar)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 5)
+	calendar.add_child(rows)
+	_date = _label("", 21)
+	rows.add_child(_date)
+	var money_row := HBoxContainer.new()
+	rows.add_child(money_row)
+	_money = _label("", 22)
+	_money.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	money_row.add_child(_money)
+	_weather = _label("", 18, MUTED)
+	_weather.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	money_row.add_child(_weather)
 	var energy_row := HBoxContainer.new()
-	purse_rows.add_child(energy_row)
-	_energy = _label("", 17, MUTED)
-	_energy.custom_minimum_size.x = 92
+	energy_row.add_theme_constant_override("separation", 12)
+	rows.add_child(energy_row)
+	_energy = _label("", 24)
+	_energy.custom_minimum_size.x = 108
 	energy_row.add_child(_energy)
 	_energy_bar = ProgressBar.new()
 	_energy_bar.show_percentage = false
 	_energy_bar.max_value = 100.0
-	_energy_bar.custom_minimum_size = Vector2(104, 7)
+	_energy_bar.custom_minimum_size = Vector2(136, 10)
 	_energy_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	energy_row.add_child(_energy_bar)
-	_scene_name = _label("", 17, Color("fff3d6"))
-	_scene_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_scene_name.add_theme_color_override("font_shadow_color", Color(0.1, 0.15, 0.12, 0.8))
+
+	_scene_name = _label("", 17, PAPER_LIGHT)
+	_scene_name.add_theme_color_override("font_shadow_color", INK)
 	_scene_name.add_theme_constant_override("shadow_offset_y", 2)
-	_place(_scene_name, _hud, Vector2(490, 30), Vector2(300, 24))
+	_place(_scene_name, _hud, Vector2(24, 646), Vector2(300, 24))
 	var controls := _label("WASD 移动   E 互动   Tab 背包   Esc 暂停", 16, PAPER_LIGHT)
-	controls.add_theme_color_override("font_shadow_color", Color(0.08, 0.12, 0.1, 0.9))
-	controls.add_theme_constant_override("shadow_offset_y", 1)
+	controls.add_theme_color_override("font_shadow_color", INK)
+	controls.add_theme_constant_override("shadow_offset_y", 2)
 	_place(controls, _hud, Vector2(24, 674), Vector2(390, 24))
-	var dock := _paper(Vector2(372, 632), Vector2(536, 74), Color("e9dfc4"))
+	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
 	_hud.add_child(dock)
 	var slots := HBoxContainer.new()
 	slots.add_theme_constant_override("separation", 6)
@@ -253,12 +301,12 @@ func _build_hud() -> void:
 		_hotbar.append(button)
 	_hotbar_names = _label("", 16, PAPER_LIGHT)
 	_hotbar_names.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hotbar_names.add_theme_color_override("font_shadow_color", Color(0.1, 0.15, 0.12, 0.9))
-	_hotbar_names.add_theme_constant_override("shadow_offset_y", 1)
-	_place(_hotbar_names, _hud, Vector2(430, 606), Vector2(420, 24))
-	_prompt = _paper(Vector2(950, 585), Vector2(306, 51), Color("f7eed7"))
+	_hotbar_names.add_theme_color_override("font_shadow_color", INK)
+	_hotbar_names.add_theme_constant_override("shadow_offset_y", 2)
+	_place(_hotbar_names, _hud, Vector2(430, 600), Vector2(420, 24))
+	_prompt = _paper(Vector2(950, 566), Vector2(306, 62), PAPER_LIGHT)
 	_hud.add_child(_prompt)
-	_prompt_text = _label("", 17, SEA)
+	_prompt_text = _label("", 24)
 	_prompt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prompt_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_prompt.add_child(_prompt_text)
@@ -277,7 +325,7 @@ func refresh(state: Dictionary) -> void:
 	var stamina := float(state.get("stamina", 0.0))
 	_energy.text = "力气  %d" % roundi(stamina)
 	_energy_bar.value = stamina
-	_energy_bar.add_theme_stylebox_override("fill", _box(RUST if stamina < 25.0 else SEA, Color.TRANSPARENT, 0, 3))
+	_energy_bar.add_theme_stylebox_override("fill", _box(RUST if stamina < 25.0 else Color("6b923a")))
 	_scene_name.text = str(state.get("scene_name", ""))
 	var prompt: Dictionary = state.get("prompt", {})
 	var prompt_title := str(prompt.get("title", ""))
@@ -315,7 +363,9 @@ func _clear_children(parent: Node) -> void:
 
 func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, compact: bool) -> void:
 	_clear_children(button)
-	button.add_theme_stylebox_override("normal", _box(SEA_LIGHT if selected else Color("eee5ce"), SEA if selected else Color("cfc4a8"), 2 if selected else 1, 5))
+	button.add_theme_stylebox_override("normal", _box(SELECTED_FILL if selected else Color("dfb278"), RUST if selected else Color("ac713d"), 2 if selected else 1))
+	button.add_theme_stylebox_override("hover", _box(Color("ffe1a1"), GOLD, 2))
+	button.add_theme_stylebox_override("pressed", _box(PAPER_DARK, RUST, 2))
 	button.tooltip_text = str(item.get("name", "空格"))
 	var filled := int(item.get("count", 0)) > 0
 	if filled:
@@ -327,14 +377,20 @@ func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, co
 			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_place(picture, button, Vector2(7, 10) if compact else Vector2(15, 9), Vector2(36, 36) if compact else Vector2(56, 49))
-		var count := _label(str(item.get("count", 0)), 14 if compact else 16, INK)
+		var count_text := str(item.get("count", 0))
+		var count_size := 12 if count_text.length() > (2 if compact else 3) else 24
+		var count := _label(count_text, count_size, INK)
+		count.add_theme_color_override("font_shadow_color", PAPER_LIGHT)
+		count.add_theme_constant_override("shadow_offset_x", 1)
+		count.add_theme_constant_override("shadow_offset_y", 1)
 		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_place(count, button, Vector2(20, 36) if compact else Vector2(40, 62), Vector2(24, 17) if compact else Vector2(36, 20))
+		count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		_place(count, button, Vector2(17, 26) if compact else Vector2(39, 52), Vector2(28, 32) if compact else Vector2(38, 32))
 		if int(item.get("quality", 0)) > 0:
 			var quality := _label("★", 12 if compact else 16, GOLD)
 			_place(quality, button, Vector2(5, 37) if compact else Vector2(9, 62), Vector2(18, 20))
 	if index < 9:
-		var number := _label(str(index + 1), 11 if compact else 13, SEA if selected else MUTED)
+		var number := _label(str(index + 1), 11 if compact else 13, ACCENT if selected else MUTED)
 		_place(number, button, Vector2(5, 2), Vector2(16, 16))
 
 func _icon(id: int) -> Texture2D:
@@ -383,22 +439,22 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 	content.custom_minimum_size = dimensions - Vector2(24, 16)
 	panel.add_child(content)
 	var heading := _label(title, 30, INK)
-	_place(heading, content, Vector2(18, 13), Vector2(dimensions.x - 100, 42))
+	_place(heading, content, Vector2(18, 12), Vector2(dimensions.x - 100, 48))
 	var sub := _label(subtitle, 16, MUTED)
-	_place(sub, content, Vector2(20, 57), Vector2(dimensions.x - 110, 24))
+	_place(sub, content, Vector2(20, 64), Vector2(dimensions.x - 110, 20))
 	var close := _button("×", close_modal)
-	close.add_theme_font_size_override("font_size", 25)
-	_place(close, content, Vector2(dimensions.x - 76, 10), Vector2(38, 38))
+	close.add_theme_font_size_override("font_size", 24)
+	_place(close, content, Vector2(dimensions.x - 76, 10), Vector2(48, 48))
 	_rule(content, Vector2(20, 91), dimensions.x - 64)
 	return content
 
 func open_bag() -> void:
 	_start_modal("bag")
 	_selected = clampi(_selected, 0, 23)
-	var frame := _modal_frame("随身竹筐", "收好每一次退潮带回的东西")
-	_bag_count = _label("", 17, SEA)
+	var frame := _modal_frame("随身竹筐", "物品 · 工具 · 今日的收获")
+	_bag_count = _label("", 24, ACCENT)
 	_bag_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(_bag_count, frame, Vector2(570, 25), Vector2(342, 26))
+	_place(_bag_count, frame, Vector2(570, 25), Vector2(342, 32))
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.add_theme_constant_override("h_separation", 8)
@@ -412,7 +468,7 @@ func open_bag() -> void:
 		cell.pressed.connect(func() -> void: _select_bag(index))
 		grid.add_child(cell)
 		_bag_cells.append(cell)
-	var detail_panel := _paper(Vector2(612, 111), Vector2(366, 360), Color("e5dfc9"))
+	var detail_panel := _paper(Vector2(612, 111), Vector2(366, 360), PAPER_LIGHT)
 	frame.add_child(detail_panel)
 	_detail = VBoxContainer.new()
 	_detail.add_theme_constant_override("separation", 9)
@@ -421,7 +477,7 @@ func open_bag() -> void:
 	_place(sell_fish, frame, Vector2(20, 490), Vector2(272, 46))
 	var sell_goods := _button("2  批量售卖可交易物品", func() -> void: command.emit("sell", {"kind": 1}))
 	_place(sell_goods, frame, Vector2(304, 490), Vector2(284, 46))
-	var help := _label("方向键 / 点击选择    E 选为手持\nTab / Esc 合上竹筐", 16, MUTED)
+	var help := _label("方向键 / 点击选格\nE 选手持 · Tab / Esc 关闭", 16, MUTED)
 	_place(help, frame, Vector2(618, 490), Vector2(350, 48))
 	_refresh_bag()
 
@@ -440,7 +496,7 @@ func _refresh_bag() -> void:
 	_clear_children(_detail)
 	var item: Dictionary = inventory[_selected] if _selected < inventory.size() else {}
 	if int(item.get("count", 0)) <= 0:
-		_detail.add_child(_label("空着的一格", 25, SEA))
+		_detail.add_child(_label("空着的一格", 25, ACCENT))
 		var empty := _label("给下一次退潮的收获\n留一点位置。", 19, MUTED)
 		empty.custom_minimum_size.y = 100
 		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -455,7 +511,7 @@ func _refresh_bag() -> void:
 	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hero_row.add_child(hero)
-	var category := _label(str(item.get("category", "随身物品")), 17, SEA)
+	var category := _label(str(item.get("category", "随身物品")), 17, ACCENT)
 	category.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hero_row.add_child(category)
 	var name_label := _label(str(item.get("name", "")), 27)
@@ -484,22 +540,22 @@ func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
 	_dialog = data.duplicate(true)
 	_dialog_line = 0
-	var at := Vector2(180, 404)
-	var dimensions := Vector2(920, 236)
+	var at := Vector2(180, 380)
+	var dimensions := Vector2(920, 260)
 	var frame := _modal_frame(str(data.get("name", "村里人")), str(data.get("role", "")), at, dimensions)
 	_dialog_text = _label("", 23)
 	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_place(_dialog_text, frame, Vector2(22, 106), Vector2(836, 62))
+	_place(_dialog_text, frame, Vector2(22, 106), Vector2(836, 68))
 	var gift := _button("G  赠礼", func() -> void: command.emit("gift", {"npc": int(_dialog.get("npc", -1))}))
-	gift.add_theme_font_size_override("font_size", 17)
-	_place(gift, frame, Vector2(20, 176), Vector2(126, 36))
+	gift.add_theme_font_size_override("font_size", 24)
+	_place(gift, frame, Vector2(20, 184), Vector2(126, 48))
 	if bool(data.get("can_trade", false)):
 		var trade := _button("看看今日收购", show_trade)
-		trade.add_theme_font_size_override("font_size", 17)
-		_place(trade, frame, Vector2(160, 176), Vector2(180, 36))
+		trade.add_theme_font_size_override("font_size", 24)
+		_place(trade, frame, Vector2(160, 184), Vector2(180, 48))
 	_dialog_next = _button("E  继续", _advance_dialog, true)
-	_dialog_next.add_theme_font_size_override("font_size", 17)
-	_place(_dialog_next, frame, Vector2(712, 176), Vector2(148, 36))
+	_dialog_next.add_theme_font_size_override("font_size", 24)
+	_place(_dialog_next, frame, Vector2(712, 184), Vector2(148, 48))
 	_update_dialog_line()
 
 func _update_dialog_line() -> void:
