@@ -1434,6 +1434,175 @@ int main() {
     CHECK(clock.CountItem(ItemId::GoldenClockKit) == 0 && clock.houseLevel == 0);
   }
 
+  // Coastal collection is a transaction: a full bag cannot destroy a reward,
+  // charge stamina/daily uses, or grant XP for an item that was not received.
+  {
+    const InteractKind kinds[] = {InteractKind::Rock, InteractKind::Bubble,
+                                  InteractKind::ShellBed, InteractKind::Sand,
+                                  InteractKind::Drift};
+    for (InteractKind kind : kinds) {
+      World w;
+      w.Init(12001);
+      w.tide.flatsWalkable = true;
+      w.stamina = 75.f;
+      w.rocks = {{Vec2{180.f, 148.f}, false, true, false, ItemId::Clam}};
+      w.bubbles = {{Vec2{200.f, 148.f}, false}};
+      w.drift = {{Vec2{220.f, 148.f}, ItemId::Driftwood, false}};
+      const Vec2 at = kind == InteractKind::ShellBed ? ShellBed().pos : Vec2{180.f, 148.f};
+      const Interactable action{kind, at, 10, "", "", 0};
+      if (kind == InteractKind::Sand) {
+        // Find a successful dig without depending on the private loot table.
+        bool found = false;
+        for (uint64_t candidate = 1; candidate <= 100; ++candidate) {
+          World probe = w;
+          probe.seed = candidate;
+          probe.inv = {};
+          probe.Act(action, nullptr);
+          if (Occupied(probe) > 0) { w.seed = candidate; found = true; break; }
+        }
+        CHECK(found);
+      }
+      CHECK(FillInventory(w));
+      const auto inventory = w.inv;
+      const auto xp = w.skillXp;
+      const uint64_t flags = w.flags;
+      const int forage = w.forageCount;
+      const auto message = w.Act(action, nullptr);
+      CHECK(message.find("背包满") != std::string::npos);
+      CHECK(SameInventory(inventory, w.inv));
+      CHECK(w.stamina == 75.f && w.skillXp == xp && w.flags == flags);
+      CHECK(w.forageCount == forage && w.shellDigsToday == 0 && w.sandDigsToday == 0);
+      CHECK(!w.rocks[0].flipped && !w.rocks[0].looted && w.rocks[0].replaced);
+      CHECK(!w.bubbles[0].dug && !w.drift[0].taken);
+      w.inv[0] = {};
+      w.inv[1] = {};  // Bubble may include a clam-seed bonus.
+      w.Act(action, nullptr);
+      CHECK(Occupied(w) > kInvSlots - 2);
+      if (kind != InteractKind::Drift) CHECK(w.stamina < 75.f);
+      if (kind == InteractKind::Rock) CHECK(w.rocks[0].looted && w.rocks[0].flipped);
+      if (kind == InteractKind::Bubble) CHECK(w.bubbles[0].dug);
+      if (kind == InteractKind::ShellBed) CHECK(w.shellDigsToday == 1);
+      if (kind == InteractKind::Sand) CHECK(w.sandDigsToday == 1);
+      if (kind == InteractKind::Drift) CHECK(w.drift[0].taken);
+      if (kind == InteractKind::Rock || kind == InteractKind::Bubble || kind == InteractKind::Drift) {
+        const auto once = w.inv;
+        const auto onceXp = w.skillXp;
+        const int onceForage = w.forageCount;
+        const float stamina = w.stamina;
+        w.Act(action, nullptr);
+        w.Act(action, nullptr);
+        CHECK(SameInventory(once, w.inv) && w.skillXp == onceXp && w.forageCount == onceForage);
+        if (kind != InteractKind::Rock) CHECK(w.stamina == stamina);
+        if (kind == InteractKind::Rock) {
+          CHECK(!w.rocks[0].flipped && w.rocks[0].replaced);
+          const float restoredEcology = w.ecology;
+          const float restoredStamina = w.stamina;
+          w.Act(action, nullptr);
+          CHECK(w.ecology == restoredEcology && w.stamina == restoredStamina);
+          CHECK(!w.rocks[0].flipped);
+        }
+      }
+    }
+  }
+
+  // A full inventory may still accept a matching stack; rejected handles are safe.
+  {
+    World w;
+    w.Init(12005);
+    w.tide.flatsWalkable = true;
+    w.rocks = {{Vec2{180.f, 148.f}, false, true, false, ItemId::Clam}};
+    CHECK(FillInventory(w, ItemId::Clam));
+    w.Act({InteractKind::Rock, w.rocks[0].pos, 10, "", "", 0}, nullptr);
+    CHECK(w.CountItem(ItemId::Clam) == 2 && w.rocks[0].looted);
+    const auto before = w.inv;
+    const auto xp = w.skillXp;
+    const float stamina = w.stamina;
+    for (InteractKind kind : {InteractKind::Rock, InteractKind::Bubble, InteractKind::Drift}) {
+      w.Act({kind, {}, 10, "", "", -1}, nullptr);
+      w.Act({kind, {}, 10, "", "", 999999}, nullptr);
+    }
+    CHECK(SameInventory(before, w.inv) && w.skillXp == xp && w.stamina == stamina);
+  }
+
+  // The main bubble reward and its optional clam seed must fit together.
+  {
+    World w;
+    w.Init(12002);
+    w.bubbles = {{Vec2{200.f, 148.f}, false}};
+    const Interactable action{InteractKind::Bubble, w.bubbles[0].pos, 10, "", "", 0};
+    bool bonus = false;
+    for (uint64_t candidate = 1; candidate <= 100; ++candidate) {
+      World probe = w;
+      probe.seed = candidate;
+      probe.inv = {};
+      probe.Act(action, nullptr);
+      if (probe.CountItem(ItemId::SeedClam) > 0) { w.seed = candidate; bonus = true; break; }
+    }
+    CHECK(bonus && FillInventory(w, ItemId::FlowerClam));
+    const auto full = w.inv;
+    const auto xp = w.skillXp;
+    const float stamina = w.stamina;
+    CHECK(w.Act(action, nullptr).find("背包满") != std::string::npos);
+    CHECK(SameInventory(full, w.inv) && !w.bubbles[0].dug);
+    CHECK(w.stamina == stamina && w.skillXp == xp);
+    w.inv[1] = {};
+    w.Act(action, nullptr);
+    CHECK(w.CountItem(ItemId::FlowerClam) == 2 && w.CountItem(ItemId::SeedClam) == 1);
+    CHECK(w.bubbles[0].dug);
+
+    World exhausted;
+    exhausted.Init(w.seed);
+    exhausted.inv = {};
+    exhausted.bubbles = w.bubbles;
+    exhausted.bubbles[0].dug = false;
+    exhausted.stamina = 0;
+    CHECK(exhausted.Act(action, nullptr).find("没力气") != std::string::npos);
+    CHECK(Occupied(exhausted) == 0 && !exhausted.bubbles[0].dug);
+  }
+
+  // Empty sand digs still consume the normal use and effort, even with a full bag.
+  {
+    World w;
+    w.Init(12003);
+    w.tide.flatsWalkable = true;
+    const Interactable action{InteractKind::Sand, {180.f, 148.f}, 10, "", "", 0};
+    bool empty = false;
+    for (uint64_t candidate = 1; candidate <= 100; ++candidate) {
+      World probe = w;
+      probe.seed = candidate;
+      probe.inv = {};
+      probe.Act(action, nullptr);
+      if (Occupied(probe) == 0) { w.seed = candidate; empty = true; break; }
+    }
+    CHECK(empty && FillInventory(w));
+    const auto full = w.inv;
+    const auto xp = w.skillXp;
+    const float stamina = w.stamina;
+    w.Act(action, nullptr);
+    CHECK(SameInventory(full, w.inv) && w.skillXp == xp && w.forageCount == 0);
+    CHECK(w.stamina == stamina - 7.f && w.sandDigsToday == 1);
+  }
+
+  // Story drift does not need inventory capacity and remains a one-shot action.
+  {
+    for (ItemId item : {ItemId::InjuredBird, ItemId::Bottle, ItemId::DiaryPage}) {
+      World w;
+      w.Init(12004);
+      CHECK(FillInventory(w));
+      w.drift = {{Vec2{220.f, 148.f}, item, false}};
+      const auto full = w.inv;
+      const int eco = w.eco;
+      const int diary = w.diaryCount;
+      const Interactable action{InteractKind::Drift, w.drift[0].pos, 10, "", "", 0};
+      w.Act(action, nullptr);
+      w.Act(action, nullptr);
+      CHECK(w.drift[0].taken && SameInventory(full, w.inv));
+      if (item == ItemId::InjuredBird) CHECK(w.birdDaysLeft == 3);
+      if (item == ItemId::Bottle) CHECK(w.eco == eco + 1);
+      if (item == ItemId::DiaryPage) CHECK(w.diaryCount == diary + 1);
+    }
+  }
+
   if (gFails) {
     std::printf("test_regressions: %d checks failed\n", gFails);
     return 1;
