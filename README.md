@@ -2,6 +2,8 @@
 
 外婆留下的渔具铺，和一片跟着潮水呼吸的滩涂。没有主线，没有倒计时。跟着潮汐过日子。
 
+Godot 第一版可玩样板已经完成，包含重新设计的主街、家中、背包与基础游玩闭环。构建、操作、范围及截图见 [Godot 样板说明](godot-rebuild/README.md)，本轮验证见 [验收记录](godot-rebuild/VALIDATION.md)。下方仍保留完整旧版的编译入口。
+
 ## 编译
 
 需要 **C++17**、**CMake**、**raylib 5/6**（macOS 可用 `brew install cmake raylib pkg-config`）。

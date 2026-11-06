@@ -29,3 +29,16 @@ build-release/
 /test_playbook
 /test_regressions
 /test_stress
+
+# Godot rebuilt playable sample
+build-godot*/
+godot-rebuild/project/.godot/
+godot-rebuild/project/bin/*.dylib
+godot-rebuild/project/bin/*.dll
+godot-rebuild/project/bin/*.so
+godot-rebuild/dist/
+godot-rebuild/verification/
+
+.deps/
+godot-rebuild/tools/__pycache__/
+assets/art/__pycache__/

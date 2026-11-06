@@ -1,0 +1,47 @@
+#pragma once
+#include "World.hpp"
+#include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/vector2.hpp>
+#include <godot_cpp/variant/array.hpp>
+
+class TideGameBridge : public godot::RefCounted {
+  GDCLASS(TideGameBridge, godot::RefCounted)
+  tide::World world_;
+  std::string save_path_;
+  int active_npc_ = -1;
+  bool trade_open_ = false;
+  int trade_kind_ = -1;
+  bool supported_scene(tide::Scene scene) const;
+  bool npc_near(int index) const;
+  bool npc_visible(int index) const;
+  tide::Interactable query(tide::Vec2 position) const;
+  godot::Dictionary dialog_for(int index, const std::vector<tide::Line>& lines);
+  godot::Dictionary result(bool ok, const std::string& message) const;
+  int item_icon(tide::ItemId id) const;
+ protected:
+  static void _bind_methods();
+ public:
+  TideGameBridge();
+  void new_game(int64_t seed);
+  void set_save_path(const godot::String& path);
+  void tick(double delta);
+  bool can_walk(godot::Vector2 at) const;
+  void move(godot::Vector2 direction, double delta);
+  godot::Dictionary snapshot() const;
+  godot::Dictionary interact();
+  godot::Array path_to(godot::Vector2 at) const;
+  godot::Dictionary query_at(godot::Vector2 at) const;
+  godot::Array recipe_list() const;
+  godot::Dictionary cook(int64_t index);
+  godot::Array quest_list() const;
+  godot::Dictionary quest_action(int64_t index);
+  godot::Dictionary select_hotbar(int64_t slot);
+  godot::Dictionary swap_slot(int64_t slot);
+  godot::Dictionary sell(int64_t kind);
+  godot::Dictionary gift(int64_t npc);
+  godot::Dictionary sleep(int64_t kind);
+  godot::Dictionary save_game();
+  godot::Dictionary load_game();
+  void close_interaction();
+};

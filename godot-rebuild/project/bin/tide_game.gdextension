@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "tide_library_init"
+compatibility_minimum = "4.5"
+reloadable = true
+
+[libraries]
+macos.debug.arm64 = "res://bin/libtide_game.dylib"
+macos.release.arm64 = "res://bin/libtide_game.dylib"

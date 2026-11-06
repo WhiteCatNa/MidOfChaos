@@ -15,7 +15,7 @@
 4. 共享文件（见 §4）没有轮到你时，**不准改**。需要的枚举/字段写进 §4.3「待 S 合并」，不要直接改 `Types.hpp`。
 5. **禁止缩目标。** 日历是 28 天季 / 112 天年。`CropId::COUNT == 31`（28 季节作物 + 古代水果 + 星之果实）。不要删 `Rice`/`Beet` 把每季凑成 6。不要把 `test_sim` / `test_play` / `test_stress` 的旧断言改弱来过关。
 
-主工程是 **C++17 + raylib**，入口 `./build/intertidal`。`godot/` 是旧原型，**不要往 Godot 加玩法**。
+旧版为 **C++17 + raylib**，入口 `./build/intertidal`。2026-11-06 用户明确授权按重建计划实施 Godot 第一版可玩样板：新增 `godot-rebuild/` 正式重建工程，通过 GDExtension 接入现有 C++ Core；`godot/` 旧原型保留参考。旧版完整玩法范围继续作为最终迁移验收基线。
 
 ---
 
@@ -483,6 +483,7 @@ ctest --test-dir build --output-on-failure
 | 路 | 谁 | 本轮主攻 |
 |----|----|----------|
 | 输入审查修复 | 已完成 · Codex | 四项输入/UI修复；game_input正式回归；Debug/Release 13/13，65/65截图，Mac应用20261103.1（2026-11-03） |
+| Godot可玩样板 | 样板已交付 · Codex | Core接口/新场景UI/角色交互/存读档/引擎集成与旧回归；按用户2026-11-06重建授权实施 |
 | S 守门 | 游戏开发工程师 | Types.hpp 冻结、合队列、全绿 · S8 已核对 |
 | A 农场 | | §10.1 A |
 | B 战斗 | 游戏开发工程师 | §10.1 B 光戒照亮矿层 |
@@ -742,3 +743,18 @@ ctest --test-dir build --output-on-failure
 - 最终 Debug / Release ctest 各12/12通过（11.02秒 / 6.76秒），64/64截图导出成功，无截图日志警告；目检晴天主街、农场、高潮、雨夜。默认构建与App同步，版本20261102.4，App二进制与Release SHA256一致。
 - 优化水绘制后四场景平均耗时 3.089/2.862/3.817/2.608ms，P95 5.387/4.735/5.296/4.636ms（村落/雨/夜/高潮）；最后只补芦苇涨潮隐藏判断，此数据不作为完整游玩60FPS保证。
 - 真实Mac应用验证启动、新档和移动，测试未存档；交付时按Esc暂停。改前截图 shots/ground_before.png，改后 shots/coastal_clear.png、farmyard.png、high_tide.png。备份 build-release/backup-ground-20261102-211911/，日志 build-release/verification-ground-20261102/。
+
+
+### 15.9 2026-11-06 Godot 第一版可玩样板
+
+用户明确授权按重建计划实施第一版，并要求画风统一、全套界面重做、缺失素材用ChatGPT绘制、流程与角色交互完整。外置SU700本轮未被系统识别，因此从GitHub已合并main在内盘建立独立副本；旧盘上的未提交内容未被覆盖。
+
+- 正式重建工程为 godot-rebuild/，通过GDExtension把原8个SIM_SOURCES编译为tide_core，与raylib绘制独立；Godot持有场景与输入，Core唯一持有玩法状态。旧 godot/ 原型保留参考，未替代当前玩法。
+- 引擎官方4.7.2、godot-cpp固定godot-4.5-stable/e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77，4.5 API兼容基线。当前构建和本机包面向macOS arm64，尚未宣称其他平台。
+- 样板覆盖主街/潮滩/home/shop/saloon、新HUD/24槽背包/9槽快捷栏/对话赠礼/当面交易/睡眠/暂停存读档，并提供灶台配方和告示板委托入口。五位核心角色显示与交互同步，日程、关系和奖励沿用Core。
+- 新场景采用统一原尺寸海滨素材、脚底排序、遮挡淡化、自然地表与道路、暖木室内和共享采样潮线；主街整数4倍镜头，室内放大展示。新增ChatGPT原始items(12枚)、tools(4枚)与seafood(8枚)图集及提示规范，按统一配色/光照裁切导入；原素材按Git blob哈希恢复并保持不变。
+- 采集事务修复限World::Act五个case：满包保留资源、体力、每日次数及经验；气泡主收获与蛤苗整体提交；重复采集不重复给奖；已采放回石头不再刷生态。新增回归先在原实现复现30项失败，再修复通过。
+- 集成审查修复成功读档/新档残留路线、旧档hotbar9..23完整物品迁入第0快捷槽、打开面板时Core与显示同步停步、室内可见NPC可就近交互、初次开交易读取最新服务状态。重新开始增加确认；不在地点的售卖/睡眠/赠礼会拒绝。
+- 验证：旧Debug13/13（24.73秒）与Release13/13（9.84秒）通过；扩展与原生Core初态对比、1008次真实move/tick闭环通过；旧档/状态兼容3045项检查通过。真实键鼠/UI闭环0失败，9张流程/界面及4张晴雨昼夜实机截图通过检查；导入/桥接/兼容/UI/视觉日志无ERROR或WARNING。记录见godot-rebuild/VALIDATION.md、verification与shots。
+- 本机应用位于 ~/Applications/潮间带·海风新章.app，独立MidOfChaos-Godot-sample用户目录；不覆盖旧slot1.txt。打包使用现有Godot运行时+PCK及本机ad-hoc签名，包体较大；正式发行签名、公证和release export template属于后续发布阶段。
+- 范围：这是第一版可玩样板，不是全游戏迁移完成。其余地图、完整农牧/战斗/后期界面、设置、双人及窗口自动模式仍按原完整玩法清单逐项迁移；不缩减最终范围。
