@@ -13,6 +13,15 @@ namespace {
 String str(const std::string& s) { return String::utf8(s.c_str()); }
 String str(const char* s) { return String::utf8(s ? s : ""); }
 Vector2 vec(tide::Vec2 p) { return {p.x,p.y}; }
+bool building_contains(Vector2 at,float margin=0) {
+  for(auto p:{tide::HomeRect().pos,tide::ShopRect().pos,tide::SaloonRect().pos})
+    if(at.x>p.x-15-margin&&at.x<p.x+15+margin&&at.y>p.y-12-margin&&at.y<p.y-3+margin)return true;
+  return false;
+}
+bool walkable_in(const tide::World& world,Vector2 at) {
+  if(!std::isfinite(at.x)||!std::isfinite(at.y)||!world.CanWalk({float(at.x),float(at.y)}))return false;
+  return world.scene!=Scene::Overworld||!building_contains(at);
+}
 const char* scene_key(Scene s) {
   switch(s) { case Scene::Home:return "home"; case Scene::Shop:return "shop";
     case Scene::Saloon:return "saloon"; default:return "overworld"; }
@@ -28,6 +37,7 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("tick","delta"),&TideGameBridge::tick);
   ClassDB::bind_method(D_METHOD("can_walk","at"),&TideGameBridge::can_walk);
   ClassDB::bind_method(D_METHOD("move","direction","delta"),&TideGameBridge::move);
+  ClassDB::bind_method(D_METHOD("move_towards","target","delta"),&TideGameBridge::move_towards);
   ClassDB::bind_method(D_METHOD("snapshot"),&TideGameBridge::snapshot);
   ClassDB::bind_method(D_METHOD("interact"),&TideGameBridge::interact);
   ClassDB::bind_method(D_METHOD("path_to","at"),&TideGameBridge::path_to);
@@ -62,32 +72,76 @@ void TideGameBridge::tick(double delta) {
   world_.Tick(float(std::min(delta,.05)),true,world_.sitting?tide::kSitTimeScale:1.f);
 }
 bool TideGameBridge::can_walk(Vector2 at) const {
-  if(!std::isfinite(at.x)||!std::isfinite(at.y))return false;
-  if(!world_.CanWalk({float(at.x),float(at.y)}))return false;
   // The first rebuilt district has solid building bases. All movement (keyboard
   // and click routes) asks this same C++ predicate, never a second Godot rule.
+  return walkable_in(world_,at);
+}
+float TideGameBridge::movement_speed() const {
+  float speed=(world_.inBoat?62.f:48.f)*world_.MoveSpeedMultiplier();
+  if(world_.fatigue>78.f)speed*=.7f;
+  return speed;
+}
+bool TideGameBridge::can_traverse(Vector2 from,Vector2 to) const {
+  if(!can_walk(to))return false;
+  // Checking only the end point permits a diagonal step across a building
+  // corner. Test the open rectangle interior as well as the tidal shoreline.
   if(world_.scene==Scene::Overworld) {
-    for(auto p:{tide::HomeRect().pos,tide::ShopRect().pos,tide::SaloonRect().pos})
-      if(at.x>p.x-15 && at.x<p.x+15 && at.y>p.y-12 && at.y<p.y-3)return false;
+    for(auto p:{tide::HomeRect().pos,tide::ShopRect().pos,tide::SaloonRect().pos}) {
+      // Older saves predate these three building bases. If a legal old save
+      // starts inside one, retain the old ability to step out to free ground.
+      if(from.x>p.x-15&&from.x<p.x+15&&from.y>p.y-12&&from.y<p.y-3)continue;
+      double low=0,high=1;bool intersects=true;
+      for(int axis=0;axis<2;++axis) {
+        const double origin=axis?from.y:from.x,direction=(axis?to.y:to.x)-origin;
+        const double minimum=axis?p.y-12:p.x-15,maximum=axis?p.y-3:p.x+15;
+        if(std::abs(direction)<1e-9) {
+          if(origin<=minimum||origin>=maximum){intersects=false;break;}
+        } else {
+          double a=(minimum-origin)/direction,b=(maximum-origin)/direction;
+          if(a>b)std::swap(a,b);low=std::max(low,a);high=std::min(high,b);
+          if(high<=low){intersects=false;break;}
+        }
+      }
+      if(intersects&&high>low)return false;
+    }
+  }
+  const int samples=std::max(1,int(std::ceil(from.distance_to(to)/.5f)));
+  bool reached_ground=can_walk(from);
+  for(int i=1;i<samples;++i) {
+    if(can_walk(from.lerp(to,float(i)/samples)))reached_ground=true;
+    else if(reached_ground)return false;
   }
   return true;
+}
+void TideGameBridge::move_step(Vector2 step,Vector2 facing) {
+  close_interaction();
+  const Vector2 old=vec(world_.player),next=old+step;
+  if(can_traverse(old,next))world_.player={float(next.x),float(next.y)};
+  else {
+    if(can_traverse(old,{next.x,old.y}))world_.player.x=float(next.x);
+    if(can_traverse(vec(world_.player),{world_.player.x,next.y}))world_.player.y=float(next.y);
+  }
+  world_.moving=tide::Dist(world_.player,{float(old.x),float(old.y)})>.001f;
+  world_.sitting=false;world_.facing=std::atan2(facing.y,facing.x);
 }
 void TideGameBridge::move(Vector2 direction,double delta) {
   if(!std::isfinite(delta)||delta<=0||!std::isfinite(direction.x)||!std::isfinite(direction.y))return;
   if(direction.length_squared()<.001){world_.moving=false;return;}
-  close_interaction();
-  Vector2 d=direction.normalized();
-  float speed=(world_.inBoat?62.f:48.f)*world_.MoveSpeedMultiplier();
-  if(world_.fatigue>78.f)speed*=.7f;
-  const Vector2 old=vec(world_.player), step=d*speed*float(std::min(delta,.05));
-  Vector2 next=old+step;
-  if(can_walk(next))world_.player={float(next.x),float(next.y)};
-  else {
-    if(can_walk({next.x,old.y}))world_.player.x=float(next.x);
-    if(can_walk({world_.player.x,next.y}))world_.player.y=float(next.y);
-  }
-  world_.moving=tide::Dist(world_.player,{float(old.x),float(old.y)})>.001f;
-  world_.sitting=false;world_.facing=std::atan2(d.y,d.x);
+  const Vector2 d=direction.normalized();
+  move_step(d*movement_speed()*float(std::min(delta,.05)),d);
+}
+double TideGameBridge::move_towards(Vector2 target,double delta) {
+  if(!std::isfinite(delta)||delta<=0)return 0;
+  const double budget=std::min(delta,.05);
+  if(!std::isfinite(target.x)||!std::isfinite(target.y))return budget;
+  const Vector2 offset=target-vec(world_.player);const float distance=offset.length();
+  if(distance<.0001f){world_.moving=false;return 0;}
+  const float speed=movement_speed();
+  const double duration=std::min(budget,double(distance/speed));
+  move_step(offset.normalized()*std::min(distance,speed*float(duration)),offset);
+  // A blocked step consumes its frame budget. A reached waypoint returns only
+  // its travel time so the controller can spend the rest on the next segment.
+  return vec(world_.player).distance_to(target)<.001f?duration:budget;
 }
 Dictionary TideGameBridge::result(bool ok,const std::string& message) const {
   Dictionary d;d["ok"]=ok;d["message"]=str(message);return d;
@@ -248,11 +302,31 @@ Dictionary TideGameBridge::load_game(){
   tide::World candidate;
   if(!candidate.Load(save_path_))return result(false,"存档不存在或内容损坏，当前进度已保留。");
   if(!supported_scene(candidate.scene))return result(false,"这个存档位于尚未重建的场景。请在旧版回到主街后另存副本。");
+  bool recovered_position=false;
+  const Vector2 saved_position=vec(candidate.player);
+  if(candidate.CanWalk(candidate.player)&&!walkable_in(candidate,saved_position)) {
+    // New solid bases did not exist in old saves. Recover only those positions,
+    // never tides/boats/unsupported terrain. Search the candidate World before
+    // committing it so an unrecoverable save cannot partially replace a game.
+    constexpr double radius=24;double best_distance=radius*radius+1;Vector2 safe_position;
+    const int left=int(std::ceil((saved_position.x-radius)*2)),right=int(std::floor((saved_position.x+radius)*2));
+    const int top=int(std::ceil((saved_position.y-radius)*2)),bottom=int(std::floor((saved_position.y+radius)*2));
+    for(int y=top;y<=bottom;++y)for(int x=left;x<=right;++x) {
+      const Vector2 at(x*.5,y*.5);const double distance=saved_position.distance_squared_to(at);
+      if(distance>radius*radius||distance>=best_distance-1e-9)continue;
+      // Leave half a unit of clearance rather than placing feet on the solid
+      // edge itself. Equal distances choose top, then left, deterministically.
+      if(!walkable_in(candidate,at)||building_contains(at,.5f))continue;
+      safe_position=at;best_distance=distance;
+    }
+    if(best_distance>radius*radius)return result(false,"旧存档的位置被新建筑挡住，附近没有安全空地；当前进度已保留。");
+    candidate.player={float(safe_position.x),float(safe_position.y)};recovered_position=true;
+  }
   // Legacy saves allowed any of 24 inventory slots as the held slot.
   // Preserve the selected stack and all metadata while fitting the new 9-slot HUD.
   if(candidate.hotbarSel>=tide::kHotbarSlots){std::swap(candidate.inv[0],candidate.inv[size_t(candidate.hotbarSel)]);candidate.hotbarSel=0;}
   world_=std::move(candidate);close_interaction();world_.moving=false;
-  return result(true,"回来了，日子还是刚才的样子。");
+  return result(true,recovered_position?"回来了。为避开新建筑，角色已移到最近的安全空地，物品和进度已保留。":"回来了，日子还是刚才的样子。");
 }
 
 Dictionary TideGameBridge::query_at(Vector2 at) const {
@@ -262,7 +336,7 @@ Dictionary TideGameBridge::query_at(Vector2 at) const {
 }
 Array TideGameBridge::path_to(Vector2 goal) const {
   Array path;if(!std::isfinite(goal.x)||!std::isfinite(goal.y))return path;
-  if(vec(world_.player).distance_to(goal)<4&&can_walk(goal)){path.append(goal);return path;}
+  if(vec(world_.player).distance_to(goal)<4&&can_traverse(vec(world_.player),goal)){path.append(goal);return path;}
   const int width=world_.scene==Scene::Overworld?80:20, height=world_.scene==Scene::Overworld?45:13;
   const int n=width*height;std::vector<int> previous(size_t(n),-1),queue;queue.reserve(size_t(n));
   auto point=[&](int i){return Vector2((i%width)*8+4,(i/width)*8+4);};
@@ -273,18 +347,31 @@ Array TideGameBridge::path_to(Vector2 goal) const {
   const int directions[8][2]={{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
   for(size_t head=0;head<queue.size();++head){const int current=queue[head];
     const float d=point(current).distance_squared_to(goal);if(d<distance){best=current;distance=d;}
-    if(d<20){best=current;distance=d;break;}
+    if(d<64&&can_traverse(current==start?vec(world_.player):point(current),goal)){best=current;distance=d;break;}
     for(const auto& direction:directions){const int x=current%width+direction[0],y=current/width+direction[1];
       if(x<0||y<0||x>=width||y>=height)continue;const int next=y*width+x;
       if(previous[size_t(next)]>=0||!can_walk(point(next)))continue;
       if(direction[0]&&direction[1]&&(!can_walk(Vector2(point(next).x,point(current).y))||!can_walk(Vector2(point(current).x,point(next).y))))continue;
+      if(!can_traverse(current==start?vec(world_.player):point(current),point(next)))continue;
       previous[size_t(next)]=current;queue.push_back(next);
     }
   }
   if(distance>18*18)return path;
   std::vector<int> reverse;for(int i=best;i!=start;i=previous[size_t(i)])reverse.push_back(i);
-  for(auto i=reverse.rbegin();i!=reverse.rend();++i)path.append(point(*i));
-  if(can_walk(goal)&&distance<64)path.append(goal);return path;
+  std::vector<Vector2> points;for(auto i=reverse.rbegin();i!=reverse.rend();++i)points.push_back(point(*i));
+  const Vector2 last=points.empty()?vec(world_.player):points.back();
+  if(distance<64&&can_traverse(last,goal))points.push_back(goal);
+  // Keep only visible turns. Clear ground should produce a straight walk,
+  // while every retained segment obeys the same swept collision as keyboard input.
+  Vector2 from=vec(world_.player);size_t first=0;
+  while(first<points.size()) {
+    size_t furthest=first;
+    // Bound segment length for callers that make a bounded number of movement
+    // attempts per waypoint, including the existing native bridge clients.
+    for(size_t i=points.size();i>first;--i)if(from.distance_to(points[i-1])<=64&&can_traverse(from,points[i-1])){furthest=i-1;break;}
+    path.append(points[furthest]);from=points[furthest];first=furthest+1;
+  }
+  return path;
 }
 Array TideGameBridge::recipe_list() const {
   Array list;int count=0;const tide::Recipe* recipes=tide::Recipes(&count);
