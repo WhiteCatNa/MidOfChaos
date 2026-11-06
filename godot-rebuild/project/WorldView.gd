@@ -1,13 +1,13 @@
 extends Node2D
 class_name SampleWorldView
-## The presentation uses Core coordinates, foot anchors and sampled sea levels.
-## It never changes inventory, collision, NPC schedules or interaction rules.
-
+## The Core remains authoritative. All presentation pixels use half-world-unit
+## steps, so the normal 4x camera displays a stable two-screen-pixel art grid.
 const ArtSource = preload("res://Art.gd")
-const PAPER: Color = Color("eee4c9")
-const INK: Color = Color("344d43")
-const SEA: Color = Color("5d9997")
-const SHADOW: Color = Color(0.10, 0.19, 0.16, 0.20)
+const PIXEL: float = 0.5
+const GRASS: Array[Color] = [Color("76ad41"), Color("78af43"), Color("74ab40")]
+const DIRT: Array[Color] = [Color("e3af60"), Color("e8b86b"), Color("d9a353")]
+const TIMBER: Color = Color("81472c")
+const SHADOW: Color = Color(0.16, 0.23, 0.10, 0.24)
 var _art: SampleArt = ArtSource.new()
 var _font: Font
 var _state: Dictionary = {}
@@ -51,352 +51,350 @@ func _draw() -> void:
 		_paint_object(object)
 	_draw_evening(scene)
 
-func _road_y(x: float) -> float:
-	return 248.0 + sin(x * 0.014 + 0.4) * 3.0 + sin(x * 0.031) * 1.5
+func _snap(value: float) -> float:
+	return roundf(value / PIXEL) * PIXEL
 
-func _segment_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
-	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+func _snap_point(point: Vector2) -> Vector2:
+	return Vector2(_snap(point.x), _snap(point.y))
+
+func _hash(x: int, y: int, seed_value: int) -> int:
+	return (x * 73856093 ^ y * 19349663 ^ seed_value * 83492791) & 0x7fffffff
+
+func _road_y(x: float) -> float:
+	return _snap(248.0 + sin(x * 0.014 + 0.4) * 3.0 + sin(x * 0.031) * 1.5)
 
 func _make_ground(world_seed: int) -> void:
 	var broad: FastNoiseLite = FastNoiseLite.new()
 	broad.seed = world_seed % 2147483647
-	broad.frequency = 0.027
-	broad.fractal_octaves = 2
-	var detail: FastNoiseLite = FastNoiseLite.new()
-	detail.seed = broad.seed + 137
-	detail.frequency = 0.39
-	detail.fractal_octaves = 1
-	var image: Image = Image.create(640, 360, false, Image.FORMAT_RGB8)
-	for y: int in range(360):
-		for x: int in range(640):
-			var n: float = broad.get_noise_2d(float(x), float(y))
-			var grain: float = detail.get_noise_2d(float(x), float(y))
-			var grass: Color = Color("8d9c70").lerp(Color("7e9165"), clampf(n + 0.4, 0.0, 1.0))
-			var sand: Color = Color("d5c49b").lerp(Color("bfb895"), clampf(n + 0.3, 0.0, 1.0))
-			var coast_mix: float = smoothstep(181.0 + n * 5.0, 208.0 + n * 7.0, float(y))
-			var color: Color = sand.lerp(grass, coast_mix)
-			var road: float = absf(float(y) - _road_y(float(x)))
-			var p: Vector2 = Vector2(x, y)
-			if x < 290 and y > 204:
-				for branch: Array in [[Vector2(72, 239), Vector2(82, 249)], [Vector2(160, 232), Vector2(163, 250)], [Vector2(232, 228), Vector2(220, 246)], [Vector2(114, 224), Vector2(121, 248)]]:
-					road = minf(road, _segment_distance(p, branch[0], branch[1]) + 3.2)
-			var road_mix: float = 1.0 - smoothstep(4.0 + n, 8.0 + n * 2.0, road)
-			if y > 208:
-				color = color.lerp(Color("cbb98e").lerp(Color("b7aa82"), clampf(n + 0.3, 0.0, 1.0)), road_mix)
-			if x > 18 and x < 88 and y > 258 and y < 302:
-				color = color.lerp(Color("ab9d75"), 0.20)
-			if grain > 0.39:
-				color = color.lightened(0.035)
-			elif grain < -0.42:
-				color = color.darkened(0.025)
+	broad.frequency = 0.036
+	broad.fractal_octaves = 1
+	var image: Image = Image.create(1280, 720, false, Image.FORMAT_RGB8)
+	var spurs: Array[Vector2] = [Vector2(72,240),Vector2(160,232),Vector2(232,228),Vector2(112,224)]
+	for x: int in range(1280):
+		var wx: float = float(x) * PIXEL
+		var coast_edge: float = _snap(201.0 + broad.get_noise_2d(wx, 181.0) * 5.0)
+		var road_y: float = _road_y(wx)
+		var road_width: float = 5.5 + _snap(sin(wx * 0.063) * 0.6)
+		for y: int in range(720):
+			var wy: float = float(y) * PIXEL
+			var n: float = broad.get_noise_2d(wx, wy)
+			var h: int = _hash(x, y, world_seed)
+			var color: Color
+			if wy < coast_edge:
+				color = Color("edcc87") if n > -0.35 else Color("e8c47e")
+				if h % 151 == 0:
+					color = Color("d4ad68")
+			else:
+				color = GRASS[1] if n > 0.55 else (GRASS[2] if n < -0.58 else GRASS[0])
+				if wy < coast_edge + PIXEL:
+					color = Color("538c32")
+			var distance: float = absf(wy - road_y)
+			for door: Vector2 in spurs:
+				if wy >= door.y and wy <= road_y + 1.0:
+					distance = minf(distance, absf(wx - door.x) + 2.7)
+			if wy > 208.0 and distance <= road_width + PIXEL:
+				if distance > road_width:
+					color = Color("a7793e")
+				elif distance > road_width - 1.0:
+					color = Color("ce964c") if h % 5 != 0 else Color("80aa3e")
+				else:
+					color = DIRT[0]
+					if h % 49 == 0:
+						color = DIRT[1]
+					elif h % 103 == 0:
+						color = DIRT[2]
 			image.set_pixel(x, y, color)
+	# Sparse, small pixel tufts create patches without a fuzzy noise overlay.
+	for i: int in range(1150):
+		var x: int = 16 + _hash(i, 83, world_seed) % 1248
+		var y: int = 410 + _hash(i, 137, world_seed) % 294
+		if image.get_pixel(x,y) not in GRASS:
+			continue
+		for offset: Vector2i in [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,0),Vector2i(1,0),Vector2i(1,-2)]:
+			image.set_pixel(x+offset.x,y+offset.y,Color("579835"))
+		image.set_pixel(x,y-2,Color("9ecb57"))
+		image.set_pixel(x+2,y-1,Color("9ecb57"))
+	# Sandy flecks and little pebbles are grouped around the exposed upper flats.
+	for i: int in range(210):
+		var x: int = 14 + _hash(i, 29, world_seed) % 1250
+		var y: int = 198 + _hash(i, 47, world_seed) % 182
+		image.set_pixel(x,y,Color("f4d994"))
+		if i % 3 == 0:
+			image.set_pixel(x+1,y,Color("c9a263"))
 	_terrain = ImageTexture.create_from_image(image)
 
 func _create_plant_layout() -> void:
-	# Groups frame the paths and yards; deliberate gaps preserve doors and sightlines.
 	_plants = [
-		{"id":4,"p":Vector2(27,228),"h":28.0}, {"id":0,"p":Vector2(34,238),"h":8.0},
-		{"id":4,"p":Vector2(109,225),"h":30.0}, {"id":0,"p":Vector2(102,234),"h":9.0},
-		{"id":2,"p":Vector2(91,239),"h":6.0}, {"id":0,"p":Vector2(113,239),"h":7.0},
-		{"id":4,"p":Vector2(202,227),"h":28.0}, {"id":0,"p":Vector2(191,233),"h":8.0},
-		{"id":2,"p":Vector2(182,241),"h":5.0}, {"id":4,"p":Vector2(285,233),"h":33.0},
-		{"id":0,"p":Vector2(277,241),"h":9.0}, {"id":2,"p":Vector2(270,246),"h":6.0},
-		{"id":4,"p":Vector2(303,285),"h":31.0}, {"id":0,"p":Vector2(294,292),"h":7.0},
-		{"id":4,"p":Vector2(137,298),"h":28.0}, {"id":0,"p":Vector2(147,300),"h":8.0},
-		{"id":0,"p":Vector2(94,271),"h":7.0}, {"id":2,"p":Vector2(95,275),"h":4.0},
-		{"id":4,"p":Vector2(353,237),"h":29.0}, {"id":4,"p":Vector2(399,249),"h":32.0},
-		{"id":4,"p":Vector2(460,285),"h":29.0}, {"id":0,"p":Vector2(470,291),"h":7.0},
-		{"id":4,"p":Vector2(554,255),"h":31.0}, {"id":0,"p":Vector2(564,260),"h":8.0}
+		{"id":4,"p":Vector2(27,228),"h":30.0},{"id":0,"p":Vector2(34,238),"h":7.0},
+		{"id":4,"p":Vector2(109,225),"h":30.0},{"id":0,"p":Vector2(102,234),"h":7.0},
+		{"id":2,"p":Vector2(91,239),"h":5.0},{"id":0,"p":Vector2(113,239),"h":6.0},
+		{"id":4,"p":Vector2(202,227),"h":31.0},{"id":0,"p":Vector2(191,233),"h":7.0},
+		{"id":2,"p":Vector2(182,241),"h":5.0},{"id":3,"p":Vector2(285,233),"h":32.0},
+		{"id":0,"p":Vector2(277,241),"h":7.0},{"id":2,"p":Vector2(270,246),"h":5.0},
+		{"id":4,"p":Vector2(303,285),"h":30.0},{"id":0,"p":Vector2(294,292),"h":7.0},
+		{"id":3,"p":Vector2(137,298),"h":30.0},{"id":0,"p":Vector2(147,300),"h":7.0},
+		{"id":0,"p":Vector2(94,271),"h":7.0},{"id":2,"p":Vector2(95,275),"h":5.0},
+		{"id":4,"p":Vector2(353,237),"h":30.0},{"id":4,"p":Vector2(399,249),"h":31.0},
+		{"id":3,"p":Vector2(460,285),"h":30.0},{"id":0,"p":Vector2(470,291),"h":7.0},
+		{"id":4,"p":Vector2(554,255),"h":31.0},{"id":0,"p":Vector2(564,260),"h":7.0}
 	]
 
 func _draw_outdoors() -> void:
 	if _terrain != null:
-		draw_texture_rect(_terrain, Rect2(0, 0, 640, 360), false)
+		draw_texture_rect(_terrain, Rect2(0,0,640,360),false)
 	_draw_sea()
 	_draw_dike()
-	# The shared dock points to the actual boat interaction; planks are static scenery.
-	for x: int in range(104, 127, 4):
-		draw_rect(Rect2(x, 178, 3.5, 51), Color("967650"))
-		draw_line(Vector2(x, 178), Vector2(x, 228), Color("b19768"), 0.4)
+	for x: int in range(104,128,4):
+		draw_rect(Rect2(x,178,3.5,51),Color("ac713d"))
+		draw_rect(Rect2(x,178,0.5,51),Color("d49752"))
+		draw_rect(Rect2(x+3,178,0.5,51),Color("79482c"))
 	for p: Vector2 in [Vector2(104,181),Vector2(127,181),Vector2(104,226),Vector2(127,226)]:
-		draw_circle(p, 1.2, Color("66583f"))
-	if bool(_state.get("has_boat", false)):
-		_add_object(_art.prop(9), Vector2(112, 224), 22.0, 34.0, 0.5, true)
-	var buildings: Array = [
-		["home", Vector2(72,240), 44.0, 0.5],
-		["shop", Vector2(160,232), 45.0, 0.78],
-		["saloon", Vector2(232,228), 55.0, 0.5]
-	]
-	for entry: Array in buildings:
-		var key: String = str(entry[0])
-		var feet: Vector2 = _place(key, entry[1])
-		var texture: Texture2D = _art.building(key)
-		_add_object(texture, feet, 200.0, float(entry[2]), float(entry[3]), true)
+		draw_rect(Rect2(p-Vector2(1,0.5),Vector2(2,1.5)),Color("774a30"))
+		draw_rect(Rect2(p-Vector2(0.5,0.5),Vector2(1,0.5)),Color("d6a464"))
+	if bool(_state.get("has_boat",false)):
+		_add_object(_art.prop(9),Vector2(112,224),21,32,0.5,true)
+	for entry: Array in [["home",Vector2(72,240),48.0,44.0,0.5],["shop",Vector2(160,232),52.0,44.0,0.78],["saloon",Vector2(232,228),64.0,55.0,0.5]]:
+		var feet: Vector2 = _place(str(entry[0]),entry[1])
+		_add_object(_art.building(str(entry[0])),feet,float(entry[2]),float(entry[3]),float(entry[4]),true)
 		for i: int in range(3):
-			var stone: Vector2 = feet + Vector2((i % 2) - 2, float(i * 3 + 2))
-			draw_style_box(_flat(Color("b5ad88"), 0.6), Rect2(stone, Vector2(5,2)))
-	# A hand-built shipping crate shares the exact Core interaction point.
-	_add_object(_art.furniture(3), _place("shipping", Vector2(20,248)), 16, 14)
-	_add_object(_art.furniture(11), _place("quests", Vector2(188,214)), 13, 17)
+			var p: Vector2 = _snap_point(feet+Vector2(float(i%2)-2,float(i*2)+1))
+			draw_rect(Rect2(p,Vector2(4,1.5)),Color("bfa56e"))
+			draw_rect(Rect2(p,Vector2(4,0.5)),Color("ecd294"))
+	_furniture(3,_place("shipping",Vector2(20,248)),18,15)
+	_furniture(11,_place("quests",Vector2(188,214)),19,17)
 	for plant: Dictionary in _plants:
-		_add_object(_art.plant(int(plant["id"])), plant["p"], 100, float(plant["h"]), 0.5, int(plant["id"]) == 4)
+		_add_object(_art.plant(int(plant["id"])),plant["p"],100,32.0 if int(plant["id"])>=3 else (6.0 if int(plant["id"])==2 else 7.0),0.5,int(plant["id"])>=3)
 	for i: int in range(19):
-		var x: float = 18.0 + float((i * 83 + 31) % 605)
-		var y: float = 118.0 + float((i * 29 + 13) % 57)
-		if y < _waterline(x) + 2.0:
-			continue
-		_add_object(_art.plant(1), Vector2(x,y), 5.0, 8.0)
+		var point: Vector2 = Vector2(18+((i*83+31)%605),118+((i*29+13)%57))
+		if point.y >= _waterline(point.x)+2:
+			_add_object(_art.plant(1),point,100,8)
 	_draw_yards()
 	_draw_farm()
-	for rock: Dictionary in _state.get("rocks", []):
-		var point: Vector2 = rock.get("pos", Vector2.ZERO)
-		if point.y < _waterline(point.x):
-			continue
-		var flipped: bool = bool(rock.get("flipped", false))
-		draw_style_box(_flat(Color("898d7c") if flipped else Color("a0a48d"), 2), Rect2(point - Vector2(3.5,3), Vector2(7,4)))
-		draw_line(point + Vector2(-2,-2), point + Vector2(1,-2), Color("c4c5aa"), 0.5)
-	for bubble: Dictionary in _state.get("bubbles", []):
-		var point: Vector2 = bubble.get("pos", Vector2.ZERO)
-		if bool(bubble.get("dug", false)) or point.y < _waterline(point.x):
-			continue
-		var pulse: float = sin(_time * 2.0 + point.x) * 0.3
-		draw_arc(point, 1.2 + pulse, 0, TAU, 10, Color(0.40,0.43,0.32,0.55), 0.45)
-		draw_circle(point + Vector2(2,-1), 0.5, Color("e2d4ab"))
-	for bit: Dictionary in _state.get("drift", []):
-		if bool(bit.get("taken", false)):
-			continue
-		var point: Vector2 = bit.get("pos", Vector2.ZERO)
-		if point.y >= _waterline(point.x):
-			_add_object(_art.item(int(bit.get("icon", 6))), point, 6, 6)
-	for plot: Dictionary in _state.get("plots", []):
-		var point: Vector2 = plot.get("pos", Vector2.ZERO)
-		if point.y < _waterline(point.x):
-			continue
-		_ellipse(point, Vector2(7,3), Color(0.36,0.39,0.28,0.15))
-		for offset: float in [-6.0, 6.0]:
-			draw_line(point+Vector2(offset,-3), point+Vector2(offset,3), Color("897752"), 0.8)
-		if bool(plot.get("occupied", false)):
-			_add_object(_art.item(int(plot.get("icon", 0))), point, 5, 5)
+	for rock: Dictionary in _state.get("rocks",[]):
+		var p: Vector2 = _snap_point(rock.get("pos",Vector2.ZERO))
+		if p.y < _waterline(p.x): continue
+		var base: Color = Color("7f877a") if bool(rock.get("flipped",false)) else Color("9b9a83")
+		draw_rect(Rect2(p-Vector2(3,1.5),Vector2(6,2)),Color("62705f"))
+		draw_rect(Rect2(p-Vector2(2.5,2.5),Vector2(5,2.5)),base)
+		draw_rect(Rect2(p-Vector2(1.5,3),Vector2(3,0.5)),Color("d1c9a1"))
+	for bubble: Dictionary in _state.get("bubbles",[]):
+		var p: Vector2 = _snap_point(bubble.get("pos",Vector2.ZERO))
+		if bool(bubble.get("dug",false)) or p.y < _waterline(p.x): continue
+		var phase: int = int(_time*2+float(int(p.x)%3))%2
+		draw_rect(Rect2(p-Vector2(0.5,0.5),Vector2(1,1)),Color("946f3b"))
+		draw_rect(Rect2(p+Vector2(1,-1-phase*0.5),Vector2(0.5,0.5)),Color("fff0bd"))
+	for bit: Dictionary in _state.get("drift",[]):
+		if bool(bit.get("taken",false)): continue
+		var p: Vector2 = bit.get("pos",Vector2.ZERO)
+		if p.y >= _waterline(p.x): _add_object(_art.item(int(bit.get("icon",6))),p,6,6)
+	for plot: Dictionary in _state.get("plots",[]):
+		var p: Vector2 = _snap_point(plot.get("pos",Vector2.ZERO))
+		if p.y < _waterline(p.x): continue
+		_pixel_shadow(p,6,1,Color(0.35,0.27,0.12,0.18))
+		for offset: float in [-6.0,6.0]:
+			draw_rect(Rect2(p+Vector2(offset,-3),Vector2(0.5,6)),Color("9d682f"))
+		if bool(plot.get("occupied",false)): _add_object(_art.item(int(plot.get("icon",0))),p,5,5)
 
 func _draw_sea() -> void:
-	var deep: Color = Color("4b858d")
-	var near: Color = Color("79ada4")
-	var deep_polygon: PackedVector2Array = PackedVector2Array([Vector2.ZERO,Vector2(640,0)])
-	for x: int in range(640,-1,-8):
-		deep_polygon.append(Vector2(x,maxf(_waterline(float(x))-26.0,0.0)))
-	draw_colored_polygon(deep_polygon,deep)
-	# Color-coherent passes keep the soft depth transition inexpensive to batch.
-	for band: int in range(13):
-		var color: Color = deep.lerp(near,float(band)/12.0)
-		for x: int in range(0,640,2):
-			var y: float = _waterline(float(x))-26.0+float(band*2)
-			draw_rect(Rect2(x,y,2.1,2.2),color)
+	# Solid palette bands and discrete reflected pixels; no smooth depth gradient.
+	for band: int in range(3):
+		var color: Color = [Color("367fac"),Color("429cc5"),Color("60b4d4")][band]
+		for x: int in range(640):
+			var water_y: float = _snap(_waterline(float(x)))
+			var top: float = 0.0 if band==0 else water_y-(12.0 if band==1 else 4.0)
+			var height: float = maxf(0.0,water_y-12.0) if band==0 else (8.0 if band==1 else 4.0)
+			if height > 0: draw_rect(Rect2(x,top,1,height),color)
 	for x: int in range(0,640,2):
-		var water_y: float = _waterline(float(x))
-		if sin(float(x)*0.31+_time*0.9)+sin(float(x)*0.11-_time*0.7)>-0.1:
-			draw_line(Vector2(x,water_y),Vector2(x+1.6,water_y+0.15),Color(0.88,0.91,0.78,0.65),0.75)
-	for i: int in range(55):
+		var level: float = _snap(_waterline(float(x)))
+		if (x/2+int(_time*2))%5 < 3:
+			draw_rect(Rect2(x,level-0.5,1.5,0.5),Color("b7e5e6"))
+	for i: int in range(160):
 		var x: float = float((i*79+27)%635)
 		var y: float = float((i*23+17)%175)
-		if y>_waterline(x)-5.0:
-			continue
-		var sway: float = sin(_time*0.7+float(i))*1.0
-		draw_line(Vector2(x+sway,y),Vector2(x+sway+3.0,y),Color(0.73,0.84,0.75,0.16),0.6)
+		if y >= _waterline(x)-6: continue
+		var step: float = float((int(_time*1.5)+i)%3)*PIXEL
+		draw_rect(Rect2(x+step,y,2,PIXEL),Color("77c5df"))
+		if i%4==0: draw_rect(Rect2(x+step+PIXEL,y-PIXEL,PIXEL,PIXEL),Color("a5dbe8"))
 
 func _waterline(x: float) -> float:
-	var levels: Array = _state.get("waterline_samples", [])
-	if levels.size() > 1:
-		var spacing: float = 640.0 / float(levels.size() - 1)
-		var index: int = clampi(int(x / spacing), 0, levels.size() - 2)
-		var mix: float = clampf((x - float(index) * spacing) / spacing, 0.0, 1.0)
-		return lerpf(float(levels[index]), float(levels[index + 1]), mix)
-	return float(_state.get("waterline", 130.0))
+	var levels: Array = _state.get("waterline_samples",[])
+	if levels.size()>1:
+		var spacing: float = 640.0/float(levels.size()-1)
+		var index: int = clampi(int(x/spacing),0,levels.size()-2)
+		return lerpf(float(levels[index]),float(levels[index+1]),clampf((x-float(index)*spacing)/spacing,0,1))
+	return float(_state.get("waterline",130.0))
 
 func _draw_dike() -> void:
+	draw_rect(Rect2(0,184,640,9),Color("677b78"))
 	for row: int in range(2):
-		var y: float = 185.0 + float(row * 4)
+		var y: float = 184.5+float(row*4)
 		for i: int in range(44):
-			var x: float = float(i * 15 - row * 7)
-			if x > 98.0 and x < 128.0:
-				continue
-			var shift: float = sin(float(i * 19 + row * 11)) * 0.8
-			draw_rect(Rect2(x,y,14.4,3.6+shift*0.15), Color("929887").lightened(shift * 0.03))
-			draw_line(Vector2(x+0.5,y+0.4), Vector2(x+13.5,y+0.4), Color("b9bca5"), 0.45)
-	draw_line(Vector2(0,184),Vector2(104,184),Color("c9c9ab"),0.65)
-	draw_line(Vector2(129,184),Vector2(640,184),Color("c9c9ab"),0.65)
+			var x: float = float(i*15-row*7)
+			if x>98 and x<128: continue
+			draw_rect(Rect2(x,y,14.5,3.5),Color("9caa96"))
+			draw_rect(Rect2(x,y,14.5,PIXEL),Color("d2d3b0"))
+			draw_rect(Rect2(x+14,y+PIXEL,PIXEL,3),Color("788f80"))
+	# The visible stair opening is not a new collision rule.
+	draw_rect(Rect2(104,184,24,9),Color("bd9558"))
+	for y: int in range(184,193,2): draw_rect(Rect2(104,y,24,PIXEL),Color("8a6537"))
 
 func _draw_yards() -> void:
 	for i: int in range(10):
-		var x: float = 39.0 + float(i) * 4.4
-		if x > 65 and x < 78:
-			continue
-		var y: float = 242.0 + sin(float(i) * 2.9) * 0.65
-		draw_style_box(_flat(Color("9f9c7c"), 0.8), Rect2(x,y,3.7,2.6))
+		var x: float = _snap(39.0+float(i)*4.5)
+		if x>65 and x<78: continue
+		var y: float = _snap(242.0+sin(float(i)*2.9)*0.5)
+		draw_rect(Rect2(x,y,3.5,2.5),Color("8e9471"))
+		draw_rect(Rect2(x,y,3.5,PIXEL),Color("c4c39a"))
 	for p: Vector2 in [Vector2(143,234),Vector2(177,235),Vector2(212,232),Vector2(253,231)]:
-		_add_object(_art.plant(2), p, 8, 7)
+		_add_object(_art.plant(2),p,100,6)
 
 func _draw_farm() -> void:
-	for tile: Dictionary in _state.get("farm", []):
-		if not bool(tile.get("tilled", false)) and int(tile.get("crop", 0)) == 0:
-			continue
-		var point: Vector2 = tile.get("pos", Vector2.ZERO)
-		var color: Color = Color("8c7755") if bool(tile.get("watered", false)) else Color("aa9066")
-		draw_style_box(_flat(color, 1.5),Rect2(point-Vector2(4,3),Vector2(8,6)))
-		for dy: float in [-1.0,1.0]:
-			draw_line(point+Vector2(-2.5,dy),point+Vector2(2.5,dy),color.darkened(0.1),0.5)
-		if int(tile.get("crop", 0)) > 0:
-			_add_object(_art.plant(0),point,4.0,minf(6.0,2.5+float(tile.get("stage", 0))))
+	for tile: Dictionary in _state.get("farm",[]):
+		if not bool(tile.get("tilled",false)) and int(tile.get("crop",0))==0: continue
+		var p: Vector2 = _snap_point(tile.get("pos",Vector2.ZERO))
+		var color: Color = Color("9c622f") if bool(tile.get("watered",false)) else Color("bd803d")
+		draw_rect(Rect2(p-Vector2(4,3),Vector2(8,6)),Color("85572e"))
+		draw_rect(Rect2(p-Vector2(3.5,2.5),Vector2(7,5)),color)
+		for dy: float in [-1.0,1.0]: draw_rect(Rect2(p+Vector2(-2.5,dy),Vector2(5,PIXEL)),Color("8c5d31"))
+		if int(tile.get("crop",0))>0: _add_object(_art.plant(0),p,4,minf(6,2.5+float(tile.get("stage",0))))
 
 func _draw_room(scene: String) -> void:
-	# Room dimensions match CanWalk. Warm timber silhouettes frame a legible aisle.
-	draw_rect(Rect2(-160,-130,480,360),Color("303b34"))
-	draw_style_box(_flat(Color(0.10,0.16,0.13,0.35),3),Rect2(1,5,160,102))
-	draw_rect(Rect2(4,3,152,94),Color("6d6147"))
-	draw_rect(Rect2(8,16,144,77),Color("b69c6f"))
-	for row: int in range(10):
-		var y: float = 16.0 + float(row) * 7.4
-		for col: int in range(5):
-			var x: float = 8.0 + float(col * 35 - (row % 2) * 17)
-			var start_x: float = maxf(x,8.0)
-			var end_x: float = minf(x+34.5,152.0)
-			if end_x <= start_x:
-				continue
-			var tone: float = sin(float(row*11+col*7)) * 0.025
-			draw_rect(Rect2(start_x,y,end_x-start_x,7.0),Color("b89e74").lightened(tone))
-			draw_line(Vector2(start_x+2,y+3),Vector2(minf(start_x+7,end_x),y+3),Color(0.48,0.39,0.26,0.09),0.4)
-	draw_rect(Rect2(4,2,152,15),PAPER.darkened(0.03))
-	draw_rect(Rect2(4,15,152,2),Color("846d4b"))
+	draw_rect(Rect2(-160,-130,480,360),Color("29323b"))
+	draw_rect(Rect2(3,4,155,95),Color("172b2c"))
+	draw_rect(Rect2(4,3,152,94),TIMBER)
+	draw_rect(Rect2(8,16,144,77),Color("b97c3e"))
+	var boards: Array[Color] = [Color("d7a15b"),Color("dca860"),Color("ce9551"),Color("d39b55")]
+	for row: int in range(13):
+		var y: float = 16.0+float(row*6)
+		for col: int in range(8):
+			var x: float = 8.0+float(col*22-(row%2)*11)
+			var left: float = maxf(x,8)
+			var right: float = minf(x+21.5,152)
+			if right<=left: continue
+			var color: Color = boards[(row*7+col*3)%boards.size()]
+			draw_rect(Rect2(left,y,right-left,minf(5.5,93-y)),color)
+			draw_rect(Rect2(left,y,right-left,PIXEL),Color("edbc72"))
+			if right-left>7:
+				draw_rect(Rect2(left+3,y+2.5,3.5,PIXEL),Color("bf8445"))
+				draw_rect(Rect2(left+7,y+3,1,PIXEL),Color("e7b36a"))
+	draw_rect(Rect2(4,2,152,15),Color("f8d39b"))
+	draw_rect(Rect2(4,2,152,1.5),Color("a46736"))
+	draw_rect(Rect2(4,14,152,3),Color("a46633"))
+	draw_rect(Rect2(5,14,150,PIXEL),Color("edb972"))
 	for x: float in [5.0,77.0,153.0]:
-		draw_rect(Rect2(x,2,2,15),Color("9c8359"))
+		draw_rect(Rect2(x,2,2,15),Color("a76836"))
+		draw_rect(Rect2(x,2,PIXEL,15),Color("d39452"))
 	for x: float in [25.0,113.0]:
-		draw_rect(Rect2(x-1,5,21,10),Color("977e56"))
-		draw_rect(Rect2(x+1,6,17,7),Color("8fb8ad"))
-		draw_line(Vector2(x+9,6),Vector2(x+9,13),PAPER,0.7)
-		draw_line(Vector2(x+1,9.5),Vector2(x+18,9.5),PAPER,0.6)
-		draw_polygon(PackedVector2Array([Vector2(x+1,17),Vector2(x+18,17),Vector2(x+34,45),Vector2(x+10,45)]),PackedColorArray([Color(1.0,0.91,0.65,0.055)]))
+		draw_rect(Rect2(x-1,5,21,10),TIMBER)
+		draw_rect(Rect2(x+1,6,17,7),Color("6abbd1"))
+		draw_rect(Rect2(x+1,6,17,PIXEL),Color("c4e9e0"))
+		draw_rect(Rect2(x+8.5,6,PIXEL,7),Color("ffe2a2"))
+		draw_rect(Rect2(x+1,9.5,17,PIXEL),Color("ffe2a2"))
 	_rug(Rect2(61,70,38,13))
-	if scene == "home":
+	if scene=="home":
 		_rug(Rect2(23,29,27,20))
-		_furniture(0, Vector2(36,40), 19, 27)
-		_furniture(1, Vector2(112,40), 17, 21)
-		_furniture(2, Vector2(72,52), 22, 16)
-		_furniture(3, Vector2(128,64), 17, 15)
-		_furniture(4, Vector2(59,28), 18, 23)
-		_furniture(6, Vector2(72,65), 10, 13)
-		_furniture(7, Vector2(25,67), 9, 11)
-		_furniture(10, Vector2(141,28), 10, 13)
-		_add_object(_art.piece("wo_small.png",4,2,1,1), Vector2(128,40), 19, 15, 0.5, true)
-		_add_object(_art.piece("wo_small.png",4,2,2,0), Vector2(48,68), 11, 11)
-	elif scene == "saloon":
-		_furniture(5,Vector2(80,48),38,25)
-		_furniture(4,Vector2(59,28),18,23)
+		_furniture(0,Vector2(36,40),18,24)
+		_furniture(1,Vector2(112,40),17,20)
+		_furniture(2,Vector2(72,52),21,15)
+		_furniture(3,Vector2(128,64),16,13)
+		_furniture(4,Vector2(59,28),18,22)
+		_furniture(6,Vector2(72,65),9,12)
+		_furniture(7,Vector2(25,67),8,10)
+		_furniture(10,Vector2(141,28),9,12)
+		_add_object(_art.workbench(),Vector2(128,40),100,15,0.5,true)
+		_add_object(_art.pet(),Vector2(48,68),100,11)
+	elif scene=="saloon":
+		_furniture(5,Vector2(80,48),36,23)
+		_furniture(4,Vector2(59,28),18,22)
 		for x: float in [35.0,121.0]:
 			_rug(Rect2(x-13,52,26,25))
-			_furniture(2,Vector2(x,60),21,15)
-			_furniture(6,Vector2(x,76),11,14)
+			_furniture(2,Vector2(x,60),20,14)
+			_furniture(6,Vector2(x,76),10,12)
 	else:
-		_furniture(5,Vector2(80,48),38,25)
-		_furniture(4,Vector2(31,42),20,27)
-		_furniture(4,Vector2(127,38),20,26)
-		_furniture(3,Vector2(130,62),17,15)
-		_furniture(7,Vector2(28,68),10,12)
-		_furniture(10,Vector2(43,67),10,13)
-	# Threshold and stair opening remain exactly at InteriorDoor().
-	draw_rect(Rect2(69,87,22,7),Color("81704e"))
-	draw_rect(Rect2(71,87,18,4),Color("d2bb8a"))
-	draw_line(Vector2(71,91),Vector2(89,91),Color("e4d3a8"),0.8)
+		_furniture(5,Vector2(80,48),36,23)
+		_furniture(4,Vector2(31,42),19,24)
+		_furniture(4,Vector2(127,38),19,23)
+		_furniture(3,Vector2(130,62),16,13)
+		_furniture(7,Vector2(28,68),9,11)
+		_furniture(10,Vector2(43,67),9,12)
+	draw_rect(Rect2(69,87,22,7),Color("9e6835"))
+	draw_rect(Rect2(71,87,18,3.5),Color("e8b16b"))
+	draw_rect(Rect2(71,90.5,18,PIXEL),Color("ffdb97"))
 
 func _rug(rect: Rect2) -> void:
-	draw_style_box(_flat(Color("4d7777"),0.6),rect)
-	draw_rect(rect.grow(-1.0),Color("a7b49a"),false,0.6)
-	draw_rect(rect.grow(-2.3),Color("729594"),false,0.4)
-	for x: int in range(int(rect.position.x)+2,int(rect.end.x)-1,3):
-		draw_line(Vector2(x,rect.end.y),Vector2(x,rect.end.y+1),Color("c5c6a1"),0.4)
+	draw_rect(rect,Color("4a7779"))
+	draw_rect(rect.grow(-PIXEL),Color("e9cc88"))
+	draw_rect(rect.grow(-1.5),Color("568f91"))
+	draw_rect(rect.grow(-2.5),Color("71aaa5"),false,PIXEL)
+	for x: int in range(int(rect.position.x)+1,int(rect.end.x)-1,2):
+		draw_rect(Rect2(x,rect.end.y,PIXEL,1),Color("e2c982"))
 
-func _furniture(id: int, feet: Vector2, width: float, height: float) -> void:
-	_add_object(_art.furniture(id), feet, width, height, 0.5, true)
+func _furniture(id: int, feet: Vector2, _width: float, _height: float) -> void:
+	var texture: Texture2D = _art.furniture(id)
+	if texture != null:
+		_add_object(texture,feet,float(texture.get_width())*PIXEL,float(texture.get_height())*PIXEL,0.5,true)
 
 func _draw_people(scene: String) -> void:
-	for npc_data: Dictionary in _state.get("npcs", []):
-		var feet: Vector2 = npc_data.get("pos", Vector2(-999,-999))
-		if scene == "overworld":
-			if feet.x < 0 or feet.x > 640 or feet.y < 24 or feet.y > 360:
-				continue
-		elif feet.x < 8 or feet.x > 152 or feet.y < 18 or feet.y > 92:
+	for npc_data: Dictionary in _state.get("npcs",[]):
+		var feet: Vector2 = npc_data.get("pos",Vector2(-999,-999))
+		if scene=="overworld":
+			if feet.x<0 or feet.x>640 or feet.y<24 or feet.y>360: continue
+		elif feet.x<8 or feet.x>152 or feet.y<18 or feet.y>92:
 			continue
-		var texture: Texture2D = _art.npc(int(npc_data.get("id", 0)))
-		if texture == null:
-			continue
-		var height: float = texture.get_height() * 0.04
-		_add_object(texture,feet,50,height)
-	var player_pos: Vector2 = _state.get("player",Vector2(160,236))
-	draw_arc(player_pos+Vector2(0,0.5),4.0,0,TAU,24,Color(0.91,0.79,0.47,0.45),0.5)
-	var frame: int = int(_time * 9.0) % 8 if bool(_state.get("moving",false)) else 0
+		var id: int = int(npc_data.get("id",0))
+		_add_object(_art.npc(id),feet,24,11.0 if id==21 else 14.0)
+	var player_pos: Vector2 = _snap_point(_state.get("player",Vector2(160,236)))
+	var frame: int = int(_time*8.0)%8 if bool(_state.get("moving",false)) else 0
 	var sprite: Dictionary = _art.player(float(_state.get("facing",PI*0.5)),frame)
 	var texture: Texture2D = sprite.get("texture") as Texture2D
-	if texture != null:
-		_add_object(texture,player_pos,50,texture.get_height()*0.04,0.5,false,bool(sprite.get("mirror",false)))
+	if texture!=null: _add_object(texture,player_pos,24,14.0,0.5,false,bool(sprite.get("mirror",false)))
 
 func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height: float, anchor: float = 0.5, occludes: bool = false, mirror: bool = false) -> void:
-	if texture == null or texture.get_height() == 0:
-		return
-	var ratio: float = minf(max_width / float(texture.get_width()),max_height / float(texture.get_height()))
-	var size: Vector2 = Vector2(texture.get_size()) * ratio
-	_objects.append({"texture":texture,"feet":feet,"size":size,"anchor":anchor,"occludes":occludes,"mirror":mirror})
-	var shadow_width: float = minf(size.x * 0.42, 28.0)
-	_ellipse(feet+Vector2(0,0.3),Vector2(shadow_width, minf(2.7,size.y*0.07)),SHADOW)
+	if texture==null or texture.get_height()==0: return
+	var ratio: float = minf(max_width/float(texture.get_width()),max_height/float(texture.get_height()))
+	var size: Vector2 = Vector2(_snap(float(texture.get_width())*ratio),_snap(float(texture.get_height())*ratio))
+	var position: Vector2 = _snap_point(feet)
+	_objects.append({"texture":texture,"feet":position,"size":size,"anchor":anchor,"occludes":occludes,"mirror":mirror})
+	_pixel_shadow(position,minf(size.x*0.40,25),minf(2,size.y*0.06),SHADOW)
+
+func _pixel_shadow(feet: Vector2, half_width: float, height: float, color: Color) -> void:
+	var width: float = maxf(1,_snap(half_width*2))
+	var p: Vector2 = _snap_point(feet-Vector2(width*0.5,0))
+	var h: float = maxf(PIXEL,_snap(height))
+	draw_rect(Rect2(p+Vector2(PIXEL,0),Vector2(width-1,h)),color)
+	draw_rect(Rect2(p+Vector2(0,PIXEL),Vector2(width,h)),color)
 
 func _paint_object(object: Dictionary) -> void:
 	var texture: Texture2D = object["texture"] as Texture2D
 	var feet: Vector2 = object["feet"]
 	var size: Vector2 = object["size"]
-	var rect: Rect2 = Rect2(feet-Vector2(size.x*float(object["anchor"]),size.y),size)
+	var rect: Rect2 = Rect2(_snap_point(feet-Vector2(size.x*float(object["anchor"]),size.y)),size)
 	var tint: Color = Color.WHITE
 	var player_pos: Vector2 = _state.get("player",Vector2.ZERO)
-	if bool(object["occludes"]) and player_pos.y < feet.y and rect.has_point(player_pos-Vector2(0,6)):
-		tint.a = 0.52
+	if bool(object["occludes"]) and player_pos.y<feet.y and rect.has_point(player_pos-Vector2(0,6)): tint.a=0.52
 	if bool(object["mirror"]):
-		rect.position.x += rect.size.x
-		rect.size.x = -rect.size.x
+		rect.position.x+=rect.size.x
+		rect.size.x=-rect.size.x
 	draw_texture_rect(texture,rect,false,tint)
 
 func _place(key: String, fallback: Vector2) -> Vector2:
-	for place: Dictionary in _state.get("places", []):
-		if str(place.get("key", "")) == key:
-			return place.get("pos",fallback)
+	for place: Dictionary in _state.get("places",[]):
+		if str(place.get("key",""))==key: return place.get("pos",fallback)
 	return fallback
 
 func _draw_evening(scene: String) -> void:
 	var minute: float = float(_state.get("minute",720.0))
-	var evening: float = smoothstep(1030.0,1260.0,minute)
-	var morning: float = 1.0-smoothstep(300.0,390.0,minute)
-	var night: float = maxf(evening,morning)
-	if scene == "overworld" and night > 0.01:
-		draw_rect(Rect2(0,0,640,360),Color(0.08,0.17,0.22,night*0.38))
+	var night: float = maxf(smoothstep(1030,1260,minute),1.0-smoothstep(300,390,minute))
+	if scene=="overworld" and night>0.01:
+		draw_rect(Rect2(0,0,640,360),Color(0.08,0.14,0.27,night*0.43))
 		for point: Vector2 in [Vector2(72,232),Vector2(147,226),Vector2(232,221)]:
-			for ring: int in range(5,0,-1):
-				draw_circle(point,float(ring)*2.2,Color(1.0,0.70,0.32,0.015))
-			draw_circle(point,1.2,Color(1.0,0.85,0.47,0.75))
-	var weather: String = str(_state.get("weather", "晴"))
-	if scene == "overworld" and (weather.contains("雨") or weather.contains("风")):
-		draw_rect(Rect2(0,0,640,360),Color(0.20,0.29,0.30,0.08))
-		for i: int in range(115):
-			var x: float = fmod(float(i*83)+_time*7.0,640.0)
-			var y: float = fmod(float(i*29)+_time*65.0,360.0)
-			draw_line(Vector2(x,y),Vector2(x-0.7,y+2.8),Color(0.82,0.89,0.85,0.28),0.45)
-
-func _ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
-	var points: PackedVector2Array = PackedVector2Array()
-	for i: int in range(25):
-		var angle: float = TAU * float(i) / 24.0
-		points.append(center+Vector2(cos(angle)*radius.x,sin(angle)*radius.y))
-	draw_colored_polygon(points,color)
-
-func _flat(color: Color, radius: float) -> StyleBoxFlat:
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = color
-	box.corner_radius_top_left = int(radius)
-	box.corner_radius_top_right = int(radius)
-	box.corner_radius_bottom_left = int(radius)
-	box.corner_radius_bottom_right = int(radius)
-	return box
+			var p: Vector2 = _snap_point(point)
+			draw_rect(Rect2(p-Vector2(2,2),Vector2(4,4)),Color(1.0,0.69,0.23,0.10))
+			draw_rect(Rect2(p-Vector2(1,1),Vector2(2,2)),Color("ffd975"))
+	var weather: String = str(_state.get("weather","晴"))
+	if scene=="overworld" and (weather.contains("雨") or weather.contains("风")):
+		draw_rect(Rect2(0,0,640,360),Color(0.16,0.25,0.36,0.10))
+		for i: int in range(100):
+			var p: Vector2 = _snap_point(Vector2(fmod(float(i*83)+_time*7,640),fmod(float(i*29)+_time*65,360)))
+			draw_rect(Rect2(p,Vector2(PIXEL,1.5)),Color(0.73,0.88,0.96,0.45))
+			draw_rect(Rect2(p+Vector2(-PIXEL,1.5),Vector2(PIXEL,1)),Color(0.73,0.88,0.96,0.30))
