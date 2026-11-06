@@ -2426,11 +2426,14 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
     }
     case InteractKind::Rock: {
       if (!tide.flatsWalkable) return "水还没退。";
-      {
-        const std::string e = tool(8);
-        if (!e.empty()) return e;
-      }
+      if (it.index < 0 || it.index >= (int)rocks.size()) return "石头不在了。";
       Rock& r = rocks[it.index];
+      if (r.looted && !r.flipped) return "底下已经找过了。";
+      if (!r.flipped && !r.looted && r.hide != ItemId::None &&
+          !CanAddItem(r.hide, 1, AbsDay()))
+        return "背包满了，收成还留在原处。";
+      const std::string e = tool(8);
+      if (!e.empty()) return e;
       SetFlag(flags, Flag::FirstRock);
       if (!r.flipped) {
         r.flipped = true;
@@ -2453,35 +2456,45 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return "石头回家了。";
     }
     case InteractKind::Bubble: {
-      {
-        const std::string e = tool(7);
-        if (!e.empty()) return e;
-      }
+      if (it.index < 0 || it.index >= (int)bubbles.size()) return "已经挖过了。";
       Bubble& b = bubbles[it.index];
-      b.dug = true;
+      if (b.dug) return "已经挖过了。";
       Rng rng(Mix(seed ^ AbsDay() ^ it.index * 3));
       const bool shell = Dist(b.pos, ShellBed().pos) < 20;
-      ItemId got = RandomSand(rng, true, shell, GetSeason(clock.day));
+      const ItemId got = RandomSand(rng, true, shell, GetSeason(clock.day));
+      const bool seedBonus = got == ItemId::FlowerClam && rng.Chance(0.3f);
+      // Stage the complete reward before charging effort. A one-slot bag must
+      // not accept the clam and silently lose its separate seed bonus.
+      const auto before = inv;
+      if (got != ItemId::None &&
+          (AddItem(got, 1, AbsDay()) < 1 ||
+           (seedBonus && AddItem(ItemId::SeedClam, 1, AbsDay()) < 1))) {
+        inv = before;
+        return "背包满了，收成还留在原处。";
+      }
+      const std::string e = tool(7);
+      if (!e.empty()) {
+        inv = before;
+        return e;
+      }
+      b.dug = true;
       if (got == ItemId::None) return "只有一口气。";
-      AddItem(got, 1, AbsDay());
       forageCount++;
       SetFlag(flags, Flag::FirstForage);
       AddSkillXp(SkillId::Foraging, 5);
-      if (got == ItemId::FlowerClam && rng.Chance(0.3f)) AddItem(ItemId::SeedClam, 1, AbsDay());
       UnlockJournalFromFlags();
       CheckSeasonAchievements();
       return std::string("挖到了") + ItemName(got) + "。";
     }
     case InteractKind::ShellBed: {
       if (shellDigsToday >= 4) return "留一点给明天。";
-      {
-        const std::string e = tool(7);
-        if (!e.empty()) return e;
-      }
-      shellDigsToday++;
       Rng rng(Mix(seed ^ AbsDay() ^ 77));
       ItemId got = RandomSand(rng, true, true, GetSeason(clock.day));
       if (got == ItemId::None) got = ItemId::FlowerClam;
+      if (!CanAddItem(got, 1, AbsDay())) return "背包满了，收成还留在原处。";
+      const std::string e = tool(7);
+      if (!e.empty()) return e;
+      shellDigsToday++;
       AddItem(got, 1, AbsDay());
       forageCount++;
       SetFlag(flags, Flag::FirstForage);
@@ -2491,13 +2504,13 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
     case InteractKind::Sand: {
       if (!tide.flatsWalkable) return "水还没退。";
       if (sandDigsToday >= kMaxSandDigs) return "留一点给明天。";
-      {
-        const std::string e = tool(7);
-        if (!e.empty()) return e;
-      }
-      sandDigsToday++;
       Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(it.pos.x) * 13 + int(it.pos.y))));
-      ItemId got = RandomSand(rng, false, it.pos.x > 420.f, GetSeason(clock.day));
+      const ItemId got = RandomSand(rng, false, it.pos.x > 420.f, GetSeason(clock.day));
+      if (got != ItemId::None && !CanAddItem(got, 1, AbsDay()))
+        return "背包满了，收成还留在原处。";
+      const std::string e = tool(7);
+      if (!e.empty()) return e;
+      sandDigsToday++;
       if (got == ItemId::None) return "沙是松的，底下没有。";
       AddItem(got, 1, AbsDay());
       forageCount++;
@@ -2508,7 +2521,13 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return std::string("挖到了") + ItemName(got) + "。";
     }
     case InteractKind::Drift: {
+      if (it.index < 0 || it.index >= (int)drift.size()) return "已经拾过了。";
       DriftBit& d = drift[it.index];
+      if (d.taken) return "已经拾过了。";
+      const bool story = d.item == ItemId::InjuredBird || d.item == ItemId::Bottle ||
+                         d.item == ItemId::DiaryPage;
+      if (!story && !CanAddItem(d.item, 1, AbsDay()))
+        return "背包满了，收成还留在原处。";
       d.taken = true;
       if (d.item == ItemId::InjuredBird) {
         birdDaysLeft = 3;
