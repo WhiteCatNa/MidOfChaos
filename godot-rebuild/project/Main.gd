@@ -11,6 +11,9 @@ var route: Array = []
 var _previous_scene := ""
 var _was_modal := false
 var _refresh_time := 0.0
+var _route_blocked_time := 0.0
+var _route_replanned := false
+var _window_focused := true
 var _music: AudioStreamPlayer
 var _quitting := false
 
@@ -23,7 +26,13 @@ func _ready() -> void:
 	bridge.new_game(20261106)
 	world_view = WorldSource.new()
 	add_child(world_view)
-	var font: Font = load("res://assets/fonts/NotoSansSC-Regular.otf") as Font
+	var font_path := "res://assets/fonts/FusionPixel-12px-Proportional-zh-Hans.otf"
+	if not ResourceLoader.exists(font_path):
+		font_path = "res://assets/fonts/NotoSansSC-Regular.otf"
+	var font: FontFile = load(font_path) as FontFile
+	font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+	font.hinting = TextServer.HINTING_NONE
+	font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
 	world_view.setup(font)
 	camera = Camera2D.new()
 	camera.position_smoothing_enabled = false
@@ -53,7 +62,31 @@ func _install_inputs() -> void:
 		for key: int in bindings[action]:
 			var event := InputEventKey.new()
 			event.physical_keycode = key
-			InputMap.action_add_event(action,event)
+			if not InputMap.action_has_event(action,event):
+				InputMap.action_add_event(action,event)
+
+func _clear_route() -> void:
+	route.clear()
+	_route_blocked_time = 0.0
+	_route_replanned = false
+
+func _follow_route(delta: float) -> void:
+	if route.is_empty():
+		return
+	if not bridge.can_walk(route[0]):
+		route = bridge.path_to(route.back())
+		_route_replanned = true
+		_route_blocked_time = 0.0
+	var budget := minf(delta,0.05)
+	while not route.is_empty() and budget > 0.000001:
+		var used: float = bridge.move_towards(route[0],budget)
+		if used < budget - 0.000001 or used <= 0.000001:
+			route.pop_front()
+			budget -= used
+		else:
+			break
+	if route.is_empty():
+		bridge.move(Vector2.ZERO,delta)
 
 func _physics_process(delta: float) -> void:
 	if bridge == null or ui == null:
@@ -63,27 +96,42 @@ func _physics_process(delta: float) -> void:
 	if _was_modal and not modal:
 		bridge.close_interaction()
 	_was_modal = modal
-	if modal:
+	if modal or not _window_focused:
 		bridge.move(Vector2.ZERO,delta)
 		if entered_modal:
 			_refresh()
 		return
 	var direction: Vector2 = Input.get_vector("left","right","up","down")
+	var following_route := not route.is_empty() and direction.length_squared() <= 0.01
+	var previous_player: Vector2 = state.get("player",Vector2.ZERO)
 	if direction.length_squared() > 0.01:
-		route.clear()
-	elif not route.is_empty():
-		var target: Vector2 = route[0]
-		var player: Vector2 = state.get("player",Vector2.ZERO)
-		if player.distance_to(target) < 2.0:
-			route.pop_front()
-		else:
-			direction = (target-player).normalized()
-	bridge.move(direction,delta)
+		_clear_route()
+		bridge.move(direction,delta)
+	elif following_route:
+		_follow_route(delta)
+	else:
+		bridge.move(Vector2.ZERO,delta)
 	bridge.tick(delta)
 	_refresh_time += delta
-	if _refresh_time >= 0.035 or not direction.is_zero_approx():
+	if _refresh_time >= 0.035 or not direction.is_zero_approx() or following_route or bool(state.get("moving",false)):
 		_refresh_time = 0.0
 		_refresh()
+	if following_route and not route.is_empty():
+		var player: Vector2 = state.get("player",Vector2.ZERO)
+		if player.distance_to(previous_player) < 0.001:
+			_route_blocked_time += minf(delta,0.05)
+			if _route_blocked_time >= 0.3:
+				if not _route_replanned:
+					route = bridge.path_to(route.back())
+					_route_replanned = true
+					_route_blocked_time = 0.0
+				else:
+					_clear_route()
+					bridge.move(Vector2.ZERO,delta)
+					_refresh()
+					ui.show_message("前面的路暂时走不通，换一处落脚点吧。")
+		else:
+			_route_blocked_time = 0.0
 
 func _process(delta: float) -> void:
 	if world_view != null and not state.is_empty():
@@ -93,12 +141,15 @@ func _refresh() -> void:
 	state = bridge.snapshot()
 	var scene: String = str(state.get("scene_key","overworld"))
 	if scene != _previous_scene:
-		route.clear()
+		_clear_route()
 		_previous_scene = scene
 	var player: Vector2 = state.get("player",Vector2.ZERO)
 	if scene == "overworld":
 		camera.zoom = Vector2(4,4)
-		camera.position = Vector2(floorf(clampf(player.x,160,480)*4)/4,floorf(clampf(player.y-10,90,270)*4)/4)
+		# Follow the renderer's exact rounded foot position before clamping. Two
+		# independent snap rules can alternate the player by a screen pixel pair.
+		var rendered_player: Vector2 = world_view._snap_point(player)
+		camera.position = Vector2(clampf(rendered_player.x,160,480),clampf(rendered_player.y-10,90,270))
 	else:
 		camera.zoom = Vector2(6,6)
 		camera.position = Vector2(80,52)
@@ -126,6 +177,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
 		if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
+			_clear_route()
 			route = bridge.path_to(get_viewport().get_canvas_transform().affine_inverse() * mouse_event.position)
 			if route.is_empty():
 				ui.show_message("暂时走不过去，沿路再靠近一点。")
@@ -164,12 +216,12 @@ func _command(action: String,payload: Dictionary) -> void:
 		"load":
 			result = bridge.load_game()
 			if bool(result.get("ok",false)):
-				route.clear()
+				_clear_route()
 				_refresh_time = 0.0
 				ui.close_modal()
 		"new_game":
 			bridge.new_game(20261106)
-			route.clear()
+			_clear_route()
 			_refresh_time = 0.0
 			ui.close_modal()
 			result = {"ok":true,"message":"新的一天，从这片海开始。"}
@@ -197,6 +249,20 @@ func _capture_samples() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_quit_cleanly()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_window_focused = false
+		_clear_route()
+		# A key-up can be delivered to another window after Cmd-Tab. Clear the
+		# mapped actions now so returning to the game cannot keep walking.
+		for action: String in ["left","right","up","down"]:
+			if InputMap.has_action(action):
+				Input.action_release(action)
+		if bridge != null:
+			bridge.move(Vector2.ZERO,0.01)
+			if ui != null and camera != null:
+				_refresh()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_window_focused = true
 
 func _quit_cleanly() -> void:
 	if _quitting:

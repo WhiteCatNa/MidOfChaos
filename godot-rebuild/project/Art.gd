@@ -4,10 +4,88 @@ class_name SampleArt
 ## keyed, tightly cropped and cached once, with the same reviewed regions as C++.
 
 const BASE: String = "res://assets/art/coastal-v2/"
+const FARM: String = "res://assets/art/farm-v4/"
+# One sprite pixel is half a world unit.  The same small native sprites are
+# used in the world and the UI, so neither inherits the old illustration scale.
+const PIXEL_PALETTE: Array[String] = [
+	"271e2d","443039","643d3a","80503d","9b5d3c","b57842","d18e46","e7a94f","f4c66a","f8dc93","fff0bb","fff5d8",
+	"453f3d","66605a","8a8170","aba38c","cec4a8","eee2c1","194b3a","28643d","3d803d","5a9b3e","7cb83e","a2ce49","c4e35b",
+	"214354","2b5c70","397c94","4c9fb1","78bac7","b2d9da","f5dfb0","e8b780","cf925f","b2744c","963f39","c45139","e7743c","f39544",
+	"6e3953","95526b","ba7686","da9c9d","f2c2ac","fcdfc6","313749","4b5364","65758a","8f9ca9","b6c2c4","efeee1"
+]
 var _images: Dictionary = {}
 var _pieces: Dictionary = {}
 var _regions: Dictionary = {}
 var _regions_loaded: bool = false
+var _native_cache: Dictionary = {}
+var _actor_rows: Dictionary = {}
+var _palette: Array[Color] = []
+var _color_cache: Dictionary = {}
+
+func _hard_image(source: Image) -> Image:
+	var pixels: Image = source.duplicate()
+	pixels.convert(Image.FORMAT_RGBA8)
+	var data: PackedByteArray = pixels.get_data()
+	for offset: int in range(0, data.size(), 4):
+		if data[offset + 3] < 200:
+			data[offset] = 0
+			data[offset + 1] = 0
+			data[offset + 2] = 0
+			data[offset + 3] = 0
+		else:
+			data[offset + 3] = 255
+	return Image.create_from_data(pixels.get_width(), pixels.get_height(), false, Image.FORMAT_RGBA8, data)
+
+func _palette_image(pixels: Image) -> void:
+	if _palette.is_empty():
+		for value: String in PIXEL_PALETTE:
+			_palette.append(Color(value))
+	var data: PackedByteArray = pixels.get_data()
+	for offset: int in range(0, data.size(), 4):
+		if data[offset + 3] == 0:
+			continue
+		var key: int = (int(data[offset]) << 16) | (int(data[offset + 1]) << 8) | int(data[offset + 2])
+		var chosen: Color
+		if _color_cache.has(key):
+			chosen = _color_cache[key]
+		else:
+			var source := Color8(data[offset], data[offset + 1], data[offset + 2])
+			var best := INF
+			chosen = _palette[0]
+			for candidate: Color in _palette:
+				var dr: float = source.r - candidate.r
+				var dg: float = source.g - candidate.g
+				var db: float = source.b - candidate.b
+				var distance: float = dr * dr * 0.9 + dg * dg + db * db * 0.8
+				if distance < best:
+					best = distance
+					chosen = candidate
+			_color_cache[key] = chosen
+		data[offset] = chosen.r8
+		data[offset + 1] = chosen.g8
+		data[offset + 2] = chosen.b8
+	pixels.set_data(pixels.get_width(), pixels.get_height(), false, Image.FORMAT_RGBA8, data)
+
+func _native(texture: Texture2D, height: int) -> Texture2D:
+	if texture == null:
+		return null
+	var key := "%d:%d" % [texture.get_instance_id(), height]
+	if _native_cache.has(key):
+		return _native_cache[key]
+	var pixels: Image = _hard_image(texture.get_image())
+	var used: Rect2i = pixels.get_used_rect()
+	if not used.has_area():
+		return null
+	pixels = pixels.get_region(used)
+	var width: int = maxi(1, roundi(float(pixels.get_width()) * float(height) / float(pixels.get_height())))
+	pixels.resize(width, height, Image.INTERPOLATE_NEAREST)
+	_palette_image(pixels)
+	var result: ImageTexture = ImageTexture.create_from_image(pixels)
+	_native_cache[key] = result
+	return result
+
+func _farm_piece(file: String, columns: int, rows: int, column: int, row: int, height: int) -> Texture2D:
+	return _native(piece(FARM + file, columns, rows, column, row), height)
 
 func piece(file: String, columns: int = 1, rows: int = 1, column: int = 0, row: int = 0) -> Texture2D:
 	var cache_key: String = "%s:%d:%d:%d:%d" % [file, columns, rows, column, row]
@@ -91,50 +169,101 @@ func _load_regions() -> void:
 
 func item(id: int) -> Texture2D:
 	if id >= 0 and id < 12:
-		return piece("res://assets/art/ui-v3/items.png", 4, 3, id % 4, id / 4)
+		return _native(piece("res://assets/art/ui-v3/items.png", 4, 3, id % 4, id / 4), 24)
 	# Tool IDs 12..15 are presentation-only; 81 is 20 + ItemId::WeaponPole.
 	# Core stores tool tiers independently of inventory, so callers may also use
 	# these IDs for a tool HUD without inventing item stacks.
 	if id >= 12 and id <= 15:
 		var tool_index: int = id - 12
-		return piece("res://assets/art/ui-v3/tools.png", 2, 2, tool_index % 2, tool_index / 2)
+		return _native(piece("res://assets/art/ui-v3/tools.png", 2, 2, tool_index % 2, tool_index / 2), 24)
 	if id >= 16 and id <= 23:
 		var seafood_index: int = id - 16
-		return piece("res://assets/art/ui-v3/seafood.png", 4, 2, seafood_index % 4, seafood_index / 4)
+		return _native(piece("res://assets/art/ui-v3/seafood.png", 4, 2, seafood_index % 4, seafood_index / 4), 24)
 	if id == 81:
-		return piece("res://assets/art/ui-v3/tools.png", 2, 2, 0, 0)
+		return _native(piece("res://assets/art/ui-v3/tools.png", 2, 2, 0, 0), 24)
 	# Bridge reserves 20 + ItemId for named items outside the new common set.
 	# Only use a legacy cell when its actual silhouette depicts that item.
 	var legacy: Dictionary = {34:47, 44:8, 45:47, 51:10, 52:10, 86:30}
 	if legacy.has(id):
 		var index: int = int(legacy[id])
-		return piece("res://assets/art/props@2x.png", 8, 8, index % 8, index / 8)
+		return _native(piece("res://assets/art/props@2x.png", 8, 8, index % 8, index / 8), 24)
 	return null
 
 func building(key: String) -> Texture2D:
+	var rebuilt: Dictionary = {"home":0, "shop":1, "saloon":2}
+	if rebuilt.has(key):
+		return _farm_piece("environment.png", 3, 2, int(rebuilt[key]), 0, 110 if key == "saloon" else 88)
 	var names: Dictionary = {"home":"bld_cottage.png", "shop":"bld_fishmonger.png", "saloon":"bld_restaurant.png", "boatyard":"bld_boatyard.png", "lab":"bld_scholar.png", "hut":"bld_thatch.png", "lighthouse":"bld_lighthouse.png"}
-	return piece(str(names.get(key, "bld_cottage.png")))
+	return _native(piece(str(names.get(key, "bld_cottage.png"))), 88)
 
 func furniture(id: int) -> Texture2D:
+	var rebuilt: Dictionary = {0:0, 1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 10:8, 11:9}
+	if rebuilt.has(id):
+		var index: int = int(rebuilt[id])
+		var heights: Array[int] = [54,42,32,30,46,50,26,22,26,34,30,22]
+		return _farm_piece("furniture.png", 4, 3, index % 4, index / 4, heights[index])
 	var definitions: Array = [["props_c.png", 1, 1], ["props_c.png", 2, 1], ["props_c.png", 3, 1], ["props_d.png", 0, 0], ["props_e.png", 2, 0], ["props_e.png", 3, 0], ["props_e.png", 1, 0], ["props_e.png", 0, 0], ["props_f.png", 0, 1], ["props_f.png", 3, 0], ["props_d.png", 3, 1], ["props_d.png", 1, 0], ["props_f.png", 2, 1], ["props_f.png", 3, 1], ["props_d.png", 2, 0]]
 	if id < 0 or id >= definitions.size():
 		return null
 	var entry: Array = definitions[id]
-	return piece(str(entry[0]), 4, 2, int(entry[1]), int(entry[2]))
+	return _native(piece(str(entry[0]), 4, 2, int(entry[1]), int(entry[2])), 30)
+
+func workbench() -> Texture2D:
+	return _farm_piece("furniture.png", 4, 3, 2, 2, 30)
+
+func pet() -> Texture2D:
+	return _farm_piece("furniture.png", 4, 3, 3, 2, 22)
 
 func npc(id: int) -> Texture2D:
+	if id >= 0 and id < 5:
+		return _farm_piece("villagers.png", 3, 2, id % 3, id / 3, 28)
+	if id == 21:
+		return _farm_piece("villagers.png", 3, 2, 2, 1, 22)
 	var safe_id: int = clampi(id, 0, 27)
-	return piece("npc_%s.png" % ["a", "b", "c", "d"][safe_id / 7], 4, 2, (safe_id % 7) % 4, (safe_id % 7) / 4)
+	return _native(piece("npc_%s.png" % ["a", "b", "c", "d"][safe_id / 7], 4, 2, (safe_id % 7) % 4, (safe_id % 7) / 4), 28)
 
 func player(facing: float, frame: int) -> Dictionary:
 	var side: bool = absf(cos(facing)) > absf(sin(facing))
-	var mirror: bool = side and cos(facing) > 0.0
-	var name: String = "walk_left.png" if side else ("walk_down.png" if sin(facing) >= 0.0 else "walk_up.png")
-	var index: int = frame % 4 if side else frame % 8
-	return {"texture": piece(name, 4, 2, index % 4, index / 4), "mirror": mirror}
+	var row: int = (2 if cos(facing) > 0.0 else 1) if side else (0 if sin(facing) >= 0.0 else 3)
+	var column: int = posmod(frame, 4)
+	var cache_key := "actor:%d:%d" % [row, column]
+	if _native_cache.has(cache_key):
+		return {"texture":_native_cache[cache_key], "mirror":false}
+	# The generated sheet uses 300px spacing with a 40px left gutter. Uniform
+	# row crops preserve the same body axis and sole baseline for all four poses;
+	# independently fitting each pose to its opaque bounds causes visible wobble.
+	if not _actor_rows.has(row):
+		var original: Image = _source(FARM + "player.png")
+		if original == null:
+			return {"texture":null, "mirror":false}
+		var cells: Array[Image] = []
+		var shared: Rect2i = Rect2i()
+		for index: int in range(4):
+			var cell: Image = _hard_image(original.get_region(Rect2i(40 + index * 300, row * 300, 300, 300)))
+			cells.append(cell)
+			var used: Rect2i = cell.get_used_rect()
+			shared = shared.merge(used) if shared.has_area() else used
+		_actor_rows[row] = {"cells":cells, "crop":shared}
+	var definition: Dictionary = _actor_rows[row]
+	var pixels: Image = (definition["cells"][column] as Image).get_region(definition["crop"])
+	var width: int = maxi(1, roundi(float(pixels.get_width()) * 26.0 / float(pixels.get_height())))
+	pixels.resize(width, 26, Image.INTERPOLATE_NEAREST)
+	_palette_image(pixels)
+	var canvas: Image = Image.create(24, 28, false, Image.FORMAT_RGBA8)
+	canvas.fill(Color.TRANSPARENT)
+	canvas.blit_rect(pixels, Rect2i(0, 0, width, 26), Vector2i((24 - width) / 2, 2))
+	var texture: ImageTexture = ImageTexture.create_from_image(canvas)
+	_native_cache[cache_key] = texture
+	return {"texture":texture, "mirror":false}
 
 func plant(id: int) -> Texture2D:
-	return piece("plants.png", 5, 2, clampi(id, 0, 4), 0)
+	if id == 4:
+		return _farm_piece("environment.png", 3, 2, 0, 1, 64)
+	if id == 0 or id == 2:
+		return _farm_piece("environment.png", 3, 2, 2, 1, 14 if id == 0 else 12)
+	if id == 3:
+		return _farm_piece("environment.png", 3, 2, 1, 1, 64)
+	return _native(piece("plants.png", 5, 2, clampi(id, 0, 4), 0), 16)
 
 func prop(id: int) -> Texture2D:
-	return piece("props_a.png" if id < 8 else "props_b.png", 4, 2, (id % 8) % 4, (id % 8) / 4)
+	return _native(piece("props_a.png" if id < 8 else "props_b.png", 4, 2, (id % 8) % 4, (id % 8) / 4), 68 if id == 9 else 32)
