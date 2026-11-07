@@ -1,0 +1,8 @@
+{
+  "pid": 46540,
+  "normal_launcher_ready_path_proved_by_loaded_bed_day0_1246_vs_startup0600": true,
+  "Q_guard_then_escape_restores_sleep_low_card_outline": true,
+  "native_close_guard_then_escape_restores_sleep_low_card_outline": true,
+  "slot_unchanged": true,
+  "observation": "CUA session reset recovered fresh frames after stale capture. Earlier commands are not independently counted; subsequent sequential frames are observed."
+}

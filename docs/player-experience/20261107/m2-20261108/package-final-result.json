@@ -1,0 +1,93 @@
+{
+  "status": "package_gameplay_and_native_save_restart_verified_with_native_discard_gap",
+  "version": "20261108.2",
+  "package_hashes": {
+    "Contents/MacOS/Intertidal": "da5b4f44881455134e3b4d872a3e2cc4ff987374e3abcefba44bb618ad24260a",
+    "Contents/MacOS/Godot": "0faf964b268d64f9d492dd0c5bb435edbe18da52b730deb700dbecff6dc1a717",
+    "Contents/Resources/game.pck": "a80aa57a509a20eac605c72b12f97cd036f540bfb5da921f663ddb51c85c465e",
+    "Contents/Resources/bin/libtide_game.dylib": "b94f72693d9e275ae3aeace6c9a9016f7db8c9348ec4d1a9e76cd1d75bbf5609"
+  },
+  "package_unchanged": true,
+  "zip_sha256": "b58e6baa6fc54dcac32cc7d48e7c24019300d7def010a5bf7406d718afce7289",
+  "full_route": {
+    "returncode": 0,
+    "seconds": 4.563,
+    "result": {
+      "checks": 83,
+      "failures": 0,
+      "scope": "M2 source short cross-check; real routes/E and native Q/WM. Not new App/PCK or human evidence.",
+      "steps": 1117
+    },
+    "log_errors": []
+  },
+  "prelow_context": {
+    "returncode": 0,
+    "seconds": 3.618,
+    "result": {
+      "checks": 19,
+      "failures": 0,
+      "scope": "M2 source short cross-check; real routes/E and native Q/WM. Not new App/PCK or human evidence.",
+      "steps": 209
+    },
+    "log_errors": []
+  },
+  "same_day_and_zero_stamina": {
+    "checks": 56,
+    "failures": 0,
+    "scope": "M2 source short cross-check; real routes/E and native Q/WM. Not new App/PCK or human evidence.",
+    "steps": 537
+  },
+  "scope_override": "Inherited raw result scope says source; these commands actually used bundled Godot, Resources project path and a80 PCK. No root res/bin fallback. No native actions counted in script cases.",
+  "unknown_context_checks": {
+    "unknown_text_same": true,
+    "unknown_id_same": true,
+    "oracle_day_differs": true,
+    "exact_fields_absent": true
+  },
+  "p1_actual_package": {
+    "suite_checks": 92,
+    "failures": 0,
+    "processes": [
+      {
+        "checks": 17,
+        "failures": 0,
+        "phase": "save_process",
+        "pid": 62392,
+        "steps": 120
+      },
+      {
+        "checks": 14,
+        "failures": 0,
+        "phase": "reopen_process",
+        "pid": 62410,
+        "steps": 0
+      },
+      {
+        "checks": 8,
+        "failures": 0,
+        "phase": "startup_close_process",
+        "pid": 62434,
+        "steps": 0
+      }
+    ],
+    "evidence": "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/progress-safety-20261108-023516-359171"
+  },
+  "normal_launcher_evidence": "package-normal-launcher/result.json",
+  "native_discard_gate": "unproven in complete actual in-game form; preserve gap for architecture decision",
+  "visual_inspection": "1280x720 actual package shipping cards and zero-stamina rock-return images inspected; native valid frames observed in CUA transcript, not saved PNGs. Source three-size evidence remains separate.",
+  "excluded": [
+    "package-20261108.2 (QA omitted Resources path, engine terminated before gameplay)",
+    "package-native-crosscheck (no result; native actions not accepted)",
+    "package-normal-launcher second planned discard, and third full-guard interpretation"
+  ],
+  "window_released": true,
+  "build_released": true,
+  "no_live_qa_engines_at_release": true,
+  "remaining": [
+    "UX03 refusal feedback",
+    "UX04 actual settlement statement",
+    "latest-package full farming/mine/journal visible review",
+    "human results remain untested; templates ready"
+  ],
+  "goal_complete": false
+}

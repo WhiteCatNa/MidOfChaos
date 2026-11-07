@@ -1,0 +1,62 @@
+{
+  "first": {
+    "pid": 46540,
+    "command": [
+      "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+      "--",
+      "--save-path=/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/m2-20261108/package-normal-launcher/isolated-slot.txt"
+    ],
+    "scope": "Actual normal Intertidal/default Main, native actions via CUA; no external game test script"
+  },
+  "first_exit": {
+    "pid": 46540,
+    "returncode": 0
+  },
+  "second": {
+    "pid": 54711,
+    "command": [
+      "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+      "--",
+      "--save-path=/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/m2-20261108/package-normal-launcher/isolated-slot.txt"
+    ],
+    "scope": "Actual normal Intertidal/default Main, native actions via CUA; no external game test script"
+  },
+  "second_exit": {
+    "pid": 54711,
+    "returncode": 0
+  },
+  "third": {
+    "pid": 59530,
+    "command": [
+      "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+      "--",
+      "--save-path=/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/m2-20261108/package-normal-launcher/third-isolated-slot.txt"
+    ],
+    "scope": "Actual normal Intertidal/default Main, native actions via CUA; no external game test script"
+  },
+  "third_exit": {
+    "pid": 59530,
+    "returncode": 0
+  },
+  "checks": {
+    "loaded_naturally_generated_shipping_bed": true,
+    "q_cancel_and_window_close_cancel_restore_low_card_outline": true,
+    "cancel_preserves_original_file": true,
+    "normal_dawn_money112_seen": true,
+    "save_menu_and_native_save_exit": true,
+    "separate_process_loaded_day2_money112": true,
+    "third_cleanup_file_unchanged": true
+  },
+  "unproven": [
+    "Second planned discard NOT proved: slot changed to day3 amid stale frames/user-changed/timeouts. Excluded; cause undiagnosed.",
+    "Third exited0 and byte-preserved slot, but screenshot did not independently establish in-game discard guard/focus. Do not claim complete discard-path acceptance."
+  ],
+  "observation_limits": "CUA showed repeated stale frames and SCStream -3812; resetting/size toggle produced current frames. Never treat action success as response. Second sample shows live AppKit loop and Godot frame sleeps, not deadlock proof. No A/B completed.",
+  "loaded_library_origin": {
+    "observed_pid": 59530,
+    "tool": "/usr/sbin/lsof -p 59530",
+    "path": "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/Resources/bin/libtide_game.dylib",
+    "bytes": 753824
+  },
+  "scope": "Actual normal Intertidal/default Main; no external game test script in these three processes; native actions CUA. Not human playtest."
+}
