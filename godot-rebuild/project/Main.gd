@@ -2,6 +2,9 @@ extends Node2D
 ## Godot owns presentation and input; the extension owns the one playable World.
 const WorldSource = preload("res://WorldView.gd")
 const UISource = preload("res://SampleUI.gd")
+## Tests and alternate profiles set this absolute path before add_child/ready.
+## The normal application uses its own user directory when it is empty.
+@export var save_path_override: String = ""
 var bridge: TideGameBridge
 var world_view: SampleWorldView
 var ui: SampleUI
@@ -17,13 +20,19 @@ var _window_focused := true
 var _music: AudioStreamPlayer
 var _quitting := false
 var _mine_story_seen := 0
+var _session_started := false
+var _progress_kind := ""
+var _save_intent := ""
+var _pending_save_token := 0
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	_install_inputs()
 	bridge = TideGameBridge.new()
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://saves"))
-	bridge.set_save_path(ProjectSettings.globalize_path("user://saves/sample-slot1.txt"))
+	var save_path := _configured_save_path()
+	if save_path.is_absolute_path():
+		DirAccess.make_dir_recursive_absolute(save_path.get_base_dir())
+	bridge.set_save_path(save_path)
 	bridge.new_game(20261106)
 	world_view = WorldSource.new()
 	add_child(world_view)
@@ -44,7 +53,11 @@ func _ready() -> void:
 	ui.build_ui(font, world_view.icon)
 	ui.command.connect(_command)
 	_refresh()
-	ui.show_message("欢迎回到潮间村。潮未退时，可以回左侧小屋歇到退潮。")
+	_session_started = str(state.get("save_status","unavailable")) == "missing"
+	if _session_started:
+		ui.show_message("欢迎回到潮间村。潮未退时，可以回左侧小屋歇到退潮。")
+	else:
+		_show_progress("startup",str(state.get("save_access_error","")))
 	if DisplayServer.get_name() != "headless" and ResourceLoader.exists("res://assets/audio/village.ogg"):
 		_music = AudioStreamPlayer.new()
 		_music.stream = load("res://assets/audio/village.ogg")
@@ -54,6 +67,12 @@ func _ready() -> void:
 		_music.play()
 	if OS.get_cmdline_user_args().has("--capture"):
 		_capture_samples()
+
+func _configured_save_path() -> String:
+	if not save_path_override.is_empty(): return save_path_override
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--save-path="): return argument.trim_prefix("--save-path=")
+	return ProjectSettings.globalize_path("user://saves/sample-slot1.txt")
 
 func _install_inputs() -> void:
 	var bindings: Dictionary = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN]}
@@ -97,7 +116,7 @@ func _physics_process(delta: float) -> void:
 	if _was_modal and not modal:
 		bridge.close_interaction()
 	_was_modal = modal
-	if modal or not _window_focused:
+	if modal or not _window_focused or not _session_started:
 		bridge.move(Vector2.ZERO,delta)
 		if entered_modal:
 			_refresh()
@@ -180,7 +199,16 @@ func _queue_mine_story_pages(pages: Array, fresh: int) -> void:
 func _input(event: InputEvent) -> void:
 	if ui == null or not event is InputEventKey:
 		return
+	var requested_key := event as InputEventKey
+	var requested_code := requested_key.physical_keycode if requested_key.physical_keycode != 0 else requested_key.keycode
+	if requested_key.pressed and not requested_key.echo and requested_code == KEY_Q and _session_started and _progress_kind.is_empty():
+		request_exit()
+		get_viewport().set_input_as_handled()
+		return
 	if ui.handle_key(event):
+		get_viewport().set_input_as_handled()
+		return
+	if not _session_started or not _progress_kind.is_empty():
 		get_viewport().set_input_as_handled()
 		return
 	var key_event := event as InputEventKey
@@ -193,7 +221,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if ui == null or ui.is_modal_open():
+	if ui == null or ui.is_modal_open() or not _session_started or not _progress_kind.is_empty():
 		return
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
@@ -224,6 +252,14 @@ func _apply_result(result: Dictionary) -> void:
 		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
 
 func _command(action: String,payload: Dictionary) -> void:
+	if _quitting: return
+	if action == "progress_choice":
+		_progress_choice(str(payload.get("choice","")))
+		return
+	if action == "quit":
+		request_exit()
+		return
+	if not _session_started or not _progress_kind.is_empty(): return
 	var result: Dictionary = {}
 	match action:
 		"journal":
@@ -252,7 +288,9 @@ func _command(action: String,payload: Dictionary) -> void:
 		"quest":
 			result = bridge.quest_action(int(payload.get("index",0)))
 			ui.show_quests(bridge.quest_list())
-		"save": result = bridge.save_game()
+		"save":
+			_request_save("stay")
+			return
 		"load":
 			result = bridge.load_game()
 			if bool(result.get("ok",false)):
@@ -262,19 +300,108 @@ func _command(action: String,payload: Dictionary) -> void:
 				_refresh_time = 0.0
 				ui.close_modal()
 		"new_game":
-			bridge.new_game(20261106)
-			_mine_story_seen = 0
-			ui.clear_battle_stories()
-			_clear_route()
-			_refresh_time = 0.0
-			ui.close_modal()
-			result = {"ok":true,"message":"新的一天，从这片海开始。"}
-		"quit":
-			_quit_cleanly()
+			_start_new_life()
 			return
 		"resume": pass
 	_apply_result(result)
 	_refresh()
+
+func _show_progress(kind: String, error: String = "") -> void:
+	_progress_kind = kind
+	var save_state: Dictionary = bridge.snapshot()
+	ui.show_progress_guard(kind,{"has_save":bool(save_state.get("has_save",false)),"can_continue":str(save_state.get("save_status","unavailable"))!="missing","can_confirm":_pending_save_token>0,"purpose":_save_intent,"error":error})
+
+func request_exit() -> void:
+	if _quitting: return
+	if not _session_started:
+		_quit_cleanly()
+		return
+	if not _progress_kind.is_empty(): return
+	_save_intent = ""
+	_show_progress("quit")
+
+func _start_new_life() -> void:
+	bridge.new_game(20261106)
+	_session_started = true
+	_progress_kind = ""
+	_save_intent = ""
+	_pending_save_token = 0
+	_mine_story_seen = 0
+	ui.clear_battle_stories()
+	ui.close_progress_guard()
+	ui.close_modal()
+	_clear_route()
+	_refresh_time = 0.0
+	_refresh()
+	ui.show_message("新的一天，从这片海开始。上次记录会保留，保存时再决定是否替换。")
+
+func _request_save(intent: String) -> void:
+	if not _session_started: return
+	_save_intent = intent
+	_complete_save(bridge.save_game())
+
+func _complete_save(result: Dictionary) -> void:
+	if str(result.get("kind","")) == "overwrite":
+		_pending_save_token = int(result.get("token",0))
+		_show_progress("overwrite")
+		return
+	if not bool(result.get("ok",false)):
+		if str(result.get("code","")) == "save_confirmation_expired": _pending_save_token = 0
+		if not _progress_kind.is_empty(): _show_progress(_progress_kind,str(result.get("message","没能保存，请重试。")))
+		else: _apply_result(result)
+		return
+	var exit_after_save := _save_intent == "quit"
+	_pending_save_token = 0
+	_save_intent = ""
+	_progress_kind = ""
+	ui.close_progress_guard()
+	_apply_result(result)
+	_refresh()
+	if exit_after_save: _quit_cleanly()
+
+func _progress_choice(choice: String) -> void:
+	if _quitting: return
+	match _progress_kind:
+		"startup":
+			match choice:
+				"continue":
+					var result: Dictionary = bridge.load_game()
+					if not bool(result.get("ok",false)):
+						_show_progress("startup",str(result.get("message","无法读取上次记录。")))
+						return
+					_session_started = true
+					_progress_kind = ""
+					_mine_story_seen = int(bridge.snapshot().get("mine_story_seen",0))
+					ui.close_progress_guard()
+					ui.clear_battle_stories()
+					_clear_route()
+					_refresh_time = 0.0
+					_apply_result(result)
+					_refresh()
+				"new_game": _start_new_life()
+				"exit": _quit_cleanly()
+		"quit":
+			match choice:
+				"save_exit": _request_save("quit")
+				"discard_exit": _quit_cleanly()
+				"cancel":
+					bridge.cancel_pending_save()
+					_save_intent = ""
+					_progress_kind = ""
+					ui.close_progress_guard()
+		"overwrite":
+			match choice:
+				"confirm_overwrite": _complete_save(bridge.confirm_save(_pending_save_token))
+				"cancel":
+					bridge.cancel_pending_save()
+					_pending_save_token = 0
+					if _save_intent == "quit":
+						_save_intent = ""
+						_show_progress("quit")
+					else:
+						_save_intent = ""
+						_progress_kind = ""
+						ui.close_progress_guard()
 
 func _capture_samples() -> void:
 	await get_tree().create_timer(1.0).timeout
@@ -292,7 +419,7 @@ func _capture_samples() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_quit_cleanly()
+		request_exit()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_window_focused = false
 		_clear_route()

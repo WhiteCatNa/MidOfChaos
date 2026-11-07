@@ -59,9 +59,10 @@ func run() -> void:
 		return
 	game = packed.instantiate()
 	packed = null
+	game.save_path_override = OS.get_cache_dir().path_join("moc-visual-test-%d-%d.txt" % [OS.get_process_id(),Time.get_ticks_usec()])
 	root.add_child(game)
 	game.set_physics_process(false)
-	game.bridge.set_save_path(OS.get_cache_dir().path_join("moc-visual-test-" + str(OS.get_process_id()) + ".txt"))
+	game.bridge.set_save_path(game.save_path_override)
 	game.ui.close_modal()
 	var clear_seed: int = -1
 	var rain_seed: int = -1

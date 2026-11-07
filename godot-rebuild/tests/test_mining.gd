@@ -180,9 +180,10 @@ func run() -> void:
  var packed: PackedScene = load("res://Main.tscn")
  game = packed.instantiate()
  packed = null
+ game.save_path_override = OS.get_cache_dir().path_join("moc-mining-save-%d-%d.txt" % [OS.get_process_id(),Time.get_ticks_usec()])
  root.add_child(game)
  game.set_physics_process(false)
- game.bridge.set_save_path(OS.get_cache_dir().path_join("moc-mining-save-%d.txt" % OS.get_process_id()))
+ game.bridge.set_save_path(game.save_path_override)
  game._refresh()
  # A presentation-only shuffled page fixture guards story identity. It does
  # not grant progress or modify the authoritative World.
