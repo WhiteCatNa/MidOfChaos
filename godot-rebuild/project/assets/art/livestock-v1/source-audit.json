@@ -1,0 +1,27 @@
+{
+  "scope": "source and metadata only; runtime not verified",
+  "sources": [
+    {
+      "name": "animals-v1.png",
+      "entries": 10,
+      "measured_subject_pixels": 364617,
+      "omitted_subject_pixels": 0,
+      "magenta_cleanup_subject_loss": 0
+    },
+    {
+      "name": "products-v1.png",
+      "entries": 9,
+      "measured_subject_pixels": 379282,
+      "omitted_subject_pixels": 0,
+      "magenta_cleanup_subject_loss": 0
+    },
+    {
+      "name": "buildings-v1.png",
+      "entries": 2,
+      "measured_subject_pixels": 614841,
+      "omitted_subject_pixels": 0,
+      "magenta_cleanup_subject_loss": 0
+    }
+  ],
+  "core_mapping": "10 AnimalKind entries and 9 product IDs match current Core"
+}

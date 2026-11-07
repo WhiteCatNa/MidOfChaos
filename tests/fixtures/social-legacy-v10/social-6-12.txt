@@ -1,0 +1,366 @@
+CHAOjian 10
+seed 20261106
+year 1 day 1 minute 600
+player 120 273 fatigue 0 boat 0 in 0
+money 86 eco 0 ecology 0.720000029 flags 343733698560
+forage 0 diary 0 bird -1 qiang -1 plant 0
+world 0 -999 0 -1 4 0 0 0 0 0
+inv 30 6 0 0
+inv 15 3 0 0
+inv 16 2 0 0
+inv 21 2 0 0
+inv 11 2 0 0
+inv 33 8 0 0
+inv 34 4 0 0
+inv 35 4 0 0
+inv 36 4 0 0
+inv 55 40 0 0
+inv 56 20 0 0
+inv 61 1 0 0
+inv 66 1 0 0
+inv 41 1 0 0
+plot 0 0 0 0 0 0 0
+plot 1 0 0 0 0 0 0
+plot 2 0 0 0 0 0 0
+plot 3 0 0 0 0 0 0
+plot 4 0 0 0 0 0 0
+plot 5 0 0 0 0 0 0
+plot 6 0 0 0 0 0 0
+plot 7 0 0 0 0 0 0
+plot 8 0 0 0 0 0 0
+plot 9 0 0 0 0 0 0
+plot 10 0 0 0 0 0 0
+plot 11 0 0 0 0 0 0
+plot 12 0 0 0 0 0 0
+plot 13 0 0 0 0 0 0
+plot 14 0 0 0 0 0 0
+plot 15 0 0 0 0 0 0
+npc 0 0 0 -1 0 0
+npc 1 0 0 -1 0 0
+npc 2 0 0 -1 0 0
+npc 3 0 0 -1 0 0
+npc 4 0 0 -1 0 0
+npc 5 0 0 -1 0 0
+npc 6 120 0 -1 0 31
+npc 7 0 0 -1 0 0
+npc 8 0 0 -1 0 0
+npc 9 0 0 -1 0 0
+npc 10 0 0 -1 0 0
+npc 11 0 0 -1 0 0
+npc 12 0 0 -1 0 0
+npc 13 0 0 -1 0 0
+npc 14 0 0 -1 0 0
+npc 15 0 0 -1 0 0
+npc 16 0 0 -1 0 0
+npc 17 0 0 -1 0 0
+npc 18 0 0 -1 0 0
+npc 19 0 0 -1 0 0
+npc 20 0 0 -1 0 0
+npc 21 0 0 -1 0 0
+npc 22 0 0 -1 0 0
+npc 23 0 0 -1 0 0
+npc 24 0 0 -1 0 0
+npc 25 0 0 -1 0 0
+npc 26 0 0 -1 0 0
+npc 27 0 0 -1 0 0
+rock 0 1 0 0 111.175941 152.546417
+rock 0 1 0 6 135.701614 158.2267
+rock 0 1 0 4 119.043259 134.62674
+rock 0 1 0 5 36.7440605 133.372162
+rock 0 1 0 6 91.4667969 138.272461
+rock 0 1 0 6 95.5550385 146.391785
+rock 0 1 0 6 87.7350998 127.381775
+rock 0 1 0 5 34.5266495 118.764687
+drift 25 0 130.163483 174.965088
+drift 23 0 566.861267 181.202774
+drift 23 0 83.4788437 180.81871
+drift 26 0 461.815613 176.950256
+drift 25 0 71.9345169 172.910538
+drift 11 0 175.558014 176
+life 100 28 100 100 0 0 0 -1 0 0 1 0
+skills 0 0 0 0 0 0 0 0 0 0
+tools 0 0 0 0 0
+meta 0 0 28 0 0
+prof5 0 0 0 0 0
+prof10 0 0 0 0 0
+cask 0 0 -1
+cask 1 0 -1
+cask 2 0 -1
+farm 0 0 0 0 0 0 0 0 0 0
+farmx 0 0 0
+farm 1 0 0 0 0 0 0 0 0 0
+farmx 1 0 0
+farm 2 0 0 0 0 0 0 0 0 0
+farmx 2 0 0
+farm 3 0 0 0 0 0 0 0 0 0
+farmx 3 0 0
+farm 4 0 0 0 0 0 0 0 0 0
+farmx 4 0 0
+farm 5 0 0 0 0 0 0 0 0 0
+farmx 5 0 0
+farm 6 0 0 0 0 0 0 0 0 0
+farmx 6 0 0
+farm 7 0 0 0 0 0 0 0 0 0
+farmx 7 0 0
+farm 8 0 0 0 0 0 0 0 0 0
+farmx 8 0 0
+farm 9 0 0 0 0 0 0 0 0 0
+farmx 9 0 0
+farm 10 0 0 0 0 0 0 0 0 0
+farmx 10 0 0
+farm 11 0 0 0 0 0 0 0 0 0
+farmx 11 0 0
+farm 12 0 0 0 0 0 0 0 0 0
+farmx 12 0 0
+farm 13 0 0 0 0 0 0 0 0 0
+farmx 13 0 0
+farm 14 0 0 0 0 0 0 0 0 0
+farmx 14 0 0
+farm 15 0 0 0 0 0 0 0 0 0
+farmx 15 0 0
+farm 16 0 0 0 0 0 0 0 0 0
+farmx 16 0 0
+farm 17 0 0 0 0 0 0 0 0 0
+farmx 17 0 0
+farm 18 0 0 0 0 0 0 0 0 0
+farmx 18 0 0
+farm 19 0 0 0 0 0 0 0 0 0
+farmx 19 0 0
+farm 20 0 0 0 0 0 0 0 0 0
+farmx 20 0 0
+farm 21 0 0 0 0 0 0 0 0 0
+farmx 21 0 0
+farm 22 0 0 0 0 0 0 0 0 0
+farmx 22 0 0
+farm 23 0 0 0 0 0 0 0 0 0
+farmx 23 0 0
+farm 24 0 0 0 0 0 0 0 0 0
+farmx 24 0 0
+farm 25 0 0 0 0 0 0 0 0 0
+farmx 25 0 0
+farm 26 0 0 0 0 0 0 0 0 0
+farmx 26 0 0
+farm 27 0 0 0 0 0 0 0 0 0
+farmx 27 0 0
+farm 28 0 0 0 0 0 0 0 0 0
+farmx 28 0 0
+farm 29 0 0 0 0 0 0 0 0 0
+farmx 29 0 0
+farm 30 0 0 0 0 0 0 0 0 0
+farmx 30 0 0
+farm 31 0 0 0 0 0 0 0 0 0
+farmx 31 0 0
+farm 32 0 0 0 0 0 0 0 0 0
+farmx 32 0 0
+farm 33 0 0 0 0 0 0 0 0 0
+farmx 33 0 0
+farm 34 0 0 0 0 0 0 0 0 0
+farmx 34 0 0
+farm 35 0 0 0 0 0 0 0 0 0
+farmx 35 0 0
+farm 36 0 0 0 0 0 0 0 0 0
+farmx 36 0 0
+farm 37 0 0 0 0 0 0 0 0 0
+farmx 37 0 0
+farm 38 0 0 0 0 0 0 0 0 0
+farmx 38 0 0
+farm 39 0 0 0 0 0 0 0 0 0
+farmx 39 0 0
+farm 40 0 0 0 0 0 0 0 0 0
+farmx 40 0 0
+farm 41 0 0 0 0 0 0 0 0 0
+farmx 41 0 0
+farm 42 0 0 0 0 0 0 0 0 0
+farmx 42 0 0
+farm 43 0 0 0 0 0 0 0 0 0
+farmx 43 0 0
+farm 44 0 0 0 0 0 0 0 0 0
+farmx 44 0 0
+farm 45 0 0 0 0 0 0 0 0 0
+farmx 45 0 0
+farm 46 0 0 0 0 0 0 0 0 0
+farmx 46 0 0
+farm 47 0 0 0 0 0 0 0 0 0
+farmx 47 0 0
+gh 0 0 0 0 0 0 0
+gh 1 0 0 0 0 0 0
+gh 2 0 0 0 0 0 0
+gh 3 0 0 0 0 0 0
+gh 4 0 0 0 0 0 0
+gh 5 0 0 0 0 0 0
+gh 6 0 0 0 0 0 0
+gh 7 0 0 0 0 0 0
+gh 8 0 0 0 0 0 0
+gh 9 0 0 0 0 0 0
+gh 10 0 0 0 0 0 0
+gh 11 0 0 0 0 0 0
+quest 0 1 1 1 1 3 24 0 0
+quest 1 2 4 4 2 2 18 0 0
+quest 2 3 8 0 0 0 12 0 0
+quest 3 4 8 8 0 0 30 0 0
+scene 0 160 236 0
+sit 0
+bundle 0 0 0 0 0
+bundle 1 0 0 0 0
+bundle 2 0 0 0 0
+bundle 3 0 0 0 0
+bundle 4 0 0 0 0
+bundle 5 0 0 0 0
+coop 0 0 0 1
+coop 1 4 0 1
+coop 2 1 0 1
+coop 3 6 0 1
+coop 4 5 0 1
+barn 0 3 0 1
+barn 1 2 0 1
+barn 2 7 0 1
+barn 3 8 0 1
+barn 4 9 0 0
+play8 0 0 0 0 -1 0 0 0 0 0 0 0 0 0
+player9 120 273 0 0 100 100 100 0 0 0 0 0 168 236 0 0
+state9 0 0 -1 0 -1 0 0 -1 0 0 28 28 0 0 -1 0 0 0 0 0 1 0 0 0 0 0 -1 0 0 0 0 0 0 0 0 0 28 -1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 0 0
+state9b 18446744073709551615 18446744073709551615 -1 0.349999994 0 0.5 28
+equip9 0 0 0 61
+pending9 ""
+invx9 0 30 6 0 0
+invx9 1 15 3 0 0
+invx9 2 16 2 0 0
+invx9 3 21 2 0 0
+invx9 4 11 2 0 0
+invx9 5 33 8 0 0
+invx9 6 34 4 0 0
+invx9 7 35 4 0 0
+invx9 8 36 4 0 0
+invx9 9 55 40 0 0
+invx9 10 56 20 0 0
+invx9 11 61 1 0 0
+invx9 12 66 1 0 0
+invx9 13 41 1 0 0
+invx9 14 0 0 0 0
+invx9 15 0 0 0 0
+invx9 16 0 0 0 0
+invx9 17 0 0 0 0
+invx9 18 0 0 0 0
+invx9 19 0 0 0 0
+invx9 20 0 0 0 0
+invx9 21 0 0 0 0
+invx9 22 0 0 0 0
+invx9 23 0 0 0 0
+binx9 0 0 0 0 0
+binx9 1 0 0 0 0
+binx9 2 0 0 0 0
+binx9 3 0 0 0 0
+binx9 4 0 0 0 0
+binx9 5 0 0 0 0
+binx9 6 0 0 0 0
+binx9 7 0 0 0 0
+binx9 8 0 0 0 0
+binx9 9 0 0 0 0
+binx9 10 0 0 0 0
+binx9 11 0 0 0 0
+plotx9 0 0 196 120 0
+plotx9 1 0 212 120 0
+plotx9 2 0 228 120 0
+plotx9 3 0 196 136 0
+plotx9 4 0 212 136 0
+plotx9 5 0 228 136 0
+plotx9 6 1 268 112 0
+plotx9 7 1 284 112 0
+plotx9 8 1 300 112 0
+plotx9 9 1 316 112 0
+plotx9 10 2 268 144 0
+plotx9 11 2 284 144 0
+plotx9 12 2 300 144 0
+plotx9 13 2 316 144 0
+plotx9 14 3 88 76 0
+plotx9 15 4 112 64 0
+npcx9 0 88 200 0 -1
+npcx9 1 248 220 0 -1
+npcx9 2 300 130 0 -1
+npcx9 3 340 228 0 -1
+npcx9 4 536 236 0 -1
+npcx9 5 200 260 0 -1
+npcx9 6 120 268 0 -1
+npcx9 7 280 268 0 -1
+npcx9 8 200 216 0 -1
+npcx9 9 -999 -999 0 -1
+npcx9 10 36 212 0 -1
+npcx9 11 400 192 0 -1
+npcx9 12 360 268 0 -1
+npcx9 13 440 268 0 -1
+npcx9 14 420 300 0 -1
+npcx9 15 500 250 0 -1
+npcx9 16 340 228 0 -1
+npcx9 17 200 300 0 -1
+npcx9 18 560 188 0 -1
+npcx9 19 360 300 0 -1
+npcx9 20 -999 -999 0 -1
+npcx9 21 280 268 0 -1
+npcx9 22 420 250 0 -1
+npcx9 23 448 280 0 -1
+npcx9 24 24 220 0 -1
+npcx9 25 -999 -999 0 -1
+npcx9 26 36 200 0 -1
+npcx9 27 -999 -999 0 -1
+ghx9 0 0 0 0 0 0
+ghx9 1 0 0 0 0 0
+ghx9 2 0 0 0 0 0
+ghx9 3 0 0 0 0 0
+ghx9 4 0 0 0 0 0
+ghx9 5 0 0 0 0 0
+ghx9 6 0 0 0 0 0
+ghx9 7 0 0 0 0 0
+ghx9 8 0 0 0 0 0
+ghx9 9 0 0 0 0 0
+ghx9 10 0 0 0 0 0
+ghx9 11 0 0 0 0 0
+island9 0 0 0 0 0 0 0 0 0 0 0 0
+island9 1 0 0 0 0 0 0 0 0 0 0 0
+island9 2 0 0 0 0 0 0 0 0 0 0 0
+island9 3 0 0 0 0 0 0 0 0 0 0 0
+island9 4 0 0 0 0 0 0 0 0 0 0 0
+island9 5 0 0 0 0 0 0 0 0 0 0 0
+island9 6 0 0 0 0 0 0 0 0 0 0 0
+island9 7 0 0 0 0 0 0 0 0 0 0 0
+island9 8 0 0 0 0 0 0 0 0 0 0 0
+island9 9 0 0 0 0 0 0 0 0 0 0 0
+island9 10 0 0 0 0 0 0 0 0 0 0 0
+island9 11 0 0 0 0 0 0 0 0 0 0 0
+collections9 0 5 5 0 0 4 1
+animal9 0 0 0 48 48 0 1 60 0 0 0 0
+animal9 0 1 4 88 48 0 1 60 0 0 0 0
+animal9 0 2 1 48 72 0 1 60 0 0 0 0
+animal9 0 3 6 88 72 0 1 60 0 0 0 0
+animal9 0 4 5 68 56 0 1 40 0 0 0 0
+animal9 1 0 3 48 48 0 1 60 0 0 0 0
+animal9 1 1 2 96 48 0 1 60 0 0 0 0
+animal9 1 2 7 48 80 0 1 60 0 0 0 0
+animal9 1 3 8 96 80 0 1 60 0 0 0 0
+animal9 1 4 9 72 64 0 0 50 0 0 0 0
+tree9 0 52 216 3 1 0 0 80
+tree9 1 380 212 3 1 0 0 81
+tree9 2 448 212 3 1 0 0 82
+tree9 3 512 212 3 1 0 0 80
+chest9 0 1 128 64
+chestslot9 0 0 0 0 0 0
+chestslot9 0 1 0 0 0 0
+chestslot9 0 2 0 0 0 0
+chestslot9 0 3 0 0 0 0
+chestslot9 0 4 0 0 0 0
+chestslot9 0 5 0 0 0 0
+chestslot9 0 6 0 0 0 0
+chestslot9 0 7 0 0 0 0
+chestslot9 0 8 0 0 0 0
+chestslot9 0 9 0 0 0 0
+chestslot9 0 10 0 0 0 0
+chestslot9 0 11 0 0 0 0
+bundlex9 0 1 2 3
+bundlex9 1 37 38 39
+bundlex9 2 13 9 10
+bundlex9 3 42 43 46
+bundlex9 4 17 22 64
+bundlex9 5 11 55 56
+books9 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+notes9 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+minestory10 0 0
+end9

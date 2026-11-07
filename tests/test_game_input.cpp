@@ -82,6 +82,18 @@ struct GameInputTestAccess {
     g->world_.coopOn=false; frame({KEY_J}); CHECK(g->panel_==Game::Panel::Journal);
     frame({KEY_J}); CHECK(g->panel_==Game::Panel::None);
 
+    // The second player acts from coopPos, not the primary player's position.
+    reset(); g->world_.scene=Scene::Coop; g->world_.clock.minute=330;
+    g->world_.coopAnimals.clear(); Animal chicken; chicken.pos={48,48};
+    g->world_.coopAnimals.push_back(chicken); g->world_.coopOn=true;
+    g->world_.player={128,72}; g->world_.coopPos={48,48};
+    CHECK(g->world_.Query(g->world_.coopPos).kind==InteractKind::Animal);
+    frame({KEY_U}); CHECK(g->world_.coopAnimals[0].fed && g->world_.coopAnimals[0].petted);
+    reset(); g->world_.scene=Scene::Coop; g->world_.clock.minute=330;
+    g->world_.coopAnimals.clear(); g->world_.coopAnimals.push_back(chicken);
+    g->world_.coopOn=true; g->world_.player={48,48}; g->world_.coopPos={128,72};
+    frame({KEY_U}); CHECK(!g->world_.coopAnimals[0].fed && !g->world_.coopAnimals[0].petted);
+
     reset(); g->world_.inv[0]={ItemId::Wood,5,1,0}; g->world_.inv[1]={ItemId::Stone,7,1,0};
     g->world_.hotbarSel=0;
     frame({KEY_Z}); frame({KEY_TWO}); frame({KEY_Z});

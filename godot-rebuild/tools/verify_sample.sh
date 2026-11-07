@@ -12,6 +12,22 @@ moc_root="$(cd "$(dirname "$0")/../.." && pwd)"
 moc_engine="${GODOT_BIN:?Set GODOT_BIN to the verified Godot 4.7.2 executable}"
 moc_build="${MOC_BUILD_DIR:-$moc_root/build-godot}"
 moc_project="$moc_root/godot-rebuild/project"
+# Explicit backend entry avoids claiming the later Main/UI freeze was exercised.
+if [[ "${MOC_RUN_UNIFIED_BACKEND:-0}" == 1 ]]; then
+  moc_backend_output="${MOC_VERIFY_DIR:-$(mktemp -d /tmp/moc-unified-backend-XXXXXX)}"
+  moc_backend_flags=()
+  if [[ "${MOC_RUN_PASTURE_BACKEND:-0}" == 1 ]]; then moc_backend_flags+=(--pasture); fi
+  exec python3 "$moc_root/godot-rebuild/tools/verify_unified_backend.py" \
+    --engine "$moc_engine" --build "$moc_build" --output "$moc_backend_output" "${moc_backend_flags[@]}"
+fi
+# Explicit headless client integration entry; window and package validation remain separate.
+if [[ "${MOC_RUN_UNIFIED_CLIENT:-0}" == 1 ]]; then
+  moc_client_output="${MOC_VERIFY_DIR:-$(mktemp -d /tmp/moc-unified-client-XXXXXX)}"
+  moc_client_flags=()
+  if [[ "${MOC_UNIFIED_CLIENT_QUICK:-0}" == 1 ]]; then moc_client_flags+=(--quick); fi
+  exec python3 "$moc_root/godot-rebuild/tools/verify_unified_client.py" \
+    --engine "$moc_engine" --build "$moc_build" --output "$moc_client_output" "${moc_client_flags[@]}"
+fi
 # A fresh directory prevents old successful logs from being mixed into this run.
 if [[ -n "${MOC_VERIFY_DIR:-}" ]]; then
   moc_output="$(python3 - "$MOC_VERIFY_DIR" <<'PYDIR'
@@ -95,12 +111,56 @@ c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-pat
 MOC_NATIVE_BASELINE="$moc_output/native-baseline.json" "$moc_engine" --headless --path "$moc_project" \
   --script ../tests/test_bridge.gd > "$moc_output/bridge.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_compat.gd > "$moc_output/compat.log" 2>&1
+# Social fixtures are generated from this candidate's Core in the isolated run directory.
+for moc_social_kind in player route; do
+  c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+    -I"$moc_root/src" "$moc_root/tests/native_social_${moc_social_kind}_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/social-${moc_social_kind}-generator"
+  "$moc_output/social-${moc_social_kind}-generator" "$moc_output/social-${moc_social_kind}-fixtures" > "$moc_output/social-${moc_social_kind}-fixtures.log" 2>&1
+done
+MOC_SOCIAL_PLAYER_FIXTURES="$moc_output/social-player-fixtures" "$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_player.gd > "$moc_output/social-player.log" 2>&1
+MOC_SOCIAL_FIXTURES="$moc_output/social-route-fixtures" "$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_bridge.gd > "$moc_output/social-route.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_dialog_ui.gd > "$moc_output/social-dialog.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|SOCIAL_PLAYER_FAIL|SOCIAL_FAIL|SOCIAL_DIALOG_FAIL' "$moc_output"/social-{player,route,dialog}.log; then exit 1; fi
+
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_movement.gd > "$moc_output/movement.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_art_contract.gd > "$moc_output/art.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_seasons_journal.gd > "$moc_output/seasons-journal.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_farming.gd > "$moc_output/farming.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_mining.gd > "$moc_output/mining.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_mine_ui.gd > "$moc_output/mine-ui.log" 2>&1
+# M3 always exercises actual Main and the independent HUD/art contracts.
+mkdir -p "$moc_output/husbandry-art"
+MOC_HUSBANDRY_GAMEPLAY_DIR="$moc_output/husbandry-gameplay" MOC_HUSBANDRY_GAMEPLAY_FIXTURES="${MOC_HUSBANDRY_FIXTURES:-}" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_husbandry_gameplay.gd > "$moc_output/husbandry-gameplay.log" 2>&1
+MOC_HUSBANDRY_ART_TEST_DIR="$moc_output/husbandry-art" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_husbandry_art.gd > "$moc_output/husbandry-art.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_husbandry_ui.gd > "$moc_output/husbandry-ui.log" 2>&1
+# Frozen Core fixtures are explicit optional inputs, not developer-cache paths.
+python3 - "$moc_output" "${MOC_HUSBANDRY_FIXTURES:-}" "${MOC_INCUBATION_FIXTURES:-}" <<'PYHERD'
+from pathlib import Path
+import hashlib, json, shutil, sys
+out = Path(sys.argv[1]); result = {}
+for key, raw in zip(["husbandry", "incubation"], sys.argv[2:]):
+    if not raw:
+        result[key] = {"status": "not_run", "reason": "explicit native fixture directory not supplied"}
+        continue
+    source = Path(raw)
+    if not source.is_absolute() or not source.is_dir(): raise SystemExit("Invalid absolute fixture directory: " + raw)
+    expected = ["full-bag.txt", "one-space.txt", "incubate.txt", "capacity.txt", "wrong-input.txt", "feeder.txt", "pasture.txt", "rain.txt"] if key == "husbandry" else ["manifest.json"]
+    if any(not (source / name).is_file() for name in expected): raise SystemExit("Incomplete " + key + " fixture directory")
+    target = out / ("husbandry-bridge/fixtures" if key == "husbandry" else "incubation-fixtures")
+    shutil.copytree(source, target)
+    result[key] = {"status": "inputs_prepared", "sha256": {str(p.relative_to(target)): hashlib.sha256(p.read_bytes()).hexdigest() for p in target.rglob("*") if p.is_file()}}
+(out / "husbandry-fixture-inputs.json").write_text(json.dumps(result, indent=2) + "\n")
+PYHERD
+if [[ -n "${MOC_HUSBANDRY_FIXTURES:-}" ]]; then
+  MOC_HUSBANDRY_TEST_DIR="$moc_output/husbandry-bridge" "$moc_engine" --headless --path "$moc_project" \
+    --script ../tests/test_husbandry_bridge.gd > "$moc_output/husbandry-bridge.log" 2>&1
+fi
+if [[ -n "${MOC_INCUBATION_FIXTURES:-}" ]]; then
+  MOC_INCUBATION_TEST_DIR="$moc_output/incubation-bridge" MOC_INCUBATION_FIXTURE_DIR="$moc_output/incubation-fixtures" \
+    "$moc_engine" --headless --path "$moc_project" --script ../tests/test_incubation_bridge.gd > "$moc_output/incubation-bridge.log" 2>&1
+fi
 # Separate OS processes share only this run's explicit test slot, never user://.
 MOC_PROGRESS_PHASE=suite MOC_PROGRESS_DIR="$moc_output/progress-suite" \
   "$moc_engine" --headless --path "$moc_project" --script ../tests/test_progress_safety.gd \
@@ -144,7 +204,7 @@ if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
 fi
 moc_snapshot "$moc_output/candidate-after.json"
 moc_compare "$moc_output/candidate-before.json" "$moc_output/candidate-after.json" binary
-if rg -n 'PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL' "$moc_output"/*.log; then
+if rg -n 'HUSBANDRY_GAMEPLAY_FAIL|HUSBANDRY_BRIDGE_FAIL|HUSBANDRY_UI_FAIL|HUSBANDRY_ART_FAIL|INCUBATION_BRIDGE_FAIL|PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL' "$moc_output"/*.log; then
   echo "Verification log contains errors; see $moc_output" >&2
   exit 1
 fi

@@ -930,6 +930,14 @@ bool World::TryPetAnimal(int barn, int index, std::string* msg) {
   auto& list = barn ? barnAnimals : coopAnimals;
   if (index < 0 || index >= (int)list.size()) return false;
   Animal& a = list[index];
+  if (!a.CanCare()) {
+    if (msg) *msg = "还在孵化中。";
+    return false;
+  }
+  if (a.petted) {
+    if (msg) *msg = "今天已经摸过了。";
+    return false;
+  }
   a.petted = true;
   a.mood = ClampInt(a.mood + 12, 0, 100);
   if (msg) *msg = "它靠过来。";
@@ -940,11 +948,36 @@ bool World::TryLetOutAnimals(std::string* msg) {
   const Season s = GetSeason(clock.day);
   const bool rain = forecast.weather == Weather::Rain || forecast.weather == Weather::Storm ||
                     forecast.weather == Weather::Typhoon;
+  if (clock.minute < 6.f * 60.f || clock.minute >= 18.f * 60.f) {
+    if (msg) *msg = "天晚了，动物留在棚里。";
+    return false;
+  }
   const bool ok = s != Season::Winter;
-  for (auto& a : coopAnimals) a.outside = ok && !rain;
-  for (auto& a : barnAnimals) a.outside = ok && !rain;
-  if (msg) *msg = ok ? (rain ? "雨天关棚。" : "牲口去吃草了。") : "冬天没有青草。";
-  return ok;
+  bool hasAdult = false;
+  auto update = [&](Animal& a) {
+    if (!a.CanCare()) return;
+    hasAdult = true;
+    a.outside = ok && !rain;
+  };
+  for (auto& a : coopAnimals) update(a);
+  for (auto& a : barnAnimals) update(a);
+  if (!hasAdult) {
+    if (msg) *msg = "还没有可以放牧的动物。";
+    return false;
+  }
+  if (msg) *msg = ok ? (rain ? "雨天关棚。" : "两处棚舍的动物去吃草了。") : "冬天没有青草。";
+  return ok && !rain;
+}
+
+bool World::TryBringInAnimals(std::string* msg) {
+  bool changed = false;
+  auto bringIn = [&](Animal& a) {
+    if (a.CanCare() && a.outside) { a.outside = false; changed = true; }
+  };
+  for (auto& a : coopAnimals) bringIn(a);
+  for (auto& a : barnAnimals) bringIn(a);
+  if (msg) *msg = changed ? "两处棚舍的动物今天回棚了。" : "没有需要收回的动物。";
+  return changed;
 }
 
 void World::TickPlayDaily() {
@@ -981,8 +1014,8 @@ void World::TickPlayDaily() {
   if (HasFlag(flags, Flag::Married)) {
     scarecrowOnFarm = true;
     fenceOk = true;
-    for (auto& a : coopAnimals) a.fed = true;
-    for (auto& a : barnAnimals) a.fed = true;
+    for (auto& a : coopAnimals) if (a.CanCare()) a.fed = true;
+    for (auto& a : barnAnimals) if (a.CanCare()) a.fed = true;
     if (CountItem(ItemId::FriedEgg) == 0) AddItem(ItemId::FriedEgg, 1, AbsDay());
   }
   if (HasFlag(flags, Flag::Married) && marriedDays >= kMarryDaysToChild) {
@@ -994,21 +1027,22 @@ void World::TickPlayDaily() {
       SetFlag(flags, Flag::ChildDove);
     }
   }
-  for (auto& a : coopAnimals) {
+  auto hatch = [](Animal& a) {
     if (a.incubating) {
       a.incubateDays--;
-      if (a.incubateDays <= 0) a.incubating = false;
+      if (a.incubateDays <= 0) {
+        Animal newborn;
+        newborn.kind = a.kind;
+        newborn.pos = a.pos;
+        a = newborn;
+      }
     }
-  }
-  for (auto& a : barnAnimals) {
-    if (a.incubating) {
-      a.incubateDays--;
-      if (a.incubating && a.incubateDays <= 0) a.incubating = false;
-    }
-  }
+  };
+  for (auto& a : coopAnimals) hatch(a);
+  for (auto& a : barnAnimals) hatch(a);
   if (HasFlag(flags, Flag::HasAutoFeed)) {
-    for (auto& a : coopAnimals) a.fed = true;
-    for (auto& a : barnAnimals) a.fed = true;
+    for (auto& a : coopAnimals) if (a.CanCare()) a.fed = true;
+    for (auto& a : barnAnimals) if (a.CanCare()) a.fed = true;
   }
   for (auto& m : machines) {
     if (m.kind == MachineKind::Hive && m.output == ItemId::None) {
@@ -1030,7 +1064,11 @@ void World::TickPlayDaily() {
   mushroomCaveDay++;
   if (mushroomCaveDay % 3 == 0) AddItem(ItemId::Mushroom, 1, AbsDay());
   for (int i = 0; i < (int)fruitTrees.size(); ++i) {
-    if (fruitTrees[i].stage < 3 && FruitTreeSpaceClear(i)) fruitTrees[i].stage++;
+    auto& tree = fruitTrees[i];
+    if (tree.stage < 3 && FruitTreeSpaceClear(i)) {
+      tree.stage++;
+      if (tree.stage == 3 && tree.tapped) tree.sapReadyAbsDay = AbsDay() + 1;
+    }
   }
   if (HasFlag(flags, Flag::HasBus)) desertVisits++;
   Rng ev(Mix(seed ^ uint64_t(AbsDay()) * 99));

@@ -351,12 +351,12 @@ GiftTaste GiftTasteOf(NpcId id, ItemId gift) {
 const char* AnimalName(AnimalKind k) {
   switch (k) {
     case AnimalKind::Chicken: return "白鸡";
-    case AnimalKind::BrownChicken: return "褐鸡";
+    case AnimalKind::BrownChicken: return "棕鸡";
     case AnimalKind::VoidChicken: return "虚空鸡";
     case AnimalKind::Duck: return "鸭";
     case AnimalKind::Rabbit: return "兔";
     case AnimalKind::Cow: return "牛";
-    case AnimalKind::Goat: return "羊";
+    case AnimalKind::Goat: return "山羊";
     case AnimalKind::Sheep: return "绵羊";
     case AnimalKind::Pig: return "猪";
     case AnimalKind::Dinosaur: return "恐龙";

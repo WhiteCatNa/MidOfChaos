@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "status": "static-reviewed-dynamic-runtime-unverified",
+  "source": "chicken-front-six-frames.png",
+  "source_size": [
+    144,
+    20
+  ],
+  "source_sha256": "ecad77c127e50fddfeb6eb2fb472e843d47f7eb226c9e957029eaa89b5d86464",
+  "native_canvas": [
+    24,
+    20
+  ],
+  "native_feet": [
+    12,
+    19
+  ],
+  "direction": "south",
+  "frames": [
+    {
+      "index": 0,
+      "rect_xywh": [
+        0,
+        0,
+        24,
+        20
+      ],
+      "feet": [
+        12,
+        19
+      ],
+      "rgba_sha256": "a32af659d6c7b915da8f4942e5d096e10d08e90aec6c235f409b9581414eb6cf",
+      "png_sha256": "f06928e17b77a9b9af58c815e80c6103a3410015eb07c3e5d48679e6fb03ff3a",
+      "alpha_bbox": [
+        4,
+        1,
+        20,
+        20
+      ],
+      "static_body_difference_pixels": 0,
+      "leg_mask_sha256": "d156c4b07e45445c18625e64499db15ef3702295e429781b44200dad83602d3e"
+    },
+    {
+      "index": 1,
+      "rect_xywh": [
+        24,
+        0,
+        24,
+        20
+      ],
+      "feet": [
+        12,
+        19
+      ],
+      "rgba_sha256": "0c87ac699f8a6a07f6b2e68e3993fb644ee4ce5b12c8f9581656700883478aab",
+      "png_sha256": "c3583f1bcd077f849f52c85bf45977a205e2ae58b345b3ae713a2eeecf2ce2df",
+      "alpha_bbox": [
+        4,
+        1,
+        20,
+        20
+      ],
+      "static_body_difference_pixels": 0,
+      "leg_mask_sha256": "d156c4b07e45445c18625e64499db15ef3702295e429781b44200dad83602d3e"
+    },
+    {
+      "index": 2,
+      "rect_xywh": [
+        48,
+        0,
+        24,
+        20
+      ],
+      "feet": [
+        12,
+        19
+      ],
+      "rgba_sha256": "c158c4e0fed3a57e34d3996ccf4c7a0cea7a7f692072f344c90a2ee7eff5ad1e",
+      "png_sha256": "1487a6230e3f392e1c28b7bf42bb21c9a009c1e6e25d8e45fa363f877fd50796",
+      "alpha_bbox": [
+        4,
+        1,
+        20,
+        20
+      ],
+      "static_body_difference_pixels": 0,
+      "leg_mask_sha256": "5211b0b263836817f5a0d77d2bd664d59ebd22d2ceccd1f3d7aeeac7f3c4cdca"
+    },
+    {
+      "index": 3,
+      "rect_xywh": [
+        72,
+        0,
+        24,
+        20
+      ],
+      "feet": [
+        12,
+        19
+      ],
+      "rgba_sha256": "bc8841ef94039d1c3315c97b87ab1b1e5ecdc3ae06005fbce7a8c96dc1f0ec24",
+      "png_sha256": "175ff8e9dab9cf4b833b2e8cf2291aa46731e96150e28749309e84b969b30c9c",
+      "alpha_bbox": [
+        4,
+        1,
+        20,
+        20
+      ],
+      "static_body_difference_pixels": 0,
+      "leg_mask_sha256": "5af2c98fae9a37585cda7ee71c8a1786794b5cfef946443a8af1830d1812dc42"
+    },
+    {
+      "index": 4,
+      "rect_xywh": [
+        96,
+        0,
+        24,
+        20
+      ],
+      "feet": [
+        12,
+        19
+      ],
+      "rgba_sha256": "a999924872ee030965d07bbd87df0e639d160c04b369527fa636e79ea6b15485",
+      "png_sha256": "45ccaab57b314b16af990e9f61830ec34a34d1265321b0e510cfd9937186ccff",
+      "alpha_bbox": [
+        4,
+        1,
+        20,
+        20
+      ],
+      "static_body_difference_pixels": 0,
+      "leg_mask_sha256": "8868d840441fd30ab3187a87921a29e85385a751bcb0b1fba888624eb455d6bc"
+    },
+    {
+      "index": 5,
+      "rect_xywh": [
+        120,
+        0,
+        24,
+        20
+      ],
+      "feet": [
+        12,
+        19
+      ],
+      "rgba_sha256": "0488285b469ef9d0becc02e5820dffff5db5472118102a4370278be9be1382af",
+      "png_sha256": "ab29355233c51596d00ca2bc50fdb5e5233c040a60f3fe143c6ed4bfc0793b09",
+      "alpha_bbox": [
+        4,
+        1,
+        20,
+        20
+      ],
+      "static_body_difference_pixels": 0,
+      "leg_mask_sha256": "1d25b673def0f987ddea84f7ad16b19a0646d4a2657c1ed88433507392a7a28d"
+    }
+  ],
+  "idle_sequence": [
+    0,
+    1
+  ],
+  "walk_sequence": [
+    2,
+    3,
+    4,
+    5
+  ],
+  "world_units_per_native_pixel": 0.5,
+  "no_recenter_or_resize_per_frame": true,
+  "provenance": "User-authorized deterministic derivation from preserved imagegen v3; build_locked.py; eye/leg-only edits",
+  "limits": "Only south-facing study. Static and encoded-frame proof; no perceptual playback, Game, Core movement, four directions or installed package acceptance."
+}

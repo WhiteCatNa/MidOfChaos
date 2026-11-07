@@ -1,0 +1,853 @@
+{
+  "schema_version": 1,
+  "status": "resource-contract-ready-runtime-unverified",
+  "alpha_threshold_for_measurement": 200,
+  "world_units_per_native_pixel": 0.5,
+  "sources": {
+    "animals-v1.png": {
+      "path": "animals-v1.png",
+      "source_size": [
+        1983,
+        793
+      ],
+      "sha256": "c0d1d739b9c4fa275b89636610513a6ffa56cc8dc328a7e77f1701ca068fe976",
+      "layout": [
+        5,
+        2
+      ],
+      "rects": [
+        [
+          151,
+          129,
+          193,
+          223
+        ],
+        [
+          513,
+          140,
+          203,
+          212
+        ],
+        [
+          841,
+          80,
+          282,
+          272
+        ],
+        [
+          1236,
+          85,
+          253,
+          267
+        ],
+        [
+          1649,
+          129,
+          193,
+          223
+        ],
+        [
+          151,
+          499,
+          198,
+          218
+        ],
+        [
+          517,
+          493,
+          179,
+          224
+        ],
+        [
+          832,
+          471,
+          278,
+          246
+        ],
+        [
+          1214,
+          504,
+          290,
+          213
+        ],
+        [
+          1604,
+          463,
+          265,
+          254
+        ]
+      ],
+      "entries": [
+        {
+          "index": 0,
+          "source_rect_xywh": [
+            151,
+            129,
+            193,
+            223
+          ],
+          "source_ground_y_exclusive": 352,
+          "kind_id": 0,
+          "kind": "Chicken",
+          "label": "白鸡",
+          "product_item_id_name": "Egg",
+          "native_canvas": [
+            24,
+            20
+          ],
+          "native_content_height": 20,
+          "native_feet": [
+            12.0,
+            19
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 51
+        },
+        {
+          "index": 1,
+          "source_rect_xywh": [
+            513,
+            140,
+            203,
+            212
+          ],
+          "source_ground_y_exclusive": 352,
+          "kind_id": 1,
+          "kind": "Duck",
+          "label": "鸭",
+          "product_item_id_name": "DuckEgg",
+          "native_canvas": [
+            24,
+            20
+          ],
+          "native_content_height": 20,
+          "native_feet": [
+            12.0,
+            19
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 70
+        },
+        {
+          "index": 2,
+          "source_rect_xywh": [
+            841,
+            80,
+            282,
+            272
+          ],
+          "source_ground_y_exclusive": 352,
+          "kind_id": 2,
+          "kind": "Cow",
+          "label": "牛",
+          "product_item_id_name": "Milk",
+          "native_canvas": [
+            40,
+            28
+          ],
+          "native_content_height": 28,
+          "native_feet": [
+            20.0,
+            27
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 52
+        },
+        {
+          "index": 3,
+          "source_rect_xywh": [
+            1236,
+            85,
+            253,
+            267
+          ],
+          "source_ground_y_exclusive": 352,
+          "kind_id": 3,
+          "kind": "Goat",
+          "label": "山羊",
+          "product_item_id_name": "Milk",
+          "native_canvas": [
+            40,
+            28
+          ],
+          "native_content_height": 28,
+          "native_feet": [
+            20.0,
+            27
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 52
+        },
+        {
+          "index": 4,
+          "source_rect_xywh": [
+            1649,
+            129,
+            193,
+            223
+          ],
+          "source_ground_y_exclusive": 352,
+          "kind_id": 4,
+          "kind": "BrownChicken",
+          "label": "棕鸡",
+          "product_item_id_name": "BrownEgg",
+          "native_canvas": [
+            24,
+            20
+          ],
+          "native_content_height": 20,
+          "native_feet": [
+            12.0,
+            19
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 71
+        },
+        {
+          "index": 5,
+          "source_rect_xywh": [
+            151,
+            499,
+            198,
+            218
+          ],
+          "source_ground_y_exclusive": 717,
+          "kind_id": 5,
+          "kind": "VoidChicken",
+          "label": "虚空鸡",
+          "product_item_id_name": "VoidEgg",
+          "native_canvas": [
+            24,
+            20
+          ],
+          "native_content_height": 20,
+          "native_feet": [
+            12.0,
+            19
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 72
+        },
+        {
+          "index": 6,
+          "source_rect_xywh": [
+            517,
+            493,
+            179,
+            224
+          ],
+          "source_ground_y_exclusive": 717,
+          "kind_id": 6,
+          "kind": "Rabbit",
+          "label": "兔",
+          "product_item_id_name": "RabbitFoot",
+          "native_canvas": [
+            24,
+            20
+          ],
+          "native_content_height": 20,
+          "native_feet": [
+            12.0,
+            19
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 74
+        },
+        {
+          "index": 7,
+          "source_rect_xywh": [
+            832,
+            471,
+            278,
+            246
+          ],
+          "source_ground_y_exclusive": 717,
+          "kind_id": 7,
+          "kind": "Sheep",
+          "label": "绵羊",
+          "product_item_id_name": "Wool",
+          "native_canvas": [
+            40,
+            28
+          ],
+          "native_content_height": 26,
+          "native_feet": [
+            20.0,
+            27
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 53
+        },
+        {
+          "index": 8,
+          "source_rect_xywh": [
+            1214,
+            504,
+            290,
+            213
+          ],
+          "source_ground_y_exclusive": 717,
+          "kind_id": 8,
+          "kind": "Pig",
+          "label": "猪",
+          "product_item_id_name": "Truffle",
+          "native_canvas": [
+            40,
+            28
+          ],
+          "native_content_height": 22,
+          "native_feet": [
+            20.0,
+            27
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 75
+        },
+        {
+          "index": 9,
+          "source_rect_xywh": [
+            1604,
+            463,
+            265,
+            254
+          ],
+          "source_ground_y_exclusive": 717,
+          "kind_id": 9,
+          "kind": "Dinosaur",
+          "label": "恐龙",
+          "product_item_id_name": "DinoEgg",
+          "native_canvas": [
+            32,
+            28
+          ],
+          "native_content_height": 28,
+          "native_feet": [
+            16.0,
+            27
+          ],
+          "pose": "single_idle_pose",
+          "animation_ready": false,
+          "product_item_id": 73
+        }
+      ],
+      "alpha_zero_pixels": 1152918,
+      "alpha_nonopaque_pixels": 417513,
+      "review": "Whole subjects, count, ordering and wide gutters visually checked. Partial alpha requires existing hard-alpha runtime importer; source is unchanged."
+    },
+    "products-v1.png": {
+      "path": "products-v1.png",
+      "source_size": [
+        1273,
+        1236
+      ],
+      "sha256": "ea9767ba66f974c8f1b8466f0ddfde8298dfc1a7a4657238b5bd904308841cea",
+      "layout": [
+        3,
+        3
+      ],
+      "rects": [
+        [
+          156,
+          144,
+          203,
+          242
+        ],
+        [
+          537,
+          136,
+          199,
+          250
+        ],
+        [
+          913,
+          141,
+          209,
+          245
+        ],
+        [
+          150,
+          503,
+          213,
+          262
+        ],
+        [
+          510,
+          482,
+          252,
+          289
+        ],
+        [
+          930,
+          494,
+          190,
+          278
+        ],
+        [
+          112,
+          895,
+          272,
+          260
+        ],
+        [
+          533,
+          845,
+          190,
+          306
+        ],
+        [
+          883,
+          903,
+          274,
+          230
+        ]
+      ],
+      "entries": [
+        {
+          "index": 0,
+          "source_rect_xywh": [
+            156,
+            144,
+            203,
+            242
+          ],
+          "source_ground_y_exclusive": 386,
+          "item_id_name": "Egg",
+          "label": "鸡蛋",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 51,
+          "bridge_icon_code": 71
+        },
+        {
+          "index": 1,
+          "source_rect_xywh": [
+            537,
+            136,
+            199,
+            250
+          ],
+          "source_ground_y_exclusive": 386,
+          "item_id_name": "DuckEgg",
+          "label": "鸭蛋",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 70,
+          "bridge_icon_code": 90
+        },
+        {
+          "index": 2,
+          "source_rect_xywh": [
+            913,
+            141,
+            209,
+            245
+          ],
+          "source_ground_y_exclusive": 386,
+          "item_id_name": "BrownEgg",
+          "label": "棕鸡蛋",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 71,
+          "bridge_icon_code": 91
+        },
+        {
+          "index": 3,
+          "source_rect_xywh": [
+            150,
+            503,
+            213,
+            262
+          ],
+          "source_ground_y_exclusive": 765,
+          "item_id_name": "VoidEgg",
+          "label": "虚空蛋",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 72,
+          "bridge_icon_code": 92
+        },
+        {
+          "index": 4,
+          "source_rect_xywh": [
+            510,
+            482,
+            252,
+            289
+          ],
+          "source_ground_y_exclusive": 771,
+          "item_id_name": "DinoEgg",
+          "label": "恐龙蛋",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 73,
+          "bridge_icon_code": 93
+        },
+        {
+          "index": 5,
+          "source_rect_xywh": [
+            930,
+            494,
+            190,
+            278
+          ],
+          "source_ground_y_exclusive": 772,
+          "item_id_name": "Milk",
+          "label": "奶",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 52,
+          "bridge_icon_code": 72
+        },
+        {
+          "index": 6,
+          "source_rect_xywh": [
+            112,
+            895,
+            272,
+            260
+          ],
+          "source_ground_y_exclusive": 1155,
+          "item_id_name": "Wool",
+          "label": "羊毛",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 53,
+          "bridge_icon_code": 73
+        },
+        {
+          "index": 7,
+          "source_rect_xywh": [
+            533,
+            845,
+            190,
+            306
+          ],
+          "source_ground_y_exclusive": 1151,
+          "item_id_name": "RabbitFoot",
+          "label": "兔脚",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 74,
+          "bridge_icon_code": 94
+        },
+        {
+          "index": 8,
+          "source_rect_xywh": [
+            883,
+            903,
+            274,
+            230
+          ],
+          "source_ground_y_exclusive": 1133,
+          "item_id_name": "Truffle",
+          "label": "松露",
+          "native_max_bounds": [
+            24,
+            24
+          ],
+          "state_marker_max_bounds": [
+            12,
+            12
+          ],
+          "item_id": 75,
+          "bridge_icon_code": 95
+        }
+      ],
+      "alpha_zero_pixels": 1110885,
+      "alpha_nonopaque_pixels": 460160,
+      "review": "Whole subjects, count, ordering and wide gutters visually checked. Partial alpha requires existing hard-alpha runtime importer; source is unchanged."
+    },
+    "buildings-v1.png": {
+      "path": "buildings-v1.png",
+      "source_size": [
+        2172,
+        724
+      ],
+      "sha256": "cce2f618bbad7755cd8cdf2b405405670b31b59fa52bce86244f0706dd769b45",
+      "layout": [
+        2,
+        1
+      ],
+      "rects": [
+        [
+          215,
+          98,
+          689,
+          535
+        ],
+        [
+          1245,
+          98,
+          718,
+          535
+        ]
+      ],
+      "entries": [
+        {
+          "index": 0,
+          "source_rect_xywh": [
+            215,
+            98,
+            689,
+            535
+          ],
+          "source_ground_y_exclusive": 633,
+          "key": "coop",
+          "native_max_bounds": [
+            48,
+            48
+          ],
+          "door_threshold_center_source_x": 546,
+          "door_anchor_fraction_x": 0.480406,
+          "core_door_world": [
+            100,
+            256
+          ],
+          "collision_status": "not_defined_by_art",
+          "native_size": [
+            48,
+            37
+          ],
+          "native_door_ground_anchor": [
+            23.0595,
+            37
+          ],
+          "world_size": [
+            24.0,
+            18.5
+          ]
+        },
+        {
+          "index": 1,
+          "source_rect_xywh": [
+            1245,
+            98,
+            718,
+            535
+          ],
+          "source_ground_y_exclusive": 633,
+          "key": "barn",
+          "native_max_bounds": [
+            48,
+            48
+          ],
+          "door_threshold_center_source_x": 1604.5,
+          "door_anchor_fraction_x": 0.500696,
+          "core_door_world": [
+            100,
+            288
+          ],
+          "collision_status": "not_defined_by_art",
+          "native_size": [
+            48,
+            36
+          ],
+          "native_door_ground_anchor": [
+            24.0334,
+            36
+          ],
+          "world_size": [
+            24.0,
+            18.0
+          ]
+        }
+      ],
+      "alpha_zero_pixels": 915726,
+      "alpha_nonopaque_pixels": 655238,
+      "review": "Whole subjects, count, ordering and wide gutters visually checked. Partial alpha requires existing hard-alpha runtime importer; source is unchanged."
+    }
+  },
+  "runtime_import_contract": {
+    "status": "integration-contract-runtime-unverified",
+    "reference_palette": "godot-rebuild/project/Art.gd::PIXEL_PALETTE",
+    "alpha": "discard <200; retained pixels become 255; originals unchanged",
+    "sampling": "nearest; preserve aspect; do not independently stretch width and height",
+    "animal_canvas": "resize complete subject to native_content_height; horizontally center into native_canvas; bottom opaque pixels end at native_feet.y; fixed canvas is placed by feet",
+    "animal_animation": "single idle pose only; future frames share this canvas and baseline; do not recenter on each pose opaque bounds",
+    "building_size": "fit source rectangle within native_max_bounds; use native_size below; height-only 48px scaling violates width limit",
+    "world_pixel_size": 0.5,
+    "collision": "Core/Bridge owns; no art-derived independent collision"
+  },
+  "animals": {
+    "Chicken": {
+      "source": "animals-v1.png",
+      "entry_index": 0,
+      "kind_id": 0
+    },
+    "Duck": {
+      "source": "animals-v1.png",
+      "entry_index": 1,
+      "kind_id": 1
+    },
+    "Cow": {
+      "source": "animals-v1.png",
+      "entry_index": 2,
+      "kind_id": 2
+    },
+    "Goat": {
+      "source": "animals-v1.png",
+      "entry_index": 3,
+      "kind_id": 3
+    },
+    "BrownChicken": {
+      "source": "animals-v1.png",
+      "entry_index": 4,
+      "kind_id": 4
+    },
+    "VoidChicken": {
+      "source": "animals-v1.png",
+      "entry_index": 5,
+      "kind_id": 5
+    },
+    "Rabbit": {
+      "source": "animals-v1.png",
+      "entry_index": 6,
+      "kind_id": 6
+    },
+    "Sheep": {
+      "source": "animals-v1.png",
+      "entry_index": 7,
+      "kind_id": 7
+    },
+    "Pig": {
+      "source": "animals-v1.png",
+      "entry_index": 8,
+      "kind_id": 8
+    },
+    "Dinosaur": {
+      "source": "animals-v1.png",
+      "entry_index": 9,
+      "kind_id": 9
+    }
+  },
+  "products": {
+    "Egg": {
+      "source": "products-v1.png",
+      "entry_index": 0,
+      "item_id": 51,
+      "bridge_icon_code": 71
+    },
+    "DuckEgg": {
+      "source": "products-v1.png",
+      "entry_index": 1,
+      "item_id": 70,
+      "bridge_icon_code": 90
+    },
+    "BrownEgg": {
+      "source": "products-v1.png",
+      "entry_index": 2,
+      "item_id": 71,
+      "bridge_icon_code": 91
+    },
+    "VoidEgg": {
+      "source": "products-v1.png",
+      "entry_index": 3,
+      "item_id": 72,
+      "bridge_icon_code": 92
+    },
+    "DinoEgg": {
+      "source": "products-v1.png",
+      "entry_index": 4,
+      "item_id": 73,
+      "bridge_icon_code": 93
+    },
+    "Milk": {
+      "source": "products-v1.png",
+      "entry_index": 5,
+      "item_id": 52,
+      "bridge_icon_code": 72
+    },
+    "Wool": {
+      "source": "products-v1.png",
+      "entry_index": 6,
+      "item_id": 53,
+      "bridge_icon_code": 73
+    },
+    "RabbitFoot": {
+      "source": "products-v1.png",
+      "entry_index": 7,
+      "item_id": 74,
+      "bridge_icon_code": 94
+    },
+    "Truffle": {
+      "source": "products-v1.png",
+      "entry_index": 8,
+      "item_id": 75,
+      "bridge_icon_code": 95
+    }
+  },
+  "buildings": {
+    "coop": {
+      "source": "buildings-v1.png",
+      "entry_index": 0
+    },
+    "barn": {
+      "source": "buildings-v1.png",
+      "entry_index": 1
+    }
+  },
+  "coordinate_conventions": {
+    "source_rect_xywh": "integer pixels; right/bottom exclusive",
+    "animal_feet": "fixed canvas pixel center index; last opaque row centered at native_feet.y; world position is feet*0.5 anchor",
+    "animal_content_placement": "width=round(source_width*content_height/source_height), x=floor((canvas_width-width)/2), y=feet_y-content_height+1; no subsequent used_rect crop",
+    "building_door_anchor": "coordinate boundary: source threshold center x and subject bottom y, mapped to exact native_size; draw top_left=Core door-native_anchor*0.5",
+    "product_fit": "fit full rect to max bounds preserving aspect, nearest; not forced square"
+  }
+}

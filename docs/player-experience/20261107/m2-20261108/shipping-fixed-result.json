@@ -1,0 +1,50 @@
+{
+  "status": "source_shipping_independent_passed",
+  "results": {
+    "full-route-fixed-run": {
+      "checks": 83,
+      "failures": 0,
+      "scope": "Normal gameplay route/E, real viewport merchant click, two-card preview, actual dawn and subsequent low sleep; no native Q/WM action in this new run.",
+      "steps": 1117
+    },
+    "prelow-fixed-run": {
+      "checks": 19,
+      "failures": 0,
+      "scope": "Normal new-world shipping/E and bed preview only; target oracle is independent, never injected into UI.",
+      "steps": 209
+    }
+  },
+  "cross_context_checks": {
+    "unknown_text_stable": true,
+    "unknown_id_stable": true,
+    "hidden_target_days_differ": true,
+    "unknown_fields_absent": true
+  },
+  "hashes": {
+    "src/World.cpp": "d361f350b7b04fc2b4eaf70658e394892b76816cda6246fd07d5a1a595b43aba",
+    "src/World.hpp": "573f780c3d09650c8f7d49a76028880588879d69a30dc8bd6bd8104f7fa50590",
+    "src/Auto.cpp": "bfedf47bb7767efb4bcbc81e5a741843ce80429c7b398fe8af18001933779579",
+    "src/Glyphs.inc": "4f77bb88776cab06cfe99a376a33fce3e69958dc703d7947f0a32938fbc1d42d",
+    "godot-rebuild/project/Main.gd": "cc04aada2866cd85410e4a50a1fe2e810d5681d8c76bbce7d7c6332800689fa9",
+    "godot-rebuild/project/SampleUI.gd": "0f9e96b0154ce4e2cdb0e74fc6b3c31988f8efbde64d7b004c2791e2fc3ae410",
+    "godot-rebuild/bridge/tide_game_bridge.cpp": "1b2e762ad0770a32f5ef10232d412c5b06af348a12ce1f3acd037800ad6631e8",
+    "godot-rebuild/project/bin/libtide_game.dylib": "6fbff883f1c7faa76a46736fa4a2e023efcea93c629c325fbd8ba19fccd57955",
+    ".cache/sleep-ui-integration/shipping_acceptance.gd": "6555d224783f65d8c314007f0b2c9255dce6a9e440c3c7aa6790025df9cc21cf"
+  },
+  "source_library_stable": true,
+  "log_errors": {
+    "full-route-fixed-run": [],
+    "prelow-fixed-run": []
+  },
+  "process_exit_codes": [
+    0,
+    0
+  ],
+  "window_released": true,
+  "build_released": true,
+  "scope": "Independent normal-route source/runtime validation; not M2 App/PCK, human playtest, or UX04 settlement report completion.",
+  "visual_review": {
+    "original-harvest-trade-shipping.png": "1280x720 inspected: both shipment cues visible, no overlap/clipping in tested frame",
+    "after-normal-clam-seeding.png": "1280x720 inspected: personal seeded-plot cue retained"
+  }
+}

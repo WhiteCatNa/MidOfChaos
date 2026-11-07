@@ -12,6 +12,8 @@ namespace tide {
 // meteor reward without adding a record to the append-compatible save format.
 constexpr uint64_t kPendingMeteorShard = 1ull << 58;
 
+enum class FestivalClaimCode { Claimed, AlreadyClaimed, InventoryFull, BalanceFull, InvalidContext };
+
 constexpr int kInvSlots = 24;
 
 struct InvSlot {
@@ -158,7 +160,28 @@ struct Interactable {
   const char* verb = "";
   const char* title = "";
   int index = 0;
+  int animalArea = -1;  // 0: coop, 1: barn; non-animal/legacy sentinel
 };
+
+struct AnimalRef {
+  int area = -1;
+  int index = -1;
+};
+
+struct AnimalPresence {
+  AnimalRef ref{};
+  Scene scene = Scene::Coop;
+  Vec2 pos{};
+  float radius = 12.f;
+};
+
+struct BuildingBase {
+  Vec2 pos{};
+  float left = 0, right = 0, top = 0, bottom = 0;
+};
+
+std::array<BuildingBase, 5> SharedBuildingBases();
+bool SharedBuildingContains(Vec2 at, float margin = 0.f);
 
 struct FarmTile {
   bool tilled = false;
@@ -207,6 +230,9 @@ struct Animal {
   bool outside = false;
   bool incubating = false;
   int incubateDays = 0;
+
+  bool CanCare() const { return !incubating; }
+  bool CanCollect() const { return CanCare() && produceReady; }
 };
 
 struct Machine {
@@ -224,6 +250,13 @@ struct Chest {
   std::array<InvSlot, kChestSlots> slots{};
 };
 
+enum class HeartPendingKind : uint8_t { None = 0, Legacy = 1, Dedicated = 2 };
+constexpr std::array<NpcId, 3> kDedicatedHeartNpcs{{NpcId::Zhou, NpcId::Ji, NpcId::Hai}};
+inline int DedicatedHeartIndex(NpcId id) {
+  for (int i = 0; i < 3; ++i) if (kDedicatedHeartNpcs[i] == id) return i;
+  return -1;
+}
+
 struct FruitTree {
   Vec2 pos{};
   int stage = 3;
@@ -231,6 +264,7 @@ struct FruitTree {
   bool harvested = false;
   bool blocked = false;
   ItemId sapKind = ItemId::Sap;
+  int sapReadyAbsDay = -1;
 };
 
 struct Cask {
@@ -258,6 +292,28 @@ struct Quest {
 struct Toast {
   std::string text;
   float age = 0;
+};
+
+// Per-command outcome only; not part of World or the save format.
+enum class ZhenSaleOutcome { NoGoods, Sold, BalanceLimit };
+struct ZhenSaleReport {
+  int64_t soldCount = 0;
+  int64_t notBoughtCount = 0;
+  int64_t notFreshCount = 0;
+  int gained = 0;
+  ZhenSaleOutcome outcome = ZhenSaleOutcome::NoGoods;
+};
+
+// On-demand bed preview. No field here is persisted or added to frame snapshots.
+// Before tideTimesKnown, clients must not display the low-tide wake timestamp.
+struct SleepPreview {
+  bool valid = false;
+  Clock wake{};
+  int daysAhead = 0;
+  bool tideTimesKnown = false;
+  std::string opportunityId;
+  std::string opportunityText;
+  std::string preparationText;
 };
 
 struct World {
@@ -334,9 +390,15 @@ struct World {
   bool hutchReady = false;
   std::array<Cask, 3> casks{};
   std::string pendingHeart;
-  // Transient heart event recipient; prevents a pending event for one NPC from
-  // leaking into the next unrelated conversation.
+  // Persisted recipient and typed identity; generic/old pending text stays exact.
   NpcId pendingHeartNpc = NpcId::COUNT;
+  HeartPendingKind pendingHeartKind = HeartPendingKind::None;
+  int pendingHeartThreshold = 0;
+  int pendingHeartRevision = 0;
+  std::array<uint8_t, 3> dedicatedHeartDelivered{};
+  bool hasLegacyHeartArchive = false;
+  NpcId legacyHeartArchiveNpc = NpcId::COUNT;
+  std::string legacyHeartArchiveText;
   std::array<FarmTile, kFarmCols * kFarmRows> farm{};
   std::array<FarmTile, kGhCols * kGhRows> ghFarm{};
   std::array<Quest, 4> quests{};
@@ -411,6 +473,8 @@ struct World {
   void Init(uint64_t worldSeed);
   void Tick(float dtReal, bool timeFlowing, float timeScale);
   void AdvanceTo(float minuteOfDay, int addDays);
+  SleepPreview PreviewSleep(int kind) const;
+  bool TrySleep(int kind, std::string* message = nullptr);
 
   int CountItem(ItemId id) const;
   bool CanAddItem(ItemId id, int n, int day, uint8_t quality = 0) const;
@@ -418,8 +482,12 @@ struct World {
   bool TakeItem(ItemId id, int n);
   int TakeAnyGift(ItemId preferred);
 
-  Interactable Query(Vec2 pos) const;
+  Interactable Query(Vec2 pos, bool skipOverworldNpcs = false) const;
   std::string Act(const Interactable& it, std::string* dialogSpeaker);
+  FestivalClaimCode TryClaimFestival(Vec2 actor, std::string* message);
+  std::vector<AnimalPresence> AnimalPresences() const;
+  bool AnimalPresenceAt(AnimalRef ref, AnimalPresence* out) const;
+  std::string ActAnimalAt(AnimalRef ref, Vec2 actor, std::string* dialogSpeaker);
 
   bool CanWalk(Vec2 p) const;
   float WaterlineY() const;
@@ -436,7 +504,7 @@ struct World {
   bool WearingRing(ItemId id) const;
   float PickupRadius() const;
   float MineLightRadius() const;
-  int SellToZhen(std::string* msg);
+  int SellToZhen(std::string* msg, ZhenSaleReport* report = nullptr);
   int SellAtShop(std::string* msg);
   bool TrySpendStamina(float cost, std::string* blocked);
   void RestoreStamina();
@@ -496,6 +564,7 @@ struct World {
   bool TryIncubate(std::string* msg);
   bool TryPetAnimal(int barn, int index, std::string* msg);
   bool TryLetOutAnimals(std::string* msg);
+  bool TryBringInAnimals(std::string* msg);
   bool UnlockAchievement(int id, const char* name);
   int AchievementCount() const;
   bool HasGrownCrop(CropId crop) const;
@@ -556,6 +625,8 @@ struct World {
   bool NoteTalkQuest(NpcId id);
   void MaybeFinishBoat();
   void MaybeHeartEvent(Npc& n);
+  void ClearPendingHeart();
+  void DeferInvalidDedicated12();
   void InitBundles();
   void InitAnimals();
   ItemId MineDropForFloor(int floor, Rng& rng) const;

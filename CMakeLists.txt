@@ -103,6 +103,8 @@ function(add_sim_test target test_name source)
 endfunction()
 
 add_sim_test(test_sim sim tests/test_sim.cpp)
+add_sim_test(test_social_heart_gate social_heart_gate tests/test_social_heart_gate.cpp)
+add_sim_test(test_festival_typed festival_typed tests/test_festival_typed.cpp)
 add_sim_test(test_play play tests/test_play.cpp)
 add_sim_test(test_stress stress tests/test_stress.cpp)
 add_sim_test(test_complete complete tests/test_complete.cpp)
@@ -113,6 +115,10 @@ add_sim_test(test_mine_save mine_save tests/test_mine_save.cpp)
 add_sim_test(test_playbook playbook tests/test_playbook.cpp)
 add_sim_test(test_auto auto tests/test_auto.cpp)
 add_sim_test(test_catalog catalog tests/test_catalog.cpp)
+add_sim_test(test_sleep_preview sleep_preview tests/test_sleep_preview.cpp)
+add_sim_test(test_sleep_shipping sleep_shipping tests/test_sleep_shipping.cpp)
+add_sim_test(test_rock_care rock_care tests/test_rock_care.cpp)
+add_sim_test(test_sale_feedback sale_feedback tests/test_sale_feedback.cpp)
 
 # Asset contracts are intentionally checked outside the C++ renderer so a
 # missing/transparent atlas cell cannot be hidden by a successful headless boot.
@@ -135,3 +141,23 @@ target_link_libraries(test_game_input PRIVATE $<TARGET_PROPERTY:intertidal,LINK_
 target_compile_definitions(test_game_input PRIVATE
   IsKeyPressed=TestKeyPressed IsKeyDown=TestKeyDown
   IsMouseButtonPressed=TestMousePressed GetTime=TestTime)
+
+# M3 animal care, save compatibility, and incubation phase regressions.
+add_sim_test(test_husbandry husbandry tests/test_husbandry.cpp)
+add_sim_test(test_husbandry_save husbandry_save tests/test_husbandry_save.cpp)
+add_sim_test(test_incubation_phase incubation_phase tests/test_incubation_phase.cpp)
+
+add_sim_test(test_save11 save11 tests/test_save11.cpp)
+add_sim_test(test_sap_timing sap_timing tests/test_sap_timing.cpp)
+add_sim_test(test_heart_delivery heart_delivery tests/test_heart_delivery.cpp)
+# A fixture emitter is not an additional test or a player-facing debug API.
+add_executable(gen_save11_fixtures tests/tools/gen_save11_fixtures.cpp ${SIM_SOURCES})
+target_include_directories(gen_save11_fixtures PRIVATE src)
+
+add_sim_test(test_sleep_farm sleep_farm tests/test_sleep_farm.cpp)
+
+add_executable(gen_social_player tests/native_social_player_fixtures.cpp ${SIM_SOURCES})
+target_include_directories(gen_social_player PRIVATE src)
+add_executable(gen_social_route tests/native_social_route_fixtures.cpp ${SIM_SOURCES})
+target_include_directories(gen_social_route PRIVATE src)
+add_sim_test(test_pasture pasture tests/test_pasture.cpp)
