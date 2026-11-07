@@ -9,6 +9,11 @@ class TideGameBridge : public godot::RefCounted {
   GDCLASS(TideGameBridge, godot::RefCounted)
   tide::World world_;
   std::string save_path_;
+  bool owns_save_ = false;
+  std::string owned_save_contents_;
+  std::string pending_save_contents_;
+  int64_t save_request_sequence_ = 0;
+  int64_t pending_save_token_ = 0;
   int active_npc_ = -1;
   bool trade_open_ = false;
   int trade_kind_ = -1;
@@ -22,6 +27,7 @@ class TideGameBridge : public godot::RefCounted {
   float movement_speed() const;
   bool can_traverse(godot::Vector2 from, godot::Vector2 to) const;
   void move_step(godot::Vector2 step, godot::Vector2 facing);
+  godot::Dictionary commit_save();
  protected:
   static void _bind_methods();
  public:
@@ -54,6 +60,8 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary gift(int64_t npc);
   godot::Dictionary sleep(int64_t kind);
   godot::Dictionary save_game();
+  godot::Dictionary confirm_save(int64_t token);
+  void cancel_pending_save();
   godot::Dictionary load_game();
   void close_interaction();
 };

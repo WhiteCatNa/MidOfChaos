@@ -124,9 +124,10 @@ func run() -> void:
  var packed: PackedScene = load("res://Main.tscn")
  game = packed.instantiate()
  packed = null
+ game.save_path_override = OS.get_cache_dir().path_join("moc-journal-save-%d-%d.txt" % [OS.get_process_id(),Time.get_ticks_usec()])
  root.add_child(game)
  game.set_physics_process(false)
- game.bridge.set_save_path(OS.get_cache_dir().path_join("moc-journal-save-%d.txt" % OS.get_process_id()))
+ game.bridge.set_save_path(game.save_path_override)
  game._refresh()
  var initial: Dictionary = game.bridge.journal_data()
  check(initial.get("total",0) >= 21,"All distinct authored and generated journal chapters exposed")

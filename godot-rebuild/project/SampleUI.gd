@@ -76,6 +76,13 @@ var _battle_age := 99.0
 var _elevator_buttons: Array[Button] = []
 var _elevator_floors: Array[int] = []
 var _elevator_index := 0
+var _progress_guard_layer: Control
+var _progress_guard_kind := ""
+var _progress_guard_data: Dictionary = {}
+var _progress_guard_previous_focus: Control
+var _progress_guard_buttons: Array[Button] = []
+var _progress_guard_error_scroll: ScrollContainer
+var _progress_choice_pending := false
 
 func build_ui(font: Font, icon_provider: Callable) -> void:
 	_font = font
@@ -122,6 +129,13 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	notice_content.add_child(_notice_text)
 	_notice_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_notice.visible = false
+	# This independent layer never destroys an underlying bag, dialogue, or book.
+	_progress_guard_layer = Control.new()
+	_progress_guard_layer.name = "ProgressGuard"
+	_progress_guard_layer.size = DESIGN
+	_progress_guard_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_progress_guard_layer.visible = false
+	_root.add_child(_progress_guard_layer)
 	_battle_panel = _paper(Vector2(24,320),Vector2(300,160),PAPER_LIGHT)
 	_hud.add_child(_battle_panel)
 	var battle_rows := VBoxContainer.new()
@@ -273,6 +287,7 @@ func _button(text: String, action: Callable, primary: bool = false) -> Button:
 	if primary:
 		button.add_theme_stylebox_override("normal", _box(ACCENT, INK, 1))
 		button.add_theme_color_override("font_color", PAPER_LIGHT)
+		button.add_theme_color_override("font_focus_color", PAPER_LIGHT)
 		button.add_theme_color_override("font_hover_color", INK)
 	return button
 
@@ -531,10 +546,152 @@ func show_message(text: String, compact: bool = false) -> void:
 		_notice.modulate.a = 1.0
 
 func is_modal_open() -> bool:
-	return not _modal.is_empty()
+	return not _progress_guard_kind.is_empty() or not _modal.is_empty()
 
 func modal_kind() -> String:
-	return _modal
+	return _progress_guard_kind if not _progress_guard_kind.is_empty() else _modal
+
+func progress_guard_kind() -> String:
+	return _progress_guard_kind
+
+func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
+	if kind not in ["startup", "quit", "overwrite"] or not is_instance_valid(_progress_guard_layer):
+		return
+	var selected_choice := ""
+	if _progress_guard_kind.is_empty():
+		_progress_guard_previous_focus = get_viewport().gui_get_focus_owner()
+	else:
+		var focused := get_viewport().gui_get_focus_owner()
+		if is_instance_valid(focused) and _progress_guard_layer.is_ancestor_of(focused):
+			selected_choice = str(focused.get_meta("progress_choice", ""))
+	_progress_guard_kind = kind
+	_progress_guard_data = data.duplicate(true)
+	_progress_choice_pending = false
+	_progress_guard_buttons.clear()
+	_progress_guard_error_scroll = null
+	_clear_children(_progress_guard_layer)
+	_progress_guard_layer.visible = true
+	var shade := ColorRect.new()
+	shade.name = "ProgressGuardShade"
+	shade.color = Color(0.14, 0.08, 0.04, 0.76)
+	shade.size = DESIGN
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	_progress_guard_layer.add_child(shade)
+	var dimensions := Vector2(700, 580)
+	var panel := _paper(Vector2(290, 70), dimensions)
+	panel.name = "ProgressGuardPanel"
+	_progress_guard_layer.add_child(panel)
+	var content := Control.new()
+	content.custom_minimum_size = dimensions - Vector2(24, 16)
+	panel.add_child(content)
+	var title := "回到潮间村" if kind == "startup" else "离开这段日子？" if kind == "quit" else "替换上次记录？"
+	_place(_label(title, 30, INK), content, Vector2(24, 16), Vector2(620, 48))
+	_rule(content, Vector2(24, 70), 620)
+	var description := ""
+	if kind == "startup":
+		if bool(data.get("has_save", false)):
+			description = "发现上次记录。开始新生活不会立即替换，保存时需要确认。"
+		elif bool(data.get("can_continue", data.get("has_save", false))):
+			description = "暂时无法确认记录，可以重试读取或开始新生活。"
+		else:
+			description = "从一段新生活开始。"
+	elif kind == "quit":
+		description = "离开之前，可以保存当前生活，也可以直接离开。"
+	else:
+		description = "确认后，当前生活将替换上次记录。"
+	var detail := _label(description, 18, INK)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place(detail, content, Vector2(24, 84), Vector2(620, 72))
+	var error := str(data.get("error", ""))
+	if not error.is_empty():
+		var error_intro := _label("操作未完成 · 可滚动查看", 16, ACCENT)
+		_place(error_intro, content, Vector2(24, 163), Vector2(620, 20))
+		_progress_guard_error_scroll = ScrollContainer.new()
+		_progress_guard_error_scroll.name = "ProgressGuardError"
+		_progress_guard_error_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_place(_progress_guard_error_scroll, content, Vector2(24, 188), Vector2(620, 84))
+		var guidance := "操作未完成，请查看原因。"
+		if kind == "quit": guidance = "操作未完成，游戏仍在运行。请查看原因。"
+		var error_text := _label(guidance + "\n" + error, 18, RUST)
+		error_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		error_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_progress_guard_error_scroll.add_child(error_text)
+	var entries: Array = []
+	var safe_choice := "cancel"
+	if kind == "startup":
+		var can_continue := bool(data.get("can_continue", data.get("has_save", false)))
+		var continue_label := "L  重试读取" if can_continue and not bool(data.get("has_save", false)) else "L  继续上次生活"
+		entries = [[continue_label, "continue"], ["N  开始新生活", "new_game"], ["Q  退出游戏", "exit"]]
+		safe_choice = "continue" if can_continue else "new_game"
+	elif kind == "quit":
+		entries = [["S  保存并退出", "save_exit"], ["不保存退出", "discard_exit"], ["Esc  返回游戏", "cancel"]]
+	else:
+		entries = [["替换上次记录", "confirm_overwrite"], ["Esc  返回", "cancel"]]
+	for index in range(entries.size()):
+		var choice := str(entries[index][1])
+		var primary := choice == "continue" or choice == "save_exit"
+		var button := _button(str(entries[index][0]), func() -> void: _emit_progress_choice(choice), primary)
+		button.name = "ProgressChoice_" + choice
+		button.set_meta("progress_choice", choice)
+		if choice == "continue": button.disabled = not bool(data.get("can_continue", data.get("has_save", false)))
+		elif choice == "confirm_overwrite": button.disabled = not bool(data.get("can_confirm", true))
+		_place(button, content, Vector2(24, 290 + index * 66), Vector2(620, 52))
+		_progress_guard_buttons.append(button)
+	var keyboard_help := _label("Tab 选择  ·  Enter 执行所选操作", 18, MUTED)
+	_place(keyboard_help, content, Vector2(24, 500), Vector2(620, 32))
+	if selected_choice.is_empty(): selected_choice = safe_choice
+	var chosen: Button = null
+	for button: Button in _progress_guard_buttons:
+		if str(button.get_meta("progress_choice")) == selected_choice and not button.disabled:
+			chosen = button
+			break
+	if chosen == null:
+		for button: Button in _progress_guard_buttons:
+			if str(button.get_meta("progress_choice")) == safe_choice and not button.disabled:
+				chosen = button
+				break
+	if chosen != null: chosen.grab_focus()
+
+func _focus_next_progress_choice(backwards: bool = false) -> void:
+	var enabled: Array[Button] = []
+	for button: Button in _progress_guard_buttons:
+		if not button.disabled: enabled.append(button)
+	if enabled.is_empty(): return
+	var index := enabled.find(get_viewport().gui_get_focus_owner())
+	if index < 0: index = 0 if backwards else -1
+	index = posmod(index + (-1 if backwards else 1), enabled.size())
+	enabled[index].grab_focus()
+
+func _activate_focused_progress_choice() -> void:
+	var focused := get_viewport().gui_get_focus_owner()
+	if is_instance_valid(focused) and _progress_guard_buttons.has(focused) and not focused.disabled:
+		_emit_progress_choice(str(focused.get_meta("progress_choice", "")))
+
+func _emit_progress_choice(choice: String) -> void:
+	if _progress_guard_kind.is_empty() or _progress_choice_pending:
+		return
+	if _progress_guard_kind == "startup" and choice == "continue" and not bool(_progress_guard_data.get("can_continue", _progress_guard_data.get("has_save", false))):
+		return
+	if _progress_guard_kind == "overwrite" and choice == "confirm_overwrite" and not bool(_progress_guard_data.get("can_confirm", true)):
+		return
+	_progress_choice_pending = true
+	for button: Button in _progress_guard_buttons: button.disabled = true
+	command.emit("progress_choice", {"choice": choice})
+
+func close_progress_guard() -> void:
+	if _progress_guard_kind.is_empty():
+		return
+	_progress_guard_kind = ""
+	_progress_guard_data = {}
+	_progress_choice_pending = false
+	_progress_guard_buttons.clear()
+	_progress_guard_error_scroll = null
+	if is_instance_valid(_progress_guard_layer):
+		_clear_children(_progress_guard_layer)
+		_progress_guard_layer.visible = false
+	if is_instance_valid(_progress_guard_previous_focus) and _progress_guard_previous_focus.is_inside_tree() and _progress_guard_previous_focus.is_visible_in_tree():
+		_progress_guard_previous_focus.grab_focus()
+	_progress_guard_previous_focus = null
 
 func close_modal() -> void:
 	_modal = ""
@@ -757,6 +914,24 @@ func handle_key(event: InputEvent) -> bool:
 	var key := key_event.physical_keycode
 	if key == 0:
 		key = key_event.keycode
+	if not _progress_guard_kind.is_empty():
+		if _progress_choice_pending: return true
+		if key == KEY_TAB:
+			_focus_next_progress_choice(key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			_activate_focused_progress_choice()
+		elif is_instance_valid(_progress_guard_error_scroll) and key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			_progress_guard_error_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		elif _progress_guard_kind == "startup":
+			if key == KEY_L: _emit_progress_choice("continue")
+			elif key == KEY_N: _emit_progress_choice("new_game")
+			elif key == KEY_Q: _emit_progress_choice("exit")
+		elif _progress_guard_kind == "quit":
+			if key == KEY_S: _emit_progress_choice("save_exit")
+			elif key == KEY_ESCAPE: _emit_progress_choice("cancel")
+		elif _progress_guard_kind == "overwrite":
+			if key == KEY_ESCAPE: _emit_progress_choice("cancel")
+		return true
 	if key == KEY_TAB:
 		if _modal == "bag":
 			close_modal()
@@ -1055,11 +1230,12 @@ func show_quests(quests: Array) -> void:
 
 func show_restart_confirm() -> void:
 	_start_modal("restart")
-	var frame := _modal_frame("重新开始这段日子？", "当前未保存的进度会丢失，已有存档会保留", Vector2(350,210),Vector2(580,280))
-	var start := _button("确认重新开始",func()->void: command.emit("new_game",{}),true)
+	var frame := _modal_frame("重新开始这段日子？", "当前未保存进度会丢失；若有旧记录，保存新生活时再确认。", Vector2(350,210),Vector2(580,280))
+	var start := _button("确认重新开始",func()->void: command.emit("new_game",{}))
 	_place(start,frame,Vector2(24,120),Vector2(504,48))
-	var cancel := _button("返回继续游玩",close_modal)
+	var cancel := _button("返回继续游玩",close_modal,true)
 	_place(cancel,frame,Vector2(24,183),Vector2(504,42))
+	cancel.grab_focus()
 
 func queue_battle_story(title: String, body: String) -> void:
 	_battle_queue.append({"title":title,"body":body})

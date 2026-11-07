@@ -131,14 +131,15 @@ func check_camera_phase(label: String, following: bool) -> void:
 	check(screen_feet.distance_to(expected_screen)<0.001,"Actual canvas camera transform preserves rendered foot phase " + label)
 
 func run() -> void:
+	directory = OS.get_cache_dir().path_join("intertidal-movement-%d-%d" % [OS.get_process_id(),Time.get_ticks_usec()])
+	check(DirAccess.make_dir_recursive_absolute(directory) == OK,"Create cache directory")
+	fixture_path = directory.path_join("fixture.txt")
 	game = load("res://Main.tscn").instantiate()
+	game.save_path_override = fixture_path
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process(false)
 	await process_frame
-	directory = OS.get_cache_dir().path_join("intertidal-movement-%d-%d" % [OS.get_process_id(),Time.get_ticks_usec()])
-	check(DirAccess.make_dir_recursive_absolute(directory) == OK,"Create cache directory")
-	fixture_path = directory.path_join("fixture.txt")
 	game.bridge.set_save_path(fixture_path)
 	check(bool(game.bridge.save_game().get("ok",false)),"Save independent baseline")
 	base = FileAccess.get_file_as_string(fixture_path)

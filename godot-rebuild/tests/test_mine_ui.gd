@@ -66,9 +66,10 @@ func run() -> void:
 	DirAccess.make_dir_recursive_absolute(directory)
 	var packed: PackedScene = load("res://Main.tscn")
 	game = packed.instantiate()
+	game.save_path_override = OS.get_cache_dir().path_join("moc-mine-ui-save-%d-%d.txt" % [OS.get_process_id(),Time.get_ticks_usec()])
 	root.add_child(game)
 	game.set_physics_process(false)
-	game.bridge.set_save_path(OS.get_cache_dir().path_join("moc-mine-ui-save-%d.txt" % OS.get_process_id()))
+	game.bridge.set_save_path(game.save_path_override)
 	game.bridge.new_game(20261106)
 	game._refresh()
 	var entrance := Vector2.ZERO

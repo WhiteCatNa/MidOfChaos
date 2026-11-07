@@ -195,8 +195,9 @@ func run() -> void:
 	directory = OS.get_environment("MOC_CAPTURE_DIR")
 	if directory.is_empty(): directory = OS.get_cache_dir().path_join("intertidal-ui-flow-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(directory)
-	save_path = directory.path_join("ui-test-save.txt")
+	save_path = directory.path_join("ui-test-save-%d-%d.txt" % [OS.get_process_id(), Time.get_ticks_usec()])
 	game = load("res://Main.tscn").instantiate()
+	game.save_path_override = save_path
 	root.add_child(game)
 	await process_frame
 	game.bridge.set_save_path(save_path)

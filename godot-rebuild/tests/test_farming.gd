@@ -204,9 +204,10 @@ func run() -> void:
 	if directory.is_empty(): directory = OS.get_cache_dir().path_join("moc-farming-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(directory)
 	game = load("res://Main.tscn").instantiate()
+	game.save_path_override = directory.path_join("farming-save-%d-%d.txt" % [OS.get_process_id(),Time.get_ticks_usec()])
 	root.add_child(game)
 	game.set_physics_process(false)
-	game.bridge.set_save_path(directory.path_join("farming-save.txt"))
+	game.bridge.set_save_path(game.save_path_override)
 	game._refresh()
 	monitor = Timer.new()
 	monitor.wait_time = 20.0
