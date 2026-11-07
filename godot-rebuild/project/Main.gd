@@ -19,6 +19,7 @@ var _route_replanned := false
 var _window_focused := true
 var _music: AudioStreamPlayer
 var _quitting := false
+var _sleep_previews: Array = []
 var _mine_story_seen := 0
 var _session_started := false
 var _progress_kind := ""
@@ -240,7 +241,7 @@ func _apply_result(result: Dictionary) -> void:
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
 	match str(result.get("kind","")):
 		"dialog": ui.show_dialog(result)
-		"sleep": ui.show_sleep()
+		"sleep": _show_sleep_previews()
 		"trade": ui.show_trade()
 		"cook": ui.show_recipes(bridge.recipe_list())
 		"craft": ui.show_recipes(bridge.craft_list(),true)
@@ -250,6 +251,11 @@ func _apply_result(result: Dictionary) -> void:
 		"journal": ui.show_journal(bridge.journal_data(),world_view.portrait)
 		"elevator": ui.show_elevator(bridge.elevator_data())
 		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
+
+func _show_sleep_previews() -> void:
+	# Read only on opening, never from the per-frame snapshot refresh.
+	_sleep_previews = [bridge.sleep_preview(0), bridge.sleep_preview(1)]
+	ui.show_sleep(_sleep_previews)
 
 func _command(action: String,payload: Dictionary) -> void:
 	if _quitting: return
@@ -274,7 +280,12 @@ func _command(action: String,payload: Dictionary) -> void:
 		"gift": result = bridge.gift(int(payload.get("npc",-1)))
 		"sleep":
 			result = bridge.sleep(int(payload.get("kind",0)))
-			if bool(result.get("ok",false)): ui.close_modal()
+			if bool(result.get("ok",false)):
+				_sleep_previews.clear()
+				ui.close_modal()
+			else:
+				# Keep the same preview data and let the sleep UI retain its focus.
+				ui.show_sleep_error(int(payload.get("kind", 0)), str(result.get("message", "")))
 		"cook":
 			result = bridge.cook(int(payload.get("index",0)))
 			ui.show_recipes(bridge.recipe_list())

@@ -474,7 +474,7 @@ AutoGoal AutoFarmGoal(World& w, AutoMem& mem) {
 }
 
 AutoGoal AutoRockGoal(World& w, AutoMem& mem) {
-  if (!w.tide.flatsWalkable || w.stamina < 20.f) return {};
+  if (!w.tide.flatsWalkable) return {};
   const int n = (int)w.rocks.size();
   if (n <= 0) return {};
   const float wl = w.WaterlineY();
@@ -486,7 +486,7 @@ AutoGoal AutoRockGoal(World& w, AutoMem& mem) {
     if (r.flipped && !r.replaced) return Go(r.pos, true, "放石");
   }
 
-  if (mem.rockN >= 4 || AutoCountSlots(w) >= kInvSlots - 1) return {};
+  if (w.stamina < 20.f || mem.rockN >= 4 || AutoCountSlots(w) >= kInvSlots - 1) return {};
 
   for (int k = 0; k < n; ++k) {
     const int i = (mem.rockCursor + k) % n;

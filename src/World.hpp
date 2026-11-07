@@ -260,6 +260,18 @@ struct Toast {
   float age = 0;
 };
 
+// On-demand bed preview. No field here is persisted or added to frame snapshots.
+// Before tideTimesKnown, clients must not display the low-tide wake timestamp.
+struct SleepPreview {
+  bool valid = false;
+  Clock wake{};
+  int daysAhead = 0;
+  bool tideTimesKnown = false;
+  std::string opportunityId;
+  std::string opportunityText;
+  std::string preparationText;
+};
+
 struct World {
   // Time and tide.
   uint64_t seed = 1;
@@ -411,6 +423,8 @@ struct World {
   void Init(uint64_t worldSeed);
   void Tick(float dtReal, bool timeFlowing, float timeScale);
   void AdvanceTo(float minuteOfDay, int addDays);
+  SleepPreview PreviewSleep(int kind) const;
+  bool TrySleep(int kind, std::string* message = nullptr);
 
   int CountItem(ItemId id) const;
   bool CanAddItem(ItemId id, int n, int day, uint8_t quality = 0) const;

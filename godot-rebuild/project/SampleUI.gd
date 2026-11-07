@@ -76,6 +76,12 @@ var _battle_age := 99.0
 var _elevator_buttons: Array[Button] = []
 var _elevator_floors: Array[int] = []
 var _elevator_index := 0
+var _sleep_buttons: Array[Button] = []
+var _sleep_cards: Array[PanelContainer] = []
+var _sleep_scrolls: Array[ScrollContainer] = []
+var _sleep_error_labels: Array[Label] = []
+var _sleep_cancel_button: Button
+var _sleep_active := -1
 var _progress_guard_layer: Control
 var _progress_guard_kind := ""
 var _progress_guard_data: Dictionary = {}
@@ -895,15 +901,105 @@ func show_pause() -> void:
 	buttons.add_child(_button("重新开始", show_restart_confirm))
 	buttons.add_child(_button("Q  离开游戏", func() -> void: command.emit("quit", {})))
 
-func show_sleep() -> void:
+func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
+	# A progress guard must retain its original sleep panel and focus.
+	if not _progress_guard_kind.is_empty(): return
 	_start_modal("sleep")
-	var frame := _modal_frame("枕着潮声睡一觉", "醒来以后，去看看海的样子", Vector2(350, 180), Vector2(580, 340))
-	var dawn := _button("1  睡到明天清晨", func() -> void: command.emit("sleep", {"kind": 0}), true)
-	_place(dawn, frame, Vector2(24, 120), Vector2(504, 48))
-	var low := _button("2  歇到下一次退潮", func() -> void: command.emit("sleep", {"kind": 1}))
-	_place(low, frame, Vector2(24, 183), Vector2(504, 48))
-	var cancel := _button("暂时不睡", close_modal)
-	_place(cancel, frame, Vector2(24, 246), Vector2(504, 42))
+	_sleep_buttons.clear()
+	_sleep_cards.clear()
+	_sleep_scrolls.clear()
+	_sleep_error_labels.clear()
+	_sleep_active = -1
+	var frame := _modal_frame("枕着潮声睡一觉", "两种休息方式的期待，来自此刻的生活", Vector2(90, 50), Vector2(1100, 620))
+	for kind in range(2):
+		var preview: Dictionary = previews[kind] if kind < previews.size() and previews[kind] is Dictionary else {}
+		var valid := bool(preview.get("ok", false)) and bool(preview.get("valid", false))
+		var card := _paper(Vector2(24 + kind * 524, 108), Vector2(500, 352), PAPER_LIGHT)
+		card.name = "SleepPreview_" + str(kind)
+		frame.add_child(card)
+		_sleep_cards.append(card)
+		var content := Control.new()
+		content.custom_minimum_size = Vector2(476, 336)
+		card.add_child(content)
+		_place(_label("清晨" if kind == 0 else "下一次退潮", 24, INK), content, Vector2(16, 8), Vector2(444, 32))
+		var wake := "睡到清晨" if kind == 0 else "歇到下一次退潮"
+		if valid and (kind == 0 or bool(preview.get("tide_times_known", false))) and not str(preview.get("wake_display", "")).is_empty():
+			wake = "醒来 · " + str(preview.get("wake_display"))
+		var scroll := ScrollContainer.new()
+		scroll.name = "SleepPreviewText_" + str(kind)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		# A disabled action must not make its explanation inaccessible to keyboard users.
+		if not valid:
+			scroll.focus_mode = Control.FOCUS_ALL
+			scroll.focus_entered.connect(func() -> void: _set_sleep_active(kind))
+		_place(scroll, content, Vector2(16, 52), Vector2(444, 220))
+		_sleep_scrolls.append(scroll)
+		var rows := VBoxContainer.new()
+		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows.add_theme_constant_override("separation", 8)
+		scroll.add_child(rows)
+		_book_text(rows, wake, 18, MUTED)
+		if valid:
+			_book_text(rows, str(preview.get("opportunity_text", "")), 18, INK)
+			var preparation := str(preview.get("preparation_text", ""))
+			if not preparation.is_empty(): _book_text(rows, preparation, 18, MUTED)
+		else:
+			var reason := str(preview.get("message", ""))
+			if reason.is_empty(): reason = "暂时无法查看这次休息。"
+			_book_text(rows, reason, 18, RUST)
+		var error_label := _book_text(rows, "", 18, RUST)
+		error_label.name = "SleepActionError_" + str(kind)
+		error_label.visible = false
+		_sleep_error_labels.append(error_label)
+		var button := _button("1  睡到清晨" if kind == 0 else "2  歇到下一次退潮", func() -> void: _submit_sleep(kind), kind == 0)
+		button.name = "SleepChoice_" + str(kind)
+		button.disabled = not valid
+		button.focus_entered.connect(func() -> void: _set_sleep_active(kind))
+		_place(button, content, Vector2(16, 282), Vector2(444, 48))
+		_sleep_buttons.append(button)
+	var help := _label("1 清晨  ·  2 退潮  ·  Tab 选择\n↑↓ 滚动  ·  E / Enter 执行  ·  Esc 返回", 18, MUTED)
+	_place(help, frame, Vector2(24, 468), Vector2(1024, 58))
+	_sleep_cancel_button = _button("暂时不睡", close_modal)
+	_place(_sleep_cancel_button, frame, Vector2(24, 536), Vector2(1024, 48))
+	var initial := 0 if not _sleep_buttons[0].disabled else 1 if not _sleep_buttons[1].disabled else -1
+	if initial >= 0:
+		_focus_sleep(initial)
+	else:
+		_sleep_cancel_button.grab_focus()
+	if not sleep_error.is_empty(): show_sleep_error(initial if initial >= 0 else 0, sleep_error)
+
+func _set_sleep_active(kind: int) -> void:
+	if _modal != "sleep" or kind < 0 or kind >= _sleep_cards.size(): return
+	_sleep_active = kind
+	for index in range(_sleep_cards.size()):
+		_sleep_cards[index].add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD if index == kind else WOOD, 3))
+
+func _focus_sleep(kind: int) -> void:
+	if _modal != "sleep" or kind < 0 or kind >= _sleep_buttons.size(): return
+	if not is_instance_valid(_sleep_buttons[kind]) or not is_instance_valid(_sleep_scrolls[kind]): return
+	var target: Control = _sleep_scrolls[kind] if _sleep_buttons[kind].disabled else _sleep_buttons[kind]
+	target.grab_focus()
+	_set_sleep_active(kind)
+
+func _cycle_sleep_focus(backwards: bool) -> void:
+	if _sleep_buttons.is_empty(): return
+	var index := _sleep_active
+	if index < 0: index = 0 if backwards else -1
+	_focus_sleep(posmod(index + (-1 if backwards else 1), _sleep_buttons.size()))
+
+func _submit_sleep(kind: int) -> void:
+	if _modal != "sleep" or not _progress_guard_kind.is_empty(): return
+	if kind < 0 or kind >= _sleep_buttons.size() or not is_instance_valid(_sleep_buttons[kind]) or _sleep_buttons[kind].disabled: return
+	command.emit("sleep", {"kind": kind})
+
+func show_sleep_error(kind: int, message: String) -> void:
+	# Updating the existing card keeps its focus, other card, and original modal.
+	if _modal != "sleep" or kind < 0 or kind >= _sleep_error_labels.size() or message.is_empty(): return
+	var error_label := _sleep_error_labels[kind]
+	if not is_instance_valid(error_label) or not is_instance_valid(_sleep_scrolls[kind]): return
+	error_label.text = message
+	error_label.visible = true
+	_sleep_scrolls[kind].ensure_control_visible.call_deferred(error_label)
 
 func handle_key(event: InputEvent) -> bool:
 	if not (event is InputEventKey):
@@ -931,6 +1027,24 @@ func handle_key(event: InputEvent) -> bool:
 			elif key == KEY_ESCAPE: _emit_progress_choice("cancel")
 		elif _progress_guard_kind == "overwrite":
 			if key == KEY_ESCAPE: _emit_progress_choice("cancel")
+		return true
+	if _modal == "sleep":
+		if key == KEY_ESCAPE:
+			close_modal()
+		elif key == KEY_TAB:
+			_cycle_sleep_focus(key_event.shift_pressed)
+		elif key == KEY_1:
+			_submit_sleep(0)
+		elif key == KEY_2:
+			_submit_sleep(1)
+		elif key in [KEY_E, KEY_ENTER, KEY_KP_ENTER]:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused == _sleep_cancel_button:
+				close_modal()
+			elif focused is Button and _sleep_buttons.has(focused as Button):
+				_submit_sleep(_sleep_buttons.find(focused as Button))
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and _sleep_active >= 0 and _sleep_active < _sleep_scrolls.size():
+			_sleep_scrolls[_sleep_active].scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
 		return true
 	if key == KEY_TAB:
 		if _modal == "bag":
@@ -995,12 +1109,6 @@ func handle_key(event: InputEvent) -> bool:
 	if _modal == "trade":
 		if key == KEY_1 or key == KEY_2:
 			command.emit("sell", {"kind": 0 if key == KEY_1 else 1})
-		return true
-	if _modal == "sleep":
-		if key == KEY_1 or key == KEY_E or key == KEY_ENTER:
-			command.emit("sleep", {"kind": 0})
-		elif key == KEY_2:
-			command.emit("sleep", {"kind": 1})
 		return true
 	if _modal == "pause":
 		if key == KEY_E or key == KEY_ENTER:

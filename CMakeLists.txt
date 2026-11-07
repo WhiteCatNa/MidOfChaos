@@ -113,6 +113,9 @@ add_sim_test(test_mine_save mine_save tests/test_mine_save.cpp)
 add_sim_test(test_playbook playbook tests/test_playbook.cpp)
 add_sim_test(test_auto auto tests/test_auto.cpp)
 add_sim_test(test_catalog catalog tests/test_catalog.cpp)
+add_sim_test(test_sleep_preview sleep_preview tests/test_sleep_preview.cpp)
+add_sim_test(test_sleep_shipping sleep_shipping tests/test_sleep_shipping.cpp)
+add_sim_test(test_rock_care rock_care tests/test_rock_care.cpp)
 
 # Asset contracts are intentionally checked outside the C++ renderer so a
 # missing/transparent atlas cell cannot be hidden by a successful headless boot.

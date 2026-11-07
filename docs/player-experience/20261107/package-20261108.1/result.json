@@ -1,0 +1,47 @@
+{
+  "status": "critical_package_paths_passed",
+  "build": "20261108.1",
+  "pck_sha256": "26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0",
+  "package_unchanged": true,
+  "actual_executables": [
+    "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+    "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Godot"
+  ],
+  "actual_headless_suite": 92,
+  "actual_visual_suite": 179,
+  "independent_process_checks": [
+    {
+      "checks": 17,
+      "failures": 0,
+      "phase": "save_process",
+      "pid": 70440,
+      "steps": 120
+    },
+    {
+      "checks": 14,
+      "failures": 0,
+      "phase": "reopen_process",
+      "pid": 70456,
+      "steps": 0
+    },
+    {
+      "checks": 8,
+      "failures": 0,
+      "phase": "startup_close_process",
+      "pid": 70472,
+      "steps": 0
+    }
+  ],
+  "headless_evidence": "docs/player-experience/20261107/progress-safety-20261108-005511-584279",
+  "normal_launcher_evidence": "normal-launcher/result.json",
+  "safe_cli_path_evidence": "launcher-args/launcher-args-result.json",
+  "tail_visuals": "visual/overwrite-expired-error-end-{size}.png and visual/long-error-layout-fixture-end-{size}.png",
+  "scope_limit": "P1 identified progress-loss defects and tested critical scenarios; no claim of all gameplay, all possible UI contexts, human usability, or fun",
+  "window_released": true,
+  "remaining_project_issues": [
+    "UX-03 sale feedback",
+    "UX-04 shipping settlement feedback",
+    "UX-05 sleep opportunities"
+  ],
+  "human_playtest": "not_started"
+}

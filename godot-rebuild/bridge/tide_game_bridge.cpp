@@ -104,6 +104,7 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("swap_slot","slot"),&TideGameBridge::swap_slot);
   ClassDB::bind_method(D_METHOD("sell","kind"),&TideGameBridge::sell);
   ClassDB::bind_method(D_METHOD("gift","npc"),&TideGameBridge::gift);
+  ClassDB::bind_method(D_METHOD("sleep_preview","kind"),&TideGameBridge::sleep_preview);
   ClassDB::bind_method(D_METHOD("sleep","kind"),&TideGameBridge::sleep);
   ClassDB::bind_method(D_METHOD("save_game"),&TideGameBridge::save_game);
   ClassDB::bind_method(D_METHOD("confirm_save","token"),&TideGameBridge::confirm_save);
@@ -466,12 +467,35 @@ Dictionary TideGameBridge::gift(int64_t npc){
   if(!world_.TryGift(world_.npcs[size_t(npc)].id,&lines))return result(false,lines.empty()?"包里没有合适的礼物，或这周已经送够了。":lines[0].text);
   return dialog_for(int(npc),lines);
 }
+Dictionary TideGameBridge::sleep_preview(int64_t kind) const {
+  // Validate before narrowing int64_t to the Core int API.
+  if(kind<0||kind>1) return result(false,"没有这种休息方式。");
+  const auto preview=world_.PreviewSleep(int(kind));
+  Dictionary d=result(preview.valid,preview.valid?"":"回到家里的床边再休息吧。");
+  d["valid"]=preview.valid;
+  if(!preview.valid) return d;
+  d["sleep_kind"]=kind;
+  d["tide_times_known"]=preview.tideTimesKnown;
+  d["opportunity_id"]=str(preview.opportunityId);
+  d["opportunity_text"]=str(preview.opportunityText);
+  d["preparation_text"]=str(preview.preparationText);
+  // The internal low-tide target is authoritative but is not yet player knowledge.
+  // Omit all target fields instead of replacing them with misleading zero values.
+  if(kind==0||preview.tideTimesKnown) {
+    d["wake_display"]=str(tide::FormatClock(preview.wake));
+    d["wake_year"]=preview.wake.year;
+    d["wake_day"]=preview.wake.day;
+    d["wake_minute"]=preview.wake.minute;
+    d["days_ahead"]=preview.daysAhead;
+  }
+  return d;
+}
 Dictionary TideGameBridge::sleep(int64_t kind){
-  if(kind<0||kind>1||world_.scene!=Scene::Home||tide::Dist(world_.player,tide::InteriorBed().pos)>18)return result(false,"回到家里的床边再休息吧。");
-  if(kind==0){const float target=5*60+30;world_.AdvanceTo(target,world_.clock.minute>=target?1:0);}
-  else{const auto t=tide::ComputeTide(world_.clock,world_.forecast.weather);float minute=world_.clock.minute+t.minutesToNextLow+8;int days=0;while(minute>=tide::kMinutesPerDay){minute-=tide::kMinutesPerDay;++days;}world_.AdvanceTo(minute,days);}
-  world_.fatigue=0;world_.sitting=false;world_.moving=false;close_interaction();
-  return result(true,kind==0?"天亮了，新的一天开始。":"醒来时，潮水正在往外走。");
+  if(kind<0||kind>1) return result(false,"没有这种休息方式。");
+  std::string message;
+  const bool ok=world_.TrySleep(int(kind),&message);
+  if(ok) close_interaction();
+  return result(ok,message);
 }
 Dictionary TideGameBridge::save_game(){
   if(save_path_.empty())return result(false,"存档目录还没有准备好。");
