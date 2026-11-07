@@ -4,8 +4,6 @@ class_name SampleWorldView
 ## steps, so the normal 4x camera displays a stable two-screen-pixel art grid.
 const ArtSource = preload("res://Art.gd")
 const PIXEL: float = 0.5
-const GRASS: Array[Color] = [Color("76ad41"), Color("78af43"), Color("74ab40")]
-const DIRT: Array[Color] = [Color("e3af60"), Color("e8b86b"), Color("d9a353")]
 const TIMBER: Color = Color("81472c")
 const SHADOW: Color = Color(0.16, 0.23, 0.10, 0.24)
 var _art: SampleArt = ArtSource.new()
@@ -14,6 +12,15 @@ var _state: Dictionary = {}
 var _time: float = 0.0
 var _terrain: Texture2D
 var _terrain_seed: int = -1
+var _season: int = -1
+var _grass: Array[Color] = []
+var _dirt: Array[Color] = []
+const SEASON_GROUND: Array = [
+ {"grass":["76ad41","78af43","74ab40"],"dirt":["e3af60","e8b86b","d9a353"],"edge":"538c32","dark":"579835","light":"9ecb57","sand":"edcc87"},
+ {"grass":["599b39","5d9e3c","569737"],"dirt":["e5b465","eabc73","dca85e"],"edge":"397334","dark":"3d8035","light":"8cbb4d","sand":"edcc87"},
+ {"grass":["c6a34c","c9a750","c2a049"],"dirt":["d0a05d","ddae6d","c59655"],"edge":"92753b","dark":"aa793d","light":"e4c476","sand":"dbc390"},
+ {"grass":["e7f0f4","eaf3f7","e2edf3"],"dirt":["b5a38f","bfad99","aa9d8d"],"edge":"a0bacb","dark":"c3d6e1","light":"f7fbfc","sand":"d4ccb8"}
+]
 var _objects: Array[Dictionary] = []
 var _plants: Array[Dictionary] = []
 
@@ -28,13 +35,23 @@ func update_state(state: Dictionary, delta: float) -> void:
 	_state = state
 	_time += maxf(delta, 0.0)
 	var world_seed: int = int(state.get("seed", 20261106))
-	if _terrain == null or world_seed != _terrain_seed:
+	var season: int = clampi(int(state.get("season",0)),0,3)
+	if _terrain == null or world_seed != _terrain_seed or season != _season:
 		_terrain_seed = world_seed
+		_season = season
+		_art.set_season(season)
+		_grass.clear()
+		_dirt.clear()
+		for value: String in SEASON_GROUND[season]["grass"]: _grass.append(Color(value))
+		for value: String in SEASON_GROUND[season]["dirt"]: _dirt.append(Color(value))
 		_make_ground(world_seed)
 	queue_redraw()
 
 func icon(id: int) -> Texture2D:
 	return _art.item(id)
+
+func portrait(id: int) -> Texture2D:
+	return _art.npc(id)
 
 func _draw() -> void:
 	if _state.is_empty():
@@ -81,13 +98,13 @@ func _make_ground(world_seed: int) -> void:
 			var h: int = _hash(x, y, world_seed)
 			var color: Color
 			if wy < coast_edge:
-				color = Color("edcc87") if n > -0.35 else Color("e8c47e")
+				color = Color(SEASON_GROUND[_season]["sand"]) if n > -0.35 else Color(SEASON_GROUND[_season]["sand"]).darkened(0.025)
 				if h % 151 == 0:
 					color = Color("d4ad68")
 			else:
-				color = GRASS[1] if n > 0.55 else (GRASS[2] if n < -0.58 else GRASS[0])
+				color = _grass[1] if n > 0.55 else (_grass[2] if n < -0.58 else _grass[0])
 				if wy < coast_edge + PIXEL:
-					color = Color("538c32")
+					color = Color(SEASON_GROUND[_season]["edge"])
 			var distance: float = absf(wy - road_y)
 			for door: Vector2 in spurs:
 				if wy >= door.y and wy <= road_y + 1.0:
@@ -96,24 +113,24 @@ func _make_ground(world_seed: int) -> void:
 				if distance > road_width:
 					color = Color("a7793e")
 				elif distance > road_width - 1.0:
-					color = Color("ce964c") if h % 5 != 0 else Color("80aa3e")
+					color = Color("ce964c") if h % 5 != 0 else _grass[0]
 				else:
-					color = DIRT[0]
+					color = _dirt[0]
 					if h % 49 == 0:
-						color = DIRT[1]
+						color = _dirt[1]
 					elif h % 103 == 0:
-						color = DIRT[2]
+						color = _dirt[2]
 			image.set_pixel(x, y, color)
 	# Sparse, small pixel tufts create patches without a fuzzy noise overlay.
 	for i: int in range(1150):
 		var x: int = 16 + _hash(i, 83, world_seed) % 1248
 		var y: int = 410 + _hash(i, 137, world_seed) % 294
-		if image.get_pixel(x,y) not in GRASS:
+		if image.get_pixel(x,y) not in _grass:
 			continue
 		for offset: Vector2i in [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,0),Vector2i(1,0),Vector2i(1,-2)]:
-			image.set_pixel(x+offset.x,y+offset.y,Color("579835"))
-		image.set_pixel(x,y-2,Color("9ecb57"))
-		image.set_pixel(x+2,y-1,Color("9ecb57"))
+			image.set_pixel(x+offset.x,y+offset.y,Color(SEASON_GROUND[_season]["dark"]))
+		image.set_pixel(x,y-2,Color(SEASON_GROUND[_season]["light"]))
+		image.set_pixel(x+2,y-1,Color(SEASON_GROUND[_season]["light"]))
 	# Sandy flecks and little pebbles are grouped around the exposed upper flats.
 	for i: int in range(210):
 		var x: int = 14 + _hash(i, 29, world_seed) % 1250
@@ -237,6 +254,10 @@ func _draw_dike() -> void:
 	# The visible stair opening is not a new collision rule.
 	draw_rect(Rect2(104,184,24,9),Color("bd9558"))
 	for y: int in range(184,193,2): draw_rect(Rect2(104,y,24,PIXEL),Color("8a6537"))
+
+	if _season == 3:
+		for span: Vector2 in [Vector2(0,104),Vector2(129,640)]:
+			draw_rect(Rect2(span.x,184,span.y-span.x,1),Color("eaf3f7"))
 
 func _draw_yards() -> void:
 	for i: int in range(10):

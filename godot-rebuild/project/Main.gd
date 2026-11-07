@@ -195,10 +195,13 @@ func _apply_result(result: Dictionary) -> void:
 		"trade": ui.show_trade()
 		"cook": ui.show_recipes(bridge.recipe_list())
 		"quests": ui.show_quests(bridge.quest_list())
+		"journal": ui.show_journal(bridge.journal_data(),world_view.portrait)
 
 func _command(action: String,payload: Dictionary) -> void:
 	var result: Dictionary = {}
 	match action:
+		"journal":
+			ui.show_journal(bridge.journal_data(),world_view.portrait)
 		"select_hotbar": result = bridge.select_hotbar(int(payload.get("slot",0)))
 		"swap": result = bridge.swap_slot(int(payload.get("slot",0)))
 		"sell": result = bridge.sell(int(payload.get("kind",0)))

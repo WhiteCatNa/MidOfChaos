@@ -1,5 +1,5 @@
 extends SceneTree
-## Real-window integration: Input.parse_input_event -> Main -> UI/Core.
+## Real-window integration: viewport mouse and Input keyboard -> Main -> UI/Core.
 ## Physics runs at 3x time scale to keep the complete walking flow bounded;
 ## the normal production _physics_process and movement/collision rules run.
 var game: Node2D
@@ -35,25 +35,35 @@ func tap(code: int) -> void:
 	await process_frame
 	key(code, false)
 	await process_frame
+	# Read/click controls only after their opening frame has actually drawn.
+	# process_frame resumes before container sorting and native window events.
+	await RenderingServer.frame_post_draw
 
 func click(position: Vector2) -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = position
 	motion.global_position = position
 	motion.relative = position - mouse_position
-	Input.parse_input_event(motion)
+	root.push_input(motion,true)
+	# Feed the actual viewport GUI -> unhandled-input pipeline in local
+	# coordinates. Synthetic Input.parse mouse events can race OS mouse-exit
+	# notifications when the real desktop cursor is outside this test window.
+	Input.flush_buffered_events()
 	mouse_position = position
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.position = position
 	event.global_position = position
 	event.pressed = true
-	Input.parse_input_event(event)
+	root.push_input(event,true)
+	Input.flush_buffered_events()
 	await process_frame
 	event = event.duplicate()
 	event.pressed = false
-	Input.parse_input_event(event)
+	root.push_input(event,true)
+	Input.flush_buffered_events()
 	await process_frame
+	await RenderingServer.frame_post_draw
 
 func frames(count: int) -> void:
 	for _frame in range(count): await physics_frame
@@ -178,6 +188,17 @@ func run() -> void:
 		if int(item.get("count", 0)) > 0:
 			check(game.world_view.icon(int(item.get("icon", -1))) != null, "Missing texture for inventory item " + str(item.get("name", "")))
 	await capture("main-street")
+	var journal_button := find_button(game.ui._root, "外婆手账")
+	if check(journal_button != null, "Journal HUD button missing"):
+		await click(journal_button.get_global_rect().get_center())
+		check(game.ui.modal_kind() == "journal", "Mouse did not open journal")
+		for tab_name: String in ["乡邻的故事", "委托进展", "手账与信"]:
+			var tab_button := find_button(game.ui._book_frame, tab_name)
+			if check(tab_button != null, "Journal tab button missing " + tab_name):
+				await click(tab_button.get_global_rect().get_center())
+				check(game.ui._book_tab == ["手账与信", "乡邻的故事", "委托进展"].find(tab_name), "Mouse did not select journal tab " + tab_name)
+		await tap(KEY_ESCAPE)
+		check(not game.ui.is_modal_open(), "Esc did not close mouse-opened journal")
 
 	await tap(KEY_TAB)
 	check(game.ui.modal_kind() == "bag", "Tab did not open backpack")
