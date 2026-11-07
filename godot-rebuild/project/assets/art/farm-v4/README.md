@@ -41,3 +41,12 @@ The Core calendar alone selects the four environment atlases. Terrain caches inc
 Reference: https://www.stardewvalley.net/media/
 
 Full built-in generation prompts are retained in the originating Codex chat; the specifications above record subjects, order, constraints and intended import use.
+
+
+## Mine expansion originals (2026-11-07)
+
+These three built-in ChatGPT imagegen outputs use `environment.png` solely as a style reference. The complete prompts are retained in the originating chat. All PNGs are copied intact; `regions.json` records their SHA256, actual dimensions and 36 reviewed whole-object bounds. Read-only alpha analysis locates the subject bounds; no Python raster painting or editing is used. All runtime pieces use the existing native-size/shared-palette/hard-alpha importer.
+
+- `mine-props-v1.png`: result `exec-003545be-75c2-4dbf-944d-35a48b72f755`. A 4x3 transparent atlas: coastal timber-supported mine entrance, rope elevator, down ladder, plain stone; copper/iron/gold/crystalline ore rocks; coal, chest, timber wall torch, blue crystal. Prompt requested complete isolated orthogonal sprites, large transparent gutters, coarse handmade 16-bit clusters, 3-4 shades, warm stepped outlines, upper-left lighting, no text/frames/scenery/blur or isometric diamonds. Intended runtime heights 18-48 native pixels.
+- `mine-creatures-v1.png`: result `exec-2566d2dc-384b-48aa-ac7d-37dd406a6d29`. A 4x3 transparent atlas in exact Core MobKind order: green/blue/red/purple slime; yellow slime/bat/ghost/skeleton; mummy/dust sprite/serpent/dragon. Same reference, pixel/material/lighting constraints, complete 24-32px-readable silhouettes, cute non-horror presentation, no floor/background or text. No new gameplay IDs.
+- `mine-weapons-v1.png`: result `exec-753ba632-0796-492c-a949-3aac0830f0ce`. A 4x3 transparent atlas: starter/copper/iron/gold sword; crystalline/star/holy/obsidian sword; dagger/hammer/slingshot/plain bamboo staff. Same style constraints; complete diagonally centered tool silhouettes, no characters, blood, captions or glow haze. Maps to existing weapon IDs only.

@@ -16,6 +16,7 @@ var _route_replanned := false
 var _window_focused := true
 var _music: AudioStreamPlayer
 var _quitting := false
+var _mine_story_seen := 0
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
@@ -140,9 +141,17 @@ func _process(delta: float) -> void:
 func _refresh() -> void:
 	state = bridge.snapshot()
 	var scene: String = str(state.get("scene_key","overworld"))
-	if scene != _previous_scene:
+	var location := scene + (":" + str(state.get("mine",{}).get("floor",0)) if scene == "mine" else "")
+	if location != _previous_scene:
 		_clear_route()
-		_previous_scene = scene
+		_previous_scene = location
+	if _music != null:
+		_music.stream_paused = scene == "mine"
+	var seen := int(state.get("mine_story_seen",0))
+	var fresh := seen & ~_mine_story_seen
+	if fresh != 0:
+		_queue_mine_story_pages(bridge.journal_data().get("pages",[]),fresh)
+	_mine_story_seen = seen
 	var player: Vector2 = state.get("player",Vector2.ZERO)
 	if scene == "overworld":
 		camera.zoom = Vector2(4,4)
@@ -155,6 +164,18 @@ func _refresh() -> void:
 		camera.position = Vector2(80,52)
 	ui.refresh(state)
 	world_view.update_state(state,0)
+
+func _queue_mine_story_pages(pages: Array, fresh: int) -> void:
+	var chapters: Dictionary = {}
+	for page: Dictionary in pages:
+		if str(page.get("kind","")) != "mine_story" or not bool(page.get("unlocked",false)): continue
+		var id := int(page.get("story_id",-1))
+		if id>=0 and id<32 and (fresh & (1 << id)) != 0: chapters[id] = page
+	var ids: Array = chapters.keys()
+	ids.sort()
+	for id: int in ids:
+		var page: Dictionary = chapters[id]
+		ui.queue_battle_story(str(page.get("title","")),str(page.get("body","")))
 
 func _input(event: InputEvent) -> void:
 	if ui == null or not event is InputEventKey:
@@ -199,6 +220,8 @@ func _apply_result(result: Dictionary) -> void:
 		"machine_plan": ui.show_machine_plan(result)
 		"quests": ui.show_quests(bridge.quest_list())
 		"journal": ui.show_journal(bridge.journal_data(),world_view.portrait)
+		"elevator": ui.show_elevator(bridge.elevator_data())
+		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
 
 func _command(action: String,payload: Dictionary) -> void:
 	var result: Dictionary = {}
@@ -206,6 +229,10 @@ func _command(action: String,payload: Dictionary) -> void:
 		"journal":
 			ui.show_journal(bridge.journal_data(),world_view.portrait)
 		"select_hotbar": result = bridge.select_hotbar(int(payload.get("slot",0)))
+		"equip": result = bridge.equip_slot(int(payload.get("slot",0)))
+		"elevator":
+			result = bridge.take_elevator(int(payload.get("floor",0)))
+			if bool(result.get("ok",false)): ui.close_modal()
 		"swap": result = bridge.swap_slot(int(payload.get("slot",0)))
 		"sell": result = bridge.sell(int(payload.get("kind",0)))
 		"gift": result = bridge.gift(int(payload.get("npc",-1)))
@@ -229,11 +256,15 @@ func _command(action: String,payload: Dictionary) -> void:
 		"load":
 			result = bridge.load_game()
 			if bool(result.get("ok",false)):
+				_mine_story_seen = int(bridge.snapshot().get("mine_story_seen",0))
+				ui.clear_battle_stories()
 				_clear_route()
 				_refresh_time = 0.0
 				ui.close_modal()
 		"new_game":
 			bridge.new_game(20261106)
+			_mine_story_seen = 0
+			ui.clear_battle_stories()
 			_clear_route()
 			_refresh_time = 0.0
 			ui.close_modal()

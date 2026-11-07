@@ -843,7 +843,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
         for (const auto& r : w.mineRocks)
           if (!r.broken) return Go(r.pos, true, "挖矿");
       for (const auto& m : w.mineMobs)
-        if (!m.dead) return Go(m.pos, true, "打怪");
+        if (!m.dead && !m.fled) return Go(m.pos, true, "打怪");
       for (const auto& r : w.mineRocks)
         if (!r.broken) return Go(r.pos, true, "挖矿");
     }
