@@ -1202,7 +1202,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
         DrawProp(props, 0, r.pos.x - 4, r.pos.y - 8, 8, 8, tint);
       }
       for (const auto& m : w.mineMobs) {
-        if (m.dead || !s_worldObjectsOk) continue;
+        if (m.dead || m.fled || !s_worldObjectsOk) continue;
         const float dx = m.pos.x - w.player.x, dy = m.pos.y - w.player.y;
         if (dx * dx + dy * dy > lightR2) continue;
         worldObjectAt(s_worldObjects, WOMobFirst + int(m.kind), m.pos.x, m.pos.y + 4, 12, 12,

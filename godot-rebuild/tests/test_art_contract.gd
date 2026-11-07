@@ -87,6 +87,16 @@ func _initialize() -> void:
 		check_pixels(art.farm_prop(id),"farm prop %d" % id,palette)
 	for id: int in range(15):
 		check_pixels(art.machine(id),"machine or product %d" % id,palette)
+	for family: String in ["mine_prop","mine_creature","mine_weapon"]:
+		var mine_signatures: Dictionary = {}
+		for id: int in range(12):
+			var texture: Texture2D = art.call(family,id)
+			check_pixels(texture,"%s %d" % [family,id],palette)
+			if texture != null:
+				check(texture.get_height()==24,"Mine assets keep 24px native height")
+				var signature := str(texture.get_image().get_data())
+				check(not mine_signatures.has(signature),"Every mine sprite has its own silhouette")
+				mine_signatures[signature] = true
 	art = null
 	print("ART_CONTRACT checks=", checks, " failures=", failures)
 	quit(1 if failures else 0)
