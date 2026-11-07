@@ -1152,8 +1152,9 @@ int main() {
     nm.Init(19);
     nm.clock.day = 84 + 15;
     nm.clock.minute = 18 * 60.f;
-    Interactable stall;
-    stall.kind = InteractKind::FestivalStall;
+    nm.player = FestivalStallPlace().pos;
+    Interactable stall = nm.Query(nm.player);
+    CHECK(stall.kind == InteractKind::FestivalStall);
     CHECK(nm.Act(stall, nullptr).find("夜市") != std::string::npos);
     CHECK(nm.CountItem(ItemId::BaitDeluxe) >= 1);
     nm.festLootDay = -1;
@@ -1233,13 +1234,58 @@ int main() {
     for (auto& n : hz.npcs)
       if (n.id == NpcId::Zhen) zh = &n;
     CHECK(zh);
-    zh->relation = kMarryHearts * kRelationPerHeart;
-    zh->heartSeen = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4);
-    Interactable tn;
-    tn.kind = InteractKind::Npc;
-    tn.index = int(zh - hz.npcs.data());
-    hz.Act(tn, nullptr);
-    CHECK(zh->heartSeen & (1u << 5));
+    if (zh) {
+      const uint8_t earlierHearts = (1u << 0) | (1u << 1) | (1u << 2) |
+                                    (1u << 3) | (1u << 4);
+      const uint8_t marriedHeart = 1u << 5;
+      zh->relation = kMarryHearts * kRelationPerHeart;
+      zh->heartSeen = earlierHearts;
+      Interactable tn;
+      tn.kind = InteractKind::Npc;
+      tn.index = int(zh - hz.npcs.data());
+      CHECK(!HasFlag(hz.flags, Flag::Married) && hz.weddingOn < 0);
+      hz.Act(tn, nullptr);
+      CHECK(zh->heartSeen == earlierHearts);
+      CHECK(hz.pendingHeart.empty() && hz.pendingHeartNpc == NpcId::COUNT);
+
+      // Reach marriage through its real resource/eligibility and day transition.
+      CHECK(hz.AddItem(ItemId::Keepsake, 1, hz.AbsDay()) == 1);
+      const int keepsakes = hz.CountItem(ItemId::Keepsake);
+      std::string marriageMessage;
+      const bool proposed = hz.TryMarry(NpcId::Zhen, &marriageMessage);
+      CHECK(proposed);
+      if (proposed) {
+        CHECK(hz.CountItem(ItemId::Keepsake) == keepsakes - 1);
+        CHECK(hz.spouseId == NpcId::Zhen && !HasFlag(hz.flags, Flag::Married));
+        CHECK(hz.weddingOn == hz.AbsDay() + kWeddingDelayDays);
+        hz.Act(tn, nullptr);
+        CHECK(zh->heartSeen == earlierHearts);
+        CHECK(hz.pendingHeart.empty() && hz.pendingHeartNpc == NpcId::COUNT);
+        hz.AdvanceTo(360.f, kWeddingDelayDays);
+        CHECK(HasFlag(hz.flags, Flag::Married) && HasFlag(hz.flags, Flag::WeddingDone));
+        CHECK(hz.spouseId == NpcId::Zhen && hz.weddingOn == -1);
+        zh = nullptr;
+        for (auto& n : hz.npcs)
+          if (n.id == NpcId::Zhen) zh = &n;
+        CHECK(zh);
+        if (zh) {
+          tn.index = int(zh - hz.npcs.data());
+          CHECK(zh->heartSeen == earlierHearts);
+          hz.Act(tn, nullptr);
+          CHECK(zh->heartSeen == uint8_t(earlierHearts | marriedHeart));
+          const std::string expectedHeart = HeartEventText(NpcId::Zhen, 12);
+          CHECK(!expectedHeart.empty() && hz.pendingHeart == expectedHeart &&
+                hz.pendingHeartNpc == NpcId::Zhen);
+          const auto firstMarriageTalk = hz.Talk(NpcId::Zhen, false);
+          CHECK(!firstMarriageTalk.empty());
+          if (!firstMarriageTalk.empty()) CHECK(firstMarriageTalk.front().text == expectedHeart);
+          CHECK(hz.pendingHeart.empty() && hz.pendingHeartNpc == NpcId::COUNT);
+          hz.Act(tn, nullptr);
+          CHECK(zh->heartSeen == uint8_t(earlierHearts | marriedHeart));
+          CHECK(hz.pendingHeart.empty() && hz.pendingHeartNpc == NpcId::COUNT);
+        }
+      }
+    }
 
     World pk;
     pk.Init(23);
@@ -1485,8 +1531,9 @@ int main() {
     festivalMilestone.Init(9303);
     festivalMilestone.clock.day = 2 * kDaysPerSeason + 15;
     festivalMilestone.clock.minute = 17 * 60.f;
-    Interactable festivalStall;
-    festivalStall.kind = InteractKind::FestivalStall;
+    festivalMilestone.player = FestivalStallPlace().pos;
+    Interactable festivalStall = festivalMilestone.Query(festivalMilestone.player);
+    CHECK(festivalStall.kind == InteractKind::FestivalStall);
     festivalMilestone.Act(festivalStall, nullptr);
     CHECK((festivalMilestone.achBits & (1ull << 29)) != 0);
 

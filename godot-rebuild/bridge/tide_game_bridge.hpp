@@ -22,6 +22,7 @@ class TideGameBridge : public godot::RefCounted {
   bool npc_visible(int index) const;
   tide::Interactable query(tide::Vec2 position) const;
   godot::Dictionary dialog_for(int index, const std::vector<tide::Line>& lines);
+  godot::Dictionary social_data(int index) const;
   godot::Dictionary result(bool ok, const std::string& message) const;
   int item_icon(tide::ItemId id) const;
   float movement_speed() const;
@@ -61,6 +62,9 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary swap_slot(int64_t slot);
   godot::Dictionary sell(int64_t kind);
   godot::Dictionary gift(int64_t npc);
+  godot::Dictionary date(int64_t npc);
+  godot::Dictionary propose(int64_t npc);
+  godot::Dictionary claim_festival();
   godot::Dictionary sleep_preview(int64_t kind) const;
   godot::Dictionary sleep(int64_t kind);
   godot::Dictionary save_game();

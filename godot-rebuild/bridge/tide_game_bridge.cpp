@@ -121,6 +121,9 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("swap_slot","slot"),&TideGameBridge::swap_slot);
   ClassDB::bind_method(D_METHOD("sell","kind"),&TideGameBridge::sell);
   ClassDB::bind_method(D_METHOD("gift","npc"),&TideGameBridge::gift);
+  ClassDB::bind_method(D_METHOD("date","npc"),&TideGameBridge::date);
+  ClassDB::bind_method(D_METHOD("propose","npc"),&TideGameBridge::propose);
+  ClassDB::bind_method(D_METHOD("claim_festival"),&TideGameBridge::claim_festival);
   ClassDB::bind_method(D_METHOD("sleep_preview","kind"),&TideGameBridge::sleep_preview);
   ClassDB::bind_method(D_METHOD("sleep","kind"),&TideGameBridge::sleep);
   ClassDB::bind_method(D_METHOD("save_game"),&TideGameBridge::save_game);
@@ -275,8 +278,16 @@ int TideGameBridge::item_icon(ItemId id) const {
 bool TideGameBridge::npc_visible(int index) const {
   if(world_.scene==Scene::Mine||world_.scene==Scene::Coop||world_.scene==Scene::Barn||index<0||index>=int(world_.npcs.size()))return false;
   const auto& n=world_.npcs[size_t(index)];
-  const bool cast=n.id==tide::NpcId::Chen||n.id==tide::NpcId::Zhen||n.id==tide::NpcId::Lin||n.id==tide::NpcId::Qiang||n.id==tide::NpcId::Po||n.id==tide::NpcId::Mayor;
+  const bool social=n.id==tide::NpcId::Zhou||n.id==tide::NpcId::Ji||n.id==tide::NpcId::Hai;
+  const bool cast=social||n.id==tide::NpcId::Chen||n.id==tide::NpcId::Zhen||n.id==tide::NpcId::Lin||n.id==tide::NpcId::Qiang||n.id==tide::NpcId::Po||n.id==tide::NpcId::Mayor;
   if(!cast)return false;
+  if(social && world_.scene!=Scene::Overworld) {
+    if(world_.scene==Scene::Shop) { if(!n.visitingShop)return false; }
+    else if(world_.scene==Scene::Home) {
+      const int minute=int(world_.clock.minute);
+      if(n.visitingShop||world_.spouseId!=n.id||!(minute>=18*60||minute<9*60))return false;
+    } else return false;
+  }
   if(world_.scene==Scene::Overworld)return n.pos.x>=0&&n.pos.x<=640&&n.pos.y>=0&&n.pos.y<=360;
   return n.pos.x>=16&&n.pos.x<=144&&n.pos.y>=24&&n.pos.y<=88;
 }
@@ -295,8 +306,23 @@ bool TideGameBridge::npc_near(int index) const {
   return npc_visible(index) &&
     tide::Dist(world_.player,world_.npcs[index].pos)<=18.f;
 }
+Dictionary TideGameBridge::social_data(int index) const {
+  Dictionary d;const auto& n=world_.npcs[size_t(index)];
+  d["npc"]=index;d["npc_id"]=int(n.id);d["can_marry"]=tide::CanMarry(n.id);
+  d["hearts"]=tide::HeartsOf(n.relation);
+  const char* state="single";
+  if(tide::HasFlag(world_.flags,tide::Flag::Married))state=world_.spouseId==n.id?"married_this":"married_other";
+  else if(world_.weddingOn>=0)state=world_.spouseId==n.id?"engaged_this":"engaged_other";
+  else if(tide::HasFlag(world_.flags,tide::Flag::Dating))state=world_.datingId==n.id?"dating_this":"dating_other";
+  d["relationship_state"]=state;
+  d["tide_flower_count"]=world_.CountItem(ItemId::TideFlower);
+  d["keepsake_count"]=world_.CountItem(ItemId::Keepsake);
+  if(world_.weddingOn>=0&&!tide::HasFlag(world_.flags,tide::Flag::Married))d["wedding_days_left"]=std::max(0,world_.weddingOn-world_.AbsDay());
+  else d["wedding_days_left"]=Variant();
+  return d;
+}
 Dictionary TideGameBridge::dialog_for(int index,const std::vector<tide::Line>& lines) {
-  Dictionary d=result(true,"");d["kind"]="dialog";d["npc"]=index;
+  Dictionary d=social_data(index);d["ok"]=true;d["message"]="";d["kind"]="dialog";
   const auto& n=world_.npcs[index];d["name"]=str(tide::NpcName(n.id));
   d["role"]=str(tide::NpcRole(n.id));d["relation"]=n.relation;
   d["can_trade"]=n.id==tide::NpcId::Zhen;Array text;
@@ -523,6 +549,7 @@ Dictionary TideGameBridge::interact() {
       Dictionary d=result(!before&&after,message);d["kind"]="husbandry_action";d["action"]="auto_feed";return d;
     }
     case InteractKind::Npc:{world_.Act(it,nullptr);return dialog_for(it.index,world_.Talk(world_.npcs[it.index].id,false));}
+    case InteractKind::FestivalStall:return claim_festival();
     case InteractKind::Bed:{Dictionary d=result(true,"");d["kind"]="sleep";return d;}
     case InteractKind::ShopCounter:{
       world_.Act(it,nullptr);trade_open_=true;trade_kind_=1;
@@ -581,6 +608,25 @@ Dictionary TideGameBridge::gift(int64_t npc){
   std::vector<tide::Line> lines;
   if(!world_.TryGift(world_.npcs[size_t(npc)].id,&lines))return result(false,lines.empty()?"包里没有合适的礼物，或这周已经送够了。":lines[0].text);
   return dialog_for(int(npc),lines);
+}
+Dictionary TideGameBridge::date(int64_t npc){
+  if(npc<0||npc>=int64_t(world_.npcs.size())||npc!=active_npc_||!npc_near(int(npc))){Dictionary d=result(false,"先走近这位乡邻，再当面说。");d["code"]="invalid_context";return d;}
+  std::string message;const bool ok=world_.TryDate(world_.npcs[size_t(npc)].id,&message);
+  Dictionary d=social_data(int(npc));d["ok"]=ok;d["code"]=ok?"dated":"rule_rejected";d["message"]=str(message);return d;
+}
+Dictionary TideGameBridge::propose(int64_t npc){
+  if(npc<0||npc>=int64_t(world_.npcs.size())||npc!=active_npc_||!npc_near(int(npc))){Dictionary d=result(false,"先走近这位乡邻，再当面说。");d["code"]="invalid_context";return d;}
+  std::string message;const bool ok=world_.TryMarry(world_.npcs[size_t(npc)].id,&message);
+  Dictionary d=social_data(int(npc));d["ok"]=ok;d["code"]=ok?"engaged":"rule_rejected";d["message"]=str(message);
+  if(ok&&!npc_near(int(npc)))close_interaction();return d;
+}
+Dictionary TideGameBridge::claim_festival(){
+  const auto stall=tide::FestivalStallPlace();
+  if(world_.scene!=Scene::Overworld||tide::Dist(world_.player,stall.pos)>stall.radius){Dictionary d=result(false,"请先走到节庆摊位旁。");d["code"]="invalid_context";return d;}
+  std::string message;const auto status=world_.TryClaimFestival(world_.player,&message);
+  const char* code="unavailable";
+  switch(status){case tide::FestivalClaimCode::Claimed:code="claimed";break;case tide::FestivalClaimCode::AlreadyClaimed:code="already_claimed";break;case tide::FestivalClaimCode::InventoryFull:code="inventory_full";break;case tide::FestivalClaimCode::BalanceFull:code="balance_full";break;case tide::FestivalClaimCode::InvalidContext:break;}
+  Dictionary d=result(status==tide::FestivalClaimCode::Claimed,message);d["code"]=code;return d;
 }
 Dictionary TideGameBridge::sleep_preview(int64_t kind) const {
   // Validate before narrowing int64_t to the Core int API.

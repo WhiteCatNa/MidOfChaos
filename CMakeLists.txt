@@ -103,6 +103,8 @@ function(add_sim_test target test_name source)
 endfunction()
 
 add_sim_test(test_sim sim tests/test_sim.cpp)
+add_sim_test(test_social_heart_gate social_heart_gate tests/test_social_heart_gate.cpp)
+add_sim_test(test_festival_typed festival_typed tests/test_festival_typed.cpp)
 add_sim_test(test_play play tests/test_play.cpp)
 add_sim_test(test_stress stress tests/test_stress.cpp)
 add_sim_test(test_complete complete tests/test_complete.cpp)
