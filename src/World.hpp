@@ -13,6 +13,9 @@ namespace tide {
 constexpr uint64_t kPendingMeteorShard = 1ull << 58;
 
 enum class FestivalClaimCode { Claimed, AlreadyClaimed, InventoryFull, BalanceFull, InvalidContext };
+enum class FishingSupplyCode { Purchased, InvalidOffer, StaleRevision, InvalidContext, Busy, InsufficientFunds, InventoryFull };
+struct FishingSupplyOffer { int id; ItemId item; int price; };
+constexpr int64_t kFishingSupplyRevision = 1;
 
 constexpr int kInvSlots = 24;
 
@@ -485,6 +488,9 @@ struct World {
   Interactable Query(Vec2 pos, bool skipOverworldNpcs = false) const;
   std::string Act(const Interactable& it, std::string* dialogSpeaker);
   FestivalClaimCode TryClaimFestival(Vec2 actor, std::string* message);
+  static bool FishingSupplyOfferFor(int64_t offerId, FishingSupplyOffer* offer);
+  FishingSupplyCode FishingSupplyStatus(int64_t offerId, int64_t revision) const;
+  FishingSupplyCode BuyFishingSupply(int64_t offerId, int64_t revision);
   std::vector<AnimalPresence> AnimalPresences() const;
   bool AnimalPresenceAt(AnimalRef ref, AnimalPresence* out) const;
   std::string ActAnimalAt(AnimalRef ref, Vec2 actor, std::string* dialogSpeaker);
