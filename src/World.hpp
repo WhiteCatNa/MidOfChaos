@@ -12,6 +12,8 @@ namespace tide {
 // meteor reward without adding a record to the append-compatible save format.
 constexpr uint64_t kPendingMeteorShard = 1ull << 58;
 
+enum class FestivalClaimCode { Claimed, AlreadyClaimed, InventoryFull, BalanceFull, InvalidContext };
+
 constexpr int kInvSlots = 24;
 
 struct InvSlot {
@@ -437,6 +439,7 @@ struct World {
 
   Interactable Query(Vec2 pos) const;
   std::string Act(const Interactable& it, std::string* dialogSpeaker);
+  FestivalClaimCode TryClaimFestival(Vec2 actor, std::string* message);
 
   bool CanWalk(Vec2 p) const;
   float WaterlineY() const;

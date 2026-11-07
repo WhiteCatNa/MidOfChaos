@@ -1776,6 +1776,7 @@ void World::MaybeHeartEvent(Npc& n) {
     if (h < marks[i]) continue;
     const uint8_t bit = static_cast<uint8_t>(1u << i);
     if (n.heartSeen & bit) continue;
+    if (marks[i] == 12 && (!HasFlag(flags, Flag::Married) || spouseId != n.id)) continue;
     n.heartSeen |= bit;
     pendingHeart = HeartEventText(n.id, marks[i]);
     pendingHeartNpc = n.id;
@@ -2614,6 +2615,61 @@ bool World::TryGift(NpcId id, std::vector<Line>* lines) {
   return true;
 }
 
+FestivalClaimCode World::TryClaimFestival(Vec2 actor, std::string* message) {
+  const Place stall = FestivalStallPlace();
+  const bool realActor = Dist(actor, player) < 0.001f || (coopOn && Dist(actor, coopPos) < 0.001f);
+  if (!realActor || scene != Scene::Overworld || !IsFestivalDay(clock.day) ||
+      int(clock.minute) < 16 * 60 || Dist(actor, stall.pos) > stall.radius) {
+    if (message) *message = "现在不能在这里领取节庆礼物。";
+    return FestivalClaimCode::InvalidContext;
+  }
+  const char* n = FestivalName(clock.day);
+  const int sd = SeasonDayOf(clock.day);
+  const int season = ((clock.day - 1) / kDaysPerSeason) % 4;
+  if (festLootDay == AbsDay()) {
+    if (message) *message = std::string(n) + "的摊子。今晚是给海看的。";
+    return FestivalClaimCode::AlreadyClaimed;
+  }
+  const int payout = (season == 2 && sd == 16) ? 52 : 2;
+  if (money > std::numeric_limits<int>::max() - payout) {
+    if (message) *message = "零钱放不下了，先用掉一些再来。";
+    return FestivalClaimCode::BalanceFull;
+  }
+  const auto inventoryBefore = inv;
+  bool fits = true;
+  auto give = [&](ItemId id) { if (AddItem(id, 1, AbsDay()) != 1) fits = false; };
+  give(ItemId::Tea);
+  give(ItemId::TideFlower);
+  if (IsLanternFestival(clock.day)) give(ItemId::Keepsake);
+  if (season == 0 && sd == 13) give(ItemId::HatStraw);
+  if (season == 0 && sd == 24) give(ItemId::TideFlower);
+  if (season == 1 && sd == 11) give(ItemId::BoiledClam);
+  if (season == 1 && sd == 28) give(ItemId::TideFoam);
+  if (season == 2 && sd == 27) give(CropHarvestOf(CropId::Pumpkin));
+  if (season == 3 && sd == 8) give(ItemId::Fish);
+  if (season == 3 && sd == 15) give(ItemId::BaitDeluxe);
+  if (season == 3 && sd == 16) give(ItemId::LavaKettle);
+  if (season == 3 && sd == 17) give(ItemId::SeedAncient);
+  if (IsNightMarketDay(clock.day) && !(season == 3 && sd >= 15 && sd <= 17)) give(ItemId::BaitDeluxe);
+  if (season == 3 && sd == 25) give(ItemId::FriedEgg);
+  if (!fits) {
+    inv = inventoryBefore;
+    if (message) *message = "背包满了，腾出位置再来领。";
+    return FestivalClaimCode::InventoryFull;
+  }
+  festLootDay = AbsDay();
+  SetFlag(flags, Flag::FestivalSeen);
+  money += payout;
+  UnlockAchievement(FestivalAchievementFor(clock.day), n);
+  if (message) {
+    if (season == 3 && sd == 15) *message = "夜市人鱼摊。她把精饵放进你手里。";
+    else if (season == 3 && sd == 16) *message = "夜市潜水摊。壶还带着深水的凉。";
+    else if (season == 3 && sd == 17) *message = "夜市稀有商。一粒没见过的籽。";
+    else *message = std::string(n) + "的摊子。今晚奖的是" + n + "。";
+  }
+  return FestivalClaimCode::Claimed;
+}
+
 std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
   auto tool = [&](float cost) -> std::string {
     std::string blocked;
@@ -2963,47 +3019,11 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return m;
     }
     case InteractKind::FestivalStall: {
-      const char* n = FestivalName(clock.day);
-      const int sd = SeasonDayOf(clock.day);
-      const int season = ((clock.day - 1) / kDaysPerSeason) % 4;
-      if (festLootDay != AbsDay()) {
-        festLootDay = AbsDay();
-        SetFlag(flags, Flag::FestivalSeen);
-        AddItem(ItemId::Tea, 1, AbsDay());
-        AddItem(ItemId::TideFlower, 1, AbsDay());
-        if (IsLanternFestival(clock.day)) AddItem(ItemId::Keepsake, 1, AbsDay());
-        if (season == 0 && sd == 13) AddItem(ItemId::HatStraw, 1, AbsDay());
-        if (season == 0 && sd == 24) AddItem(ItemId::TideFlower, 1, AbsDay());
-        if (season == 1 && sd == 11) AddItem(ItemId::BoiledClam, 1, AbsDay());
-        if (season == 1 && sd == 28) AddItem(ItemId::TideFoam, 1, AbsDay());
-        if (season == 2 && sd == 16) money += 50;
-        if (season == 2 && sd == 27) AddItem(CropHarvestOf(CropId::Pumpkin), 1, AbsDay());
-        if (season == 3 && sd == 8) AddItem(ItemId::Fish, 1, AbsDay());
-        if (season == 3 && sd == 15) {
-          AddItem(ItemId::BaitDeluxe, 1, AbsDay());
-          money += 2;
-          UnlockAchievement(FestivalAchievementFor(clock.day), n);
-          return "夜市人鱼摊。她把精饵放进你手里。";
-        }
-        if (season == 3 && sd == 16) {
-          AddItem(ItemId::LavaKettle, 1, AbsDay());
-          money += 2;
-          UnlockAchievement(FestivalAchievementFor(clock.day), n);
-          return "夜市潜水摊。壶还带着深水的凉。";
-        }
-        if (season == 3 && sd == 17) {
-          AddItem(ItemId::SeedAncient, 1, AbsDay());
-          money += 2;
-          UnlockAchievement(FestivalAchievementFor(clock.day), n);
-          return "夜市稀有商。一粒没见过的籽。";
-        }
-        if (IsNightMarketDay(clock.day)) AddItem(ItemId::BaitDeluxe, 1, AbsDay());
-        if (season == 3 && sd == 25) AddItem(ItemId::FriedEgg, 1, AbsDay());
-        money += 2;
-        UnlockAchievement(FestivalAchievementFor(clock.day), n);
-        return std::string(n) + "的摊子。今晚奖的是" + n + "。";
-      }
-      return std::string(n) + "的摊子。今晚是给海看的。";
+      std::string message;
+      const Vec2 actor = Dist(player, FestivalStallPlace().pos) <= FestivalStallPlace().radius
+                             ? player : (coopOn ? coopPos : player);
+      TryClaimFestival(actor, &message);
+      return message;
     }
     case InteractKind::Farm: {
       // Island plots grow all year like the greenhouse (same `true` flag).

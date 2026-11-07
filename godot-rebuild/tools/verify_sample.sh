@@ -95,6 +95,17 @@ c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-pat
 MOC_NATIVE_BASELINE="$moc_output/native-baseline.json" "$moc_engine" --headless --path "$moc_project" \
   --script ../tests/test_bridge.gd > "$moc_output/bridge.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_compat.gd > "$moc_output/compat.log" 2>&1
+# Social fixtures are generated from this candidate's Core in the isolated run directory.
+for moc_social_kind in player route; do
+  c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+    -I"$moc_root/src" "$moc_root/tests/native_social_${moc_social_kind}_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/social-${moc_social_kind}-generator"
+  "$moc_output/social-${moc_social_kind}-generator" "$moc_output/social-${moc_social_kind}-fixtures" > "$moc_output/social-${moc_social_kind}-fixtures.log" 2>&1
+done
+MOC_SOCIAL_PLAYER_FIXTURES="$moc_output/social-player-fixtures" "$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_player.gd > "$moc_output/social-player.log" 2>&1
+MOC_SOCIAL_FIXTURES="$moc_output/social-route-fixtures" "$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_bridge.gd > "$moc_output/social-route.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_dialog_ui.gd > "$moc_output/social-dialog.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|SOCIAL_PLAYER_FAIL|SOCIAL_FAIL|SOCIAL_DIALOG_FAIL' "$moc_output"/social-{player,route,dialog}.log; then exit 1; fi
+
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_movement.gd > "$moc_output/movement.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_art_contract.gd > "$moc_output/art.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_seasons_journal.gd > "$moc_output/seasons-journal.log" 2>&1

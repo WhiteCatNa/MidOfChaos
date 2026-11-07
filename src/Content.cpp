@@ -48,7 +48,7 @@ const ItemInfo kItems[] = {
     {ItemId::CropMelon, "甜瓜", "夏天的甜。", 16},
     {ItemId::CropTaro, "芋头", "煮一煮就软。", 14},
     {ItemId::CropRadish, "萝卜", "脆的。", 10},
-    {ItemId::Keepsake, "红线", "灯会摊子上能求一根。八颗心再送。", 0},
+    {ItemId::Keepsake, "红线", "灯会摊子上能求一根。十二颗心再送。", 0},
     {ItemId::CopperOre, "铜矿", "潮窟浅层敲出来的。", 8},
     {ItemId::IronOre, "铁矿", "潮窟中层更硬。", 12},
     {ItemId::GoldOre, "金砂", "深层岩壁里会亮一下。", 20},
@@ -193,7 +193,7 @@ constexpr const char* kNpcNames[] = {
 constexpr const char* kNpcRoles[] = {
     "退休渔夫", "海鲜餐厅", "生物学研究生", "修船", "隔壁", "卖菜",
     "邮局", "小学", "村长", "夏天来避暑", "灯塔", "码头",
-    "织网", "茶馆", "石匠", "花畦", "染坊", "民兵",
+    "医生", "书店经营者", "矿工", "花畦", "造船学徒", "民兵",
     "巫师塔", "潮贸", "行商", "孩子", "铁匠铺", "客栈老板",
     "潜水", "外岛", "潮誓坠", "赌场",
 };
@@ -573,7 +573,7 @@ std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int 
       L.push_back({n, "呱——金潮果！金潮果换船票！"});
       break;
     case NpcId::GrannyShop:
-      L.push_back({n, "红线是老传统了。八颗心，诚心诚意，才能送出手。"});
+      L.push_back({n, "红线是老传统了。十二颗心，诚心诚意，才能送出手。"});
       break;
     case NpcId::QQ:
       L.push_back({n, "……有些事，做完了才知道值不值。"});
@@ -766,6 +766,9 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::He: return "阿禾站在田埂上。她说，外婆以前也种过这块地。收成都不错。";
       case NpcId::Tao: return "阿桃在船坞帮忙。她说，阿强很少夸人，但他说你做得不错。";
       case NpcId::Painter: return "画家放下画笔。她说，这片海的颜色，她追了一个夏天。";
+      case NpcId::Zhou: return "小周把信封的边角压平：“海风一大，地址最容易被吹皱。字要写清，信才找得到人。”";
+      case NpcId::Ji: return "阿吉抬头望了望天：“灯要常擦。盐落在玻璃上，远处的人看见的光就淡了。”";
+      case NpcId::Hai: return "阿海说：“深水桩离岸远。没有船的时候，站在岸上看一看就够了，别硬下去。”";
       default: return "对方看了你一眼。比昨天长。";
     }
   }
@@ -785,6 +788,9 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::He: return "阿禾分给你一包种子。她说，这是外婆留的老品种，别的地方没有了。";
       case NpcId::Tao: return "阿桃带你看船坞后面的木料堆。她说，阿强把最好的木头藏在这里。";
       case NpcId::Painter: return "画家说，她要走了。但她把这个夏天的画留给你。她说，这是你外婆的海。";
+      case NpcId::Zhou: return "小周说：“有些信到了镇上，收信的人却搬走了。我会先收好，等有人问起。”";
+      case NpcId::Ji: return "阿吉说：“小时候我总想出海。后来发现，有人在岸上看着，回来的人才更安心。”";
+      case NpcId::Hai: return "阿海说：“绳子要先看磨损。潮水会替人省力，也会把逞强的人带远。”";
       default: return "你们沿着堤走了一段。谁也没提明天。";
     }
   }
@@ -804,6 +810,9 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::He: return "阿禾说，她爷爷和你外婆是老相识。两家人种的地，挨着潮水，也挨着彼此。";
       case NpcId::Tao: return "阿桃说，她想学会造船。不为别的，就是想留在这里，像你外婆一样。";
       case NpcId::Painter: return "画家又回来了。她说，这片海，她还没画够。也许，永远画不够。";
+      case NpcId::Zhou: return "小周想起外婆寄往城里的信：“她每周都写。信里有时只说今天的潮水，像是怕远处的人忘了这里。”";
+      case NpcId::Ji: return "阿吉想了想：“守灯不是站着等。我得看风、看浪，也得留神有没有船还没回来。”";
+      case NpcId::Hai: return "阿海提起外婆：“她教我们先看水，再下水。敢下去之前，得知道什么时候该回来。”";
       default: return "有一句话说到一半停了。海风把它吹走。";
     }
   }
@@ -823,6 +832,9 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::He: return "八颗心。阿禾说，她会一直种地。因为这片土地，和潮水一样，值得守护。";
       case NpcId::Tao: return "八颗心。阿桃说，她学会了造船。第一条船，她想送给你。";
       case NpcId::Painter: return "八颗心。画家说，她决定留下来。因为这片海，她还没画完。";
+      case NpcId::Zhou: return "小周说：“我以前总怕信送得太慢。后来才明白，能让人知道还有人惦记，就已经很要紧。”";
+      case NpcId::Ji: return "阿吉说：“有时整晚都没船，我也会把灯照常点好。没人经过的那一晚，也值得平安。”";
+      case NpcId::Hai: return "阿海说：“以前我只想着多跑一趟。遇过一次坏天气后，我学会把回程也算进今天。”";
       default: return "八颗心。灯会的红线，就是为这一刻留的。";
     }
   }
@@ -842,6 +854,9 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::He: return "十颗心。阿禾说，她会一直种地。因为这片土地，和你外婆一样，值得守护一辈子。";
       case NpcId::Tao: return "十颗心。阿桃说，她学会了造船，也学会了留下。因为这里，就是家。";
       case NpcId::Painter: return "十颗心。画家说，她不走了。因为这片海，她一辈子也画不完。";
+      case NpcId::Zhou: return "小周笑了笑：“哪天你想给远处的人写信，慢慢写。我会认真看清地址。”";
+      case NpcId::Ji: return "阿吉看着你：“你要出门就按自己的打算去。天晚了，记得给自己留回来的时间。”";
+      case NpcId::Hai: return "阿海笑道：“各人出门都有各人的打算。风不合适，我们就留到下一趟。”";
       default: return "十颗。潮涨潮落，人都还在。";
     }
   }
@@ -861,6 +876,9 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::He: return "十二颗心。阿禾说，她的田，你们的海，都是这片土地的一部分。会一直在。";
       case NpcId::Tao: return "十二颗心。阿桃说，她会一直造船。因为你们的家，需要更多的船。";
       case NpcId::Painter: return "十二颗心。画家说，她最好的画，是你们的婚礼。她会一直留着。";
+      case NpcId::Zhou: return "小周说：“门口有风，信可以先放在屋里。等我们都闲下来，再一起回。”";
+      case NpcId::Ji: return "阿吉说：“今晚该我照看灯，回来的时候会轻一点，免得吵醒你。”";
+      case NpcId::Hai: return "阿海说：“今天做什么都行。出门前说一声，晚点回来也有个照应。”";
       default: return "十二颗。灯还亮着，话反而少了。";
     }
   }
