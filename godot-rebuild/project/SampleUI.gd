@@ -89,6 +89,15 @@ var _progress_guard_previous_focus: Control
 var _progress_guard_buttons: Array[Button] = []
 var _progress_guard_error_scroll: ScrollContainer
 var _progress_choice_pending := false
+var _pause_buttons: Array[Button] = []
+var _pause_return_audio_focus := false
+var _audio_sliders: Array[HSlider] = []
+var _audio_value_labels: Array[Label] = []
+var _audio_back_button: Button
+var _audio_error_scroll: ScrollContainer
+var _audio_error_label: Label
+var _audio_error_heading: Label
+const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 
 func build_ui(font: Font, icon_provider: Callable) -> void:
 	_font = font
@@ -720,7 +729,7 @@ func _start_modal(kind: String) -> void:
 	_shade.visible = true
 	_prompt.visible = false
 
-func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64), dimensions: Vector2 = Vector2(1024, 588)) -> Control:
+func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64), dimensions: Vector2 = Vector2(1024, 588), close_action: Callable = Callable()) -> Control:
 	var panel := _paper(at, dimensions)
 	_modal_layer.add_child(panel)
 	var content := Control.new()
@@ -730,7 +739,7 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 	_place(heading, content, Vector2(18, 12), Vector2(dimensions.x - 100, 48))
 	var sub := _label(subtitle, 16, MUTED)
 	_place(sub, content, Vector2(20, 64), Vector2(dimensions.x - 110, 20))
-	var close := _button("×", close_modal)
+	var close := _button("×", close_action if close_action.is_valid() else close_modal)
 	close.add_theme_font_size_override("font_size", 24)
 	_place(close, content, Vector2(dimensions.x - 76, 10), Vector2(48, 48))
 	_rule(content, Vector2(20, 91), dimensions.x - 64)
@@ -886,20 +895,130 @@ func show_trade() -> void:
 
 func show_pause() -> void:
 	_start_modal("pause")
+	_pause_buttons.clear()
 	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 124), Vector2(520, 480))
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
-	_place(buttons, frame, Vector2(28, 114), Vector2(416, 284))
-	buttons.add_child(_button("E  继续游玩", func() -> void:
+	_place(buttons, frame, Vector2(28, 108), Vector2(416, 348))
+	var resume := _button("E  继续游玩", func() -> void:
 		close_modal()
-		command.emit("resume", {}), true))
+		command.emit("resume", {}), true)
+	_pause_buttons.append(resume)
 	_save_button = _button("S  保存这一天", func() -> void: command.emit("save", {}))
-	buttons.add_child(_save_button)
+	_pause_buttons.append(_save_button)
 	_load_button = _button("L  读取上次记录", func() -> void: command.emit("load", {}))
 	_load_button.disabled = not bool(_state.get("has_save", false))
-	buttons.add_child(_load_button)
-	buttons.add_child(_button("重新开始", show_restart_confirm))
-	buttons.add_child(_button("Q  离开游戏", func() -> void: command.emit("quit", {})))
+	_pause_buttons.append(_load_button)
+	_pause_buttons.append(_button("声音", func() -> void: command.emit("audio_settings", {})))
+	_pause_buttons.append(_button("重新开始", show_restart_confirm))
+	_pause_buttons.append(_button("Q  离开游戏", func() -> void: command.emit("quit", {})))
+	for button: Button in _pause_buttons:
+		buttons.add_child(button)
+	_pause_buttons[3 if _pause_return_audio_focus else 0].grab_focus()
+	_pause_return_audio_focus = false
+
+func show_audio_settings(settings: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	if _modal == "audio":
+		update_audio_settings(settings, str(settings.get("error", "")))
+		return
+	_start_modal("audio")
+	_audio_sliders.clear()
+	_audio_value_labels.clear()
+	_audio_error_scroll = null
+	_audio_error_label = null
+	_audio_error_heading = null
+	var frame := _modal_frame("声音", "调整各类声音  ·  0% 为静音", Vector2(260, 35), Vector2(760, 650), _audio_back)
+	var names := ["主音量", "音乐", "环境", "音效"]
+	for index in range(AUDIO_CHANNELS.size()):
+		var channel: String = AUDIO_CHANNELS[index]
+		var row_y := 110.0 + index * 65.0
+		_place(_label(names[index], 24, INK), frame, Vector2(30, row_y + 10), Vector2(120, 40))
+		var slider := HSlider.new()
+		slider.name = "AudioVolume_" + channel
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.01
+		slider.focus_mode = Control.FOCUS_ALL
+		var supplied: Variant = settings.get(channel)
+		var valid := (supplied is float or supplied is int) and is_finite(float(supplied))
+		if valid:
+			slider.set_value_no_signal(clampf(float(supplied), 0.0, 1.0))
+		else:
+			slider.editable = false
+			slider.focus_mode = Control.FOCUS_NONE
+		_place(slider, frame, Vector2(170, row_y), Vector2(360, 48))
+		_audio_sliders.append(slider)
+		var value_label := _label("", 24, ACCENT)
+		_place(value_label, frame, Vector2(555, row_y + 10), Vector2(110, 40))
+		_audio_value_labels.append(value_label)
+		if valid: _set_audio_label(index, slider.value)
+		else: value_label.text = "不可用"
+		slider.value_changed.connect(func(value: float) -> void: _audio_changed(index, value))
+	_audio_error_heading = _label("声音设置提示  ·  Tab 选择后可滚动", 16, RUST)
+	_place(_audio_error_heading, frame, Vector2(30, 372), Vector2(660, 24))
+	_audio_error_scroll = ScrollContainer.new()
+	_audio_error_scroll.name = "AudioSettingsError"
+	_audio_error_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_place(_audio_error_scroll, frame, Vector2(30, 400), Vector2(660, 68))
+	_audio_error_label = _label("", 18, RUST)
+	_audio_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_audio_error_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_audio_error_scroll.add_child(_audio_error_label)
+	_audio_back_button = _button("Esc  返回", _audio_back, true)
+	_place(_audio_back_button, frame, Vector2(30, 485), Vector2(660, 48))
+	_place(_label("Tab 选择  ·  方向键调整  ·  Enter 返回", 16, MUTED), frame, Vector2(30, 550), Vector2(660, 24))
+	update_audio_settings(settings, str(settings.get("error", "")))
+	var initial: Control = _audio_back_button
+	for slider: HSlider in _audio_sliders:
+		if slider.editable:
+			initial = slider
+			break
+	initial.grab_focus()
+
+func update_audio_settings(settings: Dictionary, error: String = "") -> void:
+	if _modal != "audio" or _audio_sliders.size() != AUDIO_CHANNELS.size(): return
+	for index in range(AUDIO_CHANNELS.size()):
+		var slider := _audio_sliders[index]
+		var supplied: Variant = settings.get(AUDIO_CHANNELS[index])
+		var valid := (supplied is float or supplied is int) and is_finite(float(supplied))
+		slider.editable = valid
+		slider.focus_mode = Control.FOCUS_ALL if valid else Control.FOCUS_NONE
+		if valid:
+			slider.set_value_no_signal(clampf(float(supplied), 0.0, 1.0))
+			_set_audio_label(index, slider.value)
+		else:
+			_audio_value_labels[index].text = "不可用"
+	if _audio_error_label.text != error:
+		_audio_error_scroll.scroll_vertical = 0
+	_audio_error_label.text = error
+	_audio_error_heading.visible = not error.is_empty()
+	_audio_error_scroll.visible = not error.is_empty()
+	_audio_error_scroll.focus_mode = Control.FOCUS_ALL if not error.is_empty() else Control.FOCUS_NONE
+
+func _set_audio_label(index: int, value: float) -> void:
+	_audio_value_labels[index].text = "%d%%" % roundi(value * 100.0)
+
+func _audio_changed(index: int, value: float) -> void:
+	if _modal != "audio" or not _progress_guard_kind.is_empty() or not _audio_sliders[index].editable: return
+	_set_audio_label(index, value)
+	command.emit("audio_volume", {"channel": AUDIO_CHANNELS[index], "value": value})
+
+func _audio_back() -> void:
+	if _modal != "audio" or not _progress_guard_kind.is_empty(): return
+	_pause_return_audio_focus = true
+	command.emit("audio_back", {})
+
+func _cycle_focus(controls: Array, backwards: bool = false) -> void:
+	var enabled: Array[Control] = []
+	for control: Control in controls:
+		if control.focus_mode == Control.FOCUS_NONE: continue
+		if control is BaseButton and (control as BaseButton).disabled: continue
+		enabled.append(control)
+	if enabled.is_empty(): return
+	var index := enabled.find(get_viewport().gui_get_focus_owner())
+	if index < 0: index = 0 if backwards else -1
+	enabled[posmod(index + (-1 if backwards else 1), enabled.size())].grab_focus()
 
 func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 	# A progress guard must retain its original sleep panel and focus.
@@ -1046,6 +1165,46 @@ func handle_key(event: InputEvent) -> bool:
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and _sleep_active >= 0 and _sleep_active < _sleep_scrolls.size():
 			_sleep_scrolls[_sleep_active].scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
 		return true
+	if _modal == "audio":
+		if key == KEY_ESCAPE:
+			_audio_back()
+		elif key == KEY_Q:
+			command.emit("quit", {})
+		elif key == KEY_TAB:
+			var controls: Array[Control] = []
+			for slider: HSlider in _audio_sliders: controls.append(slider)
+			if is_instance_valid(_audio_error_scroll) and _audio_error_scroll.focus_mode != Control.FOCUS_NONE:
+				controls.append(_audio_error_scroll)
+			controls.append(_audio_back_button)
+			_cycle_focus(controls, key_event.shift_pressed)
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_audio_error_scroll) and get_viewport().gui_get_focus_owner() == _audio_error_scroll:
+			_audio_error_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		elif key in [KEY_LEFT, KEY_RIGHT]:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is HSlider and _audio_sliders.has(focused):
+				(focused as HSlider).value += -0.05 if key == KEY_LEFT else 0.05
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E] and get_viewport().gui_get_focus_owner() == _audio_back_button:
+			_audio_back()
+		return true
+	if _modal == "pause":
+		if key == KEY_TAB:
+			_cycle_focus(_pause_buttons, key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is Button and _pause_buttons.has(focused) and not (focused as Button).disabled:
+				(focused as Button).pressed.emit()
+		elif key == KEY_E:
+			close_modal()
+			command.emit("resume", {})
+		elif key == KEY_S:
+			command.emit("save", {})
+		elif key == KEY_L and bool(_state.get("has_save", false)):
+			command.emit("load", {})
+		elif key == KEY_Q:
+			command.emit("quit", {})
+		elif key == KEY_ESCAPE:
+			close_modal()
+		return true
 	if key == KEY_TAB:
 		if _modal == "bag":
 			close_modal()
@@ -1109,17 +1268,6 @@ func handle_key(event: InputEvent) -> bool:
 	if _modal == "trade":
 		if key == KEY_1 or key == KEY_2:
 			command.emit("sell", {"kind": 0 if key == KEY_1 else 1})
-		return true
-	if _modal == "pause":
-		if key == KEY_E or key == KEY_ENTER:
-			close_modal()
-			command.emit("resume", {})
-		elif key == KEY_S:
-			command.emit("save", {})
-		elif key == KEY_L and bool(_state.get("has_save", false)):
-			command.emit("load", {})
-		elif key == KEY_Q:
-			command.emit("quit", {})
 		return true
 	if _modal == "seeds" and key == KEY_E:
 		if is_instance_valid(_seed_buy_button) and not _seed_buy_button.disabled:

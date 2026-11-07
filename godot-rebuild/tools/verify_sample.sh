@@ -172,6 +172,18 @@ if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
   MOC_CAPTURE_DIR="$moc_output/mine-ui" "$moc_engine" --path "$moc_project" \
     --script ../tests/test_mine_ui.gd > "$moc_output/mine-ui-window.log" 2>&1
 fi
+MOC_AUDIO_EXIT_DIR="$moc_output/audio-early-quit" "$moc_engine" --headless --audio-driver Dummy \
+  --path "$moc_project" --script ../tests/test_audio_early_quit.gd \
+  > "$moc_output/audio-early-quit.log" 2>&1
+python3 - "$moc_output/audio-early-quit/result.json" <<'PYAUDIOEXIT'
+import json, sys
+from pathlib import Path
+result = json.loads(Path(sys.argv[1]).read_text())
+if (result.get("checks") != 4 or result.get("failures") != 0
+        or result.get("elapsed_real_ms", 0) < 500
+        or not result.get("director_closed") or not result.get("streams_cleared")):
+    raise SystemExit("Audio early-quit regression did not complete cleanly")
+PYAUDIOEXIT
 moc_snapshot "$moc_output/candidate-after.json"
 moc_compare "$moc_output/candidate-before.json" "$moc_output/candidate-after.json" binary
 if rg -n 'SLEEP_PREVIEW_FAIL|SLEEP_UI_FAIL|PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL' "$moc_output"/*.log; then

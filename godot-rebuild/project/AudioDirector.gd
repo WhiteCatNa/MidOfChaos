@@ -1,0 +1,160 @@
+extends Node
+## Independent prototype. Streams are supplied by the integrator; no project paths.
+## update_context takes semantic keys, not game state. Empty key means silence.
+const BUS_NAMES := {"master":"Master", "music":"Music", "ambience":"Ambience", "sfx":"SFX"}
+const EVENT_KEYS := {"pickup":"pickup", "door":"door", "till":"till", "fest":"fest"}
+const SILENCE_DB := -80.0
+const FADE_SECONDS := 0.6
+const SFX_VOICES := 4
+const RECENT_EVENT_LIMIT := 128
+const OWNER_GROUP := "_midofchaos_audio_owner"
+# Conservative starting trims; final loudness requires real-device calibration.
+const CHANNEL_TRIM_DB := {"music": -10.0, "ambience": -10.0}
+const SFX_TRIM_DB := -16.0
+var _streams: Dictionary = {}
+var _channels: Dictionary = {}
+var _voices: Array[AudioStreamPlayer] = []
+var _voice_index := 0
+var _recent_events: Dictionary = {}
+var _recent_order: Array[String] = []
+var _closed := false
+var _configured := false
+
+func configure(streams: Dictionary) -> bool:
+	if _configured or _closed or not is_inside_tree(): return false
+	if not get_tree().get_nodes_in_group(OWNER_GROUP).is_empty(): return false
+	add_to_group(OWNER_GROUP)
+	_configured = true
+	_streams = streams.duplicate()
+	for bus: String in BUS_NAMES.values():
+		if AudioServer.get_bus_index(bus) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+			AudioServer.set_bus_send(AudioServer.bus_count - 1, "Master")
+	for kind: String in ["music", "ambience"]:
+		var player := AudioStreamPlayer.new()
+		player.bus = BUS_NAMES[kind]
+		player.volume_db = SILENCE_DB
+		add_child(player)
+		player.finished.connect(_on_finished.bind(kind))
+		_channels[kind] = {"player":player,"current":"","target":"","level":0.0,"starts":0,"finished_during_change":false}
+	for i in range(SFX_VOICES):
+		var player := AudioStreamPlayer.new()
+		player.bus = BUS_NAMES["sfx"]
+		player.volume_db = SFX_TRIM_DB
+		add_child(player)
+		_voices.append(player)
+	return true
+
+func set_volume(kind: String, linear: float) -> bool:
+	if _closed or not _configured or not BUS_NAMES.has(kind) or not is_finite(linear): return false
+	var index := AudioServer.get_bus_index(BUS_NAMES[kind])
+	if index < 0: return false
+	var value := clampf(linear, 0.0, 1.0)
+	AudioServer.set_bus_volume_db(index, linear_to_db(value) if value > 0.0001 else SILENCE_DB)
+	AudioServer.set_bus_mute(index, value <= 0.0001)
+	return true
+
+func update_context(context: Dictionary) -> bool:
+	if _closed or not _configured: return false
+	for kind: String in ["music", "ambience"]:
+		if not context.has(kind): continue
+		var value: Variant = context[kind]
+		if not value is String: return false
+	# Validate the entire update before mutating either channel.
+	for kind: String in ["music", "ambience"]:
+		if not context.has(kind): continue
+		var key: String = context[kind]
+		var stream: Variant = _streams.get(key)
+		if not key.is_empty() and not stream is AudioStream:
+			key = "" # Missing resources resolve to silence, never stale audio.
+		_channels[kind]["target"] = key
+	return true
+
+func handle_event(event: String, succeeded: bool, event_id: String = "") -> bool:
+	if _closed or not _configured or not succeeded or not EVENT_KEYS.has(event): return false
+	if not event_id.is_empty() and _recent_events.has(event_id): return false
+	var stream: Variant = _streams.get(EVENT_KEYS[event])
+	if not stream is AudioStream: return false
+	if not event_id.is_empty():
+		_recent_events[event_id] = true
+		_recent_order.append(event_id)
+		if _recent_order.size() > RECENT_EVENT_LIMIT:
+			_recent_events.erase(_recent_order.pop_front())
+	var player: AudioStreamPlayer = _voices[_voice_index]
+	_voice_index = (_voice_index + 1) % _voices.size()
+	player.stop()
+	player.stream = stream
+	player.play()
+	return true
+
+func _process(delta: float) -> void:
+	if _closed or not _configured: return
+	for kind: String in ["music", "ambience"]:
+		_advance_channel(kind, maxf(delta, 0.0))
+
+func _advance_channel(kind: String, delta: float) -> void:
+	var ch: Dictionary = _channels[kind]
+	var p: AudioStreamPlayer = ch.player
+	var current: String = ch.current
+	var target: String = ch.target
+	var level: float = ch.level
+	var step := delta / FADE_SECONDS
+	if current != target:
+		level = maxf(0.0, level - step)
+		if level <= 0.0:
+			p.stop()
+			p.stream = null
+			ch.current = target
+			ch.finished_during_change = false
+			current = target
+			if not target.is_empty():
+				p.stream = _background_stream(_streams[target])
+				p.volume_db = SILENCE_DB
+				p.play()
+				ch.starts += 1
+	elif not current.is_empty():
+		if ch.finished_during_change:
+			p.play()
+			ch.starts += 1
+			ch.finished_during_change = false
+		level = minf(1.0, level + step)
+	ch.level = level
+	p.volume_db = maxf(SILENCE_DB, CHANNEL_TRIM_DB[kind] + linear_to_db(level)) if level > 0.0001 else SILENCE_DB
+
+func _background_stream(source: AudioStream) -> AudioStream:
+	# Only our private copy gets loop settings. Other consumers keep their resource unchanged.
+	if source is AudioStreamWAV:
+		var stream: AudioStreamWAV = source.duplicate()
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_begin = 0
+		stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+		return stream
+	return source
+
+func _on_finished(kind: String) -> void:
+	if _closed or not _channels.has(kind): return
+	var ch: Dictionary = _channels[kind]
+	if ch.current != "" and ch.current == ch.target and ch.player.stream != null:
+		ch.player.play()
+		ch.starts += 1
+	elif ch.current != "" and ch.current != ch.target:
+		ch.finished_during_change = true
+
+func shutdown() -> void:
+	if _closed: return
+	_closed = true
+	if is_in_group(OWNER_GROUP): remove_from_group(OWNER_GROUP)
+	_recent_events.clear()
+	_recent_order.clear()
+	set_process(false)
+	for ch: Dictionary in _channels.values():
+		var p: AudioStreamPlayer = ch.player
+		p.stop()
+		p.stream = null
+	for p: AudioStreamPlayer in _voices:
+		p.stop()
+		p.stream = null
+
+func _exit_tree() -> void:
+	shutdown()

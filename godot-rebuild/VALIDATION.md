@@ -1,3 +1,18 @@
+# 声音 v2 与真实时间退出清理候选 · 2026-11-08
+
+当前仅独立交付候选，未替换安装版、未合并。base为561f860；Core/Bridge/源库保持M2已验6fbf版本。实际Main与Director/UI来源先按音频作者冻结清单原样接入；随后仅修改Main._quit_cleanly真实等待，当前Main SHA256 `b01b686b4d7fdac80090b78804ea9f3140dcfdac416a0f353b1126bfd7ba7355`。
+
+- 原a70f/dc0a候选（20261108.3）实际PCK+CoreAudio窗口suite99、keyboard17、write/read各9、quit8均0失败，5进程exit0/clean；设备初始化2ch/44100Hz/512frames。作者脚本暂停Main physics和Director自动process，属于确定性控制器/实际包检查，未证明整曲实时循环或真人听感。另有包内资源入口12/0。该结果不移植为新Main已全验。
+- 真实早退回归在900ms长帧后调用生产退出：旧dc0a实际包只等待4.690ms，4项中1失败、exit1，8 ObjectDB实例及2资源未释放。新源码513.159ms、实际20261108.4包531.003ms，均4/0、exit0、clean；普通音频退出8/0。以Time.get_ticks_usec截止时间逐帧等待替换SceneTreeTimer；原包/原Main/红日志保留。总负责人另在新实际包独立复验512.226ms、4/0、clean。
+- 新实际包P1 suite92及save/reopen/startup-close独立17/14/8均0失败、进程exit0、clean。缓存派生P1脚本仅在ready前指定独立音量配置，以及夹具销毁后真实等待；全部原断言保持，非OS原生关闭/不保存证据。用户已要求M2人工放弃退出稍后再验，PR10保留draft及原缺口，不以这些脚本替代。
+- 私有App版本20261108.4，PCK `c264a87b1b6c685c38f5cb8a9df1b4aa7300b1a256737fce8b87f34fbe6d78fa`，ZIP `3965aae51d5466f8356df49974e46eaac8ad6f450427f720fd17ee10d2b1a083`，包库b94与M2相同。strict签名、ZIP全CRC及四关键文件与实际App逐字节一致，源/包起止hash稳定；原dc0a候选仍保留。
+- 原实时探针37/5失败保留：完整loop前场景已转shop，缺输入原证不归因音乐loop；960边界断言误用stretch逻辑坐标和物理像素，PNG本身面板完整，修正探针而未改UI。首轮未完成两曲完整循环，未做piano-loop证明。
+- 新包最小真实焦点诊断4.14秒：PID27798调用Godot OS激活后Window.has_focus与DisplayServer均为true，生产Esc打开pause并导出一帧；该帧后焦点又真实丢失，故4项1失败，不能称稳定OS焦点通过。输入为程序派发，不是OS-native键。未伪造focus信号或改变生产失焦规则，已释放窗口，失焦原因仍待诊断。
+
+本地原始证据保留在本树 `.cache/audio-delivery/`（含旧候选）及 `exit-fix/`（新包与早退对照）。完整实时循环/设备混音采样、Main三尺寸设置与错误画面、余下集成回归和最终曲目听感仍待完成；此候选不关闭完整游戏目标。
+
+---
+
 # M2睡前机会候选验收 · 2026-11-08
 
 候选source `46501d53bcad887ee182609e2f73d0390b7377a8`，正式P1 `f44aeb9`为祖先；App版本20261108.2。此节为当前候选，其后P1/M1为历史证据。运行源码已冻结，音频、棚舍、果树及UX03未混入。

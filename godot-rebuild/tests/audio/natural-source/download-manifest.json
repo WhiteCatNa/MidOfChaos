@@ -1,0 +1,266 @@
+[
+  {
+    "path": "nylon/INSGuitarNylon_StringA_Vel01Finger_C3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_C3_01.ogg",
+    "sha256": "1d2fc1967e765530d1182f11896fef16a52427b81eae3a5e3386aa56828bc2a2",
+    "bytes": 79431
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringA_Vel01Finger_E3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_E3_01.ogg",
+    "sha256": "764fa83b90ccc144ec58d674d31b4e590a4d63dfedee23f50738d9b48e9d83bd",
+    "bytes": 83474
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringA_Vel01Finger_F3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_F3_01.ogg",
+    "sha256": "86d575ad105d721d31cd87bc79aad0036a34e48216f9ff3c99272f94629ffb46",
+    "bytes": 50479
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringA_Vel01Finger_G3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_G3_01.ogg",
+    "sha256": "917bd3ca422524ff1353532156e63f01a5d6936db0e74397bb3d56d5bac2b92f",
+    "bytes": 68607
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringA_Vel01Finger_A3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_A3_01.ogg",
+    "sha256": "2037b422eb3b0512bf629e59c1e457f2cd2e0dd265cf3e3e1ad3e42c224c5f00",
+    "bytes": 42270
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringA_Vel01Finger_B3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_B3_01.ogg",
+    "sha256": "9747fae429d6c45937e321ac516c39fef1aeaa9390967bf17ce27fa26e85763b",
+    "bytes": 40501
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringA_Vel01Finger_C4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_C4_01.ogg",
+    "sha256": "7b10691400013ef6c392e9caee88bfbc14aee7599c353a2bd30a7a5cb1c88b53",
+    "bytes": 39130
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringA_Vel01Finger_D4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_D4_01.ogg",
+    "sha256": "a22c70b12e197f7b453c8c7a729296fa8e47df3b34eaae96231870169a95ee67",
+    "bytes": 58449
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_E4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_E4_01.ogg",
+    "sha256": "40be3cd8a3e32e9f5da03d5a51dff7b4367df126a8dad5bd5cc929d9b22c971c",
+    "bytes": 46515
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_F4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_F4_01.ogg",
+    "sha256": "7f1b1aa9f93e8203bedc57cc7a1e6e4ee5bf9c1f84a1f01d4f3638954904d3f3",
+    "bytes": 35944
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_G4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_G4_01.ogg",
+    "sha256": "f6198f683385f85afa61058002fa95ba3ed7ae3753dcc6acc738af5af0fd2d40",
+    "bytes": 34808
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_A4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_A4_01.ogg",
+    "sha256": "f176f33ac1a6e4a0b9c725776e2f3313e87975e6ce792b4ad005d9acea87b075",
+    "bytes": 38902
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_B4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_B4_01.ogg",
+    "sha256": "c680214fd4fc08c99f59afce6b3936392c581bdd9c3b2fc9c3977c6d9599e3dd",
+    "bytes": 29031
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_C5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_C5_01.ogg",
+    "sha256": "974b52c4cfd820c97d304c18bfea956a42efe8298d954f535200908ff2196863",
+    "bytes": 21799
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_D5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_D5_01.ogg",
+    "sha256": "ae5010227d5cc3179fc8961a984480d3db26348cfc1652b0a31268326a8e2312",
+    "bytes": 17411
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_E5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_E5_01.ogg",
+    "sha256": "d556500964ec14d9ce24bca2a63fe91a883e64e3c9e1645f16c78ef725301d01",
+    "bytes": 23590
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringB_Vel01Finger_F5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringB_Vel01Finger_F5_01.ogg",
+    "sha256": "927d69fa411a4452a594669bb1f1e2146aa5f1490665ba0094829ff328c19467",
+    "bytes": 18799
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringHighE_Vel01Finger_G5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringHighE_Vel01Finger_G5_01.ogg",
+    "sha256": "4f258f3d279ba879bbf72e604965beae90a90be7fa7b2df6ae5f060836212ca7",
+    "bytes": 18750
+  },
+  {
+    "path": "nylon/INSGuitarNylon_StringHighE_Vel01Finger_A5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringHighE_Vel01Finger_A5_01.ogg",
+    "sha256": "f01bccae8b556bf9defc0fa8d4abdef65a6d3fd76f37be2773848c97d9dc304d",
+    "bytes": 18750
+  },
+  {
+    "path": "nylon/LICENSE",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/LICENSE",
+    "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+    "bytes": 7048
+  },
+  {
+    "path": "nylon/SHA256SUMS",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/SHA256SUMS",
+    "sha256": "41e00d5f236b1d2c1ab15f76657a8a6079e6cc312bb128de709cd61cbfee7c00",
+    "bytes": 40435
+  },
+  {
+    "path": "nylon/manifest.json",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/manifest.json",
+    "sha256": "0b73ada4c3319ca67cba0cb94eafb7d4fe794cbdfd688969702c3d72ad6d7024",
+    "bytes": 49629
+  },
+  {
+    "path": "piano/INSPiano_Vel02_C3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_C3_01.ogg",
+    "sha256": "8587080a16be4c8760e85a68abb1a08e2e87044168e3419374de179b1dd9fe6c",
+    "bytes": 156423
+  },
+  {
+    "path": "piano/INSPiano_Vel02_E3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_E3_01.ogg",
+    "sha256": "e3cf5dc2b1eb042e7a97fb68be81b428914e7c070e0c7293b8626b6eb712b802",
+    "bytes": 227934
+  },
+  {
+    "path": "piano/INSPiano_Vel02_F3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_F3_01.ogg",
+    "sha256": "f46198f0b417ca3ac320cafcdcadb16e25f5a32154528b3d84144b4d048777ce",
+    "bytes": 204479
+  },
+  {
+    "path": "piano/INSPiano_Vel02_G3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_G3_01.ogg",
+    "sha256": "0aa62dd1f83e830f131755665d44f94553d68bda13acc0a861445755016187a2",
+    "bytes": 215464
+  },
+  {
+    "path": "piano/INSPiano_Vel02_A3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_A3_01.ogg",
+    "sha256": "ff054d914659168686e8cd1132bfd2e750712ac0ab1735938c18b354592a4f7e",
+    "bytes": 150353
+  },
+  {
+    "path": "piano/INSPiano_Vel02_B3_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_B3_01.ogg",
+    "sha256": "3248faa210bb7128f3972fe33b5ff2fb8d68b869d22c3b9135ea1e0e40cfeba2",
+    "bytes": 199257
+  },
+  {
+    "path": "piano/INSPiano_Vel02_C4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_C4_01.ogg",
+    "sha256": "363dafd1c915cb2ba205af685740d14e4c5e002b4870abf167e63297782a2a06",
+    "bytes": 150476
+  },
+  {
+    "path": "piano/INSPiano_Vel02_D4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_D4_01.ogg",
+    "sha256": "bbc9d7dccc3c8e046cc09f97675bd14a3770a17a18e9822c6e017330ac89c34e",
+    "bytes": 180501
+  },
+  {
+    "path": "piano/INSPiano_Vel02_E4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_E4_01.ogg",
+    "sha256": "c8612214b47f60dae8aa22b604bc76025f8607facef232fb64e469fe0be1de45",
+    "bytes": 212113
+  },
+  {
+    "path": "piano/INSPiano_Vel02_F4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_F4_01.ogg",
+    "sha256": "52783ea9aee27482a5ae62243bcc28374e116177d3badd9e3a14653da75e5383",
+    "bytes": 93287
+  },
+  {
+    "path": "piano/INSPiano_Vel02_G4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_G4_01.ogg",
+    "sha256": "be12ef8460040cfb9bf59b0c57fd726389d7ea2ac9e4ceb09a471111c6a2226e",
+    "bytes": 150807
+  },
+  {
+    "path": "piano/INSPiano_Vel02_A4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_A4_01.ogg",
+    "sha256": "3398d14928df9d0a3708613f116b73d13379ebf28d54503b07c291c07ccf059a",
+    "bytes": 113007
+  },
+  {
+    "path": "piano/INSPiano_Vel02_B4_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_B4_01.ogg",
+    "sha256": "d1e862647e5d2eaaedd25ff7085e0770107f81c3c9d8ac38282f61331c8233b6",
+    "bytes": 115116
+  },
+  {
+    "path": "piano/INSPiano_Vel02_C5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_C5_01.ogg",
+    "sha256": "aade89fe74167e5b761b2c7216bbebd397fe849e7342776b5b2326624b095a72",
+    "bytes": 132295
+  },
+  {
+    "path": "piano/INSPiano_Vel02_D5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_D5_01.ogg",
+    "sha256": "fdf1485b45df0e04f879b2e47809d2e740ff1882c696564cc59a786d515a7a60",
+    "bytes": 112216
+  },
+  {
+    "path": "piano/INSPiano_Vel02_E5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_E5_01.ogg",
+    "sha256": "8b5b8605579f6c4fc398036010eac79132e07c4d65b753b993f520f6c66c65ab",
+    "bytes": 141452
+  },
+  {
+    "path": "piano/INSPiano_Vel02_F5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_F5_01.ogg",
+    "sha256": "a25391b0a2f3bc4edfedb25fe1c9dfadfdcb8585ebb3fd8392d77fdbca1257ff",
+    "bytes": 139897
+  },
+  {
+    "path": "piano/INSPiano_Vel02_G5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_G5_01.ogg",
+    "sha256": "17967ed757b314a82ea7d2ca53773d3205ada7ea87c5d323e65d8fad19d5e37a",
+    "bytes": 82088
+  },
+  {
+    "path": "piano/INSPiano_Vel02_A5_01.ogg",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/ogg/INSPiano_Vel02_A5_01.ogg",
+    "sha256": "af47e875c29a74db1c7a449632b93e2f14e1f37c84266ec20946e1718836f9b6",
+    "bytes": 138519
+  },
+  {
+    "path": "piano/LICENSE",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/LICENSE",
+    "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+    "bytes": 7048
+  },
+  {
+    "path": "piano/SHA256SUMS",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/SHA256SUMS",
+    "sha256": "9c04983e88a671b0512ebf44f4b4e27814382fc5a0434c989c475e85b4c31840",
+    "bytes": 33895
+  },
+  {
+    "path": "piano/manifest.json",
+    "url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-piano/manifest.json",
+    "sha256": "d6414ab35d2920b00714e86a919a14ac547136db711c5ecfea2d74acf405a527",
+    "bytes": 19389
+  }
+]
