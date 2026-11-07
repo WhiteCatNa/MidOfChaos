@@ -1,0 +1,41 @@
+{
+  "scope": "Actual Intertidal launcher/default Main and CUA native input, no external test script",
+  "first": {
+    "pid": 73263,
+    "command": [
+      "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+      "--",
+      "--save-path=/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/normal-launcher/isolated-slot.txt"
+    ],
+    "scope": "Normal launcher and actual default Main; no external test script",
+    "phase": "first"
+  },
+  "second": {
+    "pid": 75214,
+    "command": [
+      "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+      "--",
+      "--save-path=/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/normal-launcher/isolated-slot.txt"
+    ],
+    "scope": "Normal launcher second OS process; same isolated slot; no test script",
+    "phase": "second"
+  },
+  "first_exit": {
+    "returncode": 0,
+    "phase": "first"
+  },
+  "second_exit": {
+    "returncode": 0,
+    "phase": "second"
+  },
+  "checks": {
+    "new_life_keeps_old_slot": true,
+    "default_enter_cancels_overwrite": true,
+    "explicit_tab_enter_overwrite_commits": true,
+    "native_close_cancel_keeps_process_and_file": true,
+    "native_save_exit": true,
+    "separate_normal_process_continue_no_rewrite": true,
+    "explicit_native_discard_preserves_slot": true
+  },
+  "observation_note": "CUA followup reported App quit/changed app after final action; actual PIDs were already terminal with exit0, no restart."
+}
