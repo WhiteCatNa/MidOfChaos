@@ -131,8 +131,9 @@ func run() -> void:
 	check(before_missing == fingerprint(bridge.snapshot()), "Missing load preserves world")
 
 	# Instantiate the real Main and UI. _ready configures a player save path but
-	# never loads/saves it; replace that path before any command is exercised.
+	# receives an isolated path before ready, including startup inspection.
 	main = load("res://Main.tscn").instantiate()
+	main.save_path_override = directory.path_join("controller-copy.txt")
 	root.add_child(main)
 	main.set_physics_process(false)
 	main.set_process(false)

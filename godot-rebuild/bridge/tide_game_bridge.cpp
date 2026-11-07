@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
 
 using namespace godot;
 using tide::ItemId;
@@ -13,6 +16,31 @@ namespace {
 String str(const std::string& s) { return String::utf8(s.c_str()); }
 String str(const char* s) { return String::utf8(s ? s : ""); }
 Vector2 vec(tide::Vec2 p) { return {p.x,p.y}; }
+std::string inspect_save_path(const std::string& path, bool* exists) {
+  *exists=false;
+  if(path.empty())return "记录位置尚未准备好，请使用有效的绝对路径。";
+  std::error_code error;
+  const auto status=std::filesystem::status(path,error);
+  if(error&&error!=std::errc::no_such_file_or_directory)
+    return "暂时无法检查上次记录的位置，请检查目录后重试。";
+  *exists=std::filesystem::exists(status);
+  if(*exists&&!std::filesystem::is_regular_file(status))
+    return "记录位置不是普通文件，请检查目录后重试。";
+  if(!*exists){
+    error.clear();
+    if(!std::filesystem::is_directory(std::filesystem::path(path).parent_path(),error)||error)
+      return "记录所在目录无法使用，尚未写入任何内容。";
+  }
+  return {};
+}
+bool read_save_contents(const std::string& path, std::string* contents) {
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(path, error) || error) return false;
+  std::ifstream input(path, std::ios::binary);
+  if (!input) return false;
+  contents->assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+  return !input.bad();
+}
 bool equipable(ItemId id) {
   return tide::WeaponKindOf(id)!=tide::WeaponKind::None || id==ItemId::ShoeLeather || id==ItemId::ShoeTide || id==ItemId::ShoeMine ||
     id==ItemId::RingAtk || id==ItemId::RingDef || id==ItemId::RingMagnet || id==ItemId::RingGlow;
@@ -78,16 +106,21 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("gift","npc"),&TideGameBridge::gift);
   ClassDB::bind_method(D_METHOD("sleep","kind"),&TideGameBridge::sleep);
   ClassDB::bind_method(D_METHOD("save_game"),&TideGameBridge::save_game);
+  ClassDB::bind_method(D_METHOD("confirm_save","token"),&TideGameBridge::confirm_save);
+  ClassDB::bind_method(D_METHOD("cancel_pending_save"),&TideGameBridge::cancel_pending_save);
   ClassDB::bind_method(D_METHOD("load_game"),&TideGameBridge::load_game);
   ClassDB::bind_method(D_METHOD("close_interaction"),&TideGameBridge::close_interaction);
 }
 TideGameBridge::TideGameBridge() { new_game(20261106); }
 void TideGameBridge::new_game(int64_t seed) {
   world_.Init(static_cast<uint64_t>(seed)); close_interaction();world_.mineAttackCooldown=0;
+  owns_save_=false;owned_save_contents_.clear();cancel_pending_save();
 }
 void TideGameBridge::set_save_path(const String& path) {
   const std::string p=path.utf8().get_data();
-  save_path_=std::filesystem::path(p).is_absolute() ? p : std::string{};
+  const std::string next=p.find('\0')==std::string::npos&&std::filesystem::path(p).is_absolute() ? std::filesystem::path(p).lexically_normal().string() : std::string{};
+  if(next!=save_path_){owns_save_=false;owned_save_contents_.clear();cancel_pending_save();}
+  save_path_=next;
 }
 bool TideGameBridge::supported_scene(Scene s) const {
   return s==Scene::Overworld || s==Scene::Home || s==Scene::Shop || s==Scene::Saloon || s==Scene::Mine;
@@ -265,7 +298,11 @@ Dictionary TideGameBridge::snapshot() const {
   s["trade_kind"]=-1;
   if(npc_near(active_npc_)&&world_.npcs[size_t(active_npc_)].id==tide::NpcId::Zhen)s["trade_kind"]=0;
   else if(trade_open_)s["trade_kind"]=trade_kind_;
-  s["hotbar"]=world_.hotbarSel;s["has_save"]=!save_path_.empty()&&std::filesystem::exists(save_path_);
+  bool has_save=false;
+  const std::string save_error=inspect_save_path(save_path_,&has_save);
+  s["hotbar"]=world_.hotbarSel;s["has_save"]=has_save;
+  s["save_status"]=save_error.empty()?(has_save?"present":"missing"):"unavailable";
+  s["save_access_error"]=str(save_error);
   Array inventory;
   for(const auto& item:world_.inv){
     Dictionary d;d["id"]=int(item.id);d["name"]=str(tide::ItemName(item.id));
@@ -438,10 +475,48 @@ Dictionary TideGameBridge::sleep(int64_t kind){
 }
 Dictionary TideGameBridge::save_game(){
   if(save_path_.empty())return result(false,"存档目录还没有准备好。");
-  return world_.Save(save_path_)?result(true,"今天的日子已经记下了。"):result(false,"没能写入存档，请检查目录。");
+  bool exists=false;
+  const std::string error=inspect_save_path(save_path_,&exists);
+  if(!error.empty())return result(false,error);
+  if(exists){
+    std::string contents;
+    if(!read_save_contents(save_path_,&contents))return result(false,"上次记录的位置无法读取，尚未写入任何内容。");
+    if(!owns_save_||contents!=owned_save_contents_){
+      pending_save_contents_=std::move(contents);
+      save_request_sequence_=save_request_sequence_==std::numeric_limits<int64_t>::max()?1:save_request_sequence_+1;
+      pending_save_token_=save_request_sequence_;
+      Dictionary response=result(false,"保存这次生活将替换上次记录。确认后才会写入。");
+      response["kind"]="overwrite";response["token"]=pending_save_token_;return response;
+    }
+  }
+  return commit_save();
+}
+Dictionary TideGameBridge::commit_save(){
+  if(!world_.Save(save_path_))return result(false,"没能写入记录，当前生活还在。请检查目录后重试。");
+  std::string contents;
+  if(!read_save_contents(save_path_,&contents))return result(false,"记录已经写入，但未能完成读取核验；请保留当前游戏并重试。");
+  owns_save_=true;owned_save_contents_=std::move(contents);cancel_pending_save();
+  return result(true,"今天的日子已经记下了。");
+}
+Dictionary TideGameBridge::confirm_save(int64_t token){
+  if(token<=0||token!=pending_save_token_||save_path_.empty()){
+    Dictionary response=result(false,"这次确认已经失效，请取消后重新选择保存。");
+    response["code"]="save_confirmation_expired";return response;
+  }
+  std::string contents;
+  if(!read_save_contents(save_path_,&contents)||contents!=pending_save_contents_){
+    cancel_pending_save();Dictionary response=result(false,"上次记录在确认期间发生了变化。请取消后重新选择保存。");
+    response["code"]="save_confirmation_expired";return response;
+  }
+  return commit_save();
+}
+void TideGameBridge::cancel_pending_save(){
+  pending_save_token_=0;pending_save_contents_.clear();
 }
 Dictionary TideGameBridge::load_game(){
   if(save_path_.empty())return result(false,"存档目录还没有准备好。");
+  std::string before;
+  if(!read_save_contents(save_path_,&before))return result(false,"记录不存在或无法读取，当前生活和原文件都已保留。");
   tide::World candidate;
   if(!candidate.Load(save_path_))return result(false,"存档不存在或内容损坏，当前进度已保留。");
   if(!supported_scene(candidate.scene)||(candidate.scene==Scene::Mine&&candidate.mineKind!=tide::MineKind::Town))return result(false,"这个存档位于尚未重建的场景。请在旧版回到主街后另存副本。");
@@ -468,7 +543,10 @@ Dictionary TideGameBridge::load_game(){
   // Legacy saves allowed any of 24 inventory slots as the held slot.
   // Preserve the selected stack and all metadata while fitting the new 9-slot HUD.
   if(candidate.hotbarSel>=tide::kHotbarSlots){std::swap(candidate.inv[0],candidate.inv[size_t(candidate.hotbarSel)]);candidate.hotbarSel=0;}
+  std::string after;
+  if(!read_save_contents(save_path_,&after)||before!=after)return result(false,"读取期间记录发生了变化，当前生活已保留，请重试。");
   world_=std::move(candidate);close_interaction();world_.moving=false;
+  owns_save_=true;owned_save_contents_=std::move(after);cancel_pending_save();
   return result(true,recovered_position?"回来了。为避开新建筑，角色已移到最近的安全空地，物品和进度已保留。":"回来了，日子还是刚才的样子。");
 }
 

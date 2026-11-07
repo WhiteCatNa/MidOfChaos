@@ -1,0 +1,38 @@
+{
+  "scope": "Frozen source/runtime; real UI input and native macOS close; actual new App/PCK still pending",
+  "visual_checks": 179,
+  "visual_failures": 0,
+  "tail_proof": "Real expired message ends with 保存。 and labelled fixture ends QA-END in all three sizes; PageDown to max-page plus visible-region assertions and visual inspection",
+  "production_sha256": {
+    "godot-rebuild/project/Main.gd": "c7019d7d23dfb66529b18c85bc001db5b5583873c58e7574a8eb111696d3ca1f",
+    "godot-rebuild/project/SampleUI.gd": "7406dcc40af16d2814482019cd229ae1c1278ef386d1b0f3bcce7b28c92268f8",
+    "godot-rebuild/bridge/tide_game_bridge.cpp": "23f42456c8364513d53f90940bcd2c1fbd04a312d0db0f6f0de17fe30a31f8f4",
+    "godot-rebuild/project/bin/libtide_game.dylib": "296cd176c7d9ba01bead4555585425fb5bef8c85f6c968bdd6693a571523f7e9"
+  },
+  "qa_test_sha256": "6d371b11a9343b84ca44aabbed9c247e87def5be4eea8bde10ad6688ae97cc27",
+  "native_results": {
+    "native-startup": {
+      "pid": 51687,
+      "terminal_observed": true,
+      "process_alive": false,
+      "guard": "startup"
+    },
+    "native-gameplay-retry": {
+      "pid": 58699,
+      "terminal_observed": true,
+      "process_alive": false,
+      "guard": ""
+    },
+    "native-failure-retry": {
+      "pid": 61839,
+      "terminal_observed": true,
+      "process_alive": false,
+      "guard": "quit"
+    }
+  },
+  "window_released": true,
+  "excluded_runs": [
+    "native-gameplay (observer timeout)",
+    "native-failure (setup closed before target flow)"
+  ]
+}
