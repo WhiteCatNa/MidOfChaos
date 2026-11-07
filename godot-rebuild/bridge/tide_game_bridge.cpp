@@ -45,6 +45,7 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("recipe_list"),&TideGameBridge::recipe_list);
   ClassDB::bind_method(D_METHOD("cook","index"),&TideGameBridge::cook);
   ClassDB::bind_method(D_METHOD("quest_list"),&TideGameBridge::quest_list);
+  ClassDB::bind_method(D_METHOD("journal_data"),&TideGameBridge::journal_data);
   ClassDB::bind_method(D_METHOD("quest_action","index"),&TideGameBridge::quest_action);
   ClassDB::bind_method(D_METHOD("select_hotbar","slot"),&TideGameBridge::select_hotbar);
   ClassDB::bind_method(D_METHOD("swap_slot","slot"),&TideGameBridge::swap_slot);
@@ -173,7 +174,7 @@ int TideGameBridge::item_icon(ItemId id) const {
 bool TideGameBridge::npc_visible(int index) const {
   if(index<0||index>=int(world_.npcs.size()))return false;
   const auto& n=world_.npcs[size_t(index)];
-  const bool cast=n.id==tide::NpcId::Chen||n.id==tide::NpcId::Zhen||n.id==tide::NpcId::Lin||n.id==tide::NpcId::Qiang||n.id==tide::NpcId::Po;
+  const bool cast=n.id==tide::NpcId::Chen||n.id==tide::NpcId::Zhen||n.id==tide::NpcId::Lin||n.id==tide::NpcId::Qiang||n.id==tide::NpcId::Po||n.id==tide::NpcId::Mayor;
   if(!cast)return false;
   if(world_.scene==Scene::Overworld)return n.pos.x>=0&&n.pos.x<=640&&n.pos.y>=0&&n.pos.y<=360;
   return n.pos.x>=16&&n.pos.x<=144&&n.pos.y>=24&&n.pos.y<=88;
@@ -203,6 +204,8 @@ Dictionary TideGameBridge::dialog_for(int index,const std::vector<tide::Line>& l
 }
 Dictionary TideGameBridge::snapshot() const {
   Dictionary s;s["seed"]=int64_t(world_.seed);s["clock"]=str(tide::FormatClockShort(world_.clock));
+  s["season"]=int(tide::GetSeason(world_.clock.day));s["season_name"]=str(tide::SeasonName(world_.clock.day));
+  s["season_day"]=tide::SeasonDayOf(world_.clock.day);s["year"]=world_.clock.year;
   s["day"]=world_.AbsDay();s["minute"]=world_.clock.minute;s["weather"]=str(tide::WeatherName(world_.forecast.weather));
   s["tide_phase"]=str(tide::TidePhaseName(world_.tide.phase));s["tide_height"]=world_.tide.height;
   s["waterline"]=world_.WaterlineY();s["flats_walkable"]=world_.tide.flatsWalkable;
@@ -257,7 +260,11 @@ Dictionary TideGameBridge::interact() {
       return result(true,world_.Act(it,nullptr));
     case InteractKind::Stove:{Dictionary d=result(true,"");d["kind"]="cook";return d;}
     case InteractKind::QuestBoard:{Dictionary d=result(true,"");d["kind"]="quests";return d;}
-    case InteractKind::Journal:{Dictionary d=result(true,"手账里记着：退潮赶海，涨潮回村。先把今天的收获收好。");return d;}
+    case InteractKind::Journal:{
+      const auto message=world_.Act(it,nullptr);
+      Dictionary d=result(true,message=="journal"?"":message);
+      if(message=="journal")d["kind"]="journal";
+      return d;}
     default:return result(false,"这一处将在后续重建中开放。先沿主街去小屋、铺子和潮滩走走。");
   }
 }
@@ -387,9 +394,36 @@ Dictionary TideGameBridge::cook(int64_t index){
   std::string message;const bool ok=world_.TryCook(int(index),&message);return result(ok,message);
 }
 Array TideGameBridge::quest_list() const {
-  Array list;for(int i=0;i<int(world_.quests.size());++i){const auto& q=world_.quests[i];if(q.kind==tide::QuestKind::None)continue;Dictionary d;d["index"]=i;d["name"]=str(tide::QuestKindName(q.kind))+" · "+str(tide::NpcName(q.from));d["accepted"]=q.accepted;d["completed"]=q.completed;d["reward"]=q.reward;
-    d["detail"]=q.item==ItemId::None?str("去和乡邻说一声。"):str(tide::ItemName(q.item))+" "+String::num_int64(world_.CountItem(q.item))+"/"+String::num_int64(q.qty);list.append(d);
+  Array list;for(int i=0;i<int(world_.quests.size());++i){const auto& q=world_.quests[i];if(q.kind==tide::QuestKind::None)continue;Dictionary d;d["index"]=i;d["name"]=str(tide::QuestKindName(q.kind))+str(" · ")+str(tide::NpcName(q.from));d["accepted"]=q.accepted;d["completed"]=q.completed;d["reward"]=q.reward;
+    d["detail"]=q.item==ItemId::None?str("去和")+str(tide::NpcName(q.talkTo))+str("说一声，交谈后自动记下。"):str(tide::ItemName(q.item))+" "+String::num_int64(world_.CountItem(q.item))+"/"+String::num_int64(q.qty)+str("，备齐后到告示板交付。");
+    d["story"]=q.kind==tide::QuestKind::Story;list.append(d);
   }return list;
+}
+Dictionary TideGameBridge::journal_data() const {
+  Dictionary book;Array pages,people;
+  Dictionary letter;letter["title"]=str("外婆的信");letter["body"]=str(tide::IntroLetter());letter["unlocked"]=true;pages.append(letter);
+  int count=0;const auto* source=tide::JournalPages(&count);int unlocked=0;
+  for(int i=0;i<count;++i){
+    const bool open=source[i].startUnlocked||tide::HasFlag(world_.flags,source[i].unlock);
+    Dictionary page;page["title"]=open?str(source[i].title):str("尚未翻到的一页");
+    page["body"]=open?str(source[i].body):str("有些话，要在潮水和乡邻之间慢慢听懂。去赶一次海、认识一位乡邻，手账就会展开新的一页。");
+    page["unlocked"]=open;pages.append(page);if(open)++unlocked;
+  }
+  for(const auto& n:world_.npcs){
+    if(!n.met)continue;
+    Dictionary person;person["id"]=int(n.id);person["name"]=str(tide::NpcName(n.id));person["role"]=str(tide::NpcRole(n.id));
+    person["relation"]=n.relation;person["hearts"]=tide::HeartsOf(n.relation);
+    person["gifts_left"]=std::max(0,tide::kGiftsPerWeek-(n.giftWeek==world_.AbsDay()/7?n.giftsThisWeek:0));
+    const int birthday=tide::NpcBirthdayDay(n.id);person["birthday"]=str(tide::SeasonName(birthday))+String::num_int64(tide::SeasonDayOf(birthday))+str("日");
+    Array memories;const int marks[]={2,4,6,8,10,12};
+    for(int i=0;i<6;++i)if((n.heartSeen&(1u<<i))!=0){Dictionary memory;memory["hearts"]=marks[i];memory["text"]=str(tide::HeartEventText(n.id,marks[i]));memories.append(memory);}
+    person["memories"]=memories;people.append(person);
+  }
+  book["pages"]=pages;book["unlocked"]=unlocked;book["total"]=count;book["people"]=people;
+  book["quests"]=quest_list();book["story_stage"]=world_.storyStage;
+  const char* chapters[]={"回村的问候","留一颗海星","矿石与潮声","把日子交给潮水"};
+  book["chapter"]=str(chapters[std::clamp(world_.storyStage,0,3)]);
+  return book;
 }
 Dictionary TideGameBridge::quest_action(int64_t index){
   if(index<0||index>=int64_t(world_.quests.size()))return result(false,"没有这张委托。");

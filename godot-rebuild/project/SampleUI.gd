@@ -54,6 +54,12 @@ var _inventory_signature := ""
 var _save_button: Button
 var _load_button: Button
 var _trade_summary: Label
+var _book: Dictionary = {}
+var _book_tab: int = 0
+var _book_page: int = 0
+var _book_frame: Control
+var _book_body: Control
+var _portraits: Callable
 var _box_cache: Dictionary = {}
 
 func build_ui(font: Font, icon_provider: Callable) -> void:
@@ -287,6 +293,8 @@ func _build_hud() -> void:
 	controls.add_theme_constant_override("shadow_offset_y", 2)
 	_place(controls, _hud, Vector2(24, 674), Vector2(390, 24))
 	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
+	var journal_button := _button("J  外婆手账",func() -> void: command.emit("journal",{}))
+	_place(journal_button,_hud,Vector2(24,622),Vector2(216,48))
 	_hud.add_child(dock)
 	var slots := HBoxContainer.new()
 	slots.add_theme_constant_override("separation", 6)
@@ -635,6 +643,18 @@ func handle_key(event: InputEvent) -> bool:
 		else:
 			show_pause()
 		return true
+	if key == KEY_J:
+		if _modal == "journal":
+			close_modal()
+		elif _modal.is_empty():
+			command.emit("journal",{})
+		return true
+	if _modal == "journal":
+		if key >= KEY_1 and key <= KEY_3:
+			_select_book_tab(int(key - KEY_1))
+		elif _book_tab == 0 and (key == KEY_LEFT or key == KEY_RIGHT):
+			_select_book_page(_book_page + (-1 if key == KEY_LEFT else 1))
+		return true
 	if _modal == "bag":
 		if key == KEY_LEFT or key == KEY_A:
 			_select_bag(maxi(0, _selected - 1))
@@ -702,6 +722,113 @@ func show_recipes(recipes: Array) -> void:
 		var button := _button("做这一份",func() -> void: command.emit("cook",{"index":index}),true)
 		button.disabled = not bool(recipe.get("available",false))
 		item.add_child(button)
+
+func show_journal(data: Dictionary, portraits: Callable = Callable()) -> void:
+	_start_modal("journal")
+	_book = data
+	_portraits = portraits
+	_book_page = clampi(_book_page,0,maxi(0,data.get("pages",[]).size()-1))
+	_book_frame = _modal_frame("外婆的手账","已展开 %d / %d 页  ·  %s" % [int(data.get("unlocked",0)),int(data.get("total",0)),str(data.get("chapter",""))],Vector2(90,52),Vector2(1100,612))
+	for index: int in range(3):
+		var button := _button(["1  手账与信","2  乡邻的故事","3  委托进展"][index],func() -> void: _select_book_tab(index))
+		_place(button,_book_frame,Vector2(20+index*344,104),Vector2(330,48))
+	_book_body = Control.new()
+	_place(_book_body,_book_frame,Vector2(20,166),Vector2(1036,354))
+	var help := _label("1 / 2 / 3 切换栏目   左右键翻页   J / Esc 合上手账",12,MUTED)
+	_place(help,_book_frame,Vector2(20,550),Vector2(1016,24))
+	_render_book()
+
+func _select_book_tab(index: int) -> void:
+	_book_tab = clampi(index,0,2)
+	_render_book()
+
+func _select_book_page(index: int) -> void:
+	_book_page = clampi(index,0,maxi(0,_book.get("pages",[]).size()-1))
+	_render_book()
+
+func _book_scroll(parent: Control, position: Vector2, dimensions: Vector2) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_place(scroll,parent,position,dimensions)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation",16)
+	scroll.add_child(rows)
+	return rows
+
+func _book_text(parent: Node, text: String, size: int = 24, color: Color = INK) -> Label:
+	var label := _label(text,size,color)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(label)
+	return label
+
+func _render_book() -> void:
+	if _modal != "journal" or not is_instance_valid(_book_body):
+		return
+	_clear_children(_book_body)
+	if _book_tab == 0:
+		var pages: Array = _book.get("pages",[])
+		var list := _book_scroll(_book_body,Vector2.ZERO,Vector2(238,354))
+		for index: int in range(pages.size()):
+			var page: Dictionary = pages[index]
+			var title: String = str(page.get("title","")) if bool(page.get("unlocked",false)) else "未展开的页"
+			var button := _button(title,func() -> void: _select_book_page(index),index == _book_page)
+			list.add_child(button)
+			if index == _book_page:
+				(list.get_parent() as ScrollContainer).ensure_control_visible.call_deferred(button)
+		var paper := _paper(Vector2(260,0),Vector2(776,354),PAPER_LIGHT)
+		_book_body.add_child(paper)
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		paper.add_child(scroll)
+		var rows := VBoxContainer.new()
+		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(rows)
+		if not pages.is_empty():
+			var selected: Dictionary = pages[_book_page]
+			_book_text(rows,str(selected.get("title","")),36)
+			_book_text(rows,str(selected.get("body","")))
+	elif _book_tab == 1:
+		var rows := _book_scroll(_book_body,Vector2.ZERO,Vector2(1036,354))
+		var people: Array = _book.get("people",[])
+		if people.is_empty():
+			_book_text(rows,"还没记下乡邻的名字。先去堤坝或铺子打个招呼，认识的人和共同经历会留在这里。")
+		for person: Dictionary in people:
+			var row := HBoxContainer.new()
+			rows.add_child(row)
+			if _portraits.is_valid():
+				var portrait := TextureRect.new()
+				portrait.texture = _portraits.call(int(person.get("id",0)))
+				portrait.custom_minimum_size = Vector2(72,72)
+				portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				row.add_child(portrait)
+			var details := VBoxContainer.new()
+			details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(details)
+			var person_title := str(person.get("name",""))
+			if person.get("name","") != person.get("role",""):
+				person_title += "  ·  " + str(person.get("role",""))
+			_book_text(details,"%s  ·  %d 颗心" % [person_title,int(person.get("hearts",0))])
+			_book_text(details,"生日 %s  ·  本周还能赠礼 %d 次" % [person.get("birthday",""),int(person.get("gifts_left",0))],12,MUTED)
+			var memories: Array = person.get("memories",[])
+			if memories.is_empty():
+				_book_text(details,"日子还长，共同的回忆会慢慢多起来。",12,MUTED)
+			for memory: Dictionary in memories:
+				_book_text(details,str(memory.get("text","")))
+	else:
+		var rows := _book_scroll(_book_body,Vector2.ZERO,Vector2(1036,354))
+		_book_text(rows,str(_book.get("chapter","回村的日子")),36)
+		_book_text(rows,"这里记下进展。接取与交付仍需到主街告示板；问候委托在和目标乡邻交谈后自动完成。",12,MUTED)
+		var quests: Array = _book.get("quests",[])
+		if quests.is_empty():
+			_book_text(rows,"暂时没有委托，明天再去告示板看看。")
+		for quest: Dictionary in quests:
+			var status := "已完成" if bool(quest.get("completed",false)) else "进行中" if bool(quest.get("accepted",false)) else "尚未接下"
+			_book_text(rows,"%s  ·  %s" % [quest.get("name",""),status])
+			_book_text(rows,str(quest.get("detail","")))
+			_book_text(rows,"报酬 %d 金" % int(quest.get("reward",0)),12,MUTED)
 
 func show_quests(quests: Array) -> void:
 	_start_modal("quests")

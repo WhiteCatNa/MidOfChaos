@@ -65,6 +65,13 @@ func _initialize() -> void:
 		check_pixels(art.furniture(index), "furniture %d" % index, palette)
 	check_pixels(art.pet(), "cat", palette)
 	check_pixels(art.workbench(), "workbench", palette)
+	check_pixels(art.npc(8), "village mayor", palette)
+	for season: int in range(4):
+		art.set_season(season)
+		for key: String in ["home", "shop", "saloon"]:
+			check_pixels(art.building(key), "%s season %d" % [key,season], palette)
+		for index: int in [0,1,2,3,4]:
+			check_pixels(art.plant(index), "plant %d season %d" % [index,season], palette)
 	check(art.item(-1) == null, "Empty slots stay empty")
 	art = null
 	print("ART_CONTRACT checks=", checks, " failures=", failures)

@@ -39,6 +39,7 @@ class TideGameBridge : public godot::RefCounted {
   godot::Array recipe_list() const;
   godot::Dictionary cook(int64_t index);
   godot::Array quest_list() const;
+  godot::Dictionary journal_data() const;
   godot::Dictionary quest_action(int64_t index);
   godot::Dictionary select_hotbar(int64_t slot);
   godot::Dictionary swap_slot(int64_t slot);
