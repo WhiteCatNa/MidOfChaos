@@ -83,6 +83,17 @@ MOC_RUN_UI=1 bash godot-rebuild/tools/verify_sample.sh
 
 每次运行输出 `source-before.json`、`candidate-before.json`、`candidate-after.json` 和 `verification-result.json`，绑定 Core、Bridge、Godot脚本、资源、测试、工具脚本、引擎及动态库。构建／导入期间源码变化或运行期间候选／动态库变化会失败；命令失败保留日志和 `candidate-failed.json`。`GODOT_SAMPLE_VERIFIED` 只表示本次选定的源码测试套件通过，不代表真实 OS 关闭或交付 PCK 已验。
 
+统一客户端的 headless 集成回归可在构建并导入后单独执行：
+
+```bash
+GODOT_BIN=/path/to/Godot.app/Contents/MacOS/Godot \
+MOC_BUILD_DIR=/absolute/path/to/build-directory \
+MOC_RUN_UNIFIED_CLIENT=1 MOC_VERIFY_DIR=/absolute/path/to/new-empty-output \
+  bash godot-rebuild/tools/verify_sample.sh
+```
+
+该入口从当前构建的 Core 生成 S11 社交夹具，并与仓库中的原始 v10 夹具分别验证；运行三条新生活社交路线、音频及 UI 契约、养殖和跨系统 Main 流程。输出记录每项命令、环境、日志哈希、夹具哈希及运行前后候选哈希；任何错误、缺少完成标记或候选变动都会失败。设置 `MOC_UNIFIED_CLIENT_QUICK=1` 会跳过社交夹具及三条长线，只输出 `UNIFIED_CLIENT_QUICK_PASSED`，不能视为完整套件通过。此入口不重建或导入，也不覆盖完整原有回归、真实窗口或打包验证。
+
 P1进度保护由同一次编排执行 `suite`、`save_process`、`reopen_process`、`startup_close_process`；后三项各为独立OS进程，共享该次输出目录内的专用测试槽，并核对结果、退出状态及进程ID。`MOC_RUN_UI=1`另跑窗口suite。`native_wait`只供已排班的原生关闭取证使用，不由脚本自动模拟成OS关闭。
 
 也可仅复现独立的headless套件（先按上文构建／导入，使用新的绝对目录）：

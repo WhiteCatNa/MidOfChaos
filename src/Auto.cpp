@@ -794,17 +794,19 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   }
   if (w.scene == Scene::Coop) {
     if (AutoCountSlots(w) >= kInvSlots - 1) return leave();
-    for (int i = 0; i < (int)w.coopAnimals.size(); ++i) {
-      auto& a = w.coopAnimals[i];
-      if (!a.fed || a.produceReady) return Go(a.pos, true, "鸡舍");
+    for (const auto& p : w.AnimalPresences()) {
+      if (p.scene != Scene::Coop) continue;
+      const auto& a = w.coopAnimals[size_t(p.ref.index)];
+      if (a.CanCare() && (!a.fed || a.produceReady)) return Go(p.pos, true, "鸡舍");
     }
     return leave();
   }
   if (w.scene == Scene::Barn) {
     if (AutoCountSlots(w) >= kInvSlots - 1) return leave();
-    for (int i = 0; i < (int)w.barnAnimals.size(); ++i) {
-      auto& a = w.barnAnimals[i];
-      if (!a.fed || a.produceReady) return Go(a.pos, true, "牲口");
+    for (const auto& p : w.AnimalPresences()) {
+      if (p.scene != Scene::Barn) continue;
+      const auto& a = w.barnAnimals[size_t(p.ref.index)];
+      if (a.CanCare() && (!a.fed || a.produceReady)) return Go(p.pos, true, "牲口");
     }
     return leave();
   }
@@ -1079,10 +1081,14 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
 
   // —— animals (skip when pack cannot take produce) ——
   if (AutoCountSlots(w) < 18) {
-    for (const auto& a : w.coopAnimals)
-      if (!a.fed || a.produceReady) return Go(CoopRect().pos, true, "鸡舍");
-    for (const auto& a : w.barnAnimals)
-      if (!a.fed || a.produceReady) return Go(BarnRect().pos, true, "牲口");
+    for (const auto& p : w.AnimalPresences()) {
+      const auto& herd = p.ref.area == 0 ? w.coopAnimals : w.barnAnimals;
+      const auto& a = herd[size_t(p.ref.index)];
+      if (!a.CanCare() || (a.fed && !a.produceReady)) continue;
+      if (p.scene == Scene::Overworld) return Go(p.pos, true, "动物");
+      return Go(p.ref.area == 0 ? CoopRect().pos : BarnRect().pos, true,
+                p.ref.area == 0 ? "鸡舍" : "牲口");
+    }
   }
 
   // —— collect resources at low tide (rocks rotated separately) ——
@@ -1191,6 +1197,25 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
 std::string AutoAct(World& w, AutoMem& mem, const Interactable& it, const char* why,
                     AutoRunStats* stats, std::string* log) {
   std::string result;
+  Interactable target = it;
+  // A coordinate can represent several animals in an old save. Re-resolve the
+  // first pending nearby animal for an animal-care goal, rather than repeatedly
+  // acting on Query's already-cared-for representative at that coordinate.
+  const bool animalGoal = why && (std::strcmp(why, "鸡舍") == 0 ||
+      std::strcmp(why, "牲口") == 0 || std::strcmp(why, "动物") == 0);
+  if (animalGoal) {
+    for (const auto& p : w.AnimalPresences()) {
+      if (p.scene != w.scene || Dist(w.player, p.pos) > p.radius) continue;
+      const auto& herd = p.ref.area == 0 ? w.coopAnimals : w.barnAnimals;
+      const auto& a = herd[size_t(p.ref.index)];
+      if (!a.CanCare() || (a.fed && !a.produceReady)) continue;
+      target = {InteractKind::Animal, p.pos, p.radius, a.CanCollect() ? "收" : "喂",
+                AnimalName(a.kind), p.ref.index, p.ref.area};
+      result = w.ActAnimalAt(p.ref, w.player, nullptr);
+      AutoAfterAct(w, mem, target, result, why, stats, log);
+      return result;
+    }
+  }
   if (it.kind == InteractKind::ShippingBin) {
     // Ship only surplus, even when the current hotbar holds a unique reward.
     for (const auto& slot : w.inv) {

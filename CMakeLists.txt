@@ -160,3 +160,4 @@ add_executable(gen_social_player tests/native_social_player_fixtures.cpp ${SIM_S
 target_include_directories(gen_social_player PRIVATE src)
 add_executable(gen_social_route tests/native_social_route_fixtures.cpp ${SIM_SOURCES})
 target_include_directories(gen_social_route PRIVATE src)
+add_sim_test(test_pasture pasture tests/test_pasture.cpp)

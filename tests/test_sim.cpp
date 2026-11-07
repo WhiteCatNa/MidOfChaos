@@ -1045,8 +1045,12 @@ int main() {
 
     w.ExitInterior();
     w.EnterScene(Scene::Coop);
+    // Care requires the acting player to be near an animal that is indoors.
+    w.coopAnimals[0].outside = false;
+    w.player = w.coopAnimals[0].pos;
     w.coopAnimals[0].produceReady = true;
-    w.Act(w.Query(w.coopAnimals[0].pos), nullptr);
+    CHECK(w.Query(w.player).kind == InteractKind::Animal);
+    w.Act(w.Query(w.player), nullptr);
     CHECK(w.CountItem(ItemId::Egg) >= 1);
     w.AdvanceTo(6 * 60.f, 1);
     CHECK(w.coopAnimals[0].produceReady);

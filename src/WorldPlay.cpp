@@ -948,6 +948,10 @@ bool World::TryLetOutAnimals(std::string* msg) {
   const Season s = GetSeason(clock.day);
   const bool rain = forecast.weather == Weather::Rain || forecast.weather == Weather::Storm ||
                     forecast.weather == Weather::Typhoon;
+  if (clock.minute < 6.f * 60.f || clock.minute >= 18.f * 60.f) {
+    if (msg) *msg = "天晚了，动物留在棚里。";
+    return false;
+  }
   const bool ok = s != Season::Winter;
   bool hasAdult = false;
   auto update = [&](Animal& a) {
@@ -961,8 +965,19 @@ bool World::TryLetOutAnimals(std::string* msg) {
     if (msg) *msg = "还没有可以放牧的动物。";
     return false;
   }
-  if (msg) *msg = ok ? (rain ? "雨天关棚。" : "牲口去吃草了。") : "冬天没有青草。";
-  return ok;
+  if (msg) *msg = ok ? (rain ? "雨天关棚。" : "两处棚舍的动物去吃草了。") : "冬天没有青草。";
+  return ok && !rain;
+}
+
+bool World::TryBringInAnimals(std::string* msg) {
+  bool changed = false;
+  auto bringIn = [&](Animal& a) {
+    if (a.CanCare() && a.outside) { a.outside = false; changed = true; }
+  };
+  for (auto& a : coopAnimals) bringIn(a);
+  for (auto& a : barnAnimals) bringIn(a);
+  if (msg) *msg = changed ? "两处棚舍的动物今天回棚了。" : "没有需要收回的动物。";
+  return changed;
 }
 
 void World::TickPlayDaily() {

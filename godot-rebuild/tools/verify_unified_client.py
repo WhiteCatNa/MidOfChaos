@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Verify integrated Godot client against its own Core and isolated test slots."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+PROJECT = ROOT / 'godot-rebuild/project'
+TESTS = ROOT / 'godot-rebuild/tests'
+
+def sha(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def snapshot(engine):
+    folders = ['src', 'tests', 'godot-rebuild/bridge', 'godot-rebuild/tests', 'godot-rebuild/project', 'godot-rebuild/tools']
+    paths = [ROOT / 'CMakeLists.txt']
+    for folder in folders:
+        paths.extend(p for p in (ROOT / folder).rglob('*') if p.is_file()
+                     and '.godot' not in p.parts and '__pycache__' not in p.parts
+                     and p.suffix not in {'.pyc', '.o', '.a'})
+    return {'head': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
+            'engine': sha(engine), 'files': {str(p.relative_to(ROOT)): sha(p) for p in sorted(paths)}}
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--engine', type=Path, required=True)
+    parser.add_argument('--build', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--quick', action='store_true', help='skip social fixture and long normal routes; partial suite only')
+    args = parser.parse_args()
+    engine, build, out = args.engine.resolve(), args.build.resolve(), args.output.resolve()
+    if out.exists() and any(out.iterdir()):
+        raise SystemExit('output must be a new or empty directory')
+    out.mkdir(parents=True, exist_ok=True)
+    if not (build / 'libtide_core.a').is_file() or not (PROJECT / 'bin/libtide_game.dylib').is_file():
+        raise SystemExit('build Core and Bridge first with build_sample.sh')
+    before = snapshot(engine)
+    (out / 'candidate-before.json').write_text(json.dumps(before, indent=2) + '\n')
+    report = {'scope': 'headless synthetic input, actual Main/Bridge; excludes OS window and packaged PCK',
+              'engine': str(engine), 'build': str(build), 'mode': 'quick_partial' if args.quick else 'full', 'tests': [], 'status': 'running'}
+    def invoke(name, command, env=None, marker=None):
+        merged = os.environ.copy()
+        merged.update(env or {})
+        proc = subprocess.run(command, cwd=ROOT, env=merged, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        log = out / (name + '.log')
+        log.write_text(proc.stdout)
+        found = re.search(marker, proc.stdout) if marker else True
+        bad = re.search(r'SCRIPT ERROR|ERROR:|WARNING:|[A-Z_]+_FAIL(?:\b|:)', proc.stdout)
+        passed = proc.returncode == 0 and bool(found) and not bad
+        report['tests'].append({'name': name, 'argv': [str(x) for x in command], 'env': env or {},
+                                'exit': proc.returncode, 'marker': found.group(0) if marker and found else None,
+                                'log_sha256': sha(log), 'passed': passed})
+        print(name, 'PASS' if passed else 'FAIL', flush=True)
+        if not passed:
+            raise RuntimeError(name + ' failed; inspect ' + str(log))
+    def godot(name, script, marker, env=None):
+        invoke(name, [str(engine), '--headless', '--audio-driver', 'Dummy', '--path', str(PROJECT),
+                      '--script', str(TESTS / (script + '.gd'))], env, marker)
+    def check_marker(prefix):
+        return r'\b' + prefix + r' checks=[1-9][0-9]* .*?failures=0\b'
+    try:
+        if not args.quick:
+            sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+            gen = out / 'social-player-generator'
+            invoke('social-generator-build', ['c++', '-std=c++17', '-O0', '-g', '-arch', 'arm64', '-isysroot', sdk,
+                   '-I' + str(ROOT / 'src'), str(ROOT / 'tests/native_social_player_fixtures.cpp'),
+                   str(build / 'libtide_core.a'), '-o', str(gen)])
+            fixtures = out / 'social-player-fixtures'
+            invoke('social-generator', [str(gen), str(fixtures)])
+            report['generated_fixtures_sha256'] = {str(p.relative_to(fixtures)): sha(p) for p in sorted(fixtures.rglob('*')) if p.is_file()}
+            godot('social-fixtures', 'test_social_gameplay', check_marker('SOCIAL_GAMEPLAY'),
+                  {'MOC_SOCIAL_PLAYER_FIXTURES': str(fixtures), 'MOC_SOCIAL_GAMEPLAY_DIR': str(out / 'social-fixtures')})
+            for target in (6, 10, 11):
+                godot('social-normal-' + str(target), 'test_social_gameplay', check_marker('SOCIAL_NORMAL'),
+                      {'MOC_SOCIAL_TARGET_ID': str(target), 'MOC_SOCIAL_SKIP_DATE': '1' if target == 11 else '0',
+                       'MOC_SOCIAL_GAMEPLAY_DIR': str(out / ('social-normal-' + str(target)))})
+        for phase in ('suite', 'write', 'read', 'keyboard', 'quit'):
+            name = 'audio-' + phase
+            directory = out / ('audio-shared' if phase in ('write', 'read') else name)
+            godot(name, 'test_audio_main', check_marker('AUDIO_MAIN_QUIT' if phase == 'quit' else 'AUDIO_MAIN'),
+                  {'MOC_AUDIO_MAIN_PHASE': phase, 'MOC_AUDIO_MAIN_DIR': str(directory)})
+        godot('audio-early', 'test_audio_early_quit', check_marker('AUDIO_EARLY_QUIT'), {'MOC_AUDIO_EXIT_DIR': str(out / 'audio-early')})
+        for name, script, marker in [('audio-ui', 'test_audio_ui', r'AUDIO_UI: [1-9][0-9]* checks, 0 failures'),
+                                    ('sale-ui', 'test_sale_ui', check_marker('SALE_UI_FIXTURE')),
+                                    ('social-ui', 'test_social_player_ui', check_marker('SOCIAL_PLAYER_UI')),
+                                    ('pasture-ui', 'test_pasture_ui', check_marker('PASTURE_UI')),
+                                    ('unified-ui', 'test_unified_ui', check_marker('UNIFIED_UI_FIXTURE'))]:
+            godot(name, script, marker)
+        for name, script, variable, phase in [('audio-husbandry', 'test_unified_audio_husbandry', 'MOC_UNIFIED_AUDIO_DIR', 'unified_audio_husbandry'),
+                                               ('pasture-gameplay', 'test_unified_pasture_gameplay', 'MOC_UNIFIED_PASTURE_DIR', 'unified_pasture'),
+                                               ('cross-system', 'test_unified_cross_system', 'MOC_UNIFIED_CROSS_DIR', 'unified_cross_system')]:
+            godot(name, script, check_marker('AUDIO_MAIN') + r'.*phase=' + phase, {variable: str(out / name)})
+        after = snapshot(engine)
+        (out / 'candidate-after.json').write_text(json.dumps(after, indent=2) + '\n')
+        if after != before:
+            raise RuntimeError('candidate or engine changed during run')
+        report['status'] = 'passed'
+    except Exception as exc:
+        report['status'] = 'failed'
+        report['error'] = str(exc)
+    finally:
+        (out / 'verification-result.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(('UNIFIED_CLIENT_QUICK_' if args.quick else 'UNIFIED_CLIENT_') + report['status'].upper(), out)
+    return 0 if report['status'] == 'passed' else 1
+
+if __name__ == '__main__':
+    sys.exit(main())
