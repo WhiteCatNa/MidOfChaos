@@ -45,7 +45,9 @@ func run() -> void:
    check(memory_count(id)==1,"dedicated mask only after actual returned line")
    check(bool(b.save_game().get("ok",false)),"save delivered history")
    var saved:=contents(path)
+   var epoch_before: int=b.husbandry_data().epoch
    check(bool(b.load_game().get("ok",false)),"reload exact delivery")
+   check(int(b.husbandry_data().epoch)!=epoch_before,"S11 successful load invalidates animal epoch")
    check(memory_count(id)==1,"history survives reload")
    var repeated: Dictionary=b.interact()
    check(not repeated.has("heart_content_key"),"no repeat after reload")
@@ -55,7 +57,9 @@ func run() -> void:
    b.set_save_path(bad)
    var before:=JSON.stringify(b.snapshot())
    var journal:=JSON.stringify(b.journal_data())
+   var bad_epoch: int=b.husbandry_data().epoch
    check(not bool(b.load_game().get("ok",true)),"unknown dedicated revision rejected")
+   check(int(b.husbandry_data().epoch)==bad_epoch,"S11 failed load retains animal epoch")
    check(before==JSON.stringify(b.snapshot()) and journal==JSON.stringify(b.journal_data()),"bad load retains full projected world/history")
    check(hash_before==FileAccess.get_sha256(bad),"bad candidate unchanged")
  b=null

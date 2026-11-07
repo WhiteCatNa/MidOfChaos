@@ -17,6 +17,9 @@ class TideGameBridge : public godot::RefCounted {
   int active_npc_ = -1;
   bool trade_open_ = false;
   int trade_kind_ = -1;
+  int64_t animal_epoch_ = 0;
+  int selected_animal_area_ = -1;
+  int selected_animal_index_ = -1;
   bool supported_scene(tide::Scene scene) const;
   bool npc_near(int index) const;
   bool npc_visible(int index) const;
@@ -44,6 +47,10 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary husbandry_data() const;
   godot::Dictionary pet_animal(int64_t index);
   godot::Dictionary let_out_animals();
+  godot::Dictionary bring_in_animals();
+  godot::Dictionary nearby_animal_targets(int64_t offset, int64_t limit) const;
+  godot::Dictionary animal_select(int64_t area, int64_t index, int64_t epoch);
+  godot::Dictionary animal_action(int64_t area, int64_t index, int64_t epoch, const godot::String& action);
   godot::Array path_to(godot::Vector2 at) const;
   godot::Dictionary query_at(godot::Vector2 at) const;
   godot::Array recipe_list() const;

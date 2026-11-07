@@ -328,6 +328,9 @@ int main() {
     std::string m;
     CHECK(w.TryPetAnimal(0, 0, &m));
     CHECK(w.coopAnimals[0].petted);
+    // Successful pasture requires daytime and non-rainy weather.
+    w.clock.minute = 6 * 60.f;
+    w.forecast.weather = Weather::Clear;
     CHECK(w.TryLetOutAnimals(&m));
     Hold(w, ItemId::DinoEgg, 1);
     CHECK(w.TryIncubate(&m));

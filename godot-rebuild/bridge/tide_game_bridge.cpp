@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 
 using namespace godot;
 using tide::ItemId;
@@ -60,21 +61,8 @@ constexpr InteractKind kMachineKinds[] = {InteractKind::Keg,InteractKind::Jar,In
   InteractKind::Tapper,InteractKind::MushroomBox,InteractKind::RecycleBin,InteractKind::Incubator};
 constexpr ItemId kMachineKits[] = {ItemId::KegKit,ItemId::JarKit,ItemId::HiveKit,
   ItemId::TapperKit,ItemId::MushroomBoxKit,ItemId::RecycleKit,ItemId::IncubatorKit};
-struct BuildingBase { tide::Vec2 pos; float left,right,top,bottom; };
-std::array<BuildingBase,5> building_bases() {
-  return {{{tide::HomeRect().pos,-15,15,-12,-3},
-           {tide::ShopRect().pos,-15,15,-12,-3},
-           {tide::SaloonRect().pos,-15,15,-12,-3},
-           {tide::CoopRect().pos,-11.5f,12.5f,-12,-3},
-           {tide::BarnRect().pos,-12,12,-11,-3}}};
-}
 bool building_contains(Vector2 at,float margin=0) {
-  for(const auto& base:building_bases()) {
-    const auto p=base.pos;
-    if(at.x>p.x+base.left-margin&&at.x<p.x+base.right+margin&&
-       at.y>p.y+base.top-margin&&at.y<p.y+base.bottom+margin)return true;
-  }
-  return false;
+  return tide::SharedBuildingContains({float(at.x),float(at.y)},margin);
 }
 bool walkable_in(const tide::World& world,Vector2 at) {
   if(!std::isfinite(at.x)||!std::isfinite(at.y)||!world.CanWalk({float(at.x),float(at.y)}))return false;
@@ -103,6 +91,10 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("husbandry_data"),&TideGameBridge::husbandry_data);
   ClassDB::bind_method(D_METHOD("pet_animal","index"),&TideGameBridge::pet_animal);
   ClassDB::bind_method(D_METHOD("let_out_animals"),&TideGameBridge::let_out_animals);
+  ClassDB::bind_method(D_METHOD("bring_in_animals"),&TideGameBridge::bring_in_animals);
+  ClassDB::bind_method(D_METHOD("nearby_animal_targets","offset","limit"),&TideGameBridge::nearby_animal_targets);
+  ClassDB::bind_method(D_METHOD("animal_select","area","index","epoch"),&TideGameBridge::animal_select);
+  ClassDB::bind_method(D_METHOD("animal_action","area","index","epoch","action"),&TideGameBridge::animal_action);
   ClassDB::bind_method(D_METHOD("path_to","at"),&TideGameBridge::path_to);
   ClassDB::bind_method(D_METHOD("query_at","at"),&TideGameBridge::query_at);
   ClassDB::bind_method(D_METHOD("recipe_list"),&TideGameBridge::recipe_list);
@@ -136,6 +128,8 @@ TideGameBridge::TideGameBridge() { new_game(20261106); }
 void TideGameBridge::new_game(int64_t seed) {
   world_.Init(static_cast<uint64_t>(seed)); close_interaction();world_.mineAttackCooldown=0;
   owns_save_=false;owned_save_contents_.clear();cancel_pending_save();
+  animal_epoch_ = animal_epoch_ == std::numeric_limits<int64_t>::max() ? 1 : animal_epoch_ + 1;
+  selected_animal_area_ = selected_animal_index_ = -1;
 }
 void TideGameBridge::set_save_path(const String& path) {
   const std::string p=path.utf8().get_data();
@@ -166,7 +160,7 @@ bool TideGameBridge::can_traverse(Vector2 from,Vector2 to) const {
   // Checking only the end point permits a diagonal step across a building
   // corner. Test the open rectangle interior as well as the tidal shoreline.
   if(world_.scene==Scene::Overworld) {
-    for(const auto& base:building_bases()) {
+    for(const auto& base:tide::SharedBuildingBases()) {
       const auto p=base.pos;
       // Older saves predate these three building bases. If a legal old save
       // starts inside one, retain the old ability to step out to free ground.
@@ -293,7 +287,10 @@ bool TideGameBridge::npc_visible(int index) const {
 }
 tide::Interactable TideGameBridge::query(tide::Vec2 position) const {
   auto q=world_.Query(position);
-  if(q.kind==InteractKind::Npc&&!npc_visible(q.index))q=tide::Interactable{};
+  if(q.kind==InteractKind::Npc&&!npc_visible(q.index)) {
+    // Re-evaluate non-NPC targets so an invisible Core NPC cannot mask them.
+    q=world_.scene==Scene::Overworld?world_.Query(position,true):tide::Interactable{};
+  }
   float best=q.kind==InteractKind::None?1e12f:tide::Dist(position,q.pos)*tide::Dist(position,q.pos);
   for(int i=0;i<int(world_.npcs.size());++i){
     if(!npc_visible(i))continue;
@@ -333,16 +330,50 @@ Dictionary TideGameBridge::husbandry_data() const {
   Dictionary data;
   const bool coop=world_.scene==Scene::Coop;
   const bool barn=world_.scene==Scene::Barn;
+  const auto all=world_.AnimalPresences();
   data["available"]=coop||barn;
   data["area"]=coop?"coop":barn?"barn":"";
+  data["epoch"]=animal_epoch_;
   Array animals,facilities;
-  if(coop||barn){
-    const auto& herd=coop?world_.coopAnimals:world_.barnAnimals;
-    for(int i=0;i<int(herd.size());++i){
-      const auto& animal=herd[size_t(i)];
+  struct Group { tide::AnimalPresence p; int count=0; };
+  std::vector<Group> groups;
+  std::map<std::pair<float,float>,size_t> positions;
+  int visible_total=0;
+  int focus_area=-1,focus_index=-1;
+  const auto focus=query(world_.player);
+  if(focus.kind==InteractKind::Animal){focus_area=focus.animalArea;focus_index=focus.index;}
+  if(selected_animal_area_>=0 && selected_animal_area_<=1 && selected_animal_index_>=0) {
+    const size_t offset=selected_animal_area_==0?0:world_.coopAnimals.size();
+    const auto& herd=selected_animal_area_==0?world_.coopAnimals:world_.barnAnimals;
+    if(size_t(selected_animal_index_)<herd.size()){
+      const auto& selected=all[offset+size_t(selected_animal_index_)];
+      if(selected.scene==world_.scene && tide::Dist(world_.player,selected.pos)<=selected.radius){
+        focus_area=selected_animal_area_;focus_index=selected_animal_index_;
+      }
+    }
+  }
+  for(const auto& p:all){
+    if(p.scene!=world_.scene)continue;
+    ++visible_total;
+    const auto key=std::make_pair(p.pos.x,p.pos.y);
+    auto it=positions.find(key);
+    if(it==positions.end()){
+      positions.emplace(key,groups.size());groups.push_back({p,1});
+    }else{
+      auto& group=groups[it->second];++group.count;
+      if(p.ref.area==focus_area&&p.ref.index==focus_index)group.p=p;
+    }
+  }
+  for(const auto& group:groups){
+      const auto& p=group.p;
+      const bool group_barn=p.ref.area==1;
+      const auto& herd=group_barn?world_.barnAnimals:world_.coopAnimals;
+      const auto& animal=herd[size_t(p.ref.index)];
       const auto product=world_.AnimalProduct(animal.kind);
-      Dictionary row;row["area"]=coop?"coop":"barn";row["index"]=i;row["kind"]=int(animal.kind);
-      row["name"]=str(tide::AnimalName(animal.kind));row["pos"]=vec(animal.pos);
+      Dictionary row;row["area"]=group_barn?"barn":"coop";row["area_id"]=p.ref.area;row["index"]=p.ref.index;row["kind"]=int(animal.kind);
+      row["name"]=str(tide::AnimalName(animal.kind));row["pos"]=vec(p.pos);
+      row["actual_pos"]=vec(p.pos);row["actual_scene"]=str(scene_key(p.scene));row["visible"]=true;
+      row["group_count"]=group.count;row["epoch"]=animal_epoch_;
       row["fed"]=animal.fed;row["petted"]=animal.petted;row["mood"]=animal.mood;
       row["produce_ready"]=animal.produceReady;row["outside"]=animal.outside;
       row["incubating"]=animal.incubating;row["incubate_days"]=animal.incubateDays;
@@ -351,8 +382,8 @@ Dictionary TideGameBridge::husbandry_data() const {
                       product==ItemId::VoidEgg||product==ItemId::DinoEgg)?product:ItemId::Egg;
       row["incubation_icon"]=item_icon(egg);
       row["product_id"]=int(product);row["product_name"]=str(tide::ItemName(product));row["product_icon"]=item_icon(product);animals.append(row);
-    }
-    if(coop){
+  }
+  if(coop){
       for(const auto kind:{InteractKind::Incubator,InteractKind::AutoFeeder}){
         const auto place=world_.PlayPlace(kind);
         if(place.radius<=0)continue;
@@ -362,12 +393,28 @@ Dictionary TideGameBridge::husbandry_data() const {
         row["center_is_target"]=at_center.kind==kind;row["nearby"]=at_player.kind==kind;
         facilities.append(row);
       }
-    }
   }
-  const auto focus=query(world_.player);
-  data["focused_index"]=(coop||barn)&&focus.kind==InteractKind::Animal?focus.index:-1;
+  data["focused_area"]=focus_area;data["focused_index"]=focus_index;
+  data["available"]=coop||barn||(world_.scene==Scene::Overworld&&visible_total>0);
+  data["total_animals"]=visible_total;data["group_count"]=int(groups.size());
   data["animals"]=animals;data["facilities"]=facilities;
   data["auto_feed"]=tide::HasFlag(world_.flags,tide::Flag::HasAutoFeed);
+  const auto near_door=[&](){
+    if(coop||barn)return tide::Dist(world_.player,tide::InteriorDoor().pos)<=tide::InteriorDoor().radius;
+    if(world_.scene!=Scene::Overworld)return false;
+    for(const auto& door:{tide::CoopRect(),tide::BarnRect()})
+      if(tide::Dist(world_.player,door.pos)<=door.radius+6.f)return true;
+    return false;
+  }();
+  bool adult=false, out=false;
+  for(const auto* herd:{&world_.coopAnimals,&world_.barnAnimals})for(const auto& a:*herd)
+    if(a.CanCare()){adult=true;out=out||a.outside;}
+  const bool weather=world_.forecast.weather!=tide::Weather::Rain && world_.forecast.weather!=tide::Weather::Storm &&
+      world_.forecast.weather!=tide::Weather::Typhoon && tide::GetSeason(world_.clock.day)!=tide::Season::Winter;
+  const bool daytime=world_.clock.minute>=360.f&&world_.clock.minute<1080.f;
+  data["can_release_animals"]=near_door&&adult&&weather&&daytime;
+  data["can_bring_in_animals"]=near_door&&out;
+  data["pasture_reason"]=!near_door?"走近棚舍门。":!adult?"还没有可以放牧的动物。":!weather?"天气不适合放牧。":!daytime?"夜间动物留在棚里。":"";
   return data;
 }
 Dictionary TideGameBridge::pet_animal(int64_t index){
@@ -376,18 +423,77 @@ Dictionary TideGameBridge::pet_animal(int64_t index){
   const auto& herd=barn?world_.barnAnimals:world_.coopAnimals;
   if(index<0||index>=int64_t(herd.size()))return result(false,"没有这只动物。");
   const auto target=query(world_.player);
-  if(target.kind!=InteractKind::Animal||target.index!=index ||
-     tide::Dist(world_.player,herd[size_t(index)].pos)>target.radius)
+  if(target.kind!=InteractKind::Animal||target.index!=index||target.animalArea!=(barn?1:0))
     return result(false,"先走近这只动物。");
-  std::string message;const bool ok=world_.TryPetAnimal(barn?1:0,int(index),&message);
-  Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["action"]="pet";d["index"]=index;return d;
+  return animal_action(barn?1:0,index,animal_epoch_,"pet");
+}
+static bool near_husbandry_door(const tide::World& w){
+  if(w.scene==Scene::Coop||w.scene==Scene::Barn){
+    const auto door=tide::InteriorDoor();return tide::Dist(w.player,door.pos)<=door.radius;
+  }
+  if(w.scene!=Scene::Overworld)return false;
+  for(const auto& door:{tide::CoopRect(),tide::BarnRect()})
+    if(tide::Dist(w.player,door.pos)<=door.radius+6.f)return true;
+  return false;
+}
+Dictionary TideGameBridge::nearby_animal_targets(int64_t offset,int64_t limit) const {
+  if(offset<0||limit<=0||limit>64)return result(false,"选择范围无效。");
+  const auto all=world_.AnimalPresences();
+  Array rows;int64_t total=0;
+  for(const auto& p:all){
+    if(p.scene!=world_.scene||tide::Dist(world_.player,p.pos)>p.radius)continue;
+    if(total>=offset&&total-offset<limit){
+      const auto& herd=p.ref.area==0?world_.coopAnimals:world_.barnAnimals;
+      const auto& a=herd[size_t(p.ref.index)];
+      Dictionary row;row["area_id"]=p.ref.area;row["area"]=p.ref.area==0?"coop":"barn";
+      row["index"]=p.ref.index;row["epoch"]=animal_epoch_;row["actual_scene"]=str(scene_key(p.scene));
+      row["actual_pos"]=vec(p.pos);row["name"]=str(tide::AnimalName(a.kind));row["kind"]=int(a.kind);
+      row["incubating"]=a.incubating;row["incubate_days"]=a.incubateDays;
+      row["can_care"]=a.CanCare();row["can_collect"]=a.CanCollect();rows.append(row);
+    }
+    ++total;
+  }
+  Dictionary d=result(true,"");d["epoch"]=animal_epoch_;d["total"]=total;d["offset"]=offset;
+  d["next_offset"]=(offset<total && limit<total-offset)?offset+limit:-1;d["animals"]=rows;return d;
+}
+Dictionary TideGameBridge::animal_select(int64_t area,int64_t index,int64_t epoch){
+  if(epoch!=animal_epoch_||area<0||area>1||index<0||index>std::numeric_limits<int>::max())
+    return result(false,"动物选择已经失效。");
+  tide::AnimalPresence p;
+  if(!world_.AnimalPresenceAt({int(area),int(index)},&p)||p.scene!=world_.scene||
+     tide::Dist(world_.player,p.pos)>p.radius)return result(false,"先走近这只动物。");
+  selected_animal_area_=int(area);selected_animal_index_=int(index);
+  Dictionary d=result(true,"");d["area_id"]=area;d["index"]=index;d["epoch"]=epoch;return d;
+}
+Dictionary TideGameBridge::animal_action(int64_t area,int64_t index,int64_t epoch,const String& action){
+  if(epoch!=animal_epoch_||area<0||area>1||index<0||index>std::numeric_limits<int>::max())
+    return result(false,"动物选择已经失效。");
+  if(action!="care"&&action!="pet")return result(false,"没有这种动物操作。");
+  tide::AnimalPresence p;
+  if(!world_.AnimalPresenceAt({int(area),int(index)},&p)||p.scene!=world_.scene||
+     tide::Dist(world_.player,p.pos)>p.radius)return result(false,"先走近这只动物。");
+  auto& herd=area==0?world_.coopAnimals:world_.barnAnimals;
+  const auto before=herd[size_t(index)];std::string message;bool ok=false;
+  if(action=="pet")ok=world_.TryPetAnimal(int(area),int(index),&message);
+  else{
+    message=world_.ActAnimalAt({int(area),int(index)},world_.player,nullptr);
+    const auto& after=herd[size_t(index)];
+    ok=!before.CanCare()||before.produceReady!=after.produceReady||before.fed!=after.fed||
+       before.petted!=after.petted||before.mood!=after.mood;
+  }
+  Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["area_id"]=area;d["index"]=index;
+  d["action"]=action=="pet"?"pet":!before.CanCare()?"inspect_incubation":before.CanCollect()?"collect":"care";
+  return d;
 }
 Dictionary TideGameBridge::let_out_animals(){
-  if(world_.scene!=Scene::Coop&&world_.scene!=Scene::Barn)return result(false,"先进入鸡舍或牲口棚。");
-  const auto door=tide::InteriorDoor();
-  if(tide::Dist(world_.player,door.pos)>door.radius)return result(false,"先走到棚舍门边。");
+  if(!near_husbandry_door(world_))return result(false,"先走到棚舍门边。");
   std::string message;const bool ok=world_.TryLetOutAnimals(&message);
   Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["action"]="pasture";return d;
+}
+Dictionary TideGameBridge::bring_in_animals(){
+  if(!near_husbandry_door(world_))return result(false,"先走到棚舍门边。");
+  std::string message;const bool ok=world_.TryBringInAnimals(&message);
+  Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["action"]="bring_in";return d;
 }
 Dictionary TideGameBridge::snapshot() const {
   Dictionary s;s["seed"]=int64_t(world_.seed);s["clock"]=str(tide::FormatClockShort(world_.clock));
@@ -522,22 +628,7 @@ Dictionary TideGameBridge::interact() {
       Dictionary d=result(world_.scene==expected,message);d["kind"]="husbandry_enter";return d;
     }
     case InteractKind::Animal:{
-      const bool barn=world_.scene==Scene::Barn;
-      if(!barn&&world_.scene!=Scene::Coop)return result(false,"先进入鸡舍或牲口棚。");
-      auto& herd=barn?world_.barnAnimals:world_.coopAnimals;
-      if(it.index<0||it.index>=int(herd.size())||tide::Dist(world_.player,herd[size_t(it.index)].pos)>it.radius)
-        return result(false,"先走近这只动物。");
-      const auto before=herd[size_t(it.index)];
-      const auto message=world_.Act(it,nullptr);
-      if(!before.CanCare()) {
-        Dictionary d=result(true,message);d["kind"]="husbandry_action";
-        d["action"]="inspect_incubation";d["index"]=it.index;return d;
-      }
-      const auto& after=herd[size_t(it.index)];
-      const bool changed=before.produceReady!=after.produceReady||before.fed!=after.fed||
-                         before.petted!=after.petted||before.mood!=after.mood;
-      Dictionary d=result(changed,message);d["kind"]="husbandry_action";
-      d["action"]=before.produceReady?"collect":"care";d["index"]=it.index;return d;
+      return animal_action(it.animalArea,it.index,animal_epoch_,"care");
     }
     case InteractKind::Incubator:{
       if(world_.scene!=Scene::Coop)return result(false,"请到鸡舍的孵化器旁。");
@@ -758,13 +849,15 @@ Dictionary TideGameBridge::load_game(){
   if(!read_save_contents(save_path_,&after)||before!=after)return result(false,"读取期间记录发生了变化，当前生活已保留，请重试。");
   world_=std::move(candidate);close_interaction();world_.moving=false;
   owns_save_=true;owned_save_contents_=std::move(after);cancel_pending_save();
+  animal_epoch_ = animal_epoch_ == std::numeric_limits<int64_t>::max() ? 1 : animal_epoch_ + 1;
+  selected_animal_area_ = selected_animal_index_ = -1;
   return result(true,recovered_position?"回来了。为避开新建筑，角色已移到最近的安全空地，物品和进度已保留。":"回来了，日子还是刚才的样子。");
 }
 
 Dictionary TideGameBridge::query_at(Vector2 at) const {
   Dictionary d;if(!std::isfinite(at.x)||!std::isfinite(at.y))return d;
   const auto q=query({float(at.x),float(at.y)});
-  d["kind"]=int(q.kind);d["index"]=q.index;d["title"]=str(q.title);d["verb"]=str(q.verb);d["pos"]=vec(q.pos);d["radius"]=q.radius;return d;
+  d["kind"]=int(q.kind);d["index"]=q.index;d["animal_area"]=q.animalArea;d["title"]=str(q.title);d["verb"]=str(q.verb);d["pos"]=vec(q.pos);d["radius"]=q.radius;return d;
 }
 Array TideGameBridge::path_to(Vector2 goal) const {
   Array path;if(!std::isfinite(goal.x)||!std::isfinite(goal.y))return path;

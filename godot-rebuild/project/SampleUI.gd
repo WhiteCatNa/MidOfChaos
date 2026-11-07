@@ -49,12 +49,27 @@ var _dialog: Dictionary = {}
 var _dialog_line := 0
 var _dialog_text: Label
 var _dialog_next: Button
+var _dialog_gift: Button
+var _dialog_trade: Button
+var _dialog_social_panel: PanelContainer
+var _dialog_social_status: Label
+var _dialog_social_materials: Label
+var _dialog_social_scroll: ScrollContainer
+var _dialog_social_message: Label
+var _dialog_social_date: Button
+var _dialog_social_propose: Button
 var _message_age := 99.0
 var _message_duration := 5.0
 var _inventory_signature := ""
 var _save_button: Button
 var _load_button: Button
 var _trade_summary: Label
+var _trade_scroll: ScrollContainer
+var _trade_scroll_hint: Label
+var _trade_result: Dictionary = {}
+var _trade_context_kind := -1
+var _trade_fish_button: Button
+var _trade_goods_button: Button
 var _farm_panel: PanelContainer
 var _farm_name: Label
 var _farm_growth: Label
@@ -62,6 +77,21 @@ var _farm_progress: ProgressBar
 var _farm_hint: Label
 var _husbandry_panel: PanelContainer
 var _husbandry_lines: Array[Label] = []
+var _pasture_entry: Button
+var _animal_rows: VBoxContainer
+var _animal_message: Label
+var _animal_scroll: ScrollContainer
+var _animal_controls: Array[Control] = []
+var _animal_page: Dictionary = {}
+var _animal_selected: Dictionary = {}
+var _animal_pending: Dictionary = {}
+var _animal_care: Button
+var _animal_pet: Button
+var _animal_prev: Button
+var _animal_next: Button
+var _animal_release: Button
+var _animal_recall: Button
+const ANIMAL_PAGE_SIZE := 6
 var _seed_buy_button: Button
 var _book: Dictionary = {}
 var _book_tab: int = 0
@@ -91,6 +121,15 @@ var _progress_guard_previous_focus: Control
 var _progress_guard_buttons: Array[Button] = []
 var _progress_guard_error_scroll: ScrollContainer
 var _progress_choice_pending := false
+var _pause_buttons: Array[Button] = []
+var _pause_return_audio_focus := false
+var _audio_sliders: Array[HSlider] = []
+var _audio_value_labels: Array[Label] = []
+var _audio_back_button: Button
+var _audio_error_scroll: ScrollContainer
+var _audio_error_label: Label
+var _audio_error_heading: Label
+const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 
 func build_ui(font: Font, icon_provider: Callable) -> void:
 	_font = font
@@ -312,6 +351,9 @@ func _rule(parent: Node, at: Vector2, width: float) -> void:
 
 func _build_hud() -> void:
 	_build_husbandry_hud()
+	_pasture_entry = _button("H  动物", _open_animals)
+	_place(_pasture_entry, _hud, Vector2(24, 308), Vector2(180, 48))
+	_pasture_entry.visible = false
 	_farm_panel = _paper(Vector2(24,128),Vector2(300,176),PAPER_LIGHT)
 	_hud.add_child(_farm_panel)
 	var farm_rows := VBoxContainer.new()
@@ -485,6 +527,9 @@ func refresh(state: Dictionary) -> void:
 	var farm: Dictionary = state.get("farm_focus",{})
 	var machine: Dictionary = state.get("machine_focus",{})
 	var mine: Dictionary = state.get("mine",{})
+	var herd: Dictionary = state.get("husbandry", {})
+	_pasture_entry.visible = bool(herd.get("available", false)) or bool(herd.get("can_release_animals", false)) or bool(herd.get("can_bring_in_animals", false))
+	if _modal == "animals" and is_instance_valid(_animal_release): _update_animal_buttons()
 	_refresh_husbandry(state.get("husbandry", {}), not farm.is_empty() or not machine.is_empty() or not mine.is_empty())
 	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty() or not mine.is_empty()) and not is_modal_open()
 	_farm_progress.add_theme_stylebox_override("fill",_box(RUST if not mine.is_empty() else Color("6b923a")))
@@ -561,7 +606,36 @@ func refresh(state: Dictionary) -> void:
 	if _modal == "bag" and is_instance_valid(_bag_count):
 		_bag_count.text = "%d / 24 格    零钱 %d 金" % [_used_slots(), int(state.get("money", 0))]
 	if _modal == "trade" and is_instance_valid(_trade_summary):
-		_trade_summary.text = ("阿珍只收新鲜渔获。\n" if int(state.get("trade_kind", -1)) == 0 else "渔具铺柜台可售卖物资。\n") + "随身物品  %d / 24 格\n零钱  %d 金" % [_used_slots(), int(state.get("money", 0))]
+		var current_kind := int(state.get("trade_kind", -1))
+		if current_kind != _trade_context_kind:
+			_trade_result.clear()
+			_trade_context_kind = current_kind
+		var is_zhen := current_kind == 0
+		var description := "渔具铺柜台可售卖物资。\n随身物品  %d / 24 格\n零钱  %d 金" % [_used_slots(), int(state.get("money", 0))]
+		if is_zhen:
+			var lines: Array[String] = ["阿珍的收购 · 随身 %d / 24 格 · 零钱 %d 金" % [_used_slots(), int(state.get("money", 0))]]
+			for item in inventory:
+				if not (item is Dictionary) or int(item.get("count", 0)) <= 0: continue
+				var status := str(item.get("zhen_sale_status", ""))
+				if status == "empty": continue
+				var explanation := str(item.get("zhen_sale_text", "")) if status in ["accepted", "not_bought", "not_fresh"] else ""
+				if explanation.is_empty(): explanation = "收购情况暂不可用"
+				lines.append("%s × %d：%s" % [str(item.get("name", "物品")), int(item.get("count", 0)), explanation])
+			if lines.size() == 1: lines.append("竹筐里没有物品。")
+			description = "\n".join(lines)
+		var result_lines: Array[String] = []
+		var message: Variant = _trade_result.get("message")
+		if message is String and not message.is_empty(): result_lines.append(message)
+		var facts: Array[String] = []
+		for pair in [["sold_count", "售出", "件"], ["not_bought_count", "不收", "件"], ["not_fresh_count", "超收购时限", "件"], ["gained", "到账", "金"]]:
+			var value: Variant = _trade_result.get(pair[0])
+			if value is int and value >= 0: facts.append("%s %d %s" % [pair[1], value, pair[2]])
+		if not facts.is_empty(): result_lines.append(" · ".join(facts))
+		if not result_lines.is_empty(): description = "本次交易\n" + "\n".join(result_lines) + "\n\n" + description
+		if _trade_summary.text != description:
+			_trade_summary.text = description
+			_trade_scroll.scroll_vertical = 0
+		_trade_scroll_hint.visible = is_zhen or not result_lines.is_empty()
 	if _modal == "pause" and is_instance_valid(_load_button):
 		_load_button.disabled = not bool(state.get("has_save", false))
 
@@ -795,7 +869,7 @@ func _start_modal(kind: String) -> void:
 	_shade.visible = true
 	_prompt.visible = false
 
-func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64), dimensions: Vector2 = Vector2(1024, 588)) -> Control:
+func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64), dimensions: Vector2 = Vector2(1024, 588), close_action: Callable = Callable()) -> Control:
 	var panel := _paper(at, dimensions)
 	_modal_layer.add_child(panel)
 	var content := Control.new()
@@ -805,7 +879,7 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 	_place(heading, content, Vector2(18, 12), Vector2(dimensions.x - 100, 48))
 	var sub := _label(subtitle, 16, MUTED)
 	_place(sub, content, Vector2(20, 64), Vector2(dimensions.x - 110, 20))
-	var close := _button("×", close_modal)
+	var close := _button("×", close_action if close_action.is_valid() else close_modal)
 	close.add_theme_font_size_override("font_size", 24)
 	_place(close, content, Vector2(dimensions.x - 76, 10), Vector2(48, 48))
 	_rule(content, Vector2(20, 91), dimensions.x - 64)
@@ -882,7 +956,7 @@ func _refresh_bag() -> void:
 	_detail.add_child(name_label)
 	_detail.add_child(_label("%s  ·  %d 件" % [str(item.get("quality_name", "普通品质")), int(item.get("count", 0))], 18, MUTED))
 	_detail.add_child(_label("估值  %d 金 / 件" % int(item.get("value", 0)), 20))
-	var fresh_text := "新鲜渔获，适合尽早出售" if bool(item.get("fresh", false)) else ""
+	var fresh_text := "新鲜渔获，适合尽早出售" if str(item.get("zhen_sale_status", "")) == "accepted" and bool(item.get("fresh", false)) else ""
 	if not fresh_text.is_empty():
 		_detail.add_child(_label(fresh_text, 16, MUTED))
 	var growing_info := str(item.get("growing_info",""))
@@ -910,6 +984,8 @@ func _activate_selected() -> void:
 
 func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
+	_dialog_social_panel = null
+	_dialog_trade = null
 	_dialog = data.duplicate(true)
 	_dialog_line = 0
 	var at := Vector2(180, 380)
@@ -918,17 +994,97 @@ func show_dialog(data: Dictionary) -> void:
 	_dialog_text = _label("", 23)
 	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_place(_dialog_text, frame, Vector2(22, 106), Vector2(836, 68))
-	var gift := _button("G  赠礼", func() -> void: command.emit("gift", {"npc": int(_dialog.get("npc", -1))}))
-	gift.add_theme_font_size_override("font_size", 24)
-	_place(gift, frame, Vector2(20, 184), Vector2(126, 48))
+	_dialog_gift = _button("G  赠礼", func() -> void: command.emit("gift", {"npc": int(_dialog.get("npc", -1))}))
+	_dialog_gift.add_theme_font_size_override("font_size", 24)
+	_place(_dialog_gift, frame, Vector2(20, 184), Vector2(126, 48))
 	if bool(data.get("can_trade", false)):
-		var trade := _button("看看今日收购", show_trade)
-		trade.add_theme_font_size_override("font_size", 24)
-		_place(trade, frame, Vector2(160, 184), Vector2(180, 48))
+		_dialog_trade = _button("看看今日收购", show_trade)
+		_dialog_trade.add_theme_font_size_override("font_size", 24)
+		_place(_dialog_trade, frame, Vector2(160, 184), Vector2(180, 48))
+	if data.get("can_marry") == true and data.get("npc") is int and data["npc"] >= 0:
+		_dialog_social_date = _button("约会", func() -> void: _dialog_social_action("date"))
+		_place(_dialog_social_date, frame, Vector2(350, 184), Vector2(150, 48))
+		_dialog_social_propose = _button("求婚", func() -> void: _dialog_social_action("propose"))
+		_place(_dialog_social_propose, frame, Vector2(510, 184), Vector2(180, 48))
+		_build_dialog_social()
 	_dialog_next = _button("E  继续", _advance_dialog, true)
 	_dialog_next.add_theme_font_size_override("font_size", 24)
 	_place(_dialog_next, frame, Vector2(712, 184), Vector2(148, 48))
 	_update_dialog_line()
+
+func _build_dialog_social() -> void:
+	_dialog_social_panel = _paper(Vector2(180, 216), Vector2(920, 154), PAPER_LIGHT)
+	_modal_layer.add_child(_dialog_social_panel)
+	var content := Control.new()
+	content.custom_minimum_size = Vector2(896, 138)
+	_dialog_social_panel.add_child(content)
+	_dialog_social_status = _label("", 24)
+	_place(_dialog_social_status, content, Vector2(4, 0), Vector2(500, 32))
+	_dialog_social_materials = _label("", 24)
+	_place(_dialog_social_materials, content, Vector2(510, 0), Vector2(378, 32))
+	_dialog_social_scroll = ScrollContainer.new()
+	_dialog_social_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_dialog_social_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_dialog_social_scroll, content, Vector2(4, 36), Vector2(880, 76))
+	_dialog_social_message = _label("", 24)
+	_dialog_social_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dialog_social_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dialog_social_message.custom_minimum_size.x = 840
+	_dialog_social_scroll.add_child(_dialog_social_message)
+	var hint := _label("Tab 选择 · ↑↓ 阅读提示", 12, MUTED)
+	_place(hint, content, Vector2(4, 118), Vector2(500, 18))
+	_refresh_dialog_social()
+
+func _dialog_social_action(action: String) -> void:
+	if _modal == "dialog" and _progress_guard_kind.is_empty():
+		command.emit(action, {"npc": _dialog.get("npc", -1)})
+
+func update_dialog_social(data: Dictionary) -> void:
+	if _modal != "dialog" or not is_instance_valid(_dialog_social_panel) or not _dialog_social_panel.is_inside_tree():
+		return
+	if data.has("npc") and (not data["npc"] is int or data["npc"] != _dialog.get("npc")):
+		return
+	for key in ["can_marry", "hearts", "relationship_state", "tide_flower_count", "keepsake_count", "wedding_days_left"]:
+		if data.has(key):
+			_dialog[key] = data[key]
+	if data.has("message"):
+		_dialog_social_message.text = str(data["message"])
+		_dialog_social_scroll.scroll_vertical = 0
+	_refresh_dialog_social()
+
+func _dialog_social_number(key: String) -> String:
+	var value: Variant = _dialog.get(key)
+	return str(value) if value is int and value >= 0 else "未知"
+
+func _refresh_dialog_social() -> void:
+	var names := {"single": "单身", "dating_this": "交往中", "dating_other": "与他人交往", "engaged_this": "已订婚", "engaged_other": "与他人订婚", "married_this": "已结婚", "married_other": "与他人结婚"}
+	var state := str(_dialog.get("relationship_state", ""))
+	var relationship: String = names.get(state, "未知")
+	var days: Variant = _dialog.get("wedding_days_left")
+	if state == "engaged_this" and days is int and days >= 0:
+		relationship += " · %d 天后婚礼" % days
+	_dialog_social_status.text = "关系：%s  好感：%s" % [relationship, _dialog_social_number("hearts")]
+	_dialog_social_materials.text = "潮花：%s  红线：%s" % [_dialog_social_number("tide_flower_count"), _dialog_social_number("keepsake_count")]
+	for label in [_dialog_social_status, _dialog_social_materials]:
+		label.add_theme_font_size_override("font_size", 24)
+		if label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x > label.size.x:
+			label.add_theme_font_size_override("font_size", 12)
+	var focused := get_viewport().gui_get_focus_owner()
+	_dialog_social_scroll.visible = not _dialog_social_message.text.is_empty() or focused == _dialog_social_scroll
+
+func _dialog_social_focusables() -> Array[Control]:
+	var controls: Array[Control] = []
+	for control in [_dialog_gift, _dialog_trade, _dialog_social_date, _dialog_social_propose, _dialog_next, _dialog_social_scroll]:
+		if is_instance_valid(control) and control.is_visible_in_tree() and (not control is Button or not control.disabled):
+			controls.append(control)
+	return controls
+
+func _dialog_social_cycle_focus(backwards: bool) -> void:
+	var controls := _dialog_social_focusables()
+	if controls.is_empty(): return
+	var current := controls.find(get_viewport().gui_get_focus_owner())
+	var next := (controls.size() - 1 if backwards else 0) if current < 0 else posmod(current + (-1 if backwards else 1), controls.size())
+	controls[next].grab_focus()
 
 func _update_dialog_line() -> void:
 	var lines: Array = _dialog.get("lines", [])
@@ -943,38 +1099,305 @@ func _advance_dialog() -> void:
 	else:
 		_update_dialog_line()
 
+func set_trade_result(result: Dictionary) -> void:
+	if _modal != "trade" or not is_instance_valid(_trade_summary): return
+	_trade_result = result.duplicate(true)
+	refresh(_state)
+
 func show_trade() -> void:
 	_start_modal("trade")
+	_trade_result.clear()
+	_trade_context_kind = int(_state.get("trade_kind", -1))
 	var frame := _modal_frame("今日收购", "先看看竹筐里的收获，再决定换些什么", Vector2(270, 140), Vector2(740, 440))
+	_trade_scroll = ScrollContainer.new()
+	_trade_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_place(_trade_scroll, frame, Vector2(24, 116), Vector2(650, 124))
 	_trade_summary = _label("", 21)
 	_trade_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_place(_trade_summary, frame, Vector2(24, 116), Vector2(650, 124))
-	var fish := _button("1  售卖全部新鲜渔获", func() -> void: command.emit("sell", {"kind": 0}), true)
-	fish.disabled = int(_state.get("trade_kind", -1)) != 0
-	_place(fish, frame, Vector2(24, 266), Vector2(320, 48))
-	var goods := _button("2  售卖可交易物资", func() -> void: command.emit("sell", {"kind": 1}))
-	goods.disabled = int(_state.get("trade_kind", -1)) != 1
-	_place(goods, frame, Vector2(358, 266), Vector2(320, 48))
+	_trade_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_summary.custom_minimum_size.x = 610
+	_trade_scroll.add_child(_trade_summary)
+	_trade_scroll_hint = _label("↑↓ / PageUp、PageDown  查看收购说明", 12, MUTED)
+	_place(_trade_scroll_hint, frame, Vector2(24, 244), Vector2(650, 18))
+	_trade_fish_button = _button("1  售卖全部新鲜渔获", func() -> void: command.emit("sell", {"kind": 0}), true)
+	_trade_fish_button.disabled = int(_state.get("trade_kind", -1)) != 0
+	_place(_trade_fish_button, frame, Vector2(24, 266), Vector2(320, 48))
+	_trade_goods_button = _button("2  售卖可交易物资", func() -> void: command.emit("sell", {"kind": 1}))
+	_trade_goods_button.disabled = int(_state.get("trade_kind", -1)) != 1
+	_place(_trade_goods_button, frame, Vector2(358, 266), Vector2(320, 48))
 	var back := _button("Esc  返回", close_modal)
 	_place(back, frame, Vector2(24, 332), Vector2(654, 42))
 	refresh(_state)
 
 func show_pause() -> void:
 	_start_modal("pause")
+	_pause_buttons.clear()
 	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 124), Vector2(520, 480))
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
-	_place(buttons, frame, Vector2(28, 114), Vector2(416, 284))
-	buttons.add_child(_button("E  继续游玩", func() -> void:
+	_place(buttons, frame, Vector2(28, 108), Vector2(416, 348))
+	var resume := _button("E  继续游玩", func() -> void:
 		close_modal()
-		command.emit("resume", {}), true))
+		command.emit("resume", {}), true)
+	_pause_buttons.append(resume)
 	_save_button = _button("S  保存这一天", func() -> void: command.emit("save", {}))
-	buttons.add_child(_save_button)
+	_pause_buttons.append(_save_button)
 	_load_button = _button("L  读取上次记录", func() -> void: command.emit("load", {}))
 	_load_button.disabled = not bool(_state.get("has_save", false))
-	buttons.add_child(_load_button)
-	buttons.add_child(_button("重新开始", show_restart_confirm))
-	buttons.add_child(_button("Q  离开游戏", func() -> void: command.emit("quit", {})))
+	_pause_buttons.append(_load_button)
+	_pause_buttons.append(_button("声音", func() -> void: command.emit("audio_settings", {})))
+	_pause_buttons.append(_button("重新开始", show_restart_confirm))
+	_pause_buttons.append(_button("Q  离开游戏", func() -> void: command.emit("quit", {})))
+	for button: Button in _pause_buttons:
+		buttons.add_child(button)
+	_pause_buttons[3 if _pause_return_audio_focus else 0].grab_focus()
+	_pause_return_audio_focus = false
+
+func show_audio_settings(settings: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	if _modal == "audio":
+		update_audio_settings(settings, str(settings.get("error", "")))
+		return
+	_start_modal("audio")
+	_audio_sliders.clear()
+	_audio_value_labels.clear()
+	_audio_error_scroll = null
+	_audio_error_label = null
+	_audio_error_heading = null
+	var frame := _modal_frame("声音", "调整各类声音  ·  0% 为静音", Vector2(260, 35), Vector2(760, 650), _audio_back)
+	var names := ["主音量", "音乐", "环境", "音效"]
+	for index in range(AUDIO_CHANNELS.size()):
+		var channel: String = AUDIO_CHANNELS[index]
+		var row_y := 110.0 + index * 65.0
+		_place(_label(names[index], 24, INK), frame, Vector2(30, row_y + 10), Vector2(120, 40))
+		var slider := HSlider.new()
+		slider.name = "AudioVolume_" + channel
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.01
+		slider.focus_mode = Control.FOCUS_ALL
+		var supplied: Variant = settings.get(channel)
+		var valid := (supplied is float or supplied is int) and is_finite(float(supplied))
+		if valid:
+			slider.set_value_no_signal(clampf(float(supplied), 0.0, 1.0))
+		else:
+			slider.editable = false
+			slider.focus_mode = Control.FOCUS_NONE
+		_place(slider, frame, Vector2(170, row_y), Vector2(360, 48))
+		_audio_sliders.append(slider)
+		var value_label := _label("", 24, ACCENT)
+		_place(value_label, frame, Vector2(555, row_y + 10), Vector2(110, 40))
+		_audio_value_labels.append(value_label)
+		if valid: _set_audio_label(index, slider.value)
+		else: value_label.text = "不可用"
+		slider.value_changed.connect(func(value: float) -> void: _audio_changed(index, value))
+	_audio_error_heading = _label("声音设置提示  ·  Tab 选择后可滚动", 16, RUST)
+	_place(_audio_error_heading, frame, Vector2(30, 372), Vector2(660, 24))
+	_audio_error_scroll = ScrollContainer.new()
+	_audio_error_scroll.name = "AudioSettingsError"
+	_audio_error_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_place(_audio_error_scroll, frame, Vector2(30, 400), Vector2(660, 68))
+	_audio_error_label = _label("", 18, RUST)
+	_audio_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_audio_error_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_audio_error_scroll.add_child(_audio_error_label)
+	_audio_back_button = _button("Esc  返回", _audio_back, true)
+	_place(_audio_back_button, frame, Vector2(30, 485), Vector2(660, 48))
+	_place(_label("Tab 选择  ·  方向键调整  ·  Enter 返回", 16, MUTED), frame, Vector2(30, 550), Vector2(660, 24))
+	update_audio_settings(settings, str(settings.get("error", "")))
+	var initial: Control = _audio_back_button
+	for slider: HSlider in _audio_sliders:
+		if slider.editable:
+			initial = slider
+			break
+	initial.grab_focus()
+
+func update_audio_settings(settings: Dictionary, error: String = "") -> void:
+	if _modal != "audio" or _audio_sliders.size() != AUDIO_CHANNELS.size(): return
+	for index in range(AUDIO_CHANNELS.size()):
+		var slider := _audio_sliders[index]
+		var supplied: Variant = settings.get(AUDIO_CHANNELS[index])
+		var valid := (supplied is float or supplied is int) and is_finite(float(supplied))
+		slider.editable = valid
+		slider.focus_mode = Control.FOCUS_ALL if valid else Control.FOCUS_NONE
+		if valid:
+			slider.set_value_no_signal(clampf(float(supplied), 0.0, 1.0))
+			_set_audio_label(index, slider.value)
+		else:
+			_audio_value_labels[index].text = "不可用"
+	if _audio_error_label.text != error:
+		_audio_error_scroll.scroll_vertical = 0
+	_audio_error_label.text = error
+	_audio_error_heading.visible = not error.is_empty()
+	_audio_error_scroll.visible = not error.is_empty()
+	_audio_error_scroll.focus_mode = Control.FOCUS_ALL if not error.is_empty() else Control.FOCUS_NONE
+
+func _set_audio_label(index: int, value: float) -> void:
+	_audio_value_labels[index].text = "%d%%" % roundi(value * 100.0)
+
+func _audio_changed(index: int, value: float) -> void:
+	if _modal != "audio" or not _progress_guard_kind.is_empty() or not _audio_sliders[index].editable: return
+	_set_audio_label(index, value)
+	command.emit("audio_volume", {"channel": AUDIO_CHANNELS[index], "value": value})
+
+func _audio_back() -> void:
+	if _modal != "audio" or not _progress_guard_kind.is_empty(): return
+	_pause_return_audio_focus = true
+	command.emit("audio_back", {})
+
+func _cycle_focus(controls: Array, backwards: bool = false) -> void:
+	var enabled: Array[Control] = []
+	for control: Control in controls:
+		if control.focus_mode == Control.FOCUS_NONE: continue
+		if control is BaseButton and (control as BaseButton).disabled: continue
+		enabled.append(control)
+	if enabled.is_empty(): return
+	var index := enabled.find(get_viewport().gui_get_focus_owner())
+	if index < 0: index = 0 if backwards else -1
+	enabled[posmod(index + (-1 if backwards else 1), enabled.size())].grab_focus()
+
+# Main forwards real Bridge results; no animal references are inferred from grouped HUD rows.
+func _open_animals() -> void:
+	if not _progress_guard_kind.is_empty() or not _modal.is_empty(): return
+	show_animal_targets({})
+	command.emit("animal_targets", {"offset":0, "limit":ANIMAL_PAGE_SIZE})
+
+func show_animal_targets(data: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("animals")
+	_animal_page.clear()
+	_animal_selected.clear()
+	_animal_pending.clear()
+	_animal_controls.clear()
+	var frame := _modal_frame("动物", "选择附近的动物，或在棚门旁放出和收回", Vector2(170, 35), Vector2(940, 650))
+	_animal_rows = VBoxContainer.new()
+	_animal_rows.add_theme_constant_override("separation", 2)
+	_place(_animal_rows, frame, Vector2(24, 102), Vector2(560, 320))
+	_animal_prev = _button("上一页", func() -> void: _request_animal_page(maxi(0, int(_animal_page.get("offset", 0)) - ANIMAL_PAGE_SIZE)))
+	_animal_next = _button("下一页", func() -> void: _request_animal_page(int(_animal_page.get("next_offset", -1))))
+	_place(_animal_prev, frame, Vector2(24, 448), Vector2(150, 48))
+	_place(_animal_next, frame, Vector2(190, 448), Vector2(150, 48))
+	_animal_care = _button("照料 / 查看", func() -> void: _animal_action("care"))
+	_animal_pet = _button("抚摸", func() -> void: _animal_action("pet"))
+	_place(_animal_care, frame, Vector2(610, 108), Vector2(260, 48))
+	_place(_animal_pet, frame, Vector2(610, 166), Vector2(260, 48))
+	_animal_release = _button("放出动物", func() -> void: _animal_door_action("let_out_animals"))
+	_animal_recall = _button("今日收回", func() -> void: _animal_door_action("bring_in_animals"))
+	_place(_animal_release, frame, Vector2(610, 230), Vector2(260, 48))
+	_place(_animal_recall, frame, Vector2(610, 288), Vector2(260, 48))
+	_animal_scroll = ScrollContainer.new()
+	_animal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_animal_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_animal_scroll, frame, Vector2(24, 510), Vector2(846, 58))
+	var herd: Dictionary = _state.get("husbandry", {})
+	_animal_message = _label(str(herd.get("pasture_reason", "")), 18, RUST)
+	_animal_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_animal_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_animal_scroll.add_child(_animal_message)
+	var back := _button("Esc  返回", close_modal)
+	_place(back, frame, Vector2(360, 575), Vector2(250, 42))
+	_animal_controls = [_animal_prev, _animal_next, _animal_care, _animal_pet, _animal_release, _animal_recall, _animal_scroll, back]
+	_update_animal_buttons()
+	back.grab_focus()
+	if not data.is_empty(): update_animal_targets(data)
+
+func _update_animal_buttons() -> void:
+	var herd: Dictionary = _state.get("husbandry", {})
+	_animal_release.disabled = herd.get("can_release_animals") != true
+	_animal_recall.disabled = herd.get("can_bring_in_animals") != true
+	_animal_prev.disabled = int(_animal_page.get("offset", 0)) <= 0
+	_animal_next.disabled = int(_animal_page.get("next_offset", -1)) < 0
+	_animal_care.disabled = _animal_selected.is_empty()
+	_animal_pet.disabled = _animal_selected.is_empty() or _animal_selected.get("incubating") != false or _animal_selected.get("can_care") != true
+
+func _clear_animal_rows() -> void:
+	for control in _animal_controls.duplicate():
+		if is_instance_valid(control) and _animal_rows.is_ancestor_of(control): _animal_controls.erase(control)
+	_clear_children(_animal_rows)
+
+func _request_animal_page(offset: int) -> void:
+	if _modal != "animals" or not _progress_guard_kind.is_empty() or offset < 0: return
+	_animal_selected.clear()
+	_animal_pending.clear()
+	_clear_animal_rows()
+	_animal_page.clear()
+	_update_animal_buttons()
+	command.emit("animal_targets", {"offset":offset, "limit":ANIMAL_PAGE_SIZE})
+
+func update_animal_targets(data: Dictionary) -> void:
+	if _modal != "animals": return
+	if data.get("ok") != true:
+		_animal_selected.clear()
+		_animal_pending.clear()
+		_clear_animal_rows()
+		_animal_page.clear()
+		_animal_message.text = str(data.get("message", "无法读取附近动物。"))
+		_update_animal_buttons()
+		return
+	var epoch: Variant = data.get("epoch")
+	var rows: Variant = data.get("animals")
+	if not epoch is int or not rows is Array or rows.size() > ANIMAL_PAGE_SIZE:
+		_animal_selected.clear()
+		_animal_pending.clear()
+		_clear_animal_rows()
+		_animal_page.clear()
+		_animal_message.text = "动物列表暂不可用。"
+		_update_animal_buttons()
+		return
+	_animal_page = data.duplicate(true)
+	_animal_selected.clear()
+	_animal_pending.clear()
+	_clear_animal_rows()
+	var row_index := 0
+	for row in rows:
+		if not row is Dictionary: continue
+		var area: Variant = row.get("area_id")
+		var index: Variant = row.get("index")
+		if not area is int or area not in [0, 1] or not index is int or index < 0 or row.get("epoch") != epoch: continue
+		var animal: Dictionary = row.duplicate(true)
+		var suffix := " · 孵化剩余 %s 天" % str(row.get("incubate_days", "未知")) if row.get("incubating") == true else ""
+		var button := _button("%s %d  %s%s" % ["鸡舍" if area == 0 else "畜棚", index + 1, str(row.get("name", "动物")), suffix], func() -> void:
+			if not _progress_guard_kind.is_empty(): return
+			_animal_pending = animal
+			_animal_selected.clear()
+			_update_animal_buttons()
+			command.emit("animal_select", {"area":area, "index":index, "epoch":epoch}))
+		button.custom_minimum_size.y = 38
+		_animal_rows.add_child(button)
+		_animal_controls.insert(row_index, button)
+		row_index += 1
+	_update_animal_buttons()
+
+func update_animal_selection(result: Dictionary) -> void:
+	if _modal != "animals": return
+	if result.get("ok") == true and not _animal_pending.is_empty() and result.get("area_id") == _animal_pending.get("area_id") and result.get("index") == _animal_pending.get("index") and result.get("epoch") == _animal_pending.get("epoch"):
+		_animal_selected = _animal_pending.duplicate(true)
+		_animal_message.text = "已选择 " + str(_animal_selected.get("name", "动物"))
+	else:
+		_animal_selected.clear()
+		_animal_message.text = str(result.get("message", "选择未完成。"))
+		command.emit("animal_targets", {"offset":0, "limit":ANIMAL_PAGE_SIZE})
+	_animal_pending.clear()
+	_update_animal_buttons()
+
+func _animal_door_action(action: String) -> void:
+	if _modal != "animals" or not _progress_guard_kind.is_empty(): return
+	if action == "let_out_animals" and not _animal_release.disabled: command.emit(action, {})
+	elif action == "bring_in_animals" and not _animal_recall.disabled: command.emit(action, {})
+
+func _animal_action(action: String) -> void:
+	if _modal != "animals" or not _progress_guard_kind.is_empty() or _animal_selected.is_empty(): return
+	if action == "pet" and _animal_pet.disabled: return
+	command.emit("animal_action", {"area":_animal_selected.area_id, "index":_animal_selected.index, "epoch":_animal_selected.epoch, "action":action})
+
+func update_animal_action(result: Dictionary) -> void:
+	if _modal != "animals": return
+	_animal_message.text = str(result.get("message", ""))
+	if result.get("ok") != true:
+		_animal_selected.clear()
+		_animal_pending.clear()
+		_update_animal_buttons()
+		command.emit("animal_targets", {"offset":0, "limit":ANIMAL_PAGE_SIZE})
 
 func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 	# A progress guard must retain its original sleep panel and focus.
@@ -1103,6 +1526,15 @@ func handle_key(event: InputEvent) -> bool:
 		elif _progress_guard_kind == "overwrite":
 			if key == KEY_ESCAPE: _emit_progress_choice("cancel")
 		return true
+	if _modal == "animals":
+		if key == KEY_ESCAPE: close_modal()
+		elif key == KEY_TAB: _cycle_focus(_animal_controls, key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is Button and _animal_controls.has(focused) and not (focused as Button).disabled: focused.pressed.emit()
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and get_viewport().gui_get_focus_owner() == _animal_scroll:
+			_animal_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		return true
 	if _modal == "sleep":
 		if key == KEY_ESCAPE:
 			close_modal()
@@ -1120,6 +1552,64 @@ func handle_key(event: InputEvent) -> bool:
 				_submit_sleep(_sleep_buttons.find(focused as Button))
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and _sleep_active >= 0 and _sleep_active < _sleep_scrolls.size():
 			_sleep_scrolls[_sleep_active].scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		return true
+	if _modal == "audio":
+		if key == KEY_ESCAPE:
+			_audio_back()
+		elif key == KEY_Q:
+			command.emit("quit", {})
+		elif key == KEY_TAB:
+			var controls: Array[Control] = []
+			for slider: HSlider in _audio_sliders: controls.append(slider)
+			if is_instance_valid(_audio_error_scroll) and _audio_error_scroll.focus_mode != Control.FOCUS_NONE:
+				controls.append(_audio_error_scroll)
+			controls.append(_audio_back_button)
+			_cycle_focus(controls, key_event.shift_pressed)
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_audio_error_scroll) and get_viewport().gui_get_focus_owner() == _audio_error_scroll:
+			_audio_error_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		elif key in [KEY_LEFT, KEY_RIGHT]:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is HSlider and _audio_sliders.has(focused):
+				(focused as HSlider).value += -0.05 if key == KEY_LEFT else 0.05
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E] and get_viewport().gui_get_focus_owner() == _audio_back_button:
+			_audio_back()
+		return true
+	if _modal == "pause":
+		if key == KEY_TAB:
+			_cycle_focus(_pause_buttons, key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is Button and _pause_buttons.has(focused) and not (focused as Button).disabled:
+				(focused as Button).pressed.emit()
+		elif key == KEY_E:
+			close_modal()
+			command.emit("resume", {})
+		elif key == KEY_S:
+			command.emit("save", {})
+		elif key == KEY_L and bool(_state.get("has_save", false)):
+			command.emit("load", {})
+		elif key == KEY_Q:
+			command.emit("quit", {})
+		elif key == KEY_ESCAPE:
+			close_modal()
+		return true
+	if _modal == "dialog" and is_instance_valid(_dialog_social_panel) and _dialog_social_panel.is_inside_tree():
+		if key == KEY_TAB:
+			_dialog_social_cycle_focus(key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is Button and _dialog_social_focusables().has(focused):
+				focused.pressed.emit()
+			elif focused != _dialog_social_scroll:
+				_advance_dialog()
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and _dialog_social_scroll.visible:
+			_dialog_social_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		elif key == KEY_E or key == KEY_SPACE:
+			_advance_dialog()
+		elif key == KEY_G:
+			command.emit("gift", {"npc": int(_dialog.get("npc", -1))})
+		elif key == KEY_ESCAPE:
+			close_modal()
 		return true
 	if key == KEY_TAB:
 		if _modal == "bag":
@@ -1182,19 +1672,12 @@ func handle_key(event: InputEvent) -> bool:
 			command.emit("gift", {"npc": int(_dialog.get("npc", -1))})
 		return true
 	if _modal == "trade":
-		if key == KEY_1 or key == KEY_2:
-			command.emit("sell", {"kind": 0 if key == KEY_1 else 1})
-		return true
-	if _modal == "pause":
-		if key == KEY_E or key == KEY_ENTER:
-			close_modal()
-			command.emit("resume", {})
-		elif key == KEY_S:
-			command.emit("save", {})
-		elif key == KEY_L and bool(_state.get("has_save", false)):
-			command.emit("load", {})
-		elif key == KEY_Q:
-			command.emit("quit", {})
+		if key == KEY_1 and int(_state.get("trade_kind", -1)) == 0 and is_instance_valid(_trade_fish_button) and not _trade_fish_button.disabled:
+			command.emit("sell", {"kind": 0})
+		elif key == KEY_2 and int(_state.get("trade_kind", -1)) == 1 and is_instance_valid(_trade_goods_button) and not _trade_goods_button.disabled:
+			command.emit("sell", {"kind": 1})
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_trade_scroll):
+			_trade_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
 		return true
 	if _modal == "seeds" and key == KEY_E:
 		if is_instance_valid(_seed_buy_button) and not _seed_buy_button.disabled:
@@ -1204,6 +1687,9 @@ func handle_key(event: InputEvent) -> bool:
 		close_modal()
 		return true
 	if is_modal_open():
+		return true
+	if key == KEY_H and is_instance_valid(_pasture_entry) and _pasture_entry.visible:
+		_open_animals()
 		return true
 	if key == KEY_R:
 		command.emit("equip",{"slot":int(_state.get("hotbar",0))})

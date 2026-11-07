@@ -439,3 +439,115 @@ func plant(id: int) -> Texture2D:
 
 func prop(id: int) -> Texture2D:
 	return _native(piece("props_a.png" if id < 8 else "props_b.png", 4, 2, (id % 8) % 4, (id % 8) / 4), 68 if id == 9 else 32)
+
+# South-facing white-chicken motion is an independent, reviewed native atlas.
+# Keep old livestock readers unchanged; callers fall back to their static animal
+# when this optional reader returns null. Frame indexes are local to each state.
+const CHICKEN_MOTION_BASE := "res://assets/art/livestock-motion-v1/"
+const CHICKEN_MOTION_PNG_SHA := "ecad77c127e50fddfeb6eb2fb472e843d47f7eb226c9e957029eaa89b5d86464"
+const CHICKEN_MOTION_RGBA_SHA := "1c970b1a408cc57c67c1a88de21002b8bcf6b1a137674213ef91d6b31df370eb"
+const CHICKEN_MOTION_FRAME_SHAS := [
+	"a32af659d6c7b915da8f4942e5d096e10d08e90aec6c235f409b9581414eb6cf",
+	"0c87ac699f8a6a07f6b2e68e3993fb644ee4ce5b12c8f9581656700883478aab",
+	"c158c4e0fed3a57e34d3996ccf4c7a0cea7a7f692072f344c90a2ee7eff5ad1e",
+	"bc8841ef94039d1c3315c97b87ab1b1e5ecdc3ae06005fbce7a8c96dc1f0ec24",
+	"a999924872ee030965d07bbd87df0e639d160c04b369527fa636e79ea6b15485",
+	"0488285b469ef9d0becc02e5820dffff5db5472118102a4370278be9be1382af"
+]
+var _chicken_motion_loaded := false
+var _chicken_motion_error := "not_loaded"
+var _chicken_motion_textures: Array[Texture2D] = []
+
+func _chicken_motion_numbers(value: Variant, expected: Array) -> bool:
+	if not value is Array or value.size() != expected.size(): return false
+	for i: int in range(expected.size()):
+		if not (value[i] is int or value[i] is float): return false
+		if not is_finite(float(value[i])) or value[i] != expected[i]: return false
+	return true
+
+func _chicken_motion_validate_metadata(value: Variant) -> String:
+	if not value is Dictionary: return "metadata_not_dictionary"
+	if not _chicken_motion_numbers([value.get("schema_version")], [1]): return "schema_version"
+	if value.get("source") != "chicken-front-six-frames.png": return "source_path"
+	if value.get("source_sha256") != CHICKEN_MOTION_PNG_SHA: return "source_hash"
+	if value.get("direction") != "south": return "direction"
+	for pair: Array in [["source_size",[144,20]],["native_canvas",[24,20]],["native_feet",[12,19]],["idle_sequence",[0,1]],["walk_sequence",[2,3,4,5]]]:
+		if not _chicken_motion_numbers(value.get(pair[0]),pair[1]): return str(pair[0])
+	if not _chicken_motion_numbers([value.get("world_units_per_native_pixel")],[0.5]): return "world_pixel_scale"
+	if value.get("no_recenter_or_resize_per_frame") != true: return "fixed_canvas_required"
+	var frames: Variant = value.get("frames")
+	if not frames is Array or frames.size()!=6: return "frame_count"
+	for i: int in range(6):
+		var frame: Variant = frames[i]
+		if not frame is Dictionary: return "frame_dictionary"
+		if not _chicken_motion_numbers([frame.get("index")],[i]): return "frame_index"
+		if not _chicken_motion_numbers(frame.get("rect_xywh"),[i*24,0,24,20]): return "frame_region"
+		if not _chicken_motion_numbers(frame.get("feet"),[12,19]): return "frame_feet"
+		if frame.get("rgba_sha256") != CHICKEN_MOTION_FRAME_SHAS[i]: return "frame_hash"
+	return ""
+
+func _chicken_motion_pixel_hash(pixels: Image) -> String:
+	# Imported textures may fill RGB underneath zero alpha. Canonicalize only
+	# invisible RGB for hashing; visible colors and alpha must remain exact.
+	var data := pixels.get_data()
+	for offset: int in range(0,data.size(),4):
+		if data[offset+3] == 0:
+			data[offset] = 0
+			data[offset+1] = 0
+			data[offset+2] = 0
+	var context := HashingContext.new()
+	context.start(HashingContext.HASH_SHA256)
+	context.update(data)
+	return context.finish().hex_encode()
+
+func _chicken_motion_validate_pixels(pixels: Image) -> String:
+	if pixels == null or pixels.is_empty(): return "texture_empty"
+	if pixels.get_size() != Vector2i(144,20): return "texture_size"
+	if pixels.get_format() != Image.FORMAT_RGBA8: return "texture_format"
+	if _chicken_motion_pixel_hash(pixels) != CHICKEN_MOTION_RGBA_SHA: return "texture_pixels"
+	return ""
+
+func _load_chicken_motion() -> void:
+	if _chicken_motion_loaded: return
+	_chicken_motion_loaded = true
+	var metadata_path := CHICKEN_MOTION_BASE+"regions.json"
+	if not FileAccess.file_exists(metadata_path):
+		_chicken_motion_error = "metadata_missing"
+		return
+	var decoded: Variant = JSON.parse_string(FileAccess.get_file_as_string(metadata_path))
+	_chicken_motion_error = _chicken_motion_validate_metadata(decoded)
+	if not _chicken_motion_error.is_empty(): return
+	var path := CHICKEN_MOTION_BASE+"chicken-front-six-frames.png"
+	if not ResourceLoader.exists(path):
+		_chicken_motion_error = "texture_missing"
+		return
+	var texture := load(path) as Texture2D
+	if texture == null:
+		_chicken_motion_error = "texture_not_texture2d"
+		return
+	var pixels := texture.get_image()
+	if pixels != null and pixels.is_compressed():
+		if pixels.decompress() != OK:
+			_chicken_motion_error = "texture_decompress"
+			return
+	if pixels != null: pixels.convert(Image.FORMAT_RGBA8)
+	_chicken_motion_error = _chicken_motion_validate_pixels(pixels)
+	if not _chicken_motion_error.is_empty(): return
+	for i: int in range(6):
+		_chicken_motion_textures.append(ImageTexture.create_from_image(pixels.get_region(Rect2i(i*24,0,24,20))))
+
+func chicken_motion_frame(state: String, frame: int) -> Texture2D:
+	var count := 2 if state == "idle" else 4 if state == "walk" else 0
+	if frame < 0 or frame >= count: return null
+	_load_chicken_motion()
+	if not _chicken_motion_error.is_empty(): return null
+	return _chicken_motion_textures[frame if state == "idle" else frame+2]
+
+func chicken_motion_status() -> Dictionary:
+	_load_chicken_motion()
+	return {"ok":_chicken_motion_error.is_empty(),"error":_chicken_motion_error}
+
+func chicken_motion_metadata() -> Dictionary:
+	_load_chicken_motion()
+	if not _chicken_motion_error.is_empty(): return {}
+	return {"native_canvas":Vector2i(24,20),"native_feet":Vector2(12,19),"feet":Vector2(12,20),"world_pixel_size":0.5,"direction":"south","idle_count":2,"walk_count":4}

@@ -28,6 +28,8 @@ var _mine_effect_at := Vector2.ZERO
 var _mine_effect_age := 1.0
 var _last_hp := 100.0
 var _hurt_age := 1.0
+var _animal_positions: Dictionary = {}
+var _animal_moving: Dictionary = {}
 
 func setup(font: Font) -> void:
 	_font = font
@@ -37,6 +39,15 @@ func setup(font: Font) -> void:
 	queue_redraw()
 
 func update_state(state: Dictionary, delta: float) -> void:
+	var current_positions: Dictionary = {}
+	_animal_moving.clear()
+	for animal: Dictionary in state.get("husbandry",{}).get("animals",[]):
+		var key := _animal_key(state, animal)
+		var position: Vector2 = animal.get("actual_pos",animal.get("pos",Vector2.ZERO))
+		if _animal_positions.has(key) and _animal_positions[key] != position:
+			_animal_moving[key] = true
+		current_positions[key] = position
+	_animal_positions = current_positions
 	_state = state
 	_time += maxf(delta, 0.0)
 	_mine_effect_age += maxf(delta,0.0)
@@ -56,6 +67,9 @@ func update_state(state: Dictionary, delta: float) -> void:
 		for value: String in SEASON_GROUND[season]["dirt"]: _dirt.append(Color(value))
 		_make_ground(world_seed)
 	queue_redraw()
+
+func _animal_key(state: Dictionary, animal: Dictionary) -> String:
+	return "%s/%d/%d/%d" % [str(state.get("scene_key","")),int(animal.get("epoch",0)),int(animal.get("area_id",-1)),int(animal.get("index",-1))]
 
 func icon(id: int) -> Texture2D:
 	return _art.item(id)
@@ -78,7 +92,7 @@ func _draw() -> void:
 	_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["feet"].y) < float(b["feet"].y))
 	for object: Dictionary in _objects:
 		_paint_object(object)
-	if scene in ["coop","barn"]:
+	if scene in ["overworld","coop","barn"]:
 		_draw_husbandry_badges()
 	if scene == "mine":
 		_draw_mine_light()
@@ -216,6 +230,7 @@ func _draw_outdoors() -> void:
 	_draw_yards()
 	_draw_farm()
 	_draw_machines()
+	_draw_husbandry_contents()
 	for rock: Dictionary in _state.get("rocks",[]):
 		var p: Vector2 = _snap_point(rock.get("pos",Vector2.ZERO))
 		if p.y < _waterline(p.x): continue
@@ -443,6 +458,12 @@ func _draw_husbandry_contents() -> void:
 			continue
 		var sprite := _art.livestock_animal(int(animal.get("kind",-1)))
 		var texture := sprite.get("texture") as Texture2D
+		if int(animal.get("kind",-1)) == 0 and _art.has_method("chicken_motion_frame"):
+			var moving := _animal_moving.has(_animal_key(_state,animal))
+			var motion := "walk" if moving else "idle"
+			var frame := int(_time * (8.0 if moving else 2.0)) % (4 if moving else 2)
+			var animated := _art.call("chicken_motion_frame",motion,frame) as Texture2D
+			if animated != null: texture = animated
 		if texture == null: continue
 		var feet: Vector2 = sprite.get("feet",Vector2(texture.get_width()*0.5,texture.get_height()))
 		_add_object(texture,p,texture.get_width()*PIXEL,texture.get_height()*PIXEL,feet.x/float(texture.get_width()),true)
@@ -454,6 +475,11 @@ func _draw_husbandry_badges() -> void:
 		var sprite := _art.livestock_animal(int(animal.get("kind",-1)))
 		var canvas: Vector2i = sprite.get("canvas",Vector2i(24,20))
 		var top := _snap_point(p-Vector2(0,canvas.y*PIXEL+2))
+		var group_count := int(animal.get("group_count",1))
+		if group_count > 1 and _font != null:
+			var count_text := str(group_count)
+			var count_rect := _animal_label_rect(count_text,top.x+10,top.y)
+			_draw_animal_label(count_text,count_rect)
 		if bool(animal.get("can_collect",false)):
 			var icon := _art.livestock_product(int(animal.get("product_icon",-1)))
 			if icon != null:
@@ -461,10 +487,39 @@ func _draw_husbandry_badges() -> void:
 				var scale := minf(6.0/icon.get_width(),6.0/icon.get_height())
 				var size := Vector2(maxf(PIXEL,_snap(icon.get_width()*scale)),maxf(PIXEL,_snap(icon.get_height()*scale)))
 				draw_texture_rect(icon,Rect2(_snap_point(top-Vector2(size.x*0.5,3.5+size.y*0.5)),size),false)
-		if int(animal.get("index",-1)) != int(data.get("focused_index",-1)) or _font == null: continue
+		if int(animal.get("index",-1)) != int(data.get("focused_index",-1)) or int(animal.get("area_id",-1)) != int(data.get("focused_area",-1)) or _font == null: continue
 		var text := "孵化中" if bool(animal.get("incubating",false)) else ("已喂" if bool(animal.get("fed",false)) else "待喂") + " " + ("已摸" if bool(animal.get("petted",false)) else "待摸")
-		draw_rect(Rect2(top+Vector2(-13,-14),Vector2(26,6)),Color("29323b"))
-		draw_string(_font,top+Vector2(-12,-9),text,HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("fff0bb"))
+		_draw_animal_label(text,_animal_status_label_rect(text,top,animal,data))
+
+func _animal_label_rect(text: String, center_x: float, bottom: float) -> Rect2:
+	# Rasterize the pixel font at its native 12px; shrinking the font request to
+	# 5px loses Chinese strokes before the world camera ever scales the label.
+	var width := ceilf((_font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x*PIXEL+2)/PIXEL)*PIXEL
+	var height := ceilf((_font.get_height(12)*PIXEL+1)/PIXEL)*PIXEL
+	return Rect2(_snap_point(Vector2(center_x-width*0.5,bottom-height)),Vector2(width,height))
+
+func _animal_status_label_rect(text: String, top: Vector2, selected: Dictionary, data: Dictionary) -> Rect2:
+	var rect := _animal_label_rect(text,top.x,top.y-8)
+	# Lift the selected label into free space without moving any animal body.
+	for attempt in range(128):
+		var blocked := false
+		for other: Dictionary in data.get("animals",[]):
+			if int(other.get("area_id",-1)) == int(selected.get("area_id",-1)) and int(other.get("index",-1)) == int(selected.get("index",-1)): continue
+			var canvas: Vector2i = _art.livestock_animal(int(other.get("kind",-1))).get("canvas",Vector2i(24,20))
+			var p: Vector2 = other.get("pos",Vector2.ZERO)
+			var body := Rect2(p-Vector2(canvas.x*PIXEL*0.5,canvas.y*PIXEL),Vector2(canvas)*PIXEL)
+			if rect.intersects(body):
+				blocked = true
+				break
+		if not blocked: break
+		rect.position.y -= PIXEL
+	return rect
+
+func _draw_animal_label(text: String, rect: Rect2) -> void:
+	draw_rect(rect,Color("29323b"))
+	draw_set_transform(rect.position+Vector2(1,PIXEL),0,Vector2(PIXEL,PIXEL))
+	draw_string(_font,Vector2(0,_font.get_ascent(12)),text,HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("fff0bb"))
+	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
 
 func _rug(rect: Rect2) -> void:
 	draw_rect(rect,Color("4a7779"))

@@ -2072,6 +2072,108 @@ int World::TakeAnyGift(ItemId preferred) {
   return 0;
 }
 
+std::array<BuildingBase, 5> SharedBuildingBases() {
+  return {{{HomeRect().pos, -15, 15, -12, -3},
+           {ShopRect().pos, -15, 15, -12, -3},
+           {SaloonRect().pos, -15, 15, -12, -3},
+           {CoopRect().pos, -11.5f, 12.5f, -12, -3},
+           {BarnRect().pos, -12, 12, -11, -3}}};
+}
+
+bool SharedBuildingContains(Vec2 at, float margin) {
+  for (const auto& base : SharedBuildingBases()) {
+    if (at.x > base.pos.x + base.left - margin && at.x < base.pos.x + base.right + margin &&
+        at.y > base.pos.y + base.top - margin && at.y < base.pos.y + base.bottom + margin)
+      return true;
+  }
+  return false;
+}
+
+std::vector<AnimalPresence> World::AnimalPresences() const {
+  // The allocation is computed once per request, not once per animal. A fixed
+  // candidate grid bounds the work even for the largest legal save collections.
+  constexpr int cols = 21, rows = 5;
+  constexpr float x0 = 128.f, spacing = 24.f;
+  constexpr std::array<float, rows> ys{{320.f, 344.f, 296.f, 272.f, 248.f}};
+  std::array<bool, cols * rows> blocked{};
+  auto reserve = [&](Vec2 obstacle, float radius) {
+    if (!std::isfinite(obstacle.x) || !std::isfinite(obstacle.y)) return;
+    const float limit = radius + 12.f;
+    if (obstacle.x + limit < x0 || obstacle.x - limit > x0 + spacing * float(cols - 1)) return;
+    const int left = std::max(0, int(std::ceil((obstacle.x - limit - x0) / spacing)));
+    const int right = std::min(cols - 1, int(std::floor((obstacle.x + limit - x0) / spacing)));
+    for (int y = 0; y < rows; ++y) {
+      if (std::abs(ys[size_t(y)] - obstacle.y) > limit) continue;
+      for (int x = left; x <= right; ++x) {
+        const Vec2 at{x0 + spacing * float(x), ys[size_t(y)]};
+        if (Dist(at, obstacle) <= limit) blocked[size_t(y * cols + x)] = true;
+      }
+    }
+  };
+  for (int y = 0; y < rows; ++y) for (int x = 0; x < cols; ++x) {
+    const Vec2 at{x0 + spacing * float(x), ys[size_t(y)]};
+    if (SharedBuildingContains(at, 4.f)) blocked[size_t(y * cols + x)] = true;
+  }
+  for (const Place& p : {HomeRect(), ShopRect(), SaloonRect(), CoopRect(), BarnRect(),
+                         SmithRect(), CarpenterRect(), HallRect(), MuseumRect(), GreenhouseRect(),
+                         MineEntrance(), QuestBoardPlace(), ShippingBinPlace(), BoatDock()})
+    reserve(p.pos, p.radius + 6.f);
+  for (const auto& p : FishSpots()) if (p.scene == Scene::Overworld) reserve(p.place.pos, p.place.radius);
+  // PlayPlace is scene-dependent, so use an otherwise empty overworld for its
+  // fixed landmark definitions. Dynamic NPCs do not make animals jump slots.
+  World landmarks;
+  landmarks.scene = Scene::Overworld;
+  for (int k = int(InteractKind::Hive); k < int(InteractKind::COUNT); ++k) {
+    const Place p = landmarks.PlayPlace(static_cast<InteractKind>(k));
+    if (p.radius > 0.f) reserve(p.pos, p.radius);
+  }
+  for (const auto& tree : fruitTrees) reserve(tree.pos, 10.f);
+  for (const auto& machine : machines) reserve(machine.pos, 10.f);
+  for (const auto& chest : chests) if (chest.scene == Scene::Overworld) reserve(chest.pos, 10.f);
+
+  const bool weatherOK = forecast.weather != Weather::Rain && forecast.weather != Weather::Storm &&
+                         forecast.weather != Weather::Typhoon && GetSeason(clock.day) != Season::Winter;
+  const bool daytime = clock.minute >= 6.f * 60.f && clock.minute < 18.f * 60.f;
+  std::vector<AnimalPresence> result;
+  result.reserve(coopAnimals.size() + barnAnimals.size());
+  int next = 0;
+  for (int area = 0; area < 2; ++area) {
+    const auto& herd = area == 0 ? coopAnimals : barnAnimals;
+    for (int i = 0; i < int(herd.size()); ++i) {
+      const auto& animal = herd[size_t(i)];
+      AnimalPresence p{{area, i}, area == 0 ? Scene::Coop : Scene::Barn, animal.pos, 12.f};
+      const bool validRoom = std::isfinite(p.pos.x) && std::isfinite(p.pos.y) &&
+          p.pos.x >= 16.f && p.pos.x <= kRoomW - 16.f && p.pos.y >= 24.f && p.pos.y <= kRoomH - 16.f;
+      // Large old herds are clustered into reachable groups. The original
+      // serialized positions stay untouched; paged nearby selection reaches
+      // each member even when several share one visible group.
+      if (!validRoom || herd.size() > 128) {
+        p.pos = {32.f + 16.f * float(i % 7), 32.f + 16.f * float((i / 7) % 2)};
+      }
+      if (animal.CanCare() && animal.outside && weatherOK && daytime) {
+        while (next < cols * rows && blocked[size_t(next)]) ++next;
+        if (next < cols * rows) {
+          p.scene = Scene::Overworld;
+          p.pos = {x0 + spacing * float(next % cols), ys[size_t(next / cols)]};
+          ++next;
+        }
+      }
+      result.push_back(p);
+    }
+  }
+  return result;
+}
+
+bool World::AnimalPresenceAt(AnimalRef ref, AnimalPresence* out) const {
+  if (ref.area < 0 || ref.area > 1 || ref.index < 0) return false;
+  const auto& herd = ref.area == 0 ? coopAnimals : barnAnimals;
+  if (ref.index >= int(herd.size())) return false;
+  const auto all = AnimalPresences();
+  const size_t offset = ref.area == 0 ? 0 : coopAnimals.size();
+  if (out) *out = all[offset + size_t(ref.index)];
+  return true;
+}
+
 float World::WaterlineY() const {
   return kDeepTop + tide.height * (kDikeTop - kDeepTop + 4.f);
 }
@@ -2091,7 +2193,7 @@ bool World::CanWalk(Vec2 p) const {
   return true;
 }
 
-Interactable World::Query(Vec2 pos) const {
+Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
   Interactable best;
   float bestD2 = 1e12f;
   for (const auto& spot : FishSpots()) {
@@ -2221,10 +2323,15 @@ Interactable World::Query(Vec2 pos) const {
     return best;
   }
   if (scene == Scene::Coop || scene == Scene::Barn) {
-    auto& list = (scene == Scene::Coop) ? coopAnimals : barnAnimals;
-    for (int i = 0; i < (int)list.size(); ++i) {
-      Vec2 p = list[i].pos; float r = 12; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue;
-      bestD2=d2; best={InteractKind::Animal, p, r, !list[i].CanCare() ? "查看" : list[i].CanCollect() ? "收" : "喂", AnimalName(list[i].kind), i};
+    const auto animals = AnimalPresences();
+    for (const auto& presence : animals) {
+      if (presence.scene != scene) continue;
+      const auto& list = presence.ref.area == 0 ? coopAnimals : barnAnimals;
+      const auto& animal = list[size_t(presence.ref.index)];
+      const Vec2 p = presence.pos; const float r = presence.radius;
+      const float dx = pos.x-p.x, dy = pos.y-p.y, d2 = dx*dx+dy*dy;
+      if (d2 > r*r || d2 >= bestD2) continue;
+      bestD2=d2; best={InteractKind::Animal, p, r, !animal.CanCare() ? "查看" : animal.CanCollect() ? "收" : "喂", AnimalName(animal.kind), presence.ref.index, presence.ref.area};
     }
     if (scene == Scene::Coop) {
       for (const auto kind : {InteractKind::Incubator, InteractKind::AutoFeeder}) {
@@ -2407,6 +2514,7 @@ Interactable World::Query(Vec2 pos) const {
   }
 
   for (int i = 0; i < (int)npcs.size(); ++i) {
+    if (skipOverworldNpcs) break;
     if (npcs[i].pos.x < 0) continue;
     if (!NpcInTown(npcs[i].id, GetSeason(clock.day))) continue;
     Vec2 p = npcs[i].pos;
@@ -2637,6 +2745,20 @@ Interactable World::Query(Vec2 pos) const {
       best = {kind, pp, r, machineMarker ? (haveKit ? "放置" : "看图") : "互动", p.name, machineMarker ? -1 : 0};
     }
   }
+  // Preserve all pre-existing overworld interactions, including a held chest
+  // kit. An explicit nearby target list can select an overlapping animal.
+  if (scene == Scene::Overworld && best.kind == InteractKind::None) {
+    const auto animals = AnimalPresences();
+    for (const auto& presence : animals) {
+      if (presence.scene != scene) continue;
+      const float dx=pos.x-presence.pos.x, dy=pos.y-presence.pos.y, d2=dx*dx+dy*dy;
+      if (d2 > presence.radius*presence.radius || d2 >= bestD2) continue;
+      const auto& herd = presence.ref.area == 0 ? coopAnimals : barnAnimals;
+      const auto& animal = herd[size_t(presence.ref.index)];
+      bestD2=d2; best={InteractKind::Animal,presence.pos,presence.radius,
+          animal.CanCollect()?"收":"喂",AnimalName(animal.kind),presence.ref.index,presence.ref.area};
+    }
+  }
   return best;
 }
 
@@ -2758,6 +2880,33 @@ FestivalClaimCode World::TryClaimFestival(Vec2 actor, std::string* message) {
     else *message = std::string(n) + "的摊子。今晚奖的是" + n + "。";
   }
   return FestivalClaimCode::Claimed;
+}
+
+std::string World::ActAnimalAt(AnimalRef ref, Vec2 actor, std::string* dialogSpeaker) {
+  (void)dialogSpeaker;
+  AnimalPresence presence;
+  if (!std::isfinite(actor.x) || !std::isfinite(actor.y) ||
+      !AnimalPresenceAt(ref, &presence) || presence.scene != scene ||
+      Dist(actor, presence.pos) > presence.radius) return "";
+  auto& list = ref.area == 0 ? coopAnimals : barnAnimals;
+  Animal& a = list[size_t(ref.index)];
+  if (!a.CanCare()) return "孵化中，还需" + std::to_string(a.incubateDays) + "天。";
+  if (a.CanCollect()) {
+    const ItemId got = AnimalProduct(a.kind);
+    const uint8_t q = a.mood >= 80 ? 2 : (a.mood >= 50 ? 1 : 0);
+    if (AddItem(got, 1, AbsDay(), q) < 1) return "背包满了，产物还留着。";
+    a.produceReady = false;
+    a.fed = true;
+    if (!a.petted) a.mood = ClampInt(a.mood + 8, 0, 100);
+    a.petted = true;
+    AddSkillXp(SkillId::Farming, 6);
+    return std::string("收了：") + ItemName(got) + "。";
+  }
+  if (a.fed && a.petted) return "今天已经照料过了。";
+  a.fed = true;
+  if (!a.petted) a.mood = ClampInt(a.mood + 10, 0, 100);
+  a.petted = true;
+  return "喂过了。明天再来。";
 }
 
 std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
@@ -3240,26 +3389,9 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return "它还在。";
     }
     case InteractKind::Animal: {
-      auto& list = (scene == Scene::Barn) ? barnAnimals : coopAnimals;
-      if (it.index < 0 || it.index >= (int)list.size()) return "";
-      Animal& a = list[it.index];
-      if (!a.CanCare()) return "孵化中，还需" + std::to_string(a.incubateDays) + "天。";
-      if (a.CanCollect()) {
-        const ItemId got = AnimalProduct(a.kind);
-        const uint8_t q = a.mood >= 80 ? 2 : (a.mood >= 50 ? 1 : 0);
-        if (AddItem(got, 1, AbsDay(), q) < 1) return "背包满了，产物还留着。";
-        a.produceReady = false;
-        a.fed = true;
-        if (!a.petted) a.mood = ClampInt(a.mood + 8, 0, 100);
-        a.petted = true;
-        AddSkillXp(SkillId::Farming, 6);
-        return std::string("收了：") + ItemName(got) + "。";
-      }
-      if (a.fed && a.petted) return "今天已经照料过了。";
-      a.fed = true;
-      if (!a.petted) a.mood = ClampInt(a.mood + 10, 0, 100);
-      a.petted = true;
-      return "喂过了。明天再来。";
+      const int area = it.animalArea >= 0 ? it.animalArea :
+          scene == Scene::Coop ? 0 : scene == Scene::Barn ? 1 : -1;
+      return ActAnimalAt({area,it.index}, player, dialogSpeaker);
     }
     case InteractKind::FishSpot: {
       const std::string e = tool(8 * ToolStaminaScale(ToolId::Rod));

@@ -59,7 +59,7 @@ const ItemInfo kItems[] = {
     {ItemId::GoldBar, "金锭", "工具升到这一档就不轻。", 100},
     {ItemId::CrystalBar, "砗磲锭", "镇上最硬的金属。", 180},
     {ItemId::Egg, "鸡蛋", "鸡舍里捡的。", 8},
-    {ItemId::Milk, "羊奶", "牲口棚里挤的。", 14},
+    {ItemId::Milk, "鲜奶", "牲口棚里挤的。", 14},
     {ItemId::Wool, "羊毛", "还能织。", 12},
     {ItemId::Roe, "鱼子", "鱼塘隔夜会结一层。", 18},
     {ItemId::Wood, "木材", "山上捡的，也能换。", 2},

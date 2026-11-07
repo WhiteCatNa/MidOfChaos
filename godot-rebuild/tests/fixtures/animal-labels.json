@@ -1,0 +1,1016 @@
+[
+  {
+    "path": "06-normal-egg-two-days-960x540.png",
+    "husbandry": {
+      "animals": [
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": true,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 0,
+          "kind": 0,
+          "mood": 68,
+          "name": "白鸡",
+          "outside": false,
+          "petted": true,
+          "pos": [
+            48.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 91,
+          "index": 1,
+          "kind": 4,
+          "mood": 60,
+          "name": "棕鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            88.0,
+            48.0
+          ],
+          "produce_ready": true,
+          "product_icon": 91,
+          "product_id": 71,
+          "product_name": "褐蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 90,
+          "index": 2,
+          "kind": 1,
+          "mood": 60,
+          "name": "鸭",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            48.0,
+            72.0
+          ],
+          "produce_ready": true,
+          "product_icon": 90,
+          "product_id": 70,
+          "product_name": "鸭蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 3,
+          "kind": 6,
+          "mood": 60,
+          "name": "兔",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            88.0,
+            72.0
+          ],
+          "produce_ready": true,
+          "product_icon": 94,
+          "product_id": 74,
+          "product_name": "兔脚"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 92,
+          "index": 4,
+          "kind": 5,
+          "mood": 40,
+          "name": "虚空鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            68.0,
+            56.0
+          ],
+          "produce_ready": true,
+          "product_icon": 92,
+          "product_id": 72,
+          "product_name": "虚空蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": false,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 2,
+          "incubating": true,
+          "incubation_icon": 71,
+          "index": 5,
+          "kind": 0,
+          "mood": 50,
+          "name": "白鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            100.0,
+            64.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        }
+      ],
+      "area": "coop",
+      "auto_feed": false,
+      "available": true,
+      "facilities": [
+        {
+          "center_is_target": true,
+          "key": "incubator",
+          "kind": 62,
+          "name": "孵化器",
+          "nearby": false,
+          "pos": "(40.0, 72.0)",
+          "radius": 10.0
+        },
+        {
+          "center_is_target": true,
+          "key": "auto_feeder",
+          "kind": 63,
+          "name": "自动喂食器",
+          "nearby": false,
+          "pos": "(64.0, 72.0)",
+          "radius": 10.0
+        }
+      ],
+      "focused_index": 5
+    }
+  },
+  {
+    "path": "06-normal-egg-two-days-1280x720.png",
+    "husbandry": {
+      "animals": [
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": true,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 0,
+          "kind": 0,
+          "mood": 68,
+          "name": "白鸡",
+          "outside": false,
+          "petted": true,
+          "pos": [
+            48.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 91,
+          "index": 1,
+          "kind": 4,
+          "mood": 60,
+          "name": "棕鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            88.0,
+            48.0
+          ],
+          "produce_ready": true,
+          "product_icon": 91,
+          "product_id": 71,
+          "product_name": "褐蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 90,
+          "index": 2,
+          "kind": 1,
+          "mood": 60,
+          "name": "鸭",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            48.0,
+            72.0
+          ],
+          "produce_ready": true,
+          "product_icon": 90,
+          "product_id": 70,
+          "product_name": "鸭蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 3,
+          "kind": 6,
+          "mood": 60,
+          "name": "兔",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            88.0,
+            72.0
+          ],
+          "produce_ready": true,
+          "product_icon": 94,
+          "product_id": 74,
+          "product_name": "兔脚"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 92,
+          "index": 4,
+          "kind": 5,
+          "mood": 40,
+          "name": "虚空鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            68.0,
+            56.0
+          ],
+          "produce_ready": true,
+          "product_icon": 92,
+          "product_id": 72,
+          "product_name": "虚空蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": false,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 2,
+          "incubating": true,
+          "incubation_icon": 71,
+          "index": 5,
+          "kind": 0,
+          "mood": 50,
+          "name": "白鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            100.0,
+            64.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        }
+      ],
+      "area": "coop",
+      "auto_feed": false,
+      "available": true,
+      "facilities": [
+        {
+          "center_is_target": true,
+          "key": "incubator",
+          "kind": 62,
+          "name": "孵化器",
+          "nearby": false,
+          "pos": "(40.0, 72.0)",
+          "radius": 10.0
+        },
+        {
+          "center_is_target": true,
+          "key": "auto_feeder",
+          "kind": 63,
+          "name": "自动喂食器",
+          "nearby": false,
+          "pos": "(64.0, 72.0)",
+          "radius": 10.0
+        }
+      ],
+      "focused_index": 5
+    }
+  },
+  {
+    "path": "06-normal-egg-two-days-1920x1080.png",
+    "husbandry": {
+      "animals": [
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": true,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 0,
+          "kind": 0,
+          "mood": 68,
+          "name": "白鸡",
+          "outside": false,
+          "petted": true,
+          "pos": [
+            48.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 91,
+          "index": 1,
+          "kind": 4,
+          "mood": 60,
+          "name": "棕鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            88.0,
+            48.0
+          ],
+          "produce_ready": true,
+          "product_icon": 91,
+          "product_id": 71,
+          "product_name": "褐蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 90,
+          "index": 2,
+          "kind": 1,
+          "mood": 60,
+          "name": "鸭",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            48.0,
+            72.0
+          ],
+          "produce_ready": true,
+          "product_icon": 90,
+          "product_id": 70,
+          "product_name": "鸭蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 3,
+          "kind": 6,
+          "mood": 60,
+          "name": "兔",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            88.0,
+            72.0
+          ],
+          "produce_ready": true,
+          "product_icon": 94,
+          "product_id": 74,
+          "product_name": "兔脚"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": true,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 92,
+          "index": 4,
+          "kind": 5,
+          "mood": 40,
+          "name": "虚空鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            68.0,
+            56.0
+          ],
+          "produce_ready": true,
+          "product_icon": 92,
+          "product_id": 72,
+          "product_name": "虚空蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": false,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 2,
+          "incubating": true,
+          "incubation_icon": 71,
+          "index": 5,
+          "kind": 0,
+          "mood": 50,
+          "name": "白鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            100.0,
+            64.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        }
+      ],
+      "area": "coop",
+      "auto_feed": false,
+      "available": true,
+      "facilities": [
+        {
+          "center_is_target": true,
+          "key": "incubator",
+          "kind": 62,
+          "name": "孵化器",
+          "nearby": false,
+          "pos": "(40.0, 72.0)",
+          "radius": 10.0
+        },
+        {
+          "center_is_target": true,
+          "key": "auto_feeder",
+          "kind": 63,
+          "name": "自动喂食器",
+          "nearby": false,
+          "pos": "(64.0, 72.0)",
+          "radius": 10.0
+        }
+      ],
+      "focused_index": 5
+    }
+  },
+  {
+    "path": "16-normal-hatched-before-care-960x540.png",
+    "husbandry": {
+      "animals": [
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 0,
+          "kind": 0,
+          "mood": 88,
+          "name": "白鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            48.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 91,
+          "index": 1,
+          "kind": 4,
+          "mood": 88,
+          "name": "棕鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            88.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 91,
+          "product_id": 71,
+          "product_name": "褐蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 90,
+          "index": 2,
+          "kind": 1,
+          "mood": 40,
+          "name": "鸭",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            48.0,
+            72.0
+          ],
+          "produce_ready": false,
+          "product_icon": 90,
+          "product_id": 70,
+          "product_name": "鸭蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 3,
+          "kind": 6,
+          "mood": 40,
+          "name": "兔",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            88.0,
+            72.0
+          ],
+          "produce_ready": false,
+          "product_icon": 94,
+          "product_id": 74,
+          "product_name": "兔脚"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 92,
+          "index": 4,
+          "kind": 5,
+          "mood": 20,
+          "name": "虚空鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            68.0,
+            56.0
+          ],
+          "produce_ready": false,
+          "product_icon": 92,
+          "product_id": 72,
+          "product_name": "虚空蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 5,
+          "kind": 0,
+          "mood": 50,
+          "name": "白鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            100.0,
+            64.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        }
+      ],
+      "area": "coop",
+      "auto_feed": false,
+      "available": true,
+      "facilities": [
+        {
+          "center_is_target": true,
+          "key": "incubator",
+          "kind": 62,
+          "name": "孵化器",
+          "nearby": false,
+          "pos": "(40.0, 72.0)",
+          "radius": 10.0
+        },
+        {
+          "center_is_target": true,
+          "key": "auto_feeder",
+          "kind": 63,
+          "name": "自动喂食器",
+          "nearby": false,
+          "pos": "(64.0, 72.0)",
+          "radius": 10.0
+        }
+      ],
+      "focused_index": 5
+    }
+  },
+  {
+    "path": "16-normal-hatched-before-care-1280x720.png",
+    "husbandry": {
+      "animals": [
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 0,
+          "kind": 0,
+          "mood": 88,
+          "name": "白鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            48.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 91,
+          "index": 1,
+          "kind": 4,
+          "mood": 88,
+          "name": "棕鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            88.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 91,
+          "product_id": 71,
+          "product_name": "褐蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 90,
+          "index": 2,
+          "kind": 1,
+          "mood": 40,
+          "name": "鸭",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            48.0,
+            72.0
+          ],
+          "produce_ready": false,
+          "product_icon": 90,
+          "product_id": 70,
+          "product_name": "鸭蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 3,
+          "kind": 6,
+          "mood": 40,
+          "name": "兔",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            88.0,
+            72.0
+          ],
+          "produce_ready": false,
+          "product_icon": 94,
+          "product_id": 74,
+          "product_name": "兔脚"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 92,
+          "index": 4,
+          "kind": 5,
+          "mood": 20,
+          "name": "虚空鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            68.0,
+            56.0
+          ],
+          "produce_ready": false,
+          "product_icon": 92,
+          "product_id": 72,
+          "product_name": "虚空蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 5,
+          "kind": 0,
+          "mood": 50,
+          "name": "白鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            100.0,
+            64.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        }
+      ],
+      "area": "coop",
+      "auto_feed": false,
+      "available": true,
+      "facilities": [
+        {
+          "center_is_target": true,
+          "key": "incubator",
+          "kind": 62,
+          "name": "孵化器",
+          "nearby": false,
+          "pos": "(40.0, 72.0)",
+          "radius": 10.0
+        },
+        {
+          "center_is_target": true,
+          "key": "auto_feeder",
+          "kind": 63,
+          "name": "自动喂食器",
+          "nearby": false,
+          "pos": "(64.0, 72.0)",
+          "radius": 10.0
+        }
+      ],
+      "focused_index": 5
+    }
+  },
+  {
+    "path": "16-normal-hatched-before-care-1920x1080.png",
+    "husbandry": {
+      "animals": [
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 0,
+          "kind": 0,
+          "mood": 88,
+          "name": "白鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            48.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 91,
+          "index": 1,
+          "kind": 4,
+          "mood": 88,
+          "name": "棕鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            88.0,
+            48.0
+          ],
+          "produce_ready": false,
+          "product_icon": 91,
+          "product_id": 71,
+          "product_name": "褐蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 90,
+          "index": 2,
+          "kind": 1,
+          "mood": 40,
+          "name": "鸭",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            48.0,
+            72.0
+          ],
+          "produce_ready": false,
+          "product_icon": 90,
+          "product_id": 70,
+          "product_name": "鸭蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 3,
+          "kind": 6,
+          "mood": 40,
+          "name": "兔",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            88.0,
+            72.0
+          ],
+          "produce_ready": false,
+          "product_icon": 94,
+          "product_id": 74,
+          "product_name": "兔脚"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 92,
+          "index": 4,
+          "kind": 5,
+          "mood": 20,
+          "name": "虚空鸡",
+          "outside": true,
+          "petted": false,
+          "pos": [
+            68.0,
+            56.0
+          ],
+          "produce_ready": false,
+          "product_icon": 92,
+          "product_id": 72,
+          "product_name": "虚空蛋"
+        },
+        {
+          "area": "coop",
+          "can_care": true,
+          "can_collect": false,
+          "fed": false,
+          "incubate_days": 0,
+          "incubating": false,
+          "incubation_icon": 71,
+          "index": 5,
+          "kind": 0,
+          "mood": 50,
+          "name": "白鸡",
+          "outside": false,
+          "petted": false,
+          "pos": [
+            100.0,
+            64.0
+          ],
+          "produce_ready": false,
+          "product_icon": 71,
+          "product_id": 51,
+          "product_name": "鸡蛋"
+        }
+      ],
+      "area": "coop",
+      "auto_feed": false,
+      "available": true,
+      "facilities": [
+        {
+          "center_is_target": true,
+          "key": "incubator",
+          "kind": 62,
+          "name": "孵化器",
+          "nearby": false,
+          "pos": "(40.0, 72.0)",
+          "radius": 10.0
+        },
+        {
+          "center_is_target": true,
+          "key": "auto_feeder",
+          "kind": 63,
+          "name": "自动喂食器",
+          "nearby": false,
+          "pos": "(64.0, 72.0)",
+          "radius": 10.0
+        }
+      ],
+      "focused_index": 5
+    }
+  }
+]

@@ -2,7 +2,7 @@ extends SceneTree
 
 # These are UI layout checks, not evidence of real NPC triggers or window input.
 const UIScript = preload("res://SampleUI.gd")
-const SOURCE_SHA := "ee1ae180ee974786b34ff2f254c7a3ba1b5b892567b771ee8c2a8ae250fd930f"
+const SOURCE_SHA := "6691fdf7e27a748ef1d91d8dd00daeb22d5335d929f26ddd3badd246f03c4ca7"
 var checks := 0
 var failures := 0
 

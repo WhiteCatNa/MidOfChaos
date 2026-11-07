@@ -160,7 +160,28 @@ struct Interactable {
   const char* verb = "";
   const char* title = "";
   int index = 0;
+  int animalArea = -1;  // 0: coop, 1: barn; non-animal/legacy sentinel
 };
+
+struct AnimalRef {
+  int area = -1;
+  int index = -1;
+};
+
+struct AnimalPresence {
+  AnimalRef ref{};
+  Scene scene = Scene::Coop;
+  Vec2 pos{};
+  float radius = 12.f;
+};
+
+struct BuildingBase {
+  Vec2 pos{};
+  float left = 0, right = 0, top = 0, bottom = 0;
+};
+
+std::array<BuildingBase, 5> SharedBuildingBases();
+bool SharedBuildingContains(Vec2 at, float margin = 0.f);
 
 struct FarmTile {
   bool tilled = false;
@@ -461,9 +482,12 @@ struct World {
   bool TakeItem(ItemId id, int n);
   int TakeAnyGift(ItemId preferred);
 
-  Interactable Query(Vec2 pos) const;
+  Interactable Query(Vec2 pos, bool skipOverworldNpcs = false) const;
   std::string Act(const Interactable& it, std::string* dialogSpeaker);
   FestivalClaimCode TryClaimFestival(Vec2 actor, std::string* message);
+  std::vector<AnimalPresence> AnimalPresences() const;
+  bool AnimalPresenceAt(AnimalRef ref, AnimalPresence* out) const;
+  std::string ActAnimalAt(AnimalRef ref, Vec2 actor, std::string* dialogSpeaker);
 
   bool CanWalk(Vec2 p) const;
   float WaterlineY() const;
@@ -540,6 +564,7 @@ struct World {
   bool TryIncubate(std::string* msg);
   bool TryPetAnimal(int barn, int index, std::string* msg);
   bool TryLetOutAnimals(std::string* msg);
+  bool TryBringInAnimals(std::string* msg);
   bool UnlockAchievement(int id, const char* name);
   int AchievementCount() const;
   bool HasGrownCrop(CropId crop) const;
