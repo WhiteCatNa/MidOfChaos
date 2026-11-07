@@ -193,6 +193,10 @@ const ItemInfo& LookupNamedExtra(ItemId id);
 void AllContentStrings(std::vector<const char*>& out);
 
 const char* IntroLetter();
+const char* MobName(MobKind kind);
+constexpr int kMineStoryCount = 8;
+const char* MineStoryTitle(int chapter);
+const char* MineStoryText(int chapter);
 const char* TitlePoem();
 
 }  // namespace tide

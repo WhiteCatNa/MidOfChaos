@@ -198,7 +198,14 @@ bool ValidSavedWorld(const World& w) {
         return false;
   for (const auto& r : w.mineRocks) if (!SavedPosition(r.pos)) return false;
   for (const auto& m : w.mineMobs)
-    if (!SavedPosition(m.pos) || !finiteRange(m.hp, -1000000.f, 1000000.f)) return false;
+    if (!SavedPosition(m.pos) || !finiteRange(m.hp, -1000000.f, 1000000.f) ||
+        !SavedPosition(m.home) || !SavedPosition(m.attackTarget) ||
+        !finiteRange(m.maxHp, 0.f, 1000000.f) || !finiteRange(m.phase, 0.f, 1000.f) ||
+        !finiteRange(m.cooldown, 0.f, 10.f) || !finiteRange(m.windup, 0.f, 1.f) ||
+        !finiteRange(m.fleeTime, 0.f, 3.f) || (m.fleeing && (m.dead || m.fled)) ||
+        ((m.fleeing || m.fled) && (!m.fleeChecked || m.windup != 0.f)) ||
+        (m.dead && (m.fled || m.windup != 0.f))) return false;
+  if (!finiteRange(w.mineAttackCooldown, 0.f, 10.f) || w.mineStorySeen >= (1u << kMineStoryCount)) return false;
   for (const auto& t : w.fruitTrees)
     if (!SavedPosition(t.pos) || !SavedRange(t.stage, 0, 3)) return false;
   for (const auto& c : w.chests) {
@@ -357,11 +364,14 @@ void World::Discover(const std::string& msg) {
 }
 
 void World::Tick(float dtReal, bool timeFlowing, float timeScale) {
+  if (!std::isfinite(dtReal) || dtReal <= 0.f) return;
   for (auto& t : toasts) t.age += dtReal;
   toasts.erase(std::remove_if(toasts.begin(), toasts.end(),
                               [](const Toast& t) { return t.age > 6.5f; }),
                toasts.end());
   if (!timeFlowing) return;
+  mineAttackCooldown = std::max(0.f, mineAttackCooldown - dtReal);
+  TickMineCombat(dtReal);
 
   const TidePhase before = tide.phase;
   const int oldAbsMin = AbsDay() * kMinutesPerDay + static_cast<int>(clock.minute);
@@ -382,6 +392,88 @@ void World::Tick(float dtReal, bool timeFlowing, float timeScale) {
   if (newAbsMin != oldAbsMin || tide.flatsWalkable != oldFlats) UpdateNpcs();
   MaybeShopVisitor();
   MaybeFinishBoat();
+}
+
+void World::MineStory(int chapter) {
+  if (chapter < 0 || chapter >= kMineStoryCount || (mineStorySeen & (1u << chapter))) return;
+  mineStorySeen |= 1u << chapter;
+  Discover(MineStoryText(chapter));
+}
+
+float World::MineIncomingDamage() const {
+  float hit = (6.f + float(mineFloor) * 0.08f) *
+      (HasProf(SkillId::Combat, true, 1) ? 0.7f : 1.f) *
+      (shoes == ItemId::ShoeMine ? 0.75f : (shoes != ItemId::None ? 0.9f : 1.f));
+  if (rings[0] == ItemId::RingDef || rings[1] == ItemId::RingDef) hit *= 0.85f;
+  if (foodBuff == BuffId::Defense) hit *= 0.8f;
+  return hit;
+}
+
+void World::TickMineCombat(float dt) {
+  // Use real seconds and bounded substeps, including the native auto-player's
+  // larger ticks. Pauses never call this method through Tick(timeFlowing=false).
+  if (scene != Scene::Mine && scene != Scene::Skull && scene != Scene::Volcano) return;
+  const Scene combatScene = scene;
+  while (dt > 0.000001f && scene == combatScene) {
+    const float step = std::min(dt, 0.05f);
+    dt -= step;
+    for (size_t i = 0; i < mineMobs.size(); ++i) {
+      auto& m = mineMobs[i];
+      if (m.dead || m.fled) continue;
+      if (m.maxHp <= 0.f) { m.maxHp = std::max(1.f, m.hp); m.home = m.pos; }
+      m.phase = std::fmod(m.phase + step, 1000.f);
+      m.cooldown = std::max(0.f, m.cooldown - step);
+      const float distance = Dist(m.pos, player);
+      const bool flying = m.kind == MobKind::Bat || m.kind == MobKind::Ghost ||
+                          m.kind == MobKind::Serpent || m.kind == MobKind::Dragon;
+      const float speed = flying ? 17.f : (m.kind <= MobKind::SlimeYellow ? 10.f : 12.f);
+      Vec2 target = m.home;
+      float moveSpeed = speed;
+      if (m.fleeing) {
+        m.windup = 0.f;
+        m.fleeTime += step;
+        target = {m.pos.x + (m.pos.x >= player.x ? 40.f : -40.f),
+                  m.pos.y + (m.pos.y >= player.y ? 24.f : -24.f)};
+        moveSpeed *= 1.6f;
+        if (m.fleeTime >= 2.5f) { m.fled = true; m.fleeing = false; continue; }
+      } else if (m.windup > 0.f) {
+        m.windup = std::max(0.f, m.windup - step);
+        if (m.windup == 0.f) {
+          m.cooldown = flying ? 1.8f : 2.2f;
+          // The strike is committed to its marked spot: moving out is a dodge.
+          if (Dist(player, m.attackTarget) <= 7.f && distance <= 14.f) {
+            hp -= MineIncomingDamage();
+            if (hp < hpMax * 0.3f) MineStory(5);
+            if (hp <= 0.f) { KnockOut(); return; }
+          }
+        }
+        continue;
+      } else if (distance <= (flying ? 42.f : 34.f)) {
+        MineStory(0);
+        if (mineFloor >= 20) MineStory(2);
+        if (mineFloor >= 40) MineStory(3);
+        if (mineFloor >= 80) MineStory(4);
+        if (distance <= 10.f && m.cooldown <= 0.f) {
+          m.attackTarget = player;
+          m.windup = flying ? 0.55f : 0.7f;
+          continue;
+        }
+        target = player;
+        if (distance <= 7.5f) continue;
+      } else {
+        // Small, asymmetric patrols remain near the original nest.
+        target = {m.home.x + std::sin(m.phase * 0.65f + float(i) * 2.f) * 5.f,
+                  m.home.y + std::cos(m.phase * 0.43f + float(i)) * 3.f};
+        moveSpeed *= 0.35f;
+      }
+      const float d = Dist(target, m.pos);
+      if (d > 0.01f) {
+        const float amount = std::min(1.f, moveSpeed * step / d);
+        m.pos.x = std::clamp(m.pos.x + (target.x - m.pos.x) * amount, 18.f, 142.f);
+        m.pos.y = std::clamp(m.pos.y + (target.y - m.pos.y) * amount, 26.f, 86.f);
+      }
+    }
+  }
 }
 
 void World::AdvanceTo(float minuteOfDay, int addDays) {
@@ -1848,10 +1940,10 @@ Interactable World::Query(Vec2 pos) const {
       Vec2 p = mineRocks[i].pos; float r = 10; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue; bestD2=d2; best={InteractKind::MineRock, p, r, "敲", "矿石", i};
     }
     for (int i = 0; i < (int)mineMobs.size(); ++i) {
-      if (mineMobs[i].dead) continue;
+      if (mineMobs[i].dead || mineMobs[i].fled) continue;
       Vec2 p = mineMobs[i].pos;
       float r = 12.f * WeaponRangeMul(weaponEq);
-      float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue; bestD2=d2; best={InteractKind::MineMob, p, r, "打", "潮蟹", i};
+      float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue; bestD2=d2; best={InteractKind::MineMob, p, r, "打", MobName(mineMobs[i].kind), i};
     }
     {
       Vec2 p = InteriorLadder().pos; float r = MineLightRadius(); float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::MineLadder, p, r, "下去", mineFloor >= kMineTownFloors ? "深穴" : "往下", 0}; }
@@ -2764,6 +2856,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       if (!e.empty()) return e;
       r.broken = true;
       AddItem(r.drop, drops, AbsDay());
+      if (r.drop == ItemId::CopperOre && storyStage == 2) MineStory(7);
       AddSkillXp(SkillId::Mining, 6);
       return std::string("敲下来：") + ItemName(r.drop) + "。";
     }
@@ -2782,7 +2875,10 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
     case InteractKind::MineMob: {
       if (it.index < 0 || it.index >= (int)mineMobs.size()) return "";
       MineMob& m = mineMobs[it.index];
-      if (m.dead) return "不动了。";
+      if (m.dead || m.fled) return "它已经离开了。";
+      if (m.maxHp <= 0.f) { m.maxHp = std::max(1.f, m.hp); m.home = m.pos; }
+      MineStory(0);
+      mineAttackCooldown = AttackCooldownSeconds();
       float dmg = 12.f + float(SkillLevel(SkillId::Combat)) * 3.f;
       if (weaponEq == ItemId::GalaxyBlade) dmg += 22.f;
       else if (weaponEq == ItemId::HolyBlade || weaponEq == ItemId::ObsidianBlade) dmg += 16.f;
@@ -2801,33 +2897,54 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       Rng cr(Mix(seed ^ uint64_t(mineFloor) ^ uint64_t(it.index) ^ uint64_t(AbsDay())));
       if (HasProf(SkillId::Combat, false, 2) && cr.Chance(0.5f)) dmg += dmg * 0.5f;
       m.hp -= dmg;
+      AddSkillXp(SkillId::Combat, 8);
+      const auto defeat = [&](MineMob& target, int index) {
+        if (target.dead || target.fled || target.hp > 0.f) return;
+        target.dead = true;
+        target.windup = 0.f;
+        target.fleeing = false;
+        MineStory(1);
+        AddSkillXp(SkillId::Combat, 12);
+        Rng loot = index == it.index ? cr :
+            Rng(Mix(seed ^ uint64_t(mineFloor) ^ uint64_t(index) ^ uint64_t(AbsDay())));
+        if (target.kind <= MobKind::SlimeYellow) {
+          AddItem(ItemId::Slime, 1, AbsDay());
+          if (loot.Chance(0.2f)) AddItem(ItemId::SlimeEgg, 1, AbsDay());
+        } else if (loot.Chance(0.4f))
+          AddItem(ItemId::Stone, 1, AbsDay());
+        if (target.kind == MobKind::DustSprite || target.kind == MobKind::Serpent ||
+            target.kind == MobKind::Dragon) AddItem(ItemId::CrystalOre, 1, AbsDay());
+      };
       if (weaponEq == ItemId::Hammer) {
-        for (auto& o : mineMobs) {
-          if (&o == &m || o.dead) continue;
-          o.hp -= dmg * 0.45f;
-          if (o.hp <= 0.f) o.dead = true;
+        for (int index = 0; index < (int)mineMobs.size(); ++index) {
+          auto& other = mineMobs[index];
+          if (&other == &m || other.dead || other.fled || Dist(other.pos, m.pos) > 14.f) continue;
+          if (other.maxHp <= 0.f) { other.maxHp = std::max(1.f, other.hp); other.home = other.pos; }
+          other.hp -= dmg * 0.45f;
+          defeat(other, index);
         }
       }
-      AddSkillXp(SkillId::Combat, 8);
-      if (m.hp <= 0.f) {
-        m.dead = true;
-        AddSkillXp(SkillId::Combat, 12);
-        if (m.kind <= MobKind::SlimeYellow) {
-          AddItem(ItemId::Slime, 1, AbsDay());
-          if (cr.Chance(0.2f)) AddItem(ItemId::SlimeEgg, 1, AbsDay());
-        } else if (cr.Chance(0.4f))
-          AddItem(ItemId::Stone, 1, AbsDay());
-        if (m.kind == MobKind::DustSprite || m.kind == MobKind::Serpent || m.kind == MobKind::Dragon)
-          AddItem(ItemId::CrystalOre, 1, AbsDay());
-        return "散了。";
+      if (m.hp <= 0.f) { defeat(m, it.index); return "散了。"; }
+      if (m.fleeing) return std::string(MobName(m.kind)) + "仍在逃跑。";
+      // One 0.5% roll per badly wounded creature. Seed/floor/day/index make
+      // revisiting and reloading unable to reroll the same encounter.
+      if (!m.fleeChecked && m.hp <= m.maxHp * 0.3f) {
+        m.fleeChecked = true;
+        Rng flee(Mix(seed) ^ Mix(uint64_t(AbsDay())) ^
+                 Mix(uint64_t(mineFloor * 31 + it.index)) ^
+                 Mix(uint64_t(mineKind) + 0xF1EEULL));
+        if (flee.Chance(0.005f)) {
+          m.fleeing = true;
+          m.windup = 0.f;
+          MineStory(6);
+          return std::string(MobName(m.kind)) + "转身逃向暗处。";
+        }
       }
+      m.windup = 0.f;
+      m.cooldown = 2.2f; // do not stack an AI strike with the legacy counterhit
       if (weaponEq == ItemId::Sling) return "弹子打出去。它还在。";
-      float hit = (6.f + float(mineFloor) * 0.08f) *
-                  (HasProf(SkillId::Combat, true, 1) ? 0.7f : 1.f) *
-                  (shoes == ItemId::ShoeMine ? 0.75f : (shoes != ItemId::None ? 0.9f : 1.f));
-      if (rings[0] == ItemId::RingDef || rings[1] == ItemId::RingDef) hit *= 0.85f;
-      if (foodBuff == BuffId::Defense) hit *= 0.8f;
-      hp -= hit;
+      hp -= MineIncomingDamage();
+      if (hp < hpMax * 0.3f) MineStory(5);
       if (hp <= 0.f) {
         KnockOut();
         return "眼前一黑。";
@@ -3492,11 +3609,9 @@ void World::CheckSeasonAchievements() {
 bool World::Save(const std::string& path) const {
   std::ostringstream f;
   f << std::setprecision(9);
-  // Version 9 keeps every legacy record above and appends complete records
-  // for state introduced after the original v8 format.  Load remains
-  // append-compatible: v8 files simply omit these records and retain Init()
-  // defaults for the newer fields.
-  f << "CHAOjian 9\n";
+  // Version 10 retains the complete v9 record set and terminal marker, then
+  // requires combat state and story records. Versions 1-9 retain safe defaults.
+  f << "CHAOjian 10\n";
   f << "seed " << seed << "\n";
   f << "year " << clock.year << " day " << clock.day << " minute " << clock.minute << "\n";
   f << "player " << player.x << " " << player.y << " fatigue " << fatigue << " boat " << hasBoat
@@ -3675,6 +3790,10 @@ bool World::Save(const std::string& path) const {
     const auto& m = mineMobs[i];
     f << "minemob9 " << i << " " << m.pos.x << " " << m.pos.y << " " << m.hp << " "
       << int(m.dead) << " " << int(m.kind) << "\n";
+    f << "mineai10 " << i << " " << m.home.x << " " << m.home.y << " "
+      << m.attackTarget.x << " " << m.attackTarget.y << " " << m.maxHp << " "
+      << m.phase << " " << m.cooldown << " " << m.windup << " " << m.fleeTime << " "
+      << int(m.fleeChecked) << " " << int(m.fleeing) << " " << int(m.fled) << "\n";
   }
 
   for (int i = 0; i < (int)fruitTrees.size(); ++i) {
@@ -3701,7 +3820,7 @@ bool World::Save(const std::string& path) const {
   for (uint8_t v : lostBooks) f << " " << int(v);
   f << "\nnotes9";
   for (uint8_t v : secretNotes) f << " " << int(v);
-  f << "\nend9\n";
+  f << "\nminestory10 " << mineStorySeen << " " << mineAttackCooldown << "\nend9\n";
   return f.good() && WriteSaveAtomically(path, f.str());
 }
 
@@ -3724,7 +3843,7 @@ bool World::LoadInPlace(const std::string& path) {
   std::string tag;
   int ver = 0;
   head >> tag >> ver;
-  if (!head || tag != "CHAOjian" || ver < 1 || ver > 9) return false;
+  if (!head || tag != "CHAOjian" || ver < 1 || ver > 10) return false;
 
   uint64_t loadedSeed = 1;
   {
@@ -3755,6 +3874,8 @@ bool World::LoadInPlace(const std::string& path) {
   bool sawAnimal9[2] = {false, false};
   bool sawMineRock9 = false;
   bool sawMineMob9 = false;
+  bool sawMineStory10 = false;
+  std::vector<bool> seenMineAi10;
   bool sawTree9 = false;
   bool sawChest9 = false;
   bool sawCollections9 = false;
@@ -4086,6 +4207,7 @@ bool World::LoadInPlace(const std::string& path) {
       seenBarnRecords9.assign(static_cast<size_t>(barnN), false);
       seenMineRockRecords9.assign(static_cast<size_t>(rockN), false);
       seenMineMobRecords9.assign(static_cast<size_t>(mobN), false);
+      seenMineAi10.assign(static_cast<size_t>(mobN), false);
       seenTreeRecords9.assign(static_cast<size_t>(treeN), false);
       seenChestRecords9.assign(static_cast<size_t>(chestN), false);
       // The element records below must not clear these pre-sized vectors on
@@ -4328,7 +4450,8 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, dead = 0, kind = 0;
       float x = 0, y = 0, hpv = 0;
       in >> i >> x >> y >> hpv >> dead >> kind;
-      if (!in || !SavedCollectionIndex(i) || !SavedRange(kind, 0, int(MobKind::Dragon))) return false;
+      if (!in || !SavedCollectionIndex(i) || !SavedRange(kind, 0, int(MobKind::Dragon)) ||
+          !SavedRange(dead, 0, 1)) return false;
       if (ver >= 9) {
         if (!sawCollections9 || i >= (int)mineMobs.size() || seenMineMobRecords9[i]) return false;
         seenMineMobRecords9[i] = true;
@@ -4341,6 +4464,25 @@ bool World::LoadInPlace(const std::string& path) {
         if (i >= (int)mineMobs.size()) mineMobs.resize(i + 1);
         mineMobs[i] = MineMob{{x, y}, hpv, dead != 0, static_cast<MobKind>(kind)};
       }
+    } else if (k == "mineai10") {
+      int i = -1, checked = 0, fleeing = 0, fled = 0;
+      MineMob state;
+      in >> i >> state.home.x >> state.home.y >> state.attackTarget.x >> state.attackTarget.y
+         >> state.maxHp >> state.phase >> state.cooldown >> state.windup >> state.fleeTime
+         >> checked >> fleeing >> fled;
+      if (ver < 10 || !in || !sawCollections9 || i < 0 || i >= (int)mineMobs.size() ||
+          !seenMineMobRecords9[i] || seenMineAi10[i] || !SavedRange(checked, 0, 1) ||
+          !SavedRange(fleeing, 0, 1) || !SavedRange(fled, 0, 1)) return false;
+      auto& m = mineMobs[i];
+      m.home = state.home; m.attackTarget = state.attackTarget; m.maxHp = state.maxHp;
+      m.phase = state.phase; m.cooldown = state.cooldown; m.windup = state.windup;
+      m.fleeTime = state.fleeTime; m.fleeChecked = checked != 0;
+      m.fleeing = fleeing != 0; m.fled = fled != 0;
+      seenMineAi10[i] = true;
+    } else if (k == "minestory10") {
+      if (ver < 10 || sawMineStory10) return false;
+      in >> mineStorySeen >> mineAttackCooldown;
+      sawMineStory10 = true;
     } else if (k == "tree9") {
       int i = -1, stage = 0, tapped = 0, harvested = 0, blocked = 0, sap = 0;
       float x = 0, y = 0;
@@ -4444,6 +4586,7 @@ bool World::LoadInPlace(const std::string& path) {
         allSeen(seenMineMobRecords9) && allSeen(seenTreeRecords9) &&
         allSeen(seenChestRecords9);
     if (!completeHeader || !completeCollections) return false;
+    if (ver >= 10 && (!sawMineStory10 || !allSeen(seenMineAi10))) return false;
   }
   const bool completeNpcPositions =
       std::all_of(sawNpcPos9.begin(), sawNpcPos9.end(), [](bool seen) { return seen; });

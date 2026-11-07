@@ -185,6 +185,16 @@ struct MineMob {
   float hp = 20.f;
   bool dead = false;
   MobKind kind = MobKind::SlimeGreen;
+  Vec2 home{};
+  Vec2 attackTarget{};
+  float maxHp = 0.f; // initialized lazily for legacy saves and test fixtures
+  float phase = 0.f;
+  float cooldown = 1.2f;
+  float windup = 0.f;
+  float fleeTime = 0.f;
+  bool fleeChecked = false;
+  bool fleeing = false;
+  bool fled = false;
 };
 
 struct Animal {
@@ -332,6 +342,8 @@ struct World {
   std::array<Quest, 4> quests{};
   std::vector<MineRock> mineRocks;
   std::vector<MineMob> mineMobs;
+  uint32_t mineStorySeen = 0;
+  float mineAttackCooldown = 0.f;
   std::vector<Animal> coopAnimals;
   std::vector<Animal> barnAnimals;
   std::vector<Chest> chests;
@@ -446,6 +458,7 @@ struct World {
   int SkillLevel(SkillId id) const;
   void AddSkillXp(SkillId id, int xp);
   void GenerateMineFloor();
+  bool TryTakeMineElevator(int floor, std::string* msg);
   void KnockOut();
   bool TryUpgradeTool(ToolId id, std::string* msg);
   bool TrySmelt(std::string* msg);
@@ -517,6 +530,9 @@ struct World {
   bool Load(const std::string& path);
 
   void Discover(const std::string& msg);
+  void TickMineCombat(float dt);
+  void MineStory(int chapter);
+  float MineIncomingDamage() const;
   void UnlockJournalFromFlags();
   void CheckSeasonAchievements();
   void PoseForShot(float minute, Weather weather, Vec2 at);

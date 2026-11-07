@@ -585,6 +585,31 @@ std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int 
   return L;
 }
 
+const char* MobName(MobKind kind) {
+  static const char* names[] = {"青潮沫", "蓝潮沫", "赤潮沫", "紫潮沫", "金潮沫", "洞蝠",
+      "雾灵", "骨卫", "裹布人", "尘灵", "岩蛇", "火翼龙"};
+  const int index = static_cast<int>(kind);
+  return index >= 0 && index <= int(MobKind::Dragon) ? names[index] : "洞中生灵";
+}
+
+const char* MineStoryTitle(int chapter) {
+  static const char* titles[] = {"洞里还有住客", "潮声的回音", "旧矿工的路标", "灯下的名字",
+      "深处的一点金光", "先照顾好自己", "它也想回家", "带回去的约定"};
+  return chapter >= 0 && chapter < kMineStoryCount ? titles[chapter] : "潮窟见闻";
+}
+const char* MineStoryText(int chapter) {
+  static const char* lines[] = {
+      "青苔后传来窸窣声。外婆在手账里写过：洞里的住客怕突然的脚步。看清它蓄力的动作，退开半步，再出手。",
+      "动静平息，石缝里响起潮声。原来外婆说的海底回音，就藏在村子的脚下。回去可以问问老陈。",
+      "第二十层，旧木柱上刻着一只小船。老陈年轻时也来过这里。顺着路标走，别把回程的力气都用完。",
+      "尘灵扑过来，灯下露出木牌上的字：给后来的人留一盏灯。你把倒下的灯扶正，想起外婆总替晚归的人留门。",
+      "金色的矿脉后，风带着海盐味。外婆当年带回的第一颗矿石，也许就在这样的石缝里。村子的故事还没有讲完。",
+      "手心被震得发麻。手账边角有外婆的小字：挖得到的石头，明天还在；平安回来的人，才等得到下一次退潮。",
+      "它重伤后忽然掉头，钻向暗处。你没有听见胜利的欢呼，只听见越来越远的脚步。原来洞里的住客，也有想回去的地方。",
+      "铜矿在灯下泛着暖色。老陈托你带回的不是一块贵重的石头，而是年轻时那段下矿、听潮、平安回家的日子。"};
+  return chapter >= 0 && chapter < kMineStoryCount ? lines[chapter] : "";
+}
+
 Place ShopRect() { return {"渔具铺", {160, 232}, 20}; }
 Place HomeRect() { return {"外婆的小屋", {72, 240}, 16}; }
 Place RestaurantRect() { return {"阿珍的餐厅", {248, 232}, 16}; }
@@ -852,6 +877,8 @@ const char* TitlePoem() {
 }
 
 void AllContentStrings(std::vector<const char*>& out) {
+  for (int i = 0; i <= int(MobKind::Dragon); ++i) out.push_back(MobName(static_cast<MobKind>(i)));
+  for (int i = 0; i < kMineStoryCount; ++i) { out.push_back(MineStoryTitle(i)); out.push_back(MineStoryText(i)); }
   auto add = [&](const char* s) {
     if (s && *s) out.push_back(s);
   };
