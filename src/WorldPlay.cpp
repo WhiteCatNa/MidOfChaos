@@ -24,6 +24,39 @@ bool FishMatchesNow(const World& w, int index, bool includeCaughtLegend = false)
 
 }  // namespace
 
+bool World::FishingSupplyOfferFor(int64_t offerId, FishingSupplyOffer* offer) {
+  FishingSupplyOffer found{};
+  if (offerId == 0) found = {0, ItemId::HookBarbed, 40};
+  else if (offerId == 1) found = {1, ItemId::HookQuality, 80};
+  else return false;
+  if (offer) *offer = found;
+  return true;
+}
+
+FishingSupplyCode World::FishingSupplyStatus(int64_t offerId, int64_t revision) const {
+  FishingSupplyOffer offer{};
+  if (!FishingSupplyOfferFor(offerId, &offer)) return FishingSupplyCode::InvalidOffer;
+  if (revision != kFishingSupplyRevision) return FishingSupplyCode::StaleRevision;
+  if (fishGameId >= 0) return FishingSupplyCode::Busy;
+  const Place cart = TravelCartPlace();
+  if (scene != Scene::Overworld || !IsTravelCartDay(clock.day) ||
+      Dist(player, cart.pos) > cart.radius || Query(player, true).kind != InteractKind::TravelCart)
+    return FishingSupplyCode::InvalidContext;
+  if (money < offer.price) return FishingSupplyCode::InsufficientFunds;
+  if (!CanAddItem(offer.item, 1, AbsDay(), 0)) return FishingSupplyCode::InventoryFull;
+  return FishingSupplyCode::Purchased;
+}
+
+FishingSupplyCode World::BuyFishingSupply(int64_t offerId, int64_t revision) {
+  const auto status = FishingSupplyStatus(offerId, revision);
+  if (status != FishingSupplyCode::Purchased) return status;
+  FishingSupplyOffer offer{};
+  FishingSupplyOfferFor(offerId, &offer);
+  if (AddItem(offer.item, 1, AbsDay(), 0) != 1) return FishingSupplyCode::InventoryFull;
+  money -= offer.price;
+  return FishingSupplyCode::Purchased;
+}
+
 int World::ValueOf(ItemId id, int fresh, uint8_t quality) const {
   int p = SellPrice(id, fresh, quality);
   if (IsCropHarvest(id) && HasProf(SkillId::Farming, false, 1)) p += std::max(1, p / 10);

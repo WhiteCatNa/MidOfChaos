@@ -128,6 +128,17 @@ MOC_SOCIAL_FIXTURES="$moc_output/npc-batch2-fixtures" "$moc_engine" --headless -
   --script ../tests/test_npc_batch2.gd > "$moc_output/npc-batch2.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_npc_batch2_boat.gd > "$moc_output/npc-batch2-boat.log" 2>&1
 if grep -E 'SCRIPT ERROR|ERROR:|SOCIAL_FAIL' "$moc_output"/npc-batch2{,-boat}.log; then exit 1; fi
+for moc_supply_test in test_fishing_supply native_fishing_supply_fixtures; do
+  c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+    -I"$moc_root/src" "$moc_root/tests/${moc_supply_test}.cpp" "$moc_build/libtide_core.a" -o "$moc_output/$moc_supply_test"
+done
+"$moc_output/test_fishing_supply" "$moc_output/supply-native-save.txt" > "$moc_output/supply-native.log" 2>&1
+"$moc_output/native_fishing_supply_fixtures" "$moc_output/supply-fixtures" > "$moc_output/supply-fixtures.log" 2>&1
+MOC_SUPPLY_FIXTURES="$moc_output/supply-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_fishing_supply.gd > "$moc_output/supply-bridge.log" 2>&1
+MOC_SUPPLY_FIXTURES="$moc_output/supply-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_fishing_supply_dto.gd > "$moc_output/supply-dto.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|SUPPLY_FAIL|SUPPLY_BRIDGE_FAIL|SUPPLY_DTO_FAIL' "$moc_output"/supply-{native,fixtures,bridge,dto}.log; then exit 1; fi
 
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_movement.gd > "$moc_output/movement.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_art_contract.gd > "$moc_output/art.log" 2>&1

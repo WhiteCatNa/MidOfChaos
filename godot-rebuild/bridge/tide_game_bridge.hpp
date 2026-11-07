@@ -59,6 +59,8 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary craft(int64_t index);
   godot::Dictionary seed_cart() const;
   godot::Dictionary buy_seed();
+  godot::Dictionary fishing_supply_offers() const;
+  godot::Dictionary buy_fishing_supply(int64_t offer_id, int64_t revision);
   godot::Dictionary elevator_data() const;
   godot::Dictionary take_elevator(int64_t floor);
   godot::Dictionary equip_slot(int64_t slot);

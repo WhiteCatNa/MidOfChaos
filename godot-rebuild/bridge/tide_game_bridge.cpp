@@ -18,6 +18,20 @@ namespace {
 String str(const std::string& s) { return String::utf8(s.c_str()); }
 String str(const char* s) { return String::utf8(s ? s : ""); }
 Vector2 vec(tide::Vec2 p) { return {p.x,p.y}; }
+const char* supply_code(tide::FishingSupplyCode code) {
+  using C=tide::FishingSupplyCode;
+  switch(code){case C::Purchased:return "purchased";case C::InvalidOffer:return "invalid_offer";
+    case C::StaleRevision:return "stale_revision";case C::InvalidContext:return "invalid_context";
+    case C::Busy:return "busy";case C::InsufficientFunds:return "insufficient_funds";case C::InventoryFull:return "inventory_full";}
+  return "invalid_context";
+}
+const char* supply_message(tide::FishingSupplyCode code) {
+  using C=tide::FishingSupplyCode;
+  switch(code){case C::Purchased:return "买好了。";case C::InvalidOffer:return "没有这种渔具。";
+    case C::StaleRevision:return "货单已更新，请重新查看。";case C::InvalidContext:return "请在货郎到访时走近货郎担。";
+    case C::Busy:return "先结束钓鱼，再来买渔具。";case C::InsufficientFunds:return "零钱不够。";case C::InventoryFull:return "竹筐满了。";}
+  return "现在不能购买。";
+}
 std::string inspect_save_path(const std::string& path, bool* exists) {
   *exists=false;
   if(path.empty())return "记录位置尚未准备好，请使用有效的绝对路径。";
@@ -103,6 +117,8 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("craft","index"),&TideGameBridge::craft);
   ClassDB::bind_method(D_METHOD("seed_cart"),&TideGameBridge::seed_cart);
   ClassDB::bind_method(D_METHOD("buy_seed"),&TideGameBridge::buy_seed);
+  ClassDB::bind_method(D_METHOD("fishing_supply_offers"),&TideGameBridge::fishing_supply_offers);
+  ClassDB::bind_method(D_METHOD("buy_fishing_supply","offer_id","revision"),&TideGameBridge::buy_fishing_supply);
   ClassDB::bind_method(D_METHOD("elevator_data"),&TideGameBridge::elevator_data);
   ClassDB::bind_method(D_METHOD("take_elevator","floor"),&TideGameBridge::take_elevator);
   ClassDB::bind_method(D_METHOD("equip_slot","slot"),&TideGameBridge::equip_slot);
@@ -684,7 +700,7 @@ Dictionary TideGameBridge::interact() {
     case InteractKind::Elevator:{Dictionary d=result(true,"");d["kind"]="elevator";return d;}
     case InteractKind::Stove:{Dictionary d=result(true,"");d["kind"]="cook";return d;}
     case InteractKind::Craft:{Dictionary d=result(true,"");d["kind"]="craft";return d;}
-    case InteractKind::TravelCart:{Dictionary d=result(true,"");d["kind"]="seeds";return d;}
+    case InteractKind::TravelCart:{Dictionary d=result(true,"");d["kind"]="seeds";d["fishing_supplies"]=fishing_supply_offers();return d;}
     case InteractKind::QuestBoard:{Dictionary d=result(true,"");d["kind"]="quests";return d;}
     case InteractKind::Journal:{
       const auto message=world_.Act(it,nullptr);
@@ -944,6 +960,38 @@ Dictionary TideGameBridge::seed_cart() const {
     row["owned"]=world_.CountItem(tide::CropSeedOf(crop));row["days"]=world_.GrowNeed(crop);varieties.append(row);
   }
   data["varieties"]=varieties;return data;
+}
+Dictionary TideGameBridge::fishing_supply_offers() const {
+  using C=tide::FishingSupplyCode;
+  Dictionary data;Array offers;
+  const bool target=query(world_.player).kind==InteractKind::TravelCart;
+  C context=world_.FishingSupplyStatus(0,tide::kFishingSupplyRevision);
+  if(context!=C::Busy && !target)context=C::InvalidContext;
+  const bool available=context!=C::Busy && context!=C::InvalidContext;
+  data["ok"]=true;data["available"]=available;data["revision"]=tide::kFishingSupplyRevision;
+  data["message"]=available?String(""):str(supply_message(context));
+  for(int id=0;id<2;++id){
+    tide::FishingSupplyOffer offer{};tide::World::FishingSupplyOfferFor(id,&offer);
+    C status=available?world_.FishingSupplyStatus(id,tide::kFishingSupplyRevision):context;
+    Dictionary row;row["offer_id"]=id;row["item_id"]=int(offer.item);row["name"]=str(tide::ItemName(offer.item));
+    row["price"]=offer.price;row["owned"]=world_.CountItem(offer.item);row["can_buy"]=status==C::Purchased;
+    row["reason"]=status==C::Purchased?String(""):str(supply_code(status));
+    row["reason_message"]=status==C::Purchased?String(""):str(supply_message(status));
+    row["icon"]=item_icon(offer.item);offers.append(row);
+  }
+  data["offers"]=offers;return data;
+}
+Dictionary TideGameBridge::buy_fishing_supply(int64_t offer_id,int64_t revision){
+  using C=tide::FishingSupplyCode;
+  C status=world_.FishingSupplyStatus(offer_id,revision);
+  if(status!=C::InvalidOffer && status!=C::StaleRevision && status!=C::Busy &&
+     query(world_.player).kind!=InteractKind::TravelCart)status=C::InvalidContext;
+  if(status==C::Purchased)status=world_.BuyFishingSupply(offer_id,revision);
+  tide::FishingSupplyOffer offer{};const bool known=tide::World::FishingSupplyOfferFor(offer_id,&offer);
+  Dictionary result;result["ok"]=status==C::Purchased;result["code"]=str(supply_code(status));
+  result["message"]=str(supply_message(status));result["offer_id"]=offer_id;
+  result["spent"]=(status==C::Purchased&&known)?offer.price:0;result["added"]=status==C::Purchased?1:0;
+  return result;
 }
 Dictionary TideGameBridge::buy_seed(){
   if(world_.scene!=Scene::Overworld||!tide::IsTravelCartDay(world_.clock.day)||tide::Dist(world_.player,tide::TravelCartPlace().pos)>tide::TravelCartPlace().radius)
