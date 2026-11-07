@@ -564,7 +564,9 @@ void Game::HandlePlay(float dt) {
     if (KeyHit(KEY_U)) {
       const auto it = world_.Query(world_.coopPos);
       std::string speaker;
-      const std::string r = world_.Act(it, &speaker);
+      const std::string r = it.kind == InteractKind::Animal
+          ? world_.ActAnimalAt({it.animalArea,it.index}, world_.coopPos, &speaker)
+          : world_.Act(it, &speaker);
       if (!r.empty() && r != "talk" && r != "sleep" && r != "cook" && r != "journal" && r != "quests")
         Note(r);
       else if (it.kind == InteractKind::None)

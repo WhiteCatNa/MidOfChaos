@@ -122,7 +122,7 @@ bool SameMob(const MineMob& a, const MineMob& b) {
 void RoundTripAndLegacy() {
   const World source = Fixture();
   const std::string text = Serialized(source);
-  CHECK(text.rfind("CHAOjian 10\n", 0) == 0);
+  CHECK(text.rfind("CHAOjian 11\n", 0) == 0);
   TempFile save;
   CHECK(Write(save.path, text));
   World restored;
@@ -138,7 +138,8 @@ void RoundTripAndLegacy() {
   std::string legacy;
   for (std::string line; std::getline(lines, line);) {
     if (line.rfind("mineai10 ", 0) == 0 || line.rfind("minestory10 ", 0) == 0) continue;
-    legacy += (line == "CHAOjian 10" ? "CHAOjian 9" : line) + "\n";
+    if (line.rfind("tree_sap11 ", 0) == 0 || line.rfind("heart_content11 ", 0) == 0 || line.rfind("pending_heart11 ", 0) == 0 || line.rfind("legacy_heart_archive11 ", 0) == 0) continue;
+    legacy += (line == "CHAOjian 11" ? "CHAOjian 9" : line) + "\n";
   }
   CHECK(Write(save.path, legacy));
   World old;
@@ -222,7 +223,7 @@ void MalformedRecords() {
   reject("truncated story", Replace(original, "minestory10 ", "minestory10 1"));
   reject("missing terminal", Replace(original, "end9", ""));
   reject("trailing combat record", original + ai + "\n");
-  std::string future = original; future.replace(0, std::string("CHAOjian 10").size(), "CHAOjian 11");
+  std::string future = original; future.replace(0, std::string("CHAOjian 11").size(), "CHAOjian 12");
   reject("future version", future);
 
   for (const auto& edit : std::vector<std::pair<int, std::string>>{

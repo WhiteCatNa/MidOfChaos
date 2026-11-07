@@ -2,9 +2,11 @@ extends Node2D
 ## Godot owns presentation and input; the extension owns the one playable World.
 const WorldSource = preload("res://WorldView.gd")
 const UISource = preload("res://SampleUI.gd")
+const AudioSource = preload("res://AudioDirector.gd")
 ## Tests and alternate profiles set this absolute path before add_child/ready.
 ## The normal application uses its own user directory when it is empty.
 @export var save_path_override: String = ""
+@export var audio_settings_path_override: String = ""
 var bridge: TideGameBridge
 var world_view: SampleWorldView
 var ui: SampleUI
@@ -17,8 +19,13 @@ var _refresh_time := 0.0
 var _route_blocked_time := 0.0
 var _route_replanned := false
 var _window_focused := true
-var _music: AudioStreamPlayer
+var _audio_director: Node
+var _audio_levels: Dictionary = {}
+var _audio_last_context: Dictionary = {}
+var _audio_settings_error := ""
+var _audio_door_serial := 0
 var _quitting := false
+var _sleep_previews: Array = []
 var _mine_story_seen := 0
 var _session_started := false
 var _progress_kind := ""
@@ -52,21 +59,165 @@ func _ready() -> void:
 	add_child(ui)
 	ui.build_ui(font, world_view.icon)
 	ui.command.connect(_command)
+	_setup_audio()
 	_refresh()
 	_session_started = str(state.get("save_status","unavailable")) == "missing"
 	if _session_started:
 		ui.show_message("欢迎回到潮间村。潮未退时，可以回左侧小屋歇到退潮。")
 	else:
 		_show_progress("startup",str(state.get("save_access_error","")))
-	if DisplayServer.get_name() != "headless" and ResourceLoader.exists("res://assets/audio/village.ogg"):
-		_music = AudioStreamPlayer.new()
-		_music.stream = load("res://assets/audio/village.ogg")
-		_music.volume_db = -24
-		add_child(_music)
-		_music.finished.connect(_music.play)
-		_music.play()
 	if OS.get_cmdline_user_args().has("--capture"):
 		_capture_samples()
+
+func _configured_audio_settings_path() -> String:
+	if not audio_settings_path_override.is_empty():
+		return audio_settings_path_override if audio_settings_path_override.is_absolute_path() else ""
+	return ProjectSettings.globalize_path("user://audio-settings.cfg")
+
+func _audio_value_valid(value: Variant) -> bool:
+	return typeof(value) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(value)) and float(value) >= 0.0 and float(value) <= 1.0
+
+func _load_audio_settings() -> void:
+	# Unity buses preserve the Director's own music/ambience/SFX trims once.
+	_audio_levels.clear()
+	for channel: String in AudioSource.BUS_NAMES:
+		_audio_levels[channel] = 1.0
+	_audio_settings_error = ""
+	var path := _configured_audio_settings_path()
+	if path.is_empty():
+		_audio_settings_error = "声音设置路径不可用，已使用默认音量。"
+		return
+	var config := ConfigFile.new()
+	var error := config.load(path)
+	if error == ERR_FILE_NOT_FOUND: return
+	if error != OK:
+		_audio_settings_error = "声音设置无法读取，已使用默认音量。"
+		return
+	if not config.has_section_key("audio", "version"):
+		_audio_settings_error = "声音设置不完整，已使用默认音量。"
+		return
+	var version: Variant = config.get_value("audio", "version")
+	if typeof(version) != TYPE_INT or version != 1:
+		_audio_settings_error = "声音设置版本不可用，已使用默认音量。"
+		return
+	var loaded: Dictionary = {}
+	for channel: String in AudioSource.BUS_NAMES:
+		if not config.has_section_key("volume", channel):
+			_audio_settings_error = "声音设置不完整，已使用默认音量。"
+			return
+		var value: Variant = config.get_value("volume", channel)
+		if not _audio_value_valid(value):
+			_audio_settings_error = "声音设置包含无效音量，已使用默认音量。"
+			return
+		loaded[channel] = float(value)
+	_audio_levels = loaded
+
+func _setup_audio() -> void:
+	if is_instance_valid(_audio_director): return
+	_load_audio_settings()
+	var streams: Dictionary = {}
+	var resources := {"day":"natural-v2/coastal_guitar_light_v2.wav", "night":"natural-v2/coastal_piano_gentle_v2.wav", "sea":"natural-sea-v1/shore_real_loop.wav", "door":"door.ogg"}
+	for key: String in resources:
+		var path: String = "res://assets/audio/" + str(resources[key])
+		if ResourceLoader.exists(path):
+			var stream: Resource = load(path)
+			if stream is AudioStream: streams[key] = stream
+	_audio_director = AudioSource.new()
+	add_child(_audio_director)
+	if not _audio_director.configure(streams):
+		_audio_settings_error = "声音暂时无法启用。"
+		return
+	for channel: String in _audio_levels:
+		_audio_director.set_volume(channel, float(_audio_levels[channel]))
+
+func _refresh_audio_context() -> void:
+	if not is_instance_valid(_audio_director): return
+	var scene := str(state.get("scene_key", ""))
+	var minute := float(state.get("minute", 0.0))
+	var context := {"music":"", "ambience":""}
+	if scene == "overworld":
+		context = {"music":"night" if minute < 300.0 or minute >= 1200.0 else "day", "ambience":"sea"}
+	elif scene in ["home", "shop", "saloon", "coop", "barn"]:
+		context = {"music":"night", "ambience":""}
+	# The existing mine has no accepted music/ambience resource yet: silence.
+	if context != _audio_last_context and _audio_director.update_context(context):
+		_audio_last_context = context.duplicate()
+
+func _interact_with_audio() -> Dictionary:
+	var before := str(bridge.snapshot().get("scene_key", ""))
+	var response: Dictionary = bridge.interact()
+	var after := str(bridge.snapshot().get("scene_key", ""))
+	if before != after and is_instance_valid(_audio_director):
+		_audio_door_serial += 1
+		_audio_director.handle_event("door", true, "door:" + str(_audio_door_serial))
+	return response
+
+func _persist_audio_settings(levels: Dictionary) -> bool:
+	var path := _configured_audio_settings_path()
+	if path.is_empty() or DirAccess.dir_exists_absolute(path): return false
+	var parent := path.get_base_dir()
+	while not parent.is_empty():
+		if FileAccess.file_exists(parent) and not DirAccess.dir_exists_absolute(parent): return false
+		var next := parent.get_base_dir()
+		if next == parent: break
+		parent = next
+	if DirAccess.make_dir_recursive_absolute(path.get_base_dir()) != OK: return false
+	var temporary := path + ".tmp-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var config := ConfigFile.new()
+	config.set_value("audio", "version", 1)
+	for channel: String in AudioSource.BUS_NAMES:
+		config.set_value("volume", channel, levels[channel])
+	var error := config.save(temporary)
+	if error == OK:
+		var validation := ConfigFile.new()
+		error = validation.load(temporary)
+		if error == OK:
+			for channel: String in AudioSource.BUS_NAMES:
+				if validation.get_value("volume", channel, null) != levels[channel]: error = ERR_INVALID_DATA
+	if error == OK: error = DirAccess.rename_absolute(temporary, path)
+	if FileAccess.file_exists(temporary): DirAccess.remove_absolute(temporary)
+	return error == OK
+
+func _show_audio_settings(error: String = "") -> void:
+	var settings := _audio_levels.duplicate()
+	settings["error"] = error if not error.is_empty() else _audio_settings_error
+	if ui.has_method("show_audio_settings"):
+		ui.call("show_audio_settings", settings)
+	else:
+		ui.show_message("声音设置暂时无法打开。")
+
+func _update_audio_settings(error: String = "") -> void:
+	if ui.has_method("update_audio_settings"):
+		ui.call("update_audio_settings", _audio_levels.duplicate(), error)
+	elif not error.is_empty():
+		ui.show_message(error)
+
+func _set_audio_volume(payload: Dictionary) -> bool:
+	var channel: Variant = payload.get("channel")
+	var value: Variant = payload.get("value")
+	if not channel is String or not AudioSource.BUS_NAMES.has(channel) or not _audio_value_valid(value) or not is_instance_valid(_audio_director):
+		_update_audio_settings("音量设置无效，请重新选择。")
+		return false
+	var previous := float(_audio_levels[channel])
+	if not _audio_director.set_volume(channel, float(value)):
+		_update_audio_settings("声音设置暂时无法应用。")
+		return false
+	var proposed := _audio_levels.duplicate()
+	proposed[channel] = float(value)
+	if not _persist_audio_settings(proposed):
+		_audio_director.set_volume(channel, previous)
+		_update_audio_settings("未能保存声音设置，已保留原来的音量。")
+		return false
+	_audio_levels = proposed
+	_audio_settings_error = ""
+	_update_audio_settings()
+	return true
+
+func _shutdown_audio() -> void:
+	if is_instance_valid(_audio_director): _audio_director.shutdown()
+
+func _exit_tree() -> void:
+	_shutdown_audio()
 
 func _configured_save_path() -> String:
 	if not save_path_override.is_empty(): return save_path_override
@@ -164,8 +315,7 @@ func _refresh() -> void:
 	if location != _previous_scene:
 		_clear_route()
 		_previous_scene = location
-	if _music != null:
-		_music.stream_paused = scene == "mine"
+	_refresh_audio_context()
 	var seen := int(state.get("mine_story_seen",0))
 	var fresh := seen & ~_mine_story_seen
 	if fresh != 0:
@@ -216,7 +366,7 @@ func _input(event: InputEvent) -> void:
 		return
 	var key: int = key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
 	if key == KEY_E or key == KEY_SPACE:
-		_apply_result(bridge.interact())
+		_apply_result(_interact_with_audio())
 		_refresh()
 		get_viewport().set_input_as_handled()
 
@@ -240,8 +390,9 @@ func _apply_result(result: Dictionary) -> void:
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
 	match str(result.get("kind","")):
 		"dialog": ui.show_dialog(result)
-		"sleep": ui.show_sleep()
+		"sleep": _show_sleep_previews()
 		"trade": ui.show_trade()
+		"trade_result": ui.set_trade_result(result)
 		"cook": ui.show_recipes(bridge.recipe_list())
 		"craft": ui.show_recipes(bridge.craft_list(),true)
 		"seeds": ui.show_seed_cart(bridge.seed_cart())
@@ -250,6 +401,11 @@ func _apply_result(result: Dictionary) -> void:
 		"journal": ui.show_journal(bridge.journal_data(),world_view.portrait)
 		"elevator": ui.show_elevator(bridge.elevator_data())
 		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
+
+func _show_sleep_previews() -> void:
+	# Read only on opening, never from the per-frame snapshot refresh.
+	_sleep_previews = [bridge.sleep_preview(0), bridge.sleep_preview(1)]
+	ui.show_sleep(_sleep_previews)
 
 func _command(action: String,payload: Dictionary) -> void:
 	if _quitting: return
@@ -262,6 +418,15 @@ func _command(action: String,payload: Dictionary) -> void:
 	if not _session_started or not _progress_kind.is_empty(): return
 	var result: Dictionary = {}
 	match action:
+		"audio_settings":
+			_show_audio_settings()
+			return
+		"audio_volume":
+			_set_audio_volume(payload)
+			return
+		"audio_back":
+			ui.show_pause()
+			return
 		"journal":
 			ui.show_journal(bridge.journal_data(),world_view.portrait)
 		"select_hotbar": result = bridge.select_hotbar(int(payload.get("slot",0)))
@@ -272,9 +437,40 @@ func _command(action: String,payload: Dictionary) -> void:
 		"swap": result = bridge.swap_slot(int(payload.get("slot",0)))
 		"sell": result = bridge.sell(int(payload.get("kind",0)))
 		"gift": result = bridge.gift(int(payload.get("npc",-1)))
+		"date", "propose":
+			var npc := int(payload.get("npc", -1))
+			result = bridge.date(npc) if action == "date" else bridge.propose(npc)
+			# Refresh world first, then update the existing dialog without retalking.
+			_refresh()
+			ui.update_dialog_social(result)
+			# A moved NPC may invalidate further actions; keep unread dialogue visible.
+			return
+		"animal_targets":
+			result = bridge.nearby_animal_targets(int(payload.get("offset", -1)), int(payload.get("limit", 0)))
+			ui.update_animal_targets(result)
+			return
+		"animal_select":
+			result = bridge.animal_select(int(payload.get("area", -1)), int(payload.get("index", -1)), int(payload.get("epoch", -1)))
+			ui.update_animal_selection(result)
+			return
+		"animal_action":
+			result = bridge.animal_action(int(payload.get("area", -1)), int(payload.get("index", -1)), int(payload.get("epoch", -1)), str(payload.get("action", "")))
+			_refresh()
+			ui.update_animal_action(result)
+			return
+		"let_out_animals", "bring_in_animals":
+			result = bridge.let_out_animals() if action == "let_out_animals" else bridge.bring_in_animals()
+			_refresh()
+			ui.update_animal_action(result)
+			return
 		"sleep":
 			result = bridge.sleep(int(payload.get("kind",0)))
-			if bool(result.get("ok",false)): ui.close_modal()
+			if bool(result.get("ok",false)):
+				_sleep_previews.clear()
+				ui.close_modal()
+			else:
+				# Keep the same preview data and let the sleep UI retain its focus.
+				ui.show_sleep_error(int(payload.get("kind", 0)), str(result.get("message", "")))
 		"cook":
 			result = bridge.cook(int(payload.get("index",0)))
 			ui.show_recipes(bridge.recipe_list())
@@ -443,14 +639,10 @@ func _quit_cleanly() -> void:
 	set_physics_process(false)
 	set_process_input(false)
 	set_process_unhandled_input(false)
-	# Stop the Ogg playback before shutting the audio server down. The mixing
-	# thread may still own the playback/packet sequence for one buffer cycle.
-	if is_instance_valid(_music):
-		if _music.finished.is_connected(_music.play):
-			_music.finished.disconnect(_music.play)
-		_music.stop()
-		_music.stream = null
-		_music.queue_free()
-		_music = null
-	await get_tree().create_timer(0.1, true, false, true).timeout
+	_shutdown_audio()
+	# A long first-frame delta can exhaust a new SceneTreeTimer immediately.
+	# Drain against monotonic wall time so the audio mixer gets a real interval.
+	var audio_drain_deadline := Time.get_ticks_usec() + 500_000
+	while Time.get_ticks_usec() < audio_drain_deadline:
+		await get_tree().process_frame
 	get_tree().quit()

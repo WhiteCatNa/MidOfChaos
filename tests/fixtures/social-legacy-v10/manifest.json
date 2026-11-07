@@ -1,0 +1,10 @@
+{
+  "scope": "Authentic Core-generated CHAOjian 10 high-heart social fixtures, preserved byte-for-byte, no header edits",
+  "source_core_commit": "53feee008af5f0d5b576a6e1f7adbcac73feb765",
+  "source": "native_social_player_fixtures.cpp on pre-S11 social backend",
+  "sha256": {
+    "social-6-12.txt": "2ceae30b7757a602f79afe628e5f5085e0ca7ce6908e46aab4efa204642ae44a",
+    "social-10-12.txt": "cb6ef13e4e314df3d2b5769787392d5e4e34d4e297914ee7c8feb63fd013291e",
+    "social-11-12.txt": "12d069ee08cf4b8eecab735d73f1f673cffe62beba408080944d12f3dba76655"
+  }
+}
