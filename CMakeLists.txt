@@ -138,3 +138,8 @@ target_link_libraries(test_game_input PRIVATE $<TARGET_PROPERTY:intertidal,LINK_
 target_compile_definitions(test_game_input PRIVATE
   IsKeyPressed=TestKeyPressed IsKeyDown=TestKeyDown
   IsMouseButtonPressed=TestMousePressed GetTime=TestTime)
+
+# M3 animal care, save compatibility, and incubation phase regressions.
+add_sim_test(test_husbandry husbandry tests/test_husbandry.cpp)
+add_sim_test(test_husbandry_save husbandry_save tests/test_husbandry_save.cpp)
+add_sim_test(test_incubation_phase incubation_phase tests/test_incubation_phase.cpp)

@@ -60,6 +60,8 @@ var _farm_name: Label
 var _farm_growth: Label
 var _farm_progress: ProgressBar
 var _farm_hint: Label
+var _husbandry_panel: PanelContainer
+var _husbandry_lines: Array[Label] = []
 var _seed_buy_button: Button
 var _book: Dictionary = {}
 var _book_tab: int = 0
@@ -309,6 +311,7 @@ func _rule(parent: Node, at: Vector2, width: float) -> void:
 	_place(line, parent, at, Vector2(width, 2))
 
 func _build_hud() -> void:
+	_build_husbandry_hud()
 	_farm_panel = _paper(Vector2(24,128),Vector2(300,176),PAPER_LIGHT)
 	_hud.add_child(_farm_panel)
 	var farm_rows := VBoxContainer.new()
@@ -404,6 +407,77 @@ func _build_hud() -> void:
 	_prompt.add_child(_prompt_text)
 	_prompt.visible = false
 
+# Read-only: the animal index comes from the same Core query as E interaction.
+func _build_husbandry_hud() -> void:
+	_husbandry_panel = _paper(Vector2(24,128), Vector2(300,176), PAPER_LIGHT)
+	_husbandry_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_husbandry_panel)
+	var content := Control.new()
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.custom_minimum_size = Vector2(276, 152)
+	_husbandry_panel.add_child(content)
+	_husbandry_lines.clear()
+	for i in range(6):
+		var line := _label("", 24 if i == 0 else 12, INK if i == 0 else MUTED)
+		line.clip_text = true
+		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_place(line, content, Vector2(0, i * 24), Vector2(276, 24))
+		_husbandry_lines.append(line)
+	_husbandry_panel.visible = false
+
+func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
+	var area := str(data.get("area", ""))
+	_husbandry_panel.visible = bool(data.get("available", false)) and area in ["coop", "barn"] and not other_context_visible and not is_modal_open()
+	if not _husbandry_panel.visible:
+		return
+	for line in _husbandry_lines:
+		line.text = ""
+	var animals: Array = data.get("animals", [])
+	var focused_index := int(data.get("focused_index", -1))
+	var animal: Dictionary = {}
+	if focused_index >= 0:
+		for row in animals:
+			if row is Dictionary and int(row.get("index", -1)) == focused_index:
+				animal = row
+				break
+	if animal.is_empty():
+		_husbandry_lines[0].text = "鸡舍" if area == "coop" else "畜棚"
+		_husbandry_lines[1].text = "暂无动物" if animals.is_empty() else "靠近动物，查看照料状态"
+		return
+	_husbandry_lines[0].text = str(animal.get("name", "动物"))
+	var incubating: Variant = animal.get("incubating")
+	if not incubating is bool:
+		_husbandry_lines[1].text = "生长阶段：未知"
+		return
+	if incubating:
+		var days: Variant = animal.get("incubate_days")
+		_husbandry_lines[1].text = "孵化剩余 %d 天" % days if days is int and days >= 0 else "孵化天数：未知"
+		return
+	var can_care: Variant = animal.get("can_care")
+	if not can_care is bool or not can_care:
+		_husbandry_lines[1].text = "照料状态：未知"
+		_husbandry_lines[3].text = "产物状态：未知"
+		return
+	var fed: Variant = animal.get("fed")
+	var petted: Variant = animal.get("petted")
+	var fed_text := ("今日已喂食" if fed else "今日未喂食") if fed is bool else "喂食状态未知"
+	var petted_text := ("已抚摸" if petted else "未抚摸") if petted is bool else "抚摸状态未知"
+	_husbandry_lines[1].text = fed_text + "  ·  " + petted_text
+	var mood: Variant = animal.get("mood")
+	_husbandry_lines[2].text = "心情：%d" % mood if mood is int else "心情：未知"
+	var can_collect: Variant = animal.get("can_collect")
+	var produce_ready: Variant = animal.get("produce_ready")
+	if not can_collect is bool:
+		_husbandry_lines[3].text = "产物状态：未知"
+	elif not can_collect:
+		_husbandry_lines[3].text = "暂无可收产物"
+	elif not produce_ready is bool or not produce_ready:
+		_husbandry_lines[3].text = "产物状态：未知"
+	else:
+		var raw_product: Variant = animal.get("product_name")
+		var product: String = raw_product if raw_product is String else ""
+		_husbandry_lines[3].text = "产物已准备" + ("：" + product if not product.is_empty() else "")
+
 func refresh(state: Dictionary) -> void:
 	_state = state
 	if not is_instance_valid(_root):
@@ -411,6 +485,7 @@ func refresh(state: Dictionary) -> void:
 	var farm: Dictionary = state.get("farm_focus",{})
 	var machine: Dictionary = state.get("machine_focus",{})
 	var mine: Dictionary = state.get("mine",{})
+	_refresh_husbandry(state.get("husbandry", {}), not farm.is_empty() or not machine.is_empty() or not mine.is_empty())
 	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty() or not mine.is_empty()) and not is_modal_open()
 	_farm_progress.add_theme_stylebox_override("fill",_box(RUST if not mine.is_empty() else Color("6b923a")))
 	if not farm.is_empty():
