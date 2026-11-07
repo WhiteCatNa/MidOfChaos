@@ -50,10 +50,17 @@ var _dialog_line := 0
 var _dialog_text: Label
 var _dialog_next: Button
 var _message_age := 99.0
+var _message_duration := 5.0
 var _inventory_signature := ""
 var _save_button: Button
 var _load_button: Button
 var _trade_summary: Label
+var _farm_panel: PanelContainer
+var _farm_name: Label
+var _farm_growth: Label
+var _farm_progress: ProgressBar
+var _farm_hint: Label
+var _seed_buy_button: Button
 var _book: Dictionary = {}
 var _book_tab: int = 0
 var _book_page: int = 0
@@ -116,10 +123,10 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(_notice):
 		return
 	_message_age += delta
-	_notice.visible = _message_age < 5.0
+	_notice.visible = _message_age < _message_duration
 	if _notice.visible:
 		_notice.position.y = DESIGN.y - _notice.size.y - 8.0 if is_modal_open() else 158.0
-		_notice.modulate.a = minf(1.0, (5.0 - _message_age) / 0.45)
+		_notice.modulate.a = minf(1.0, (_message_duration - _message_age) / 0.45)
 
 func _make_theme() -> Theme:
 	var result := Theme.new()
@@ -242,6 +249,23 @@ func _rule(parent: Node, at: Vector2, width: float) -> void:
 	_place(line, parent, at, Vector2(width, 2))
 
 func _build_hud() -> void:
+	_farm_panel = _paper(Vector2(24,128),Vector2(300,176),PAPER_LIGHT)
+	_hud.add_child(_farm_panel)
+	var farm_rows := VBoxContainer.new()
+	farm_rows.add_theme_constant_override("separation",6)
+	_farm_panel.add_child(farm_rows)
+	_farm_name = _label("",24)
+	farm_rows.add_child(_farm_name)
+	_farm_growth = _label("",24,ACCENT)
+	farm_rows.add_child(_farm_growth)
+	_farm_progress = ProgressBar.new()
+	_farm_progress.custom_minimum_size = Vector2(264,10)
+	_farm_progress.show_percentage = false
+	farm_rows.add_child(_farm_progress)
+	_farm_hint = _label("",12,MUTED)
+	_farm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	farm_rows.add_child(_farm_hint)
+	_farm_panel.visible = false
 	var tide_sign := _paper(Vector2(24, 22), Vector2(232, 76))
 	_hud.add_child(tide_sign)
 	var tide_rows := VBoxContainer.new()
@@ -324,6 +348,46 @@ func refresh(state: Dictionary) -> void:
 	_state = state
 	if not is_instance_valid(_root):
 		return
+	var farm: Dictionary = state.get("farm_focus",{})
+	var machine: Dictionary = state.get("machine_focus",{})
+	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty()) and not is_modal_open()
+	if not farm.is_empty():
+		var crop_id := int(farm.get("crop",0))
+		var ready := bool(farm.get("ready",false))
+		_farm_name.text = str(farm.get("name","")) if crop_id>0 else "外婆的菜畦"
+		_farm_progress.visible = crop_id>0
+		_farm_progress.max_value = maxi(1,int(farm.get("need",1)))
+		_farm_progress.value = _farm_progress.max_value if ready else int(farm.get("stage",0))
+		if crop_id>0:
+			_farm_growth.text = "可以收获了" if ready else "生长 %d / %d 天" % [farm.get("stage",0),farm.get("need",1)]
+		elif not bool(farm.get("tilled",false)):
+			_farm_growth.text = "荒地 · E 翻土"
+		else:
+			var planting := str(farm.get("plant_name",""))
+			_farm_growth.text = "备种 · "+planting if not planting.is_empty() else "需要种子"
+		var soil := "生长更快" if bool(farm.get("speed_gro",false)) else "已施肥" if bool(farm.get("fertilized",false)) else "普通土"
+		var water := "今日已浇水" if bool(farm.get("watered",false)) else "今日未浇水"
+		_farm_hint.text = water+"  ·  "+soil+"\nE "+str(farm.get("verb","互动"))+"   Tab 选择手持种苗或农具"
+		if crop_id==0 and bool(farm.get("tilled",false)) and not bool(farm.get("plant_allowed",false)):
+			_farm_hint.text += "\n货郎到访时可补货。" if str(farm.get("plant_name","")).is_empty() else "\n这一季不适合当前种苗。"
+	elif not machine.is_empty():
+		_farm_name.text = str(machine.get("name","机具"))
+		_farm_progress.visible = false
+		if bool(machine.get("plan",false)):
+			_farm_growth.text = "E 看建造图"
+			_farm_hint.text = "看看需要哪些材料。\n在家里的工作台做好，再带来放下。"
+		elif bool(machine.get("placing",false)):
+			_farm_growth.text = "E 放在这里"
+			_farm_hint.text = "竹筐里带着这台机具。\n放下后再带着原料来看看。"
+		elif bool(machine.get("ready",false)):
+			_farm_growth.text = "E 收取成品"
+			_farm_hint.text = str(machine.get("output_name",""))+"已经做好了。\n先给竹筐留一个位置。"
+		elif int(machine.get("output",0))>0:
+			_farm_growth.text = "还需 %d 天" % int(machine.get("days_left",0))
+			_farm_hint.text = str(machine.get("output_name",""))+"正在慢慢做好。\n天亮后再来，不会覆盖已有原料。"
+		else:
+			_farm_growth.text = "空着 · E 动手"
+			_farm_hint.text = "酿酒桶与制罐机：先手持水果或作物。\n蜂箱、树液和蘑菇箱会随日子产出。"
 	_date.text = str(state.get("clock", ""))
 	_weather.text = str(state.get("weather", ""))
 	var tide_name := str(state.get("tide_phase", ""))
@@ -406,11 +470,14 @@ func _icon(id: int) -> Texture2D:
 		return _icons.call(id) as Texture2D
 	return null
 
-func show_message(text: String) -> void:
+func show_message(text: String, compact: bool = false) -> void:
 	if text.is_empty():
 		return
 	_message_age = 0.0
+	_message_duration = 3.0 if compact else 5.0
 	if is_instance_valid(_notice_text):
+		_notice.size.x = 520.0 if compact else 860.0
+		_notice.position.x = (DESIGN.x-_notice.size.x)*0.5
 		_notice_text.text = text
 		_notice.visible = true
 		_notice.modulate.a = 1.0
@@ -530,6 +597,11 @@ func _refresh_bag() -> void:
 	var fresh_text := "新鲜渔获，适合尽早出售" if bool(item.get("fresh", false)) else ""
 	if not fresh_text.is_empty():
 		_detail.add_child(_label(fresh_text, 16, MUTED))
+	var growing_info := str(item.get("growing_info",""))
+	if not growing_info.is_empty():
+		var growing := _label(growing_info,12,MUTED)
+		growing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_detail.add_child(growing)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_detail.add_child(spacer)
@@ -698,6 +770,13 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_Q:
 			command.emit("quit", {})
 		return true
+	if _modal == "seeds" and key == KEY_E:
+		if is_instance_valid(_seed_buy_button) and not _seed_buy_button.disabled:
+			command.emit("buy_seed",{})
+		return true
+	if _modal == "machine_plan" and key in [KEY_E,KEY_SPACE,KEY_ENTER]:
+		close_modal()
+		return true
 	if is_modal_open():
 		return true
 	if key >= KEY_1 and key <= KEY_9:
@@ -705,23 +784,77 @@ func handle_key(event: InputEvent) -> bool:
 		return true
 	return false
 
-func show_recipes(recipes: Array) -> void:
-	_start_modal("cook")
-	var frame := _modal_frame("灶台里的烟火", "做饭需要材料，结果会收进竹筐", Vector2(205, 86), Vector2(870, 550))
+func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
+	_start_modal("craft" if craft_mode else "cook")
+	var frame := _modal_frame("家里的工作台" if craft_mode else "灶台里的烟火", "选好一份，备齐材料再动手；做好后收进竹筐。", Vector2(205, 86), Vector2(870, 550))
 	var scroll := ScrollContainer.new()
 	_place(scroll, frame, Vector2(24,110), Vector2(782,386))
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(rows)
 	for recipe: Dictionary in recipes:
+		var row := HBoxContainer.new()
+		rows.add_child(row)
+		var icon := _icon(int(recipe.get("icon",-1)))
+		if craft_mode or icon != null:
+			var picture := TextureRect.new()
+			picture.texture = icon
+			picture.custom_minimum_size = Vector2(56,56)
+			picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			row.add_child(picture)
 		var item := VBoxContainer.new()
-		rows.add_child(item)
+		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(item)
 		item.add_child(_label(str(recipe.get("name","")),22))
+		item.add_child(_label(str(recipe.get("desc","")),12,MUTED))
 		item.add_child(_label(str(recipe.get("need","")),17,MUTED))
 		var index: int = int(recipe.get("index",0))
-		var button := _button("做这一份",func() -> void: command.emit("cook",{"index":index}),true)
+		var button := _button("做 "+str(recipe.get("name","")) if craft_mode else "做这一份",func() -> void: command.emit("craft" if craft_mode else "cook",{"index":index}),true)
 		button.disabled = not bool(recipe.get("available",false))
 		item.add_child(button)
+
+func show_machine_plan(data: Dictionary) -> void:
+	_start_modal("machine_plan")
+	var frame := _modal_frame(str(data.get("name","机具"))+" · 建造图","到家中工作台备料制作，再带回这里按 E 放下。",Vector2(270,126),Vector2(740,460))
+	var picture := TextureRect.new()
+	picture.texture = _icon(int(data.get("icon",-1)))
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_place(picture,frame,Vector2(28,130),Vector2(112,112))
+	var details := VBoxContainer.new()
+	_place(details,frame,Vector2(164,126),Vector2(508,190))
+	_book_text(details,str(data.get("desc","")),24)
+	_book_text(details,"材料 · "+str(data.get("need","")),24)
+	_book_text(details,"斜杠前是竹筐里已有的数量，后面是需要的数量。",12,MUTED)
+	var close := _button("E  合上图纸",close_modal,true)
+	_place(close,frame,Vector2(24,350),Vector2(668,48))
+
+func show_seed_cart(data: Dictionary) -> void:
+	_start_modal("seeds")
+	var frame := _modal_frame("货郎的种苗担","每周来一趟，优先补齐你还缺少的当季品种。每份一粒，买前留好竹筐位置。",Vector2(90,52),Vector2(1100,612))
+	var packet := TextureRect.new()
+	packet.texture = _icon(int(data.get("icon",-1)))
+	packet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	packet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_place(packet,frame,Vector2(24,112),Vector2(64,64))
+	_place(_label("这一份 · "+str(data.get("name","")),24),frame,Vector2(108,112),Vector2(600,32))
+	_place(_label("%d 金 / 粒    随身零钱 %d 金" % [data.get("price",24),_state.get("money",0)],12,MUTED),frame,Vector2(108,151),Vector2(600,24))
+	_seed_buy_button = _button("E  买这一份",func() -> void: command.emit("buy_seed",{}),true)
+	_seed_buy_button.disabled = not bool(data.get("can_buy",false))
+	_place(_seed_buy_button,frame,Vector2(760,118),Vector2(276,48))
+	_place(_label("这一季的菜 · 买到后在 Tab 背包里选为手持，再到菜畦播种。",12,MUTED),frame,Vector2(24,194),Vector2(1012,24))
+	var rows := _book_scroll(frame,Vector2(24,226),Vector2(1012,290))
+	for variety: Dictionary in data.get("varieties",[]):
+		var row := HBoxContainer.new()
+		rows.add_child(row)
+		var picture := TextureRect.new()
+		picture.texture = _icon(int(variety.get("icon",-1)))
+		picture.custom_minimum_size = Vector2(40,40)
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(picture)
+		_book_text(row,"%s  ·  生长 %d 天  ·  竹筐有 %d 粒种苗" % [variety.get("name",""),variety.get("days",0),variety.get("owned",0)],24)
 
 func show_journal(data: Dictionary, portraits: Callable = Callable()) -> void:
 	_start_modal("journal")

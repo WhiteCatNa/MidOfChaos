@@ -1,4 +1,5 @@
 extends SceneTree
+const RenderFrame = preload("render_frame.gd")
 ## Real-window integration: viewport mouse and Input keyboard -> Main -> UI/Core.
 ## Physics runs at 3x time scale to keep the complete walking flow bounded;
 ## the normal production _physics_process and movement/collision rules run.
@@ -19,6 +20,7 @@ func check(condition: bool, message: String) -> bool:
 		printerr("UI_FAIL: ", message)
 		if is_instance_valid(game):
 			printerr("  scene=", game.state.get("scene_key"), " player=", game.state.get("player"), " modal=", game.ui.modal_kind(), " prompt=", game.state.get("prompt"))
+			printerr("  native_focus=",DisplayServer.window_is_focused()," game_focus=",game._window_focused," route=",game.route.size())
 	return condition
 
 func key(code: int, pressed: bool) -> void:
@@ -37,7 +39,7 @@ func tap(code: int) -> void:
 	await process_frame
 	# Read/click controls only after their opening frame has actually drawn.
 	# process_frame resumes before container sorting and native window events.
-	await RenderingServer.frame_post_draw
+	check(await RenderFrame.draw(self),"Real UI frame completed after key input")
 
 func click(position: Vector2) -> void:
 	var motion := InputEventMouseMotion.new()
@@ -56,21 +58,33 @@ func click(position: Vector2) -> void:
 	event.global_position = position
 	event.pressed = true
 	root.push_input(event,true)
-	Input.flush_buffered_events()
-	await process_frame
+	# Deliver the complete local click through GUI before native mouse-exit
+	# notifications can split it when the desktop cursor is outside the window.
 	event = event.duplicate()
 	event.pressed = false
 	root.push_input(event,true)
 	Input.flush_buffered_events()
 	await process_frame
-	await RenderingServer.frame_post_draw
+	check(await RenderFrame.draw(self),"Real UI frame completed after mouse input")
 
 func frames(count: int) -> void:
 	for _frame in range(count): await physics_frame
 
+func focus_game_window() -> bool:
+	# Request actual OS focus, then wait for the same notifications used by
+	# production. Never assign Main's focus flag or bypass its stopped input.
+	DisplayServer.window_move_to_foreground()
+	for _frame in range(5): await process_frame
+	var deadline := Time.get_ticks_msec()+5000
+	while Time.get_ticks_msec()<deadline:
+		if DisplayServer.window_is_focused() and (not is_instance_valid(game) or game._window_focused):
+			return true
+		await process_frame
+	return check(false,"Actual OS window focus and production focus notifications must agree")
+
 func capture(name: String) -> void:
 	await process_frame
-	await RenderingServer.frame_post_draw
+	check(await RenderFrame.draw(self),"Real screenshot frame completed "+name)
 	var image: Image = root.get_texture().get_image()
 	check(image.save_png(directory.path_join(name + ".png")) == OK, "Could not save screenshot " + name)
 
@@ -92,11 +106,12 @@ func world_clickable(screen_point: Vector2) -> bool:
 
 func click_walk(goal: Vector2, label: String) -> bool:
 	if not check(not game.ui.is_modal_open(), "Modal should be closed before walk " + label): return false
+	if not await focus_game_window(): return false
 	for segment in range(16):
 		var position: Vector2 = game.bridge.snapshot().get("player", Vector2.ZERO)
 		if position.distance_to(goal) <= 2.0: return true
 		await process_frame
-		await RenderingServer.frame_post_draw
+		if not check(await RenderFrame.draw(self),"Actual camera frame completed before click walk"): return false
 		var transform: Transform2D = game.get_viewport().get_canvas_transform()
 		var destination := goal
 		var screen_point: Vector2 = transform * destination
@@ -173,6 +188,9 @@ func run() -> void:
 		printerr("Run test_ui_flow.gd with a real graphical renderer; headless is parse-only.")
 		quit(2)
 		return
+	if not await focus_game_window():
+		quit(1)
+		return
 	Engine.time_scale = 3.0
 	directory = OS.get_environment("MOC_CAPTURE_DIR")
 	if directory.is_empty(): directory = OS.get_cache_dir().path_join("intertidal-ui-flow-%d" % OS.get_process_id())
@@ -232,6 +250,7 @@ func run() -> void:
 	await frames(4)
 	await tap(KEY_ESCAPE)
 	check(not game.ui.is_modal_open(), "Esc did not close backpack")
+	if not await focus_game_window(): finish(); return
 	var previous: Vector2 = game.bridge.snapshot().get("player", Vector2.ZERO)
 	key(KEY_D, true)
 	await frames(8)

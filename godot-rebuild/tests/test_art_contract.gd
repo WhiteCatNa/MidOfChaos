@@ -73,6 +73,20 @@ func _initialize() -> void:
 		for index: int in [0,1,2,3,4]:
 			check_pixels(art.plant(index), "plant %d season %d" % [index,season], palette)
 	check(art.item(-1) == null, "Empty slots stay empty")
+	var silhouettes: Dictionary = {}
+	for id: int in range(1,31):
+		var texture: Texture2D = art.crop(id)
+		check_pixels(texture,"crop %d" % id,palette)
+		check_pixels(art.seed_packet(id),"seed packet %d" % id,palette)
+		if texture != null:
+			check(texture.get_height()==24,"Crop icons share native 24px height")
+			var signature := str(texture.get_image().get_data())
+			check(not silhouettes.has(signature),"Crop has its own image instead of a shared placeholder")
+			silhouettes[signature] = true
+	for id: int in range(9):
+		check_pixels(art.farm_prop(id),"farm prop %d" % id,palette)
+	for id: int in range(15):
+		check_pixels(art.machine(id),"machine or product %d" % id,palette)
 	art = null
 	print("ART_CONTRACT checks=", checks, " failures=", failures)
 	quit(1 if failures else 0)
