@@ -272,7 +272,8 @@ int TideGameBridge::item_icon(ItemId id) const {
 bool TideGameBridge::npc_visible(int index) const {
   if(world_.scene==Scene::Mine||world_.scene==Scene::Coop||world_.scene==Scene::Barn||index<0||index>=int(world_.npcs.size()))return false;
   const auto& n=world_.npcs[size_t(index)];
-  const bool social=n.id==tide::NpcId::Zhou||n.id==tide::NpcId::Ji||n.id==tide::NpcId::Hai;
+  const bool social=n.id==tide::NpcId::Zhou||n.id==tide::NpcId::Ji||n.id==tide::NpcId::Hai||
+    n.id==tide::NpcId::Mei||n.id==tide::NpcId::Yun||n.id==tide::NpcId::Shan||n.id==tide::NpcId::Tao;
   const bool cast=social||n.id==tide::NpcId::Chen||n.id==tide::NpcId::Zhen||n.id==tide::NpcId::Lin||n.id==tide::NpcId::Qiang||n.id==tide::NpcId::Po||n.id==tide::NpcId::Mayor;
   if(!cast)return false;
   if(social && world_.scene!=Scene::Overworld) {

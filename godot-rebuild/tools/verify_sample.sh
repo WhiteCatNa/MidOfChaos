@@ -121,6 +121,13 @@ MOC_SOCIAL_PLAYER_FIXTURES="$moc_output/social-player-fixtures" "$moc_engine" --
 MOC_SOCIAL_FIXTURES="$moc_output/social-route-fixtures" "$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_bridge.gd > "$moc_output/social-route.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_dialog_ui.gd > "$moc_output/social-dialog.log" 2>&1
 if grep -E 'SCRIPT ERROR|ERROR:|SOCIAL_PLAYER_FAIL|SOCIAL_FAIL|SOCIAL_DIALOG_FAIL' "$moc_output"/social-{player,route,dialog}.log; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/native_npc_batch2_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/npc-batch2-generator"
+"$moc_output/npc-batch2-generator" "$moc_output/npc-batch2-fixtures" > "$moc_output/npc-batch2-fixtures.log" 2>&1
+MOC_SOCIAL_FIXTURES="$moc_output/npc-batch2-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_npc_batch2.gd > "$moc_output/npc-batch2.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_npc_batch2_boat.gd > "$moc_output/npc-batch2-boat.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|SOCIAL_FAIL' "$moc_output"/npc-batch2{,-boat}.log; then exit 1; fi
 
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_movement.gd > "$moc_output/movement.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_art_contract.gd > "$moc_output/art.log" 2>&1
