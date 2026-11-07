@@ -102,6 +102,13 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("move_towards","target","delta"),&TideGameBridge::move_towards);
   ClassDB::bind_method(D_METHOD("snapshot"),&TideGameBridge::snapshot);
   ClassDB::bind_method(D_METHOD("interact"),&TideGameBridge::interact);
+  ClassDB::bind_method(D_METHOD("fishing_data"),&TideGameBridge::fishing_data);
+  ClassDB::bind_method(D_METHOD("fishing_begin","spot_index"),&TideGameBridge::fishing_begin);
+  ClassDB::bind_method(D_METHOD("fishing_step","session_id","axis","delta"),&TideGameBridge::fishing_step);
+  ClassDB::bind_method(D_METHOD("fishing_confirm","session_id"),&TideGameBridge::fishing_confirm);
+  ClassDB::bind_method(D_METHOD("fishing_cancel","session_id"),&TideGameBridge::fishing_cancel);
+  ClassDB::bind_method(D_METHOD("fishing_pause","session_id"),&TideGameBridge::fishing_pause);
+  ClassDB::bind_method(D_METHOD("fishing_resume","session_id"),&TideGameBridge::fishing_resume);
   ClassDB::bind_method(D_METHOD("husbandry_data"),&TideGameBridge::husbandry_data);
   ClassDB::bind_method(D_METHOD("pet_animal","index"),&TideGameBridge::pet_animal);
   ClassDB::bind_method(D_METHOD("let_out_animals"),&TideGameBridge::let_out_animals);
@@ -142,6 +149,7 @@ void TideGameBridge::_bind_methods() {
 }
 TideGameBridge::TideGameBridge() { new_game(20261106); }
 void TideGameBridge::new_game(int64_t seed) {
+  fishing_token_=0; fishing_epoch_=fishing_epoch_==std::numeric_limits<int64_t>::max()?1:fishing_epoch_+1;
   world_.Init(static_cast<uint64_t>(seed)); close_interaction();world_.mineAttackCooldown=0;
   owns_save_=false;owned_save_contents_.clear();cancel_pending_save();
   animal_epoch_ = animal_epoch_ == std::numeric_limits<int64_t>::max() ? 1 : animal_epoch_ + 1;
@@ -158,6 +166,7 @@ bool TideGameBridge::supported_scene(Scene s) const {
 }
 void TideGameBridge::close_interaction() { active_npc_=-1;trade_open_=false;trade_kind_=-1; }
 void TideGameBridge::tick(double delta) {
+  if(fishing_busy())return;
   if(!std::isfinite(delta) || delta<=0) return;
   world_.Tick(float(std::min(delta,.05)),true,world_.sitting?tide::kSitTimeScale:1.f);
 }
@@ -216,12 +225,14 @@ void TideGameBridge::move_step(Vector2 step,Vector2 facing) {
   world_.sitting=false;world_.facing=std::atan2(facing.y,facing.x);
 }
 void TideGameBridge::move(Vector2 direction,double delta) {
+  if(fishing_busy())return;
   if(!std::isfinite(delta)||delta<=0||!std::isfinite(direction.x)||!std::isfinite(direction.y))return;
   if(direction.length_squared()<.001){world_.moving=false;return;}
   const Vector2 d=direction.normalized();
   move_step(d*movement_speed()*float(std::min(delta,.05)),d);
 }
 double TideGameBridge::move_towards(Vector2 target,double delta) {
+  if(fishing_busy())return 0;
   if(!std::isfinite(delta)||delta<=0)return 0;
   const double budget=std::min(delta,.05);
   if(!std::isfinite(target.x)||!std::isfinite(target.y))return budget;
@@ -343,6 +354,80 @@ Dictionary TideGameBridge::dialog_for(int index,const std::vector<tide::Line>& l
   for(const auto& line:lines)text.append(str(line.text));d["lines"]=text;
   active_npc_=index;return d;
 }
+bool TideGameBridge::fishing_busy() const {
+  return world_.fishingSession.phase==tide::FishingPhase::Active || world_.fishingSession.phase==tide::FishingPhase::Paused;
+}
+bool TideGameBridge::fishing_token_valid(int64_t token) const {return token>0 && token==fishing_token_;}
+Dictionary TideGameBridge::fishing_data() const {
+  const auto& session=world_.fishingSession;Dictionary data;
+  const bool active=fishing_busy(),paused=session.phase==tide::FishingPhase::Paused;
+  data["active"]=active;data["paused"]=paused;data["session_id"]=fishing_token_;data["epoch"]=fishing_epoch_;
+  data["phase"]=active?(paused?"paused":"active"):session.phase==tide::FishingPhase::Terminal?"terminal":"idle";
+  data["scene"]=supported_scene(world_.scene)?str(scene_key(world_.scene)):String("unsupported");
+  int spot=session.spot;
+  if(spot<0){const auto target=query(world_.player);if(target.kind==InteractKind::FishSpot)spot=target.index;}
+  data["spot_index"]=spot;String name;int water=-1;
+  if(spot>=0&&spot<int(tide::FishSpots().size())){const auto& place=tide::FishSpots()[size_t(spot)];name=str(place.place.name);water=int(place.water);}
+  data["name"]=name;data["spot_name"]=name;data["water"]=water;
+  static const char* waterNames[]={"海","河","湖","矿洞","水道","荒滩"};
+  data["water_name"]=water>=0&&water<6?str(waterNames[water]):String();
+  const int rod=world_.toolTier[int(tide::ToolId::Rod)];data["rod_tier"]=rod;data["rod_name"]=str(tide::RodTierDisplay(rod));
+  const auto bait=world_.CountItem(ItemId::BaitDeluxe)>0?ItemId::BaitDeluxe:world_.CountItem(ItemId::Bait)>0?ItemId::Bait:ItemId::None;
+  data["bait_id"]=int(bait);data["bait_name"]=bait==ItemId::None?str("无饵"):str(tide::ItemName(bait));
+  data["bait_count"]=bait==ItemId::None?0:world_.CountItem(bait);data["bait_policy"]="deluxe_first_optional";
+  data["bait_policy_label"]=str("自动优先精饵→鱼饵；无饵也可");
+  Array hooks;for(const auto hook:{ItemId::HookQuality,ItemId::HookBarbed}){const int count=world_.CountItem(hook);if(count<=0)continue;
+    Dictionary row;row["item_id"]=int(hook);row["name"]=str(tide::ItemName(hook));row["icon"]=item_icon(hook);row["count"]=count;row["passive"]=true;hooks.append(row);}
+  data["hooks"]=hooks;data["bar_center"]=world_.fishGameBar;
+  data["bar_min"]=std::max(0.f,world_.fishGameBar-world_.FishingBarHalfWidth());data["bar_max"]=std::min(1.f,world_.fishGameBar+world_.FishingBarHalfWidth());
+  data["fish_center"]=world_.fishPos;data["progress"]=std::clamp(world_.fishGameProg,0.f,1.f);data["inside"]=world_.FishingInside();
+  data["confirm_threshold"]=.55;data["auto_threshold"]=1.;data["can_confirm"]=active&&!paused&&world_.fishGameProg>=.55f;
+  const auto code=active?(paused?tide::FishingCode::Paused:tide::FishingCode::Active):session.phase==tide::FishingPhase::Terminal?session.last.code:tide::FishingCode::Idle;
+  data["code"]=str(tide::FishingCodeName(code));data["message"]=str(session.last.message);return data;
+}
+Dictionary TideGameBridge::fishing_response(const tide::FishingResult& value) const {
+  Dictionary d=result(value.ok,value.message);d["kind"]="fishing";d["code"]=str(tide::FishingCodeName(value.code));
+  d["session_id"]=fishing_token_;d["epoch"]=fishing_epoch_;d["replayed"]=value.replayed;d["state"]=fishing_data();
+  d["bait_cost"]=value.baitCost;d["xp_delta"]=value.xpDelta;d["legend_changed"]=value.legendChanged;
+  Array awards;for(const auto& award:value.awards){Dictionary row;row["item_id"]=int(award.item);row["name"]=str(tide::ItemName(award.item));row["count"]=award.count;row["quality"]=int(award.quality);row["day"]=award.day;row["icon"]=item_icon(award.item);awards.append(row);}d["awards"]=awards;return d;
+}
+Dictionary TideGameBridge::fishing_error(tide::FishingCode code,const char* message) const {
+  tide::FishingResult failure;failure.code=code;failure.message=message;return fishing_response(failure);
+}
+Dictionary TideGameBridge::fishing_begin(int64_t spot_index){
+  if(spot_index<0||spot_index>=int64_t(tide::FishSpots().size()))return fishing_error(tide::FishingCode::InvalidArgument,"钓点编号无效。");
+  if(world_.scene!=Scene::Overworld && !(world_.scene==Scene::Mine&&world_.mineKind==tide::MineKind::Town))
+    return fishing_error(tide::FishingCode::UnsupportedScene,"这一水域尚未接入。");
+  if(fishing_token_sequence_==std::numeric_limits<int64_t>::max())return fishing_error(tide::FishingCode::InvalidArgument,"会话编号已用尽。");
+  const auto target=query(world_.player);
+  if(target.kind!=InteractKind::FishSpot||target.index!=spot_index||!can_walk(vec(world_.player)))
+    return fishing_error(tide::FishingCode::NotAtSpot,"先走到安全的钓点旁。");
+  const auto value=world_.TryBeginFishing(int(spot_index));
+  if(value.ok){fishing_token_=++fishing_token_sequence_;close_interaction();world_.moving=false;}
+  return fishing_response(value);
+}
+Dictionary TideGameBridge::fishing_step(int64_t session_id,int64_t axis,double delta){
+  if(!fishing_token_valid(session_id))return fishing_error(tide::FishingCode::StaleSession,"这次鱼影已经失效。");
+  if(!std::isfinite(delta)||delta<=0||delta>.05||axis < -1||axis>1)return fishing_error(tide::FishingCode::InvalidArgument,"钓鱼输入无效。");
+  return fishing_response(world_.StepFishing(world_.fishingSession.id,int(axis),float(delta)));
+}
+Dictionary TideGameBridge::fishing_confirm(int64_t session_id){
+  if(!fishing_token_valid(session_id))return fishing_error(tide::FishingCode::StaleSession,"这次鱼影已经失效。");
+  return fishing_response(world_.ConfirmFishing(world_.fishingSession.id));
+}
+Dictionary TideGameBridge::fishing_cancel(int64_t session_id){
+  if(!fishing_token_valid(session_id))return fishing_error(tide::FishingCode::StaleSession,"这次鱼影已经失效。");
+  return fishing_response(world_.CancelFishing(world_.fishingSession.id));
+}
+Dictionary TideGameBridge::fishing_pause(int64_t session_id){
+  if(!fishing_token_valid(session_id))return fishing_error(tide::FishingCode::StaleSession,"这次鱼影已经失效。");
+  return fishing_response(world_.PauseFishing(world_.fishingSession.id));
+}
+Dictionary TideGameBridge::fishing_resume(int64_t session_id){
+  if(!fishing_token_valid(session_id))return fishing_error(tide::FishingCode::StaleSession,"这次鱼影已经失效。");
+  return fishing_response(world_.ResumeFishing(world_.fishingSession.id));
+}
+
 Dictionary TideGameBridge::husbandry_data() const {
   Dictionary data;
   const bool coop=world_.scene==Scene::Coop;
@@ -435,6 +520,7 @@ Dictionary TideGameBridge::husbandry_data() const {
   return data;
 }
 Dictionary TideGameBridge::pet_animal(int64_t index){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   const bool barn=world_.scene==Scene::Barn;
   if(!barn&&world_.scene!=Scene::Coop)return result(false,"先进入鸡舍或牲口棚。");
   const auto& herd=barn?world_.barnAnimals:world_.coopAnimals;
@@ -483,6 +569,7 @@ Dictionary TideGameBridge::animal_select(int64_t area,int64_t index,int64_t epoc
   Dictionary d=result(true,"");d["area_id"]=area;d["index"]=index;d["epoch"]=epoch;return d;
 }
 Dictionary TideGameBridge::animal_action(int64_t area,int64_t index,int64_t epoch,const String& action){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(epoch!=animal_epoch_||area<0||area>1||index<0||index>std::numeric_limits<int>::max())
     return result(false,"动物选择已经失效。");
   if(action!="care"&&action!="pet")return result(false,"没有这种动物操作。");
@@ -503,11 +590,13 @@ Dictionary TideGameBridge::animal_action(int64_t area,int64_t index,int64_t epoc
   return d;
 }
 Dictionary TideGameBridge::let_out_animals(){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(!near_husbandry_door(world_))return result(false,"先走到棚舍门边。");
   std::string message;const bool ok=world_.TryLetOutAnimals(&message);
   Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["action"]="pasture";return d;
 }
 Dictionary TideGameBridge::bring_in_animals(){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(!near_husbandry_door(world_))return result(false,"先走到棚舍门边。");
   std::string message;const bool ok=world_.TryBringInAnimals(&message);
   Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["action"]="bring_in";return d;
@@ -522,7 +611,7 @@ Dictionary TideGameBridge::snapshot() const {
   Array water;for(int x=0;x<=640;++x)water.append(tide::WaterlineAtX(world_.WaterlineY(),float(x),world_.seed));s["waterline_samples"]=water;
   s["has_boat"]=world_.hasBoat;s["money"]=world_.money;s["stamina"]=world_.stamina;s["hp"]=world_.hp;s["hp_max"]=world_.hpMax;
   s["scene_key"]=scene_key(world_.scene);s["scene_name"]=str(scene_name(world_.scene));
-  s["husbandry"]=husbandry_data();
+  s["husbandry"]=husbandry_data();s["fishing"]=fishing_data();
   s["player"]=vec(world_.player);s["facing"]=world_.facing;s["moving"]=world_.moving;
   s["trade_kind"]=-1;
   if(npc_near(active_npc_)&&world_.npcs[size_t(active_npc_)].id==tide::NpcId::Zhen)s["trade_kind"]=0;
@@ -621,6 +710,7 @@ Dictionary TideGameBridge::snapshot() const {
   return s;
 }
 Dictionary TideGameBridge::interact() {
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   close_interaction();const auto it=query(world_.player);
   if(it.kind==InteractKind::None)return result(false,"附近没有可交互的对象。");
   if(world_.scene==Scene::Overworld&&it.index==-1){
@@ -638,6 +728,7 @@ Dictionary TideGameBridge::interact() {
     }
   }
   switch(it.kind){
+    case InteractKind::FishSpot:return fishing_begin(it.index);
     case InteractKind::DoorCoop:case InteractKind::DoorBarn:{
       if(world_.scene!=Scene::Overworld)return result(false,"这里没有棚舍入口。");
       const Scene expected=it.kind==InteractKind::DoorCoop?Scene::Coop:Scene::Barn;
@@ -711,16 +802,19 @@ Dictionary TideGameBridge::interact() {
   }
 }
 Dictionary TideGameBridge::select_hotbar(int64_t slot){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(slot<0||slot>=tide::kHotbarSlots)return result(false,"快捷栏位置不对。");
   world_.hotbarSel=int(slot);return result(true,"");
 }
 Dictionary TideGameBridge::swap_slot(int64_t slot){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(slot<0||slot>=tide::kInvSlots||world_.inv[size_t(slot)].count<=0)return result(false,"这一格是空的。");
   if(slot<tide::kHotbarSlots)world_.hotbarSel=int(slot);
   else std::swap(world_.inv[size_t(slot)],world_.inv[size_t(world_.hotbarSel)]);
   return result(true,"已经放到手边了。");
 }
 Dictionary TideGameBridge::sell(int64_t kind){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   const bool zhen=npc_near(active_npc_)&&world_.npcs[active_npc_].id==tide::NpcId::Zhen;
   const bool counter=trade_open_&&trade_kind_==kind&&
     ((kind==1&&world_.scene==Scene::Shop&&tide::Dist(world_.player,tide::InteriorCounter().pos)<=18)||
@@ -738,23 +832,27 @@ Dictionary TideGameBridge::sell(int64_t kind){
   return response;
 }
 Dictionary TideGameBridge::gift(int64_t npc){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(npc!=active_npc_||!npc_near(int(npc)))return result(false,"先走近这位乡邻，再把礼物递过去。");
   std::vector<tide::Line> lines;
   if(!world_.TryGift(world_.npcs[size_t(npc)].id,&lines))return result(false,lines.empty()?"包里没有合适的礼物，或这周已经送够了。":lines[0].text);
   return dialog_for(int(npc),lines);
 }
 Dictionary TideGameBridge::date(int64_t npc){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(npc<0||npc>=int64_t(world_.npcs.size())||npc!=active_npc_||!npc_near(int(npc))){Dictionary d=result(false,"先走近这位乡邻，再当面说。");d["code"]="invalid_context";return d;}
   std::string message;const bool ok=world_.TryDate(world_.npcs[size_t(npc)].id,&message);
   Dictionary d=social_data(int(npc));d["ok"]=ok;d["code"]=ok?"dated":"rule_rejected";d["message"]=str(message);return d;
 }
 Dictionary TideGameBridge::propose(int64_t npc){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(npc<0||npc>=int64_t(world_.npcs.size())||npc!=active_npc_||!npc_near(int(npc))){Dictionary d=result(false,"先走近这位乡邻，再当面说。");d["code"]="invalid_context";return d;}
   std::string message;const bool ok=world_.TryMarry(world_.npcs[size_t(npc)].id,&message);
   Dictionary d=social_data(int(npc));d["ok"]=ok;d["code"]=ok?"engaged":"rule_rejected";d["message"]=str(message);
   if(ok&&!npc_near(int(npc)))close_interaction();return d;
 }
 Dictionary TideGameBridge::claim_festival(){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   const auto stall=tide::FestivalStallPlace();
   if(world_.scene!=Scene::Overworld||tide::Dist(world_.player,stall.pos)>stall.radius){Dictionary d=result(false,"请先走到节庆摊位旁。");d["code"]="invalid_context";return d;}
   std::string message;const auto status=world_.TryClaimFestival(world_.player,&message);
@@ -786,6 +884,7 @@ Dictionary TideGameBridge::sleep_preview(int64_t kind) const {
   return d;
 }
 Dictionary TideGameBridge::sleep(int64_t kind){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(kind<0||kind>1) return result(false,"没有这种休息方式。");
   std::string message;
   const bool ok=world_.TrySleep(int(kind),&message);
@@ -864,11 +963,22 @@ Dictionary TideGameBridge::load_game(){
   if(candidate.hotbarSel>=tide::kHotbarSlots){std::swap(candidate.inv[0],candidate.inv[size_t(candidate.hotbarSel)]);candidate.hotbarSel=0;}
   std::string after;
   if(!read_save_contents(save_path_,&after)||before!=after)return result(false,"读取期间记录发生了变化，当前生活已保留，请重试。");
+  if(candidate.fishGameId>=0 && fishing_token_sequence_==std::numeric_limits<int64_t>::max())
+    return fishing_error(tide::FishingCode::InvalidArgument,"会话编号已用尽，当前生活已保留。");
+  const auto fishing_recovery=candidate.RecoverFishing();
   world_=std::move(candidate);close_interaction();world_.moving=false;
+  fishing_epoch_=fishing_epoch_==std::numeric_limits<int64_t>::max()?1:fishing_epoch_+1;
+  fishing_token_=fishing_busy()?++fishing_token_sequence_:0;
   owns_save_=true;owned_save_contents_=std::move(after);cancel_pending_save();
   animal_epoch_ = animal_epoch_ == std::numeric_limits<int64_t>::max() ? 1 : animal_epoch_ + 1;
   selected_animal_area_ = selected_animal_index_ = -1;
-  return result(true,recovered_position?"回来了。为避开新建筑，角色已移到最近的安全空地，物品和进度已保留。":"回来了，日子还是刚才的样子。");
+  Dictionary loaded=result(true,recovered_position?"回来了。为避开新建筑，角色已移到最近的安全空地，物品和进度已保留。":"回来了，日子还是刚才的样子。");
+  loaded["fishing"]=fishing_data();loaded["fishing_result"]=fishing_response(fishing_recovery);
+  if(fishing_recovery.code==tide::FishingCode::Restored || fishing_recovery.code==tide::FishingCode::RecoveryCancelled){
+    loaded["code"]=str(tide::FishingCodeName(fishing_recovery.code));
+    loaded["message"]=String(loaded["message"])+" "+str(fishing_recovery.message);
+  }
+  return loaded;
 }
 
 Dictionary TideGameBridge::query_at(Vector2 at) const {
@@ -923,6 +1033,7 @@ Array TideGameBridge::recipe_list() const {
   }return list;
 }
 Dictionary TideGameBridge::cook(int64_t index){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   int count=0;tide::Recipes(&count);
   if(index<0||index>=count)return result(false,"没有这份配方。");
   if(world_.scene!=Scene::Home||tide::Dist(world_.player,tide::InteriorStove().pos)>18)return result(false,"请先走到家里的灶台旁。");
@@ -942,6 +1053,7 @@ Array TideGameBridge::craft_list() const {
   }return list;
 }
 Dictionary TideGameBridge::craft(int64_t index){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   int count=0;tide::CraftRecipes(&count);
   if(index<0||index>=count)return result(false,"没有这道工序。");
   if(world_.scene!=Scene::Home||tide::Dist(world_.player,tide::InteriorCraft().pos)>18)return result(false,"请先走到家里的工作台旁。");
@@ -994,6 +1106,7 @@ Dictionary TideGameBridge::buy_fishing_supply(int64_t offer_id,int64_t revision)
   return result;
 }
 Dictionary TideGameBridge::buy_seed(){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(world_.scene!=Scene::Overworld||!tide::IsTravelCartDay(world_.clock.day)||tide::Dist(world_.player,tide::TravelCartPlace().pos)>tide::TravelCartPlace().radius)
     return result(false,"等货郎到访时，到堤坝东侧的种苗担前看看。");
   const auto offer=world_.CartSeedOffer();
@@ -1010,12 +1123,14 @@ Dictionary TideGameBridge::elevator_data() const {
   }data["floors"]=floors;return data;
 }
 Dictionary TideGameBridge::take_elevator(int64_t floor) {
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(floor<0||floor>tide::kMineTownFloors)return result(false,"没有这一层。");
   std::string message;const bool ok=world_.TryTakeMineElevator(int(floor),&message);
   if(ok){close_interaction();world_.mineAttackCooldown=0;}
   return result(ok,message);
 }
 Dictionary TideGameBridge::equip_slot(int64_t slot) {
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(slot<0||slot>=tide::kInvSlots||world_.inv[size_t(slot)].count<=0||!equipable(world_.inv[size_t(slot)].id))return result(false,"这一件不能装备。");
   if(slot<tide::kHotbarSlots)world_.hotbarSel=int(slot);
   else std::swap(world_.inv[size_t(slot)],world_.inv[size_t(world_.hotbarSel)]);
@@ -1073,6 +1188,7 @@ Dictionary TideGameBridge::journal_data() const {
   return book;
 }
 Dictionary TideGameBridge::quest_action(int64_t index){
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(index<0||index>=int64_t(world_.quests.size()))return result(false,"没有这张委托。");
   if(world_.scene!=Scene::Overworld||tide::Dist(world_.player,tide::QuestBoardPlace().pos)>20)return result(false,"请到主街的告示板前查看委托。");
   std::string message;const bool ok=world_.quests[size_t(index)].accepted?world_.TryTurnInQuest(int(index),&message):world_.TryAcceptQuest(int(index),&message);return result(ok,message);
