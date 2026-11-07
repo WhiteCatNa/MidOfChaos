@@ -487,6 +487,176 @@ void World::AdvanceTo(float minuteOfDay, int addDays) {
   UpdateNpcs();
 }
 
+namespace {
+// The preview and the action share this target calculation. Dawn means the
+// next 05:30, which can be later on the same calendar day before dawn.
+bool ResolveSleepTarget(const World& w, int kind, float& minute, int& days) {
+  if (kind < 0 || kind > 1 || w.scene != Scene::Home ||
+      Dist(w.player, InteriorBed().pos) > 18.f) return false;
+  days = 0;
+  if (kind == 0) {
+    minute = 5.f * 60.f + 30.f;
+    days = w.clock.minute >= minute ? 1 : 0;
+  } else {
+    // ComputeTide's minute-bucket cache is appropriate for the HUD, but its
+    // adjusted wait depends on the last sampled fraction of that minute.
+    // Sleep targets must depend only on this clock, even after previewing a copy.
+    minute = w.clock.minute + NextExtremum(AbsoluteMinutes(w.clock), false, 18 * 60).first + 8.f;
+    while (minute >= kMinutesPerDay) { minute -= kMinutesPerDay; ++days; }
+  }
+  return true;
+}
+
+bool DescribeSleepShipping(const World& source, const World& future, int kind,
+                           SleepPreview& preview) {
+  const InvSlot* first = nullptr;
+  // Only already-deposited cargo identifies this opportunity. In particular,
+  // neither the ID nor the unknown-tide wording reveals the hidden wake date.
+  uint64_t batch = Mix(0x5348495050494e47ull ^ uint64_t(source.AbsDay()));
+  for (const auto& slot : source.bin) {
+    const int id = int(slot.id);
+    if (id <= int(ItemId::None) || id >= int(ItemId::COUNT) || slot.count <= 0) continue;
+    if (!first) first = &slot;
+    batch = Mix(batch ^ uint64_t(id));
+    batch = Mix(batch ^ uint64_t(slot.count));
+    batch = Mix(batch ^ uint64_t(slot.day));
+    batch = Mix(batch ^ uint64_t(slot.quality));
+  }
+  if (!first) return false;
+  preview.opportunityId = "shipping:" + std::to_string(batch);
+  const std::string goods = ItemName(first->id);
+  const bool cleared = std::none_of(future.bin.begin(), future.bin.end(),
+                                   [](const InvSlot& slot) { return slot.count > 0; });
+  if (kind == 1 && !preview.tideTimesKnown) {
+    preview.opportunityText = "你存进出货箱的" + goods + "还在，跨日后会结账。";
+  } else if (future.AbsDay() > source.AbsDay() && cleared) {
+    preview.opportunityText = "出货箱里的" + goods + "会在这次过夜结账，醒来可以看看零钱。";
+  } else if (future.AbsDay() == source.AbsDay()) {
+    preview.opportunityText = "你已经把" + goods + "存进出货箱。这次休息还没跨日，结账要等下一天。";
+  } else {
+    preview.opportunityText = "出货箱里的" + goods + "已经存好，结账后可以看看零钱。";
+  }
+  return true;
+}
+}  // namespace
+
+bool World::TrySleep(int kind, std::string* message) {
+  float minute = 0.f;
+  int days = 0;
+  if (!ResolveSleepTarget(*this, kind, minute, days)) {
+    if (message) *message = "回到家里的床边再休息吧。";
+    return false;
+  }
+  AdvanceTo(minute, days);
+  fatigue = 0.f;
+  sitting = false;
+  moving = false;
+  if (message) {
+    if (tide.typhoonSurge) *message = "醒来了。台风还在，先留在岸上。";
+    else *message = std::string("醒来了。") + TideHint(tide) + "。";
+  }
+  return true;
+}
+
+SleepPreview World::PreviewSleep(int kind) const {
+  SleepPreview preview;
+  float minute = 0.f;
+  int days = 0;
+  if (!ResolveSleepTarget(*this, kind, minute, days)) return preview;
+  // All daily progression and seeded rolls happen on a private value copy.
+  // Candidates only refer to investments or promises known before sleeping.
+  World future = *this;
+  if (!future.TrySleep(kind)) return preview;
+  preview.valid = true;
+  preview.wake = future.clock;
+  preview.daysAhead = days;
+  preview.tideTimesKnown = TideForecastUnlocked();
+  if (future.tide.typhoonSurge) {
+    preview.opportunityId = "weather:" + std::to_string(future.AbsDay());
+    preview.opportunityText = "醒来先看看风浪，天气不好就留在岸上整理铺子。";
+    return preview;
+  }
+  for (size_t i = 0; i < machines.size() && i < future.machines.size(); ++i) {
+    const auto& known = machines[i];
+    const auto& machine = future.machines[i];
+    if (known.output == ItemId::None || machine.output == ItemId::None ||
+        machine.readyDay < 0 || machine.readyDay > future.AbsDay()) continue;
+    preview.opportunityId = "machine:" + std::to_string(i) + ":" +
+        std::to_string(machine.startDay) + ":" + std::to_string(machine.readyDay) +
+        ":" + std::to_string(int(machine.output));
+    preview.opportunityText = std::string("之前放进去的东西做好了，醒来可以收取") +
+        ItemName(machine.output) + "。";
+    const uint8_t quality = machine.kind == MachineKind::Hive && future.hiveHasFlower ? 2 : 0;
+    if (!future.CanAddItem(machine.output, 1, future.AbsDay(), quality))
+      preview.preparationText = "竹筐装满了，收取前先腾个位置。";
+    return preview;
+  }
+  if (HasFlag(flags, Flag::QiangWillBuild) && !hasBoat && future.hasBoat) {
+    preview.opportunityId = "boat:" + std::to_string(qiangBuildDay);
+    preview.opportunityText = "阿强答应做的小船，醒来去船坞看看。";
+    return preview;
+  }
+  int growing = -1;
+  int tending = -1;
+  int needsBoat = -1;
+  for (size_t i = 0; i < plots.size() && i < future.plots.size(); ++i) {
+    const auto& known = plots[i];
+    const auto& plot = future.plots[i];
+    if (!known.occupied || known.ruined || !plot.occupied || plot.ruined) continue;
+    const bool deep = plot.kind == PlotKind::CrabCage || plot.kind == PlotKind::Longline;
+    // Match Query's boat gate rather than recommending an invisible target.
+    if (deep && !future.hasBoat && !future.inBoat) {
+      if (needsBoat < 0) needsBoat = int(i);
+      continue;
+    }
+    // Act handles tending before its 0.98 harvest threshold. Near-ripe oysters
+    // can need cleaning first, even though the next action after that may harvest.
+    if (plot.kind == PlotKind::OysterRack && plot.dirtyDays >= 6 && plot.growth < 1.f) {
+      if (tending < 0) tending = int(i);
+      continue;
+    }
+    if (plot.growth < 0.98f || !future.tide.flatsWalkable) {
+      if (growing < 0) growing = int(i);
+      continue;
+    }
+    preview.opportunityId = "plot:" + std::to_string(i) + ":" +
+        std::to_string(known.plantDay) + ":ready";
+    if (plot.kind == PlotKind::CrabCage || plot.kind == PlotKind::Longline) {
+      preview.opportunityText = "醒来潮水合适，可以去查查放下的笼和钩，看看有没有收获。";
+      // Catch type and quantity can vary; capacity is a preparation hint only.
+      preview.preparationText = "先去码头上船，给可能带回的渔获留些竹筐位置。";
+    } else {
+      preview.opportunityText = "之前养下的东西长好了，醒来潮水合适，可以去收一收。";
+      const int maxHarvest = plot.kind == PlotKind::SeaweedRope ? 5 :
+          plot.kind == PlotKind::ClamBed ? 5 : 3;
+      if (!future.CanAddItem(plot.crop, maxHarvest, future.AbsDay()))
+        preview.preparationText = "收获可能不止一份，出门前先给竹筐腾些位置。";
+    }
+    return preview;
+  }
+  if (tending >= 0) {
+    preview.opportunityId = "plot:" + std::to_string(tending) + ":" +
+        std::to_string(plots[size_t(tending)].plantDay) + ":tend";
+    preview.opportunityText = "牡蛎架要刷一刷附着物了，潮水合适时去照料一下。";
+  } else if (growing >= 0) {
+    const auto& plot = plots[size_t(growing)];
+    preview.opportunityId = "plot:" + std::to_string(growing) + ":" +
+        std::to_string(plot.plantDay) + ":inspect";
+    preview.opportunityText = "你养下的东西还在滩上，潮水合适时再去看看长势。";
+  } else if (needsBoat >= 0) {
+    preview.opportunityId = "plot:" + std::to_string(needsBoat) + ":" +
+        std::to_string(plots[size_t(needsBoat)].plantDay) + ":boat_required";
+    preview.opportunityText = "深水的笼和钩还在，先把出海的准备做好。";
+    preview.preparationText = "要有船才能过去，先去问问阿强。";
+  } else {
+    if (!DescribeSleepShipping(*this, future, kind, preview)) {
+      preview.opportunityId = "rest";
+      preview.opportunityText = "好好睡一觉。醒来看看海，也可以先整理铺子。";
+    }
+  }
+  return preview;
+}
+
 void World::AdvanceDay() {
   PutBackForgottenRocks();
   clock.day += 1;
@@ -2565,10 +2735,10 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       if (!r.flipped && !r.looted && r.hide != ItemId::None &&
           !CanAddItem(r.hide, 1, AbsDay()))
         return "背包满了，收成还留在原处。";
-      const std::string e = tool(8);
-      if (!e.empty()) return e;
-      SetFlag(flags, Flag::FirstRock);
       if (!r.flipped) {
+        const std::string e = tool(8);
+        if (!e.empty()) return e;
+        SetFlag(flags, Flag::FirstRock);
         r.flipped = true;
         r.replaced = false;
         if (!r.looted && r.hide != ItemId::None) {
@@ -2585,6 +2755,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       }
       r.flipped = false;
       r.replaced = true;
+      r.looted = true;
       ecology = std::min(1.f, ecology + 0.01f);
       return "石头回家了。";
     }

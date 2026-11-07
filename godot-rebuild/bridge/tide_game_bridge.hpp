@@ -58,6 +58,7 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary swap_slot(int64_t slot);
   godot::Dictionary sell(int64_t kind);
   godot::Dictionary gift(int64_t npc);
+  godot::Dictionary sleep_preview(int64_t kind) const;
   godot::Dictionary sleep(int64_t kind);
   godot::Dictionary save_game();
   godot::Dictionary confirm_save(int64_t token);

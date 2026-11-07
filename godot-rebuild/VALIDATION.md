@@ -1,3 +1,54 @@
+# P1交付验收：启动、覆盖保存与退出保护
+
+记录日期：2026-11-07至2026-11-08。本节对应根目录P1进度保护交付，App构建版本为 **20261108.1**，源码、实际PCK及正常启动器关键路径验收已收齐；下方矿洞版本20261107.3仅为历史已交付版本。睡前Core/Bridge和棚舍隔离候选不混入本轮。生产写入范围与排班以`agent.md`为准。
+
+## 行为与证据边界
+
+已有记录先选择继续或开始新生活；新生活仅重置内存，首次替换旧记录需明确确认。覆盖许可由Bridge持有并绑定槽位／会话；成功保存并读取核验后消费许可，普通写入失败保留待重试的token。取消、新会话、成功加载或路径变更清除待确认状态；确认期间旧记录变化会使许可失效，未知或过期token不能提交。进入游戏后的Q和窗口关闭统一提供保存、放弃和取消；保存失败继续留在游戏，取消恢复原模态与焦点。最终Main另有全局Q和`_quitting`终止状态门禁，早于这些修改的结果不替代最终候选证据。
+
+## 当前已核查的结果
+
+- 原生Debug **15/15（13.23秒）**、Release **15/15（7.66秒）**；日志分别为`.cache/progress-core-debug.log`、`.cache/progress-core-release.log`。这是对应Core回归，不证明Godot窗口或PCK。
+- `.cache/progress-focused/`保留Bridge **950步**、兼容 **3045**、移动 **1794检查/869步**、素材 **1061**、四季手账 **447检查/1427步**、农场 **2386检查/15897步/28作物**、矿洞 **733检查/7132步**、矿洞UI **44检查**，均0失败。这些日志未附完整起止源码manifest，作为已运行记录保留，不自动声称最终P1候选全套通过。
+- QA权威headless目录：`docs/player-experience/20261107/progress-safety-20261107-235302-827269/`。suite **87/0**，独立save/reopen/startup-close进程 **17/0、14/0、8/0**，三个进程PID不同。`suite-candidate.json`和各阶段candidate记录验证前后哈希一致；Main为`c7019d7d23dfb66529b18c85bc001db5b5583873c58e7574a8eb111696d3ca1f`，QA脚本为`c33b16fe731dfae17aa389ff28cf431d56188175f7427f8b3920cb247628c235`。跨进程退出阶段包含终止状态重复命令拒绝；startup-close阶段是合成WM通知。
+- QA最终窗口目录：`docs/player-experience/20261107/window-progress-final/`，**151检查/0失败**，21张原图，包含960×540、1280×720、1920×1080及长错误正文滚后图。`before.json`/`after.json`记录Main、UI、动态库与当时QA脚本哈希一致；Main与上述一致，窗口QA脚本为`bc0519211e49ff67c3859f65821cf85da39698b99902677c8a96d14ce5935b05`，区别于后续补充终止断言的headless脚本。布局fixture仅证明布局、可滚动及按钮可见，不冒称实际长错误已自然触发。现有滚后图仅PageDown两次并确认scroll>0，尚无正文结束标记或到末尾证明；该阶段缺少的三尺寸正文末尾与真实expired尾字证明已由下节QA强化复验补齐，不据此判断产品无法滚到底。
+- QA已报告真实原生WM关闭、重复关闭、背包取消、保存退出和写失败回退的CUA证据。与统一源码套件分开记录；最终原生WM复验和PCK独立结果见下节，本节不以合成通知或截图替代这些门槛。
+
+## P1最终源码定向复验（2026-11-08）
+
+QA权威补充目录为`docs/player-experience/20261107/tail-and-native-20261108/`，`result.json`记录 **179项视觉检查/0失败**。三尺寸均通过真实expired提示尾字“保存。”、明确标记QA-END的长文布局夹具末尾、PageDown至max-page、可见区域断言及目检。该补充完成了前述151项结果尚缺的末尾证明；长文夹具仍只算布局契约，未冒称自然发生的真实超长错误。
+
+最终CUA原生macOS关闭覆盖startup、gameplay-save及写失败后的取消／显式放弃，观测终止且对应进程确已退出。候选Main/UI/Bridge/dylib哈希与83d496e产品基线一致；QA脚本为`6d371b11a9343b84ca44aabbed9c247e87def5be4eea8bde10ad6688ae97cc27`。早期observer timeout和目标流程前关闭的setup运行在result中明确排除，不当作通过，也不列为当前未决产品缺陷。
+
+P1源码门槛由此收齐。主程序已完成目标版本20261108.1打包，身份记录位于`.cache/progress-delivery-20261108/package-proof.json`与`runtime-source-manifest.json`：App为`~/Applications/潮间带·海风新章.app`，ZIP为同目录`潮间带·海风新章.zip`；PCK为61,565,648字节，SHA256 `26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0`，ZIP SHA256 `f1c60e35d0bcf2799ab0bc8b2944dcc7f5192969add63c02155eecdb5febac76`。深度strict签名校验退出0，实际launcher隔离启动／截图／退出输出MOC_CAPTURE_OK，未创建正常用户存档。
+
+包内扩展SHA256为`4d94b30032bea3506d693f7c62377c88c77e75c3e17b1e8a4a40944cc6bbc2ca`，与源码库`296cd176…`的差异来自打包后重签，不能直接以含签名字节不等判定payload变化；来源与重签说明见package-proof。实际PCK保存保护与正常安装应用关键路径已通过，见下节包后验收证据。后续M2睡前功能在独立树接线，不混入这份纯P1源码／包证据。
+
+## 实际PCK与正常安装应用验收（2026-11-08）
+
+权威结果为`docs/player-experience/20261107/package-20261108.1/result.json`，状态`critical_package_paths_passed`，包体起止哈希一致、前台已释放。实际安装应用的Intertidal/Godot执行文件及PCK完成 **92项headless、179项visual、独立保存／恢复／启动关闭17/14/8项**，均0失败；三尺寸正文末尾与真实expired尾字证据分别保留，长文夹具仍只证明布局。
+
+`normal-launcher/result.json`另以正常Intertidal启动器、默认Main及CUA原生输入验证7条关键路径：新生活保留旧槽、默认Enter取消覆盖、显式Tab/Enter确认覆盖、原生关闭后取消保进程与文件、原生保存退出、另一正常OS进程继续且不重写、显式原生放弃保持旧槽。两次正常进程均实际退出0，不用外部测试脚本冒称正常启动器流程；`launcher-args/launcher-args-result.json`核对隔离用户参数确实到达Main且未触及正常用户槽。
+
+包后结果仅证明P1已识别的进度丢失缺陷与这些关键场景，不宣称所有玩法／所有UI上下文、真人可用性或游戏乐趣均已验。UX-03售卖、UX-04结算与UX-05睡前机会仍是后续范围，M2不得引用此纯P1包作为睡前交付证据。
+
+## 统一编排与完整项目后续
+
+`godot-rebuild/tools/verify_sample.sh`新增P1 suite及三个独立OS进程阶段，检查子进程退出、结果JSON、失败标记和候选哈希；窗口阶段仍串行执行。所有Main测试在进入场景树之前选择独立绝对存档路径，不回退到真实用户槽。脚本输出构建／导入及各专项日志、源码／动态库起止manifest和`verification-result.json`；有源码或动态库漂移不得作为冻结候选通过。原有8类扩展回归及窗口流程保留。
+
+本次统一验证已完成，脚本退出0并输出`GODOT_SAMPLE_VERIFIED`。原始输出目录为`/private/tmp/moc-p1-unified-20261107-client-final`；日志、manifest、结果JSON及截图逐文件SHA256校验后归档至`.cache/progress-unified-client-20261107/`，`archive-hashes.json`保留原始路径和校验值。
+
+- P1 headless **87检查/0失败**，独立保存／恢复／启动关闭进程分别 **17/0、14/0、8/0**，PID为38283、38287、38387；P1真实窗口 **151检查/0失败**。该次窗口长正文仅证明可滚动及按钮可见，正文末尾由上述独立QA和包后结果补齐。
+- 既有headless回归全部通过：Bridge **950步**、兼容 **3045**、移动 **1794检查/869步**、素材 **1061**、四季手账 **447检查/1427步**、农场 **2386检查/15897步/28作物**、矿洞 **733检查/7132步**、矿洞UI **44检查**，全部0失败。
+- 真实窗口回归全部通过：键鼠闭环 **0失败/9109毫秒**，晴雨昼夜 **4图/0失败**；移动 **1794检查/869步**、四季手账 **463检查/1427步**、农场 **2822检查/15897步/28作物**、矿洞 **757检查/7132步**、矿洞UI **86检查**，全部0失败。图片导出与逐张目检分开，不将所有导出图称为本轮重新美术审核。
+- `source-before.json`与`candidate-before.json`确认构建／导入未改变输入源码；`candidate-before.json`与`candidate-after.json`绑定的243个输入文件、Git HEAD和Godot引擎哈希一致，扩展SHA256前后均为`296cd176c7d9ba01bead4555585425fb5bef8c85f6c968bdd6693a571523f7e9`。`verification-result.json`记录exit_code=0、窗口已执行及全部22份日志的哈希；日志扫描无ERROR/WARNING或失败标记。
+
+脚本`bash -n`与5段内嵌Python编译检查、`git diff --check`通过。前台已释放；最终原生WM关闭与正文末尾的补充结果见上节独立QA证据，不由本次统一套件替代；实际PCK、应用签名及启动／退出的独立结果已收齐，20261108.1可按本节关键路径范围交付；不据P1结果宣告全游戏迁移完成。历史无效调试记录保留其原分类，不作为当前未决产品缺陷。
+
+以下保留M1矿洞交付及更早版本的独立历史证据。
+
+---
+
 # 本轮验收：潮窟探索、怪物行动与战斗故事
 
 验证日期：2026-11-07。目标版本20261107.3。官方Godot4.7.2 / Apple M4 / macOS26.5.2；沿用同一个C++ Core。当前完整游戏目标仍active，这里记录本轮矿洞的实际范围。

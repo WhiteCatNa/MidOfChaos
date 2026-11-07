@@ -2,7 +2,7 @@
 
 后续所有 agent **先读本文件再动手**。不要另起一份计划、不要缩小目标、不要把星露谷原文系统硬搬成英文名。本文件同时是：完整玩法需求、现状对照、六路并行分工、共享基建锁、验收标准。
 
-更新日期：2026-11-07。当前持续开发副本为 `~/Developer/MidOfChaos-Godot`，工具链位于相邻的 `MidOfChaos-toolchain`；Documents旧副本保留作迁移备份，不能继续在两处同时改代码。以仓库当前工作树为准，不以聊天记忆为准。动手前再扫一遍「进度板」和「文件所有权」。
+更新日期：2026-11-08。当前持续开发副本为 `~/Developer/MidOfChaos-Godot`，工具链位于相邻的 `MidOfChaos-toolchain`；Documents旧副本保留作迁移备份，不能继续在两处同时改代码。以仓库当前工作树为准，不以聊天记忆为准。动手前再扫一遍「进度板」和「文件所有权」。
 2026-09-01：游戏开发工程师收口 B 光戒世界效果、E 博物馆分柜/成就列表、S8 守门核对。
 
 ---
@@ -37,9 +37,39 @@
 
 ## 0.2 总架构与跨对话调度（2026-11-07 当前约定）
 
-用户指定《统筹 MidOfChaos 整体架构》负责总体架构、拆任务、协调另外几个对话和验收。本节是当前 Godot 重建的协调入口；§6完整玩法与锁定数据继续有效，§15保留各轮交付证据。计划、认领和架构决定都更新本文件，不另起相互竞争的总计划。
+用户指定技术架构师负责技术架构、接口裁决、任务依赖、文件单写与窗口排期；项目总负责人负责整体优先级、跨角色协调和最终交付核验。本节是当前 Godot 重建的协调入口；§6完整玩法与锁定数据继续有效，§15保留各轮交付证据。计划、认领和架构决定都更新本文件，不另起相互竞争的总计划。
 
 **当前工程与基线：** 唯一持续开发副本 `/Users/jiangzhiwei/Developer/MidOfChaos-Godot`；工具链 `/Users/jiangzhiwei/Developer/MidOfChaos-toolchain`。2026-11-07接手核查时，HEAD为 `7feb1d6`（已合并农场与指引），工作分支为 `codex/mine-story-20261107`，有三方未提交的矿洞改动。`/Volumes/SU700/MidOfChaos` 与 Documents 旧副本保留，不向其中同步本轮开发改动。接手时已交付App版本为 `20261107.2`；本轮矿洞的验收与交付以§15.13为准。
+
+### 当前唯一执行状态（2026-11-08：P1已交付，M2补真实出货机会）
+
+**开始工作先读本段。下方历史调度/交接中的“当前”“冻结”“等待”只记录当时时点，不是现时锁；本段与直接新指令优先。** 十二角色完整目标保持有效，具体范围以这里和已下发的树/函数锁为准。只有技术架构师更新根构建/前台占用；角色完成后明确释放。
+
+- **P1正式交付**：根目录`/Users/jiangzhiwei/Developer/MidOfChaos-Godot`已回main `f44aeb9156c810a1559d0a730118a9934c9081ca`。PR #9已合并，reviewed source `6f95ef206b6af14d137b0d1ae828228d13532a29`，runtime仍`83d496e8040dfbf9a3314b7697c28fae056891b8`；后补仅15份测试/编排/必要文档，merge/source tree相同，runtime与已验包无变动。20261108.1 App/PCK/ZIP已实际验收，详§15.14。GitHub无status/关联PR workflow，不能称CI绿。agent提交锁已交回架构师；本地稀疏目录仅补docs/player-experience，正式10文本已恢复可见，原始未跟踪证据保留。P1无后续运行/提交等待，不重建或混入下轮代码。
+- **当前唯一前台：M2独立QA最终source复验**：客户端新shipping窗口108/1307/0后明确build/window_released，实际9源/库稳定，原9fixture已真跑160（96普通/111小manifest另记，不能按文件名混计）。架构师已直读handoff并正式交QA同原完整赶海→交易→出货→睡前流程，正常退出/hashstable/结论后立即释放；接着main新App/PCK/ZIP，再QA实际包。美术浏览器试样已明确释放，无任何引擎/播放器/预览tab；file安全策略失败不绕过，未播放审图不算通过。其他树只独立headless/build，不抢窗。
+- **M2最终交互**：1固定清晨、2固定退潮；Tab/Shift+Tab选择，E/Enter执行当前焦点（默认清晨），Esc取消，无新确认。两卡分别显示Core机会/准备；wake_display只由Bridge调用Core格式化，未知潮kind1无精确时刻；预览非逐帧调用，失败留模态。单/双无效卡仍可键盘滚读全文，禁用选项不执行；Q/退出取消恢复原睡眠选择/焦点。旧E固定清晨指令已替代。
+- **M2 shipping新源码已冻**：旧候选2344headless/2808三尺寸与QA60/71原链输入0fail保留旧来源；其原箱货6件rest/rest语义失败已证。策划仅PreviewSleep helper/fallback、新test_sleep_shipping/CMake一行/Glyphs窄合新源，79红21→绿0、原292/26全过、Debug/Release18/18；World d361f350b7b04fc2b4eaf70658e394892b76816cda6246fd07d5a1a595b43aba。客户端已在M2实际重建库6fbff883f1c7faa76a46736fa4a2e023efcea93c629c325fbd8ba19fccd57955，Main cc04aada2866cd85410e4a50a1fe2e810d5681d8c76bbce7d7c6332800689fa9/UI0f9e…保持；shipping-window/handoff.json为108checks/1307steps/0fail、errors[]/9hash稳定，实际原链鱼饵6件→两卡回应→清晨清箱金额同独立Core、米酒同日低潮未结、投苗优先、三尺寸6图。美术实际审7新图/策划2图无阻塞，不扩文件名为known同日全部截图。headless鼠标交易失败样本排除。当前QA独立原链复验，源绿后必须新build/App/PCK/ZIP，仍未包验，不因旧Goal卡结束本轮。
+- **棚舍唯一新呈现树**：`/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/husbandry-integration-20261108` / `codex/husbandry-integration-20261108` / base83d496e。核心玩法工程师窄合入原husbandry-core稳定Core/Bridge，保留P1 save/token；复制测试者三份原SHA正式测试；独占Art.gd农牧资源helper、WorldView棚舍建筑/室内动物设施与状态。可补read-only focused_index/product_icon及Bridge统一建筑底座表中的Coop/Barn，旧三建筑范围不变，门口/农场通行与查询统一。禁止Main/SampleUI/M2睡眠/P1保存功能改动；Main最小接线之后给客户端，不退回主程序全包。
+- **棚舍资源单写**：美术总监现在获准仅写上述新树`godot-rebuild/project/assets/art/livestock-v1/`，迁三张原始PNG及regions.json/来源README/prompts/hash/import元数据，不改Art/WorldView/Main/UI，不写root/M2。固定原生画布/脚底/alpha>=200、实际kind/ItemId与语义door anchors；与核心工程师对齐schema。当前每动物单idle，不能声称动画齐备。
+- **棚舍独立复验已过限定层**：husbandry-tests树原三测试SHA未动，对新冻结5e7067db库native1536/0、animal-save340/0、Bridge1260/0（1041正常+219fixture、923移动步），新Art637/0、坏档事务249/0、原QA token函数复用23/0，共4045/0。权威其.cache/husbandry-integration-review/final-summary.json；最终153输入/55fixtures稳定，无ERROR/WARNING。工具草稿错路径/缩进/原PNG导出警告均不算通过，修后仅补受影响专项。UI03→50为授权依赖外窄改，这些测试未加载Main/UI，不扩称窗口/PCK通过、不因其变化重跑无关native。正式test_husbandry_art.gd SHA531ce90ea8e9532239504ac4feeffd7778f517f102fcb7388c4b948dec4ca1eb可原样复制。
+- **棚舍UI阶段局部解冻**：UI工程师已获上下文helper+自己的test_husbandry_ui窄锁，incubating只显示种类/真实剩余、隐藏成体喂摸/心情/产物，成体按Core can_care/can_collect门控真实状态，不把阶段许可当当天未照料；缺字段中性未知。新hash/回归待交。前阶段SHA50e574d1852ae7d0fe7831a17fa84d6ddf11da1327ec69816fec2c7a01e7b996，新test_husbandry_ui SHA f91cd3ddcdd96d3bfcd8fc577e5c8f1be723a34d719da2949bc217f3fefb7d70，check-only/fixture47/0。outside不显示给玩家，不用虚假“外出”或实现术语；incubating显示孵化剩余N天。无新摸摸/放出入口，E沿Core照料/收取；真实Bridge/窗口未验。03f旧hash作废；孵化实体可Query/照料是另一个Core待审项，不靠UI遮掩。
+- **世界观可写三条文本**：worldbuilding-content-20261108树，仅Content.cpp秋蟹/鹦鹉十枚/矿洞ID6三字符串+Glyphs派生，不动规则/其他叙事状态；不再等目录，树已存在。P1不插入。
+- **音频实际接线已启动**：audio-engineering-20261108树/base83d496e；音频工程师独占AudioDirector.gd/assets/audio来源与循环资源/模块专项，客户端独占Main.gd（先原样基于M2冻Main）+test_audio_main.gd，移除旧_music双播、幂等真实场景/昼夜context、最终确认退出shutdown而取消保留。UI同树SampleUI基于M2冻结UI，只增暂停声音设置/专属helper与test_audio_ui.gd，现错误/焦点窄修后fixture68/0+check-only已冻（UI SHA7028f6013875370074d73c2b7d7c0db02a8ea14905ae3061e0d0346a487d5068；test SHA509c38aa5c561bf0f48b2267e75472f0740c9ddb28648c2d948f8cd7a7a16cf1）；Main与实际音频/持久化未验。命令audio_settings/audio_volume{channel,value0..1}/audio_back；Main独占独立ConfigFile持久化并传当前四通道值，0静音，UI不直写AudioServer/Core。初次show_audio_settings，变动/失败用update_audio_settings(settings,error)无信号更新真实值/可滚完整错误，不重建/丢焦点，成功清错。门声只在actual interact场景变化时；其他SFX无明确成功契约暂不接，不信generic ok/不猜中文。两方只headless，不抢M2前台，不混M2冻包。总负责人转达用户对87秒coastal_day_candidate实际否定“仍然诡异或电子感太重，需要换音色”：旧日夜数学合成仅工程占位，未获音乐认可；音频工程师改自然温暖音源，先两种20–30秒短样再扩循环，工程接线不停。调低音量不能关闭此反馈，实际混音听感与新包听验仍未过。
+- **果树后续缺陷登记**：独立cache探针确认tree9的tapped/harvested/blocked对-1/2非法bool被接受并替换当前世界（256检查36失败；合法/旧版本控制通过），以及FruitTree挂碗/取脂无生产等待可即时重复物品/XP。两项不是同一修复：前者只限三bool语法0/1，可不改格式；后者需独立树液ready时间/事务与持久化设计。策划建议下一游戏日一批、单碗最多一批、自动留碗同样等待；尚未实施/未定兼容格式，禁止插入M2或棚舍冻结候选。Godot目前无FruitTree入口，不冒称当前M2玩家可刷，不阻塞睡前交付。
+- **社交内容下一树**：social-content-20261108 / codex/social-content-20261108已实际建好，base6f95ef2。世界观工程师先原树三条文本独立冻结，再仅改新树Content.cpp kNpcRoles四项（阿梅医生/小云书店经营者/阿山矿工/阿桃造船学徒）与HeartEventText三ID Zhou/Ji/Hai×六档18分支、Glyphs派生；阿海10心按总负责人定稿。“12心婚后本人”、旧heartSeen补看/兼容、三人真实可达是整批合入前未完成依赖，不改World/flags/日程/ID，不宣称72事件闭环，不插P1/M2。
+- **后续树液持久化S裁决**：按策划10规则/18场景，安装D→D+1、普通取后重挂/专精2保碗自动次日、单碗一批、满包+附加硬木原事务、水果harvested独立。成熟初始/旧挂碗保留一份预存，只在初始化/legacy迁移时转为明确deadline。后续独立CHAOjian11显式保存每树计时，缺失/重复/越界记录拒绝，不能新档缺字段回落legacyready；保留合法8/9/10并更新等价未来12拒绝矩阵。未授实现，不插M2/棚舍；tree9三bool语法可先独立修、不改版本。测试者正式test_orchard_save.gd已冻SHA bacc1d4f506482001895e8a348ce3e9e137dca8208a9e01f168bd53227d96930，33案例基线366/36红（17合法8/9/10控制/4非法stage正确），待核心棚舍源冻结后另树给LoadInPlace限定锁，用同测试转绿。
+
+- **果树语法限定修复已独立绿**：orchard-validation树/basef44，Core仅LoadInPlace.tree9三bool SavedRange(0,1)，原格式/组合语义不变。原bacc1d4f同测366/36→366/0，16非法全拒/17合法8/9/10全受；P1token23/0，共389/0，来源/槽/全序列化稳定。库b31574a3c70dc3f5154965829f28672368fe42eec2f24f727fe859c2608395f4，World cdf1f43647ee1251baf46805b5f51c08f407ac6fd3700e489b7427e7569c4391。可后续仅迁三guard，不能整World覆盖M2/棚舍；当前App未集成，不继续重复独立审计。
+- **完整可见放牧下一触发点**：责任核心玩法工程师。当前先完成下条已授权孵化阶段窄修/独立红绿并冻结，立即给Core统一scene/pos/Query/Act、Bridge校验/DTO、室内外同源渲染方案，含雨/冬/夜/返回/存读档、两群area/index与门/农田通行；架构裁决即授隔离实现。当前let_out绿只为旧逻辑状态，完整放牧、全量棚舍与总体Goal均未完成，不以室内照料替代，不让仅Godot挪/隐藏仍可Query的动物。
+- **UX03实际修复树**：sale-feedback-20261108/basef44已建；主程序有限产品修复Core SellToZhen/Sim单一拒收分类、World.hpp必要非持久化批次report、Bridge inventory/sell投影与定向测试，不改接受集合/单价/格式。zhen_sale_status四值accepted/not_bought/not_fresh/empty，zhen_sale_text同源；UI工程师独占该树SampleUI详情/交易说明（基于M2冻UI）及test_sale_ui.gd，仅在有效阿珍/柜台交易上下文展示收购理由，普通背包不由fresh推可卖。整包/混合/部分成交须反映实际售出与拒留，不由gained0推无交易；总负责人已裁定整批应得收入无法完整入账即整次拒绝，钱/所有库存/附带状态全不变，无部分出售/吞差额，不改价格/上限；主程序已实现可靠预检，最新native5767/0、实际合法档Bridge120/0，库767195081db8dfd03158aa65350e7d4f95f53cd5033b22a6f57a9f9e4c6daee8。旧hugeZhen两条截断预期已给独立测试者更新为更强全保留/边界成功，其余断言不动，未更正前不称全套绿。UI新完整结果滚读/禁用交易快捷键已冻ae9e384a0bd7d4178190b5d66956b94154f2c1c9f5b93b51fa3629191668c91f，53红5→绿0；set_trade_result保留Core全文，合法1/2才emit。Main仅trade_result派发，完整M2 Core/Bridge sleep API后续窄合，不因只拷M2 Main/UI算整Game通过。M2包gate到后main优先，两个树不夹写。
+- **后续结算账单仍未实施**：UX04真实出货→睡眠只见天亮，睡前新shipping回应不能替代实际账单。UI已只读提出Core实际SettleBin产生日期/稳定ID/行品名数量品质实际单价与应得/实际到账的receipt，Bridge只投影，含自然跨日/睡眠、重读与存档未读策略需S统一设计；不能从睡前估价/中文/余额差反算。当前无实现锁/不改版本/不称已修复。
+- **白鸡动作试样**：美术仅.cache/art-staging-chicken-motion-20261108单正面6帧（2idle/4walk）24×20同脚底，生产livestock-v1保持冻结；现获短浏览器槽逐帧/循环审，结束明确释放。不把素材试样当Core移动或完整方向动画，后续再授接入。
+
+- **M3孵化阶段已正式局部解冻**：Core工程师单写同husbandry-integration树World.cpp QueryAt动物/Act Animal、WorldPlay TryPet/TryLetOut/TickAnimals、必要World.hpp只读阶段谓词/Bridge动物命令DTO、WorldView孵化badge及Glyphs。Art/资源/Main/Load/格式不动；UI仅上条阶段显示局部锁。旧5e库+5生产源已逐字节备份`.cache/husbandry-phase-20261108/baseline/manifest.json`，旧4045只属旧来源。测试者已证喂/摸/放牧作用于孵化蛋且喂蛋状态穿出壳带来day3额外产出。产品规则：孵化期仅查看真实剩余，不care/pet/collect/pasture收益，混群成体照常；合法旧脏flags/high mood仍读，**出壳转换**用Animal默认唯一来源初始化新生、仅保留kind/pos/占位/真实到期，清异常fed/petted/outside/ready/mood，不在Load重置时间/成体。新can_care/can_collect由Core阶段谓词投影，旧raw状态不因Load语义拒绝；E可返回inspect_incubation信息，不假报care，蛋不画可收badge。独立测试者唯一新增test_incubation_phase.cpp/test_incubation_bridge.gd旧5e红→新同SHA绿，原5正式测试冻结；源码/库冻后复验相关旧动物/保存/P1。此锁已下发可立即执行，不等待新树/许可、不由main/client全包实现，不插M2。
+- **社交门禁与旧测试维护已分配**：世界观工程师在social-content树额外仅World.cpp::MaybeHeartEvent+新test_social_heart_gate/CMake单注册，12心需Married已生效且spouse本人，订婚不算；2~10顺序/关系/求婚规则/存档不变，不设12事件为结婚前置。独立测试者单写旧test_playbook1230–1242块由未婚12bit预期改为未婚不消费、真实求婚跨婚期本人一次，保留其他断言及旧失败日志。世界观/策划只读旧heartSeen兼容：不能每次load清bit/高位偷存/伪造首次奖励，尚未授新增持久化；下一核真实可达清单。三人18文本与四职业均独立冻结，未合入Game，完整72可玩仍未过。
+
+- **M2新包有条件放行**：主程序已完成最终离线review，保存/退出9函数逐字等83、9源/库匹配、shipping无新阻塞。架构师当前agent同步后暂交回冻结，允许main在QA明确新shipping源原链通过、终态exit0/hash匹配/前台释放后，直接独占正式P1f44基线收M2本地候选提交与新App/PCK/ZIP **20261108.2**，无需再等第二次许可。条件未满足仅离线审，不抢QA窗口。只本轮M2源/专项/P1必要后补与准确文档，不夹audio/sale/orchard/husbandry/social；保留P1可恢复包与用户真实槽。正式source/merge与所有源/库/PCK/签名绑证据，基本实际launcher后明确释放给QA新包关键路径，不能以Source通过代PCK。实际新包未生成/未验，当前用户安装版仍P120261108.1。
+
 
 ### 架构决定：延续 C++ Core + 原生桥接 + Godot 表现层
 
@@ -60,19 +90,153 @@
 
 本轮发现与实施负责人确认后排入后续任务；历史交付记录保留，但后续验收以当前源码与测试证据为准。矿洞候选冻结期间，以上后续项不得穿插写入生产文件或测试。
 
-### 当前对话所有权与交接
+### 初次接手的职责与交接记录（历史，现锁见顶部）
 
-- **《统筹 MidOfChaos 整体架构》**（`01a1b689-732d-78c0-a3c0-ec2413539af6`）：总架构、优先级、任务依赖、共享接口裁决、验收证据核查；本轮独占 `agent.md` 的架构/总调度编辑。其他对话的新交付记录先回复原文，由本对话整合；不覆盖已存在的矿洞认领。
-- **《继续完善游戏》**（`01a19870-8920-78c2-bd65-35ff91003f12`）：本轮实施及集成负责人；拥有矿洞Core/Content、Bridge、Main/WorldView/Art、原创矿洞素材、`test_mining.gd`、统一验证脚本。负责合并另两路改动与串行分配前台窗口测试。提交、合并、打包与应用更新沿用该对话既有用户授权。
-- **《继续完善游戏 (2)》**（`01a1b680-31cc-7991-bb24-7c81646098d3`）：独立战斗/坏档回归，拥有 `tests/test_mine_combat.cpp`、`tests/test_mine_save.cpp` 及已约定的两项CMake测试注册。本轮注册是§4中S所有权的明确协调例外，不扩成任意改构建。发现生产问题交最小复现，由实施负责人修。收口后先只读盘点畜牧/果树/暖棚，等待具体写入范围。
-- **《协助另外两个 Mid of Chaos 对话》**（`01a1b682-1283-79f0-ba74-e556b47091bb`）：矿洞UI与专项验证，拥有 `SampleUI.gd`、`test_mine_ui.gd`；已交回的UI先冻结，集成出现回归再领修。随后只读盘点剧情/手账/28NPC实际入口，先不扩写生产内容或改共享文件。
+- **技术架构师**（`01a1b689-732d-78c0-a3c0-ec2413539af6`）：总架构、优先级、任务依赖、共享接口裁决、验收证据核查；本轮独占 `agent.md` 的架构/总调度编辑。其他对话的新交付记录先回复原文，由本对话整合；不覆盖已存在的矿洞认领。
+- **主程序与集成负责人**（`01a19870-8920-78c2-bd65-35ff91003f12`）：本轮实施及集成负责人；拥有矿洞Core/Content、Bridge、Main/WorldView/Art、原创矿洞素材、`test_mining.gd`、统一验证脚本。负责合并另两路改动与串行分配前台窗口测试。提交、合并、打包与应用更新沿用该对话既有用户授权。
+- **自动化测试工程师**（`01a1b680-31cc-7991-bb24-7c81646098d3`）：独立战斗/坏档回归，拥有 `tests/test_mine_combat.cpp`、`tests/test_mine_save.cpp` 及已约定的两项CMake测试注册。本轮注册是§4中S所有权的明确协调例外，不扩成任意改构建。发现生产问题交最小复现，由实施负责人修。收口后先只读盘点畜牧/果树/暖棚，等待具体写入范围。
+- **用户界面工程师**（`01a1b682-1283-79f0-ba74-e556b47091bb`）：矿洞UI与专项验证，拥有 `SampleUI.gd`、`test_mine_ui.gd`；已交回的UI先冻结，集成出现回归再领修。随后只读盘点剧情/手账/28NPC实际入口，先不扩写生产内容或改共享文件。
 
-- **《规划游戏乐趣目标》**（`01a1b68b-9345-77b2-8bd6-813f2c040602`）：玩法策划，负责潮汐生活循环、玩家选择、睡前期待与环境变化的规则/试玩验收。接手时发现其在外盘旧副本写了§16和翻石生态修复，已通知停止旧副本写入并保留工作，先复核内盘同一问题。当前不拥有冻结候选的World/Game/Bridge写权；后续生态修复须按明确函数范围接入当前版本。
-- **《梳理游戏缺少的角色类型》**（`01a1b68e-0e20-7723-979c-c5f65156ba55`）：用户指定的美术总监，负责全局像素标尺、场景一致性、人物/建筑比例、动作与威胁反馈、界面可读性。当前只读审查最终矿洞截图，后续生产改动由总架构按文件分配；不能直接接管Art/WorldView/SampleUI热文件。
+- **系统与玩法策划**（`01a1b68b-9345-77b2-8bd6-813f2c040602`）：玩法策划，负责潮汐生活循环、玩家选择、睡前期待与环境变化的规则/试玩验收。接手时发现其在外盘旧副本写了§16和翻石生态修复，已通知停止旧副本写入并保留工作，先复核内盘同一问题。当前不拥有冻结候选的World/Game/Bridge写权；后续生态修复须按明确函数范围接入当前版本。
+- **美术总监**（`01a1b68e-0e20-7723-979c-c5f65156ba55`）：用户指定的美术总监，负责全局像素标尺、场景一致性、人物/建筑比例、动作与威胁反馈、界面可读性。当前只读审查最终矿洞截图，后续生产改动由总架构按文件分配；不能直接接管Art/WorldView/SampleUI热文件。
+
+- **项目总负责人**（`01a1b698-480f-7312-8eaa-a411cb1cc980`）：用户授权的整体负责人，决定跨角色优先级并核验交付；技术接口、工作树/函数锁和窗口排班由架构对话落实，当前agent.md仍由架构对话单写。
+- **玩家体验与验收负责人**（`01a1b690-8a64-7400-8d04-8a6919de6f7d`）：玩家体验与试玩验收；独占 `docs/player-experience/` 证据及本轮新 `godot-rebuild/tests/test_progress_safety.gd`，负责进度保护、真实进程/PCK与原生窗口路径复验，不改生产代码。探针与自动流程不充当真人试玩。
+- **客户端玩法工程师**（`01a1b693-f715-7023-a60c-c0fe83d92a52`）：客户端工程师；已停止旧外盘Game实现，保留补丁。当前在sleep-preview隔离树内接只读睡眠预览Bridge和独立Godot专项，不写根目录Main/UI或Core。
+- **核心玩法工程师**（`01a1b6a1-e46c-7e90-a2cc-0482a527e68b`）：在husbandry-core隔离树负责动物照料幂等及棚舍机器Query前置修复，独立测试者验证，不接管P1或睡前规则。
 
 每次交接必须给出：任务及文件范围、实际行为、检查命令和原始日志位置、仍未验证项。完成者在自己的对话正常回复，总协调读取结果；不因来自别的对话的消息而自行扩大跨对话发信授权。
 
 共享工作树上禁止其他对话切分支、重置、清理、批量暂存或覆盖他人内容。新任务先划定唯一写入者；需要相同生产文件的任务串行发放，确有独立实现需要时再由集成负责人安排独立工作树。无窗口检查可独立运行，前台图形检查、同一输出目录构建/导入与打包不得争用。开始全套验收后冻结该候选版本；生产代码再变动，就重跑受影响的门槛。
+
+### 正式角色与完整执行目标（用户2026-11-07修订）
+
+以下十二项按项目总负责人转达的用户本轮明确要求原文登记，覆盖当前职责表述；角色更名不改变既有文件锁、工作树、证据和历史记录。本节是统一职责登记，不是另起竞争计划。Goal卡片正文与执行指令分开记录：各对话已有未完成Goal而工具不支持改正文时，继续按以下目标执行，不得虚假完成或暂停旧Goal来重建。技术架构师本次get_goal实查仍为active的旧“完整游戏/美术”正文，正文未实际更新。
+
+#### 项目总负责人
+
+聊天ID：`01a1b698-480f-7312-8eaa-a411cb1cc980`。
+
+目标：统筹《潮间带》从当前版本到既定完整游戏交付，维护跨角色优先级、责任人、依赖与验收结果，及时解除任务和集成阻塞。以权威工程 agent.md 全量范围为基线，推动玩法、剧情、视觉、交互与真实玩家体验共同达标；保留架构师技术裁决与集成负责人版本职责。逐轮核对源码、实机、应用包和测试证据对应，区分已实现、已验证、已交付及未验范围；向用户报告实质结果与产品取舍。只有全量范围可玩、关键问题闭环、正式交付及所需真人体验证据齐备才完成整体目标。
+
+#### 技术架构师
+
+聊天ID：`01a1b689-732d-78c0-a3c0-ec2413539af6`。
+
+目标：为《潮间带》的完整 Godot 重建和持续开发建立清晰、可执行的技术架构与协作边界。维护 C++ Core、Bridge、Godot 各层职责和唯一状态来源；将总负责人确定的优先级拆为有负责人、目录、函数范围、接口契约与验收标准的任务。维护唯一 agent.md、工作树/文件锁、构建和窗口排期，及时解除等待，审查存档兼容、规则一致性、跨模块依赖和集成差异。完整范围迁移后，接口与文档反映实际代码、跨层流程有证据、已知架构阻塞解决，方可完成本角色目标。
+
+#### 主程序与集成负责人
+
+聊天ID：`01a19870-8920-78c2-bd65-35ff91003f12`。
+
+目标：将《潮间带》既定全量玩法与各成员成果集成为稳定可玩的 Godot 游戏，承担主线工程实现、候选版本集成、回归、应用打包和版本交付。按架构接口接通 Core/Bridge/场景与输入，保留存档和既有玩法，收齐独立测试与美术体验验收，绑定源码提交、二进制/资源哈希及原始日志。按已有授权完成提交、PR、合并和应用更新；每版关键流程在实际交付包复验。当前先完成进度保护，再串行接入睡前与棚舍，持续完成全量迁移，不能以局部版本替代完整交付。
+
+#### 自动化测试工程师
+
+聊天ID：`01a1b680-31cc-7991-bb24-7c81646098d3`。
+
+目标：为《潮间带》全量规则与系统迁移建立独立、可复现、能阻止回归的自动化验证。以实际需求与行为契约设计正常、拒绝、边界、混合顺序、存档往返和长期运行测试；对已知缺陷保存基线失败证据，再用同一测试和明确源码/二进制哈希验证修复。维护自己获授权的测试，不放宽断言、不复制实现作为唯一预期、不将 Core 通过扩称 Godot/实机/真人通过。当前完成农牧专项并交叉验证，随后随完整迁移持续覆盖新增系统，交付可重跑测试、日志及覆盖缺口。
+
+#### 用户界面工程师
+
+聊天ID：`01a1b682-1283-79f0-ba74-e556b47091bb`。
+
+目标：把《潮间带》的界面做成清楚、可操作、可读且能保护玩家进度的统一交互系统。按现有规则与视觉规范实现启动、背包、对话、交易、手账、睡眠、装备、确认和后续系统面板；正确处理键鼠、焦点、模态、失焦、取消、错误与重复输入，保留底层状态，不在UI复制游戏规则。覆盖三种窗口尺寸、中文长文与真实输入路径。当前先完成启动/覆盖/退出确认，再处理全文消息及后续玩法UI；所有承担面板须接入主候选并经实机及交付包验证。
+
+#### 系统与玩法策划
+
+聊天ID：`01a1b68b-9345-77b2-8bd6-813f2c040602`。
+
+目标：让《潮间带》的潮汐生活循环形成可理解的选择、可兑现的回报、次日期待与持续世界变化。维护基于现有全量玩法的规则设计、经济/时间/体力取舍与人物故事联系；将设计落成可实现契约及获授权的 Core 实现，验证预览与实际结果一致、信息解锁正确、随机无副作用且不会诱导不可执行行动。当前交付睡前期待和放石规则，继续完善养殖/经营/关系变化链。以程序与实机证据验证规则，以真人试玩反馈验证乐趣；缺少真人证据时不得宣称好玩目标完成。
+
+#### 美术总监
+
+聊天ID：`01a1b68e-0e20-7723-979c-c5f65156ba55`。
+
+目标：建立并落实《潮间带》统一、清楚、鲜活的海滨生活游戏视觉与行动反馈。围绕明亮复古田园像素风，统一场景、人物、动物、建筑、道具、UI、动作及特效的像素尺度、色板、透视、脚底锚点和可读性；制作和审核实际需要的原创资产，保留来源、切图与哈希。按文件锁与程序配合接入，检查遮挡、通行、状态标记和三尺寸表现。交付须有实际运行画面与动态交互证据，区分单帧原稿、动画、已接入和已验收；覆盖完整游戏范围而非仅完成素材图集。
+
+#### 玩家体验与验收负责人
+
+聊天ID：`01a1b690-8a64-7400-8d04-8a6919de6f7d`。
+
+目标：独立验证《潮间带》实际可玩版本是否让新玩家理解操作与目标、作出有意义选择、得到准确反馈并形成继续游玩的动机。用正常流程发现与复现体验问题，按影响排序，跟踪修复版本与复验；为进度保护、输入、跨进程与实际交付包设计验收，明确证据层次。组织可执行的真人试玩脚本与记录，将真实参与者反馈和AI/程序检查分开，不虚构用户结果。每轮闭环最关键问题，最终对完整流程、可读性和体验目标给出有证据的验收结论。
+
+#### 客户端玩法工程师
+
+聊天ID：`01a1b693-f715-7023-a60c-c0fe83d92a52`。
+
+目标：将《潮间带》Core 的既有与新增规则接成玩家能够正常操作的 Godot 玩法流程。负责获分配的 Bridge 查询/命令、客户端接线及专项输入验证，正确投影真实状态与已解锁信息，在执行时保留位置、参数和资源校验，不复制规则或用显示补偿掩盖Core缺陷。当前完成睡眠预览/执行桥接，待P1稳定后接入睡前面板；持续承接后续系统客户端迁移。每项交付覆盖入口到结果、取消/拒绝、存读档、真实窗口与实际交付包，并明确尚未接入部分。
+
+#### 核心玩法工程师
+
+聊天ID：`01a1b6a1-e46c-7e90-a2cc-0482a527e68b`。
+
+目标：实现并修复《潮间带》完整玩法所需的 C++ Core 规则，向客户端提供稳定、可验证、可保存的行为。按架构分配的工作树和函数锁落实动物、经营及后续系统的交互、资源、每日更新、奖励幂等和状态边界，保持既有存档与长期玩法，不覆盖其他成员代码。当前完成棚舍照料/设施查询与字形门槛，交独立测试者用基线失败用例复验；之后承接总调度分配的下一项规则实现。交付须包含最小差异、独立验证和集成证据，不以Core单测代替Godot可玩完成。
+
+#### 音乐与音频工程师
+
+聊天ID：`01a1b6b2-5d12-73b0-8ff3-09080e03c5db`。模型：`gpt-6.1-terra`（项目总负责人按用户指定创建）。
+
+目标：负责《潮间带》全部声音体验的设计、制作、工程实现与验收，包括背景音乐、环境声、交互/角色/动作/战斗音效、音频总线、音量控制、场景切换与循环混音。优先解决用户反馈“整体音乐太诡异”，依据明亮、温暖、自然的海滨田园生活基调，核查现有音乐素材、程序生成/播放逻辑、和声/音色/节奏及叠加失真等实际原因，提出可试听的改进并逐步替换接入；夜晚与矿洞可有层次和适度紧张，但避免全局不必要的阴森、刺耳或压迫感。维护声音资源清单、来源与使用权证据、场景情绪表和音量规范；验证无爆音、突兀循环、重复触发、切场景残留叠播与存读档状态错误。配合美术、玩法、世界观及客户端，以实际运行和交付包试听证据完成全量声音验收，最终审美效果保留用户听感反馈，不以波形或自动化测试代替听感。
+
+首轮写入边界：仅 `.cache/audio-engineering-20261107/`；只读核查源码和现有声音，制作试听/问题证据前先保留来源。P1的Main、project音频和混音设置当前仍归既有候选所有者，不自动开放。提出最小接入范围后由技术架构师安排。
+
+#### 世界观工程师
+
+聊天ID：`01a1b6b2-9207-7382-af16-89a7bb30611d`。模型：`gpt-6.1-terra`（项目总负责人按用户指定创建）。
+
+目标：负责《潮间带》整体世界观的统一、深化与可玩内容落地，建立并维护世界背景、海滨地域与潮汐生活规则、历史时间线、社会关系、乡邻人物、地点命名、文化习俗、经济生活及剧情主题的一致性。以既有玩法、文案、人物和用户认可方向为事实基础，明确已实装设定、待确认设定与新提案，纠正矛盾而不擅自推翻全部既有故事；让主线、人物支线、关系事件、季节节庆、物品描述、场景细节及音画氛围共享同一逻辑。与系统策划分工：本角色维护叙事设定及人物动机，策划负责玩法循环、数值与选择回报；将世界观转为可实施的故事契约、事件条件、文本及场景需求，交各文件负责人接入。最终交付一致的世界设定文档、人物/地点/事件关联、冲突清单闭环和已实装剧情追溯，确保丰富世界通过正常游玩可感知，不能以大量设定文档代替游戏内完成。
+
+首轮写入边界：仅 `.cache/worldbuilding-20261107/`；只读追溯Core/Content/场景和现有剧情，区分已实装事实、待确认项和提案；不直接重写Content/World/UI或另起总计划。与系统与玩法策划共享事件契约后，由既有生产文件所有者接入。
+
+### 分派基线与文件范围记录（M1合并后；现锁见顶部）
+
+矿洞M1已由PR #8合并，源码提交 `a9ec05c8f6963e37db61a0e6637509eeecc1b5b1`，main合并提交 `ca6c0dca5e8fdb302e023c69a3d24a93f12ab562`；§15.13和VALIDATION对应实际App20261107.3。先前全局冻结已解除到以下明确范围，不表示任意改主目录。每棵树使用自己的构建/二进制/测试存档，不写另一棵树的bin或build，不自行push/merge。
+
+- **P1进度保护（最高优先）**：根目录 `/Users/jiangzhiwei/Developer/MidOfChaos-Godot`，分支 `codex/progress-safety-20261107`，base ca6c0dc。主实施唯一负责Main/Bridge与集成；UI唯一负责SampleUI启动/覆盖/退出覆盖层；体验验收唯一负责新test_progress_safety.gd。UX-01启动新档可能覆盖旧档、UX-02无保存退出优先于新增棚舍。启动前可注入独立绝对存档路径；所有进入游戏的退出统一确认保存/放弃/取消，写失败保持游戏。旧槽覆盖许可由Bridge持有，一次性token绑定槽位/会话，取消、失败及new/load/path变更不能误授予覆盖权。确认层保留背包/对话/电梯原状态及焦点，不销毁原模态，重复Q/WM请求幂等。菜单与原生WM关闭、双OS进程及交付包分别验收。
+- **睡前/放石实现**：`/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/sleep-preview-20261107`，分支 `codex/sleep-preview-20261107`，base ca6c0dc。策划拥有World.hpp新增SleepPreview与API、World.cpp对应helper/PreviewSleep/TrySleep及Act::Rock限定段、Auto.cpp::AutoRockGoal、两个新native专项及本树局部CMake注册（本次明确S委托）。客户端拥有bridge hpp/cpp中的sleep_preview投影/绑定与sleep委托限定段、新test_sleep_preview.gd；不改Main/SampleUI/Core。Preview只在床边开面板/切方式取，不进snapshot逐帧，必须无源World/随机/存档副作用。TrySleep共用同一目标helper且再次校验。前台睡前UI待P1接口稳定后另给片段锁，不越过当前P1。
+- **棚舍独立红测**：`/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/husbandry-tests-20261107`，分支 `codex/husbandry-tests-20261107`，base ca6c0dc。测试对话仅写新tests/test_husbandry.cpp，不改生产或注册；在基线先留同日喂/摸刷心情、Coop机器Query漏入口的红测证据，再对新工程师修复复验。不得把预期红测记成全绿。
+- **棚舍Core前置修复**：`/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/husbandry-core-20261107`，分支 `codex/husbandry-core-20261107`，base ca6c0dc。新核心工程师只写World.cpp/WorldPlay.cpp的Animal照料/喂养/TryPetAnimal与Coop/Barn Query限定段，复用现有PlayPlace/ActPlayKind，保证附近动物和机器分别可达；不改Rock/Sleep/Auto/Types/存档/Content/Godot或独立测试。两树配对验证后串行集成，不能混进P1候选。
+- **农牧美术准备**：美术总监仅写根目录 `.cache/art-staging-livestock-20261107/`，三原图/10动物/9产物/2棚舍及边界/锚点/校验已暂存；动物每种单idle，未验运行尺寸/动画/入口。P1期间不迁入project；等明确“农牧资源迁入”信号。现有孵化器复用，保持真实AnimalKind/ItemId映射。
+
+当前隔离候选证据（2026-11-07，尚未等同正式交付）：棚舍Core三文件已冻结，作者Debug CTest15/15，独立同SHA测试在ca6c0dc基线1536检查142失败、修复源1536检查0失败且17源码/头文件哈希稳定；Godot入口/窗口/PCK仍未接入。睡前目标曾受ComputeTide分钟桶缓存影响，真实Bridge出现4项约24秒漂移，已阻止集成；Core目标helper改用既有NextExtremum.first，新增断言在旧helper72项失败、新helper全部转绿，最新sleep292/0、rock26/0、Debug/Release各17/17且Core哈希稳定。客户端已交原111项/329步与9组只读投影160项/329步均0失败，源码/动态库/fixture哈希稳定；这只通过Core/Bridge门槛，床边UI/窗口/PCK仍未接入，不能标M2完成。各日志与manifest保存在各自工作树.cache，不混用修前全绿记录。
+
+UI全文消息、海星拒收原因、出货结算与睡前机会分别按体验报告和§16继续，避免各做一套；P1保护进度先交付，睡前/棚舍两组在隔离树推进。下一候选接入前先审核函数级diff和相应证据，再安排构建、窗口与打包；旧版已通过数不自动覆盖新候选。
+
+### P1减负交接记录（历史队列，现锁见顶部）
+
+用户要求给主程序减负，已实际完成文件交接：主程序冻结Main/Bridge与已迁移的8项旧测试，仅保留产品缺陷、最终集成/构建打包/提交；技术架构师接手窗口排班和各角色验收收集，项目总负责人做只读源码/交付证据审查与汇总。客户端在根P1分支独占 `godot-rebuild/tools/verify_sample.sh`、`godot-rebuild/README.md`、`godot-rebuild/VALIDATION.md` 本轮维护（保留主程序刚写的README进度保护段），不接管QA专项或生产文件。
+
+当前前台/根目录构建时段唯一归客户端：先更新P1 suite/进程验证编排，再顺序跑统一headless与全部窗口回归；QA已明确释放并暂停重编期间的dylib读取，UI保持SampleUI冻结，美术只读现有图。客户端完成后明确释放给架构师，再排QA最终哈希原生WM→主程序打包→QA实际PCK→客户端最终文档；源码变更须重新核对受影响门槛，不能混入先前通过数。
+
+已收到QA正式证据：`docs/player-experience/20261107/progress-safety-20261107-235302-827269/` suite87/save17/reopen14/startup_close8均0失败，含终态重放保护；startup_close阶段是synthetic，不能代替原生WM。`window-progress-final/` 真实Main三尺寸151检查0失败、21原图及哈希一致，另有CUA原生WM过程证据。最终包尚未验收，UX-01/02仍未记作整版闭环。
+
+棚舍新增存档小项独立于原1536候选：测试者新 `test_husbandry_save.cpp` 仅验证animal9五bool字段-1/2拒绝和事务保状态；Core工程师仅改LoadInPlace对应五字段0/1解析，不改存档版本、不拒绝现有Pig产出+孵化等已合法fixture，不弱化旧断言。原1536基线/绿测保持，新增parser候选绑定新hash再验，不插入P1。
+
+M2接线以P1正式提交后的新集成基线为前提；保留P1整套Main/UI/Bridge保存契约，再合入睡前函数级改动。不只复制两份P1 Main/SampleUI回旧M1树，避免缺save_status/confirm_save依赖。客户端负责之后M2 Main/Bridge集成与床边接线，UI继续独占SampleUI，主程序只审最终候选与交付；具体片段锁在M2基线就绪后给出。
+
+### 2026-11-08 新增并行实施锁
+
+棚舍从Core修复进入真实Bridge实现：核心玩法工程师继续在husbandry-core树，允许bridge hpp/cpp新增coop/barn的scene key/name/support、DoorCoop/Barn/Animal/Incubator/AutoFeeder交互、snapshot.husbandry及地标、只读husbandry_data与受校验动物命令/绑定；不碰P1保存token/加载所有权、M2 sleep、Main/WorldView/Art/UI。动物快照按真实vector与Core来源给出area/index/kind/name/pos/照料/心情/产出/外出/孵化字段，拒绝/满包不能靠中文消息猜成功。Play.cpp仅AnimalName两字符串统一棕鸡/山羊，Query复用同一命名源，不改ID/数值。自动化测试工程师在husbandry-tests树新增test_husbandry_bridge.gd，待库冻结后独立运行生产树，正常移动一日与合法档夹具分开报告；两个native测试保持冻结。
+
+世界观工程师已获实际独立树 `/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/worldbuilding-content-20261108`，分支`codex/worldbuilding-content-20261108`，base ca6c0dc：只改Content.cpp秋蟹/鹦鹉金潮果/矿洞逃跑三条正文及现有工具派生Glyphs.inc；不改flags/触发/ID/其他心事件，不把三个文本修正当全世界观闭环，P1不插入。
+
+M2睡前交互定版：1固定立即清晨，2固定立即退潮，Esc取消；Tab/Shift+Tab选两按钮，E/Enter执行当前焦点（默认首个可用清晨，无新确认；未切焦点时旧E清晨行为保留）。两卡各展示一条Core opportunity/可选preparation，wake_display由Bridge用Core FormatClock投影，未知潮的kind1不含精确日期/时间，UI不能推算或补0。客户端将获Main/Bridge睡眠片段，UI工程师将获show_sleep/专属helper及sleep按键分支；具体新M2树按完整冻结P1保存契约候选SHA建立，不能倒回旧M1 Main/UI。最终交付前仍同步正式P1后补；本轮M2需完成面板/真实输入/三尺寸/独立安装包验收，不止Core和Bridge。
+
+当前P1统一回归已exit0、243输入hash稳定、全部图形进程已退出。客户端已释放构建/前台并离线补文档；下一唯一QA时段已发出且总负责人同步，进行PS19真实滚到末尾/expired及最终原生WM，不重复等待旧waiting消息。目标P1包构建号为20261108.1；M2另用新构建号与源码/dylib/PCK哈希，不能引用纯P1包当睡前已交付。
+
+### 已建立的后续候选树（2026-11-08）
+
+- M2实际树已就绪：`/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/sleep-ui-integration-20261108` / `codex/sleep-ui-integration-20261108` / `83d496e8040dfbf9a3314b7697c28fae056891b8`。该SHA为12文件的完整冻结P1 runtime本地候选，尚非已发布P1；不包含正在补证的QA专项和文档草稿。客户端现在合入冻结sleep Core/Bridge/原样专项，保留P1保存状态/token/启动与终态门禁，并拥有Main sleep接线与wake_display；UI现在同树独占show_sleep/专属helper/sleep键分支。两方可独立headless，不动根bin/前台。最终必须同步正式P1后补，M2另用新build/PCK，不引用纯P1包。
+- 音频实际树已就绪：`/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/audio-engineering-20261108` / `codex/audio-engineering-20261108` / 同83d496e。音乐与音频工程师独占新AudioDirector.gd、project/assets/audio资源/来源、必要新bus配置与独立专项；负责≥60秒日间循环及温和夜/室内变体和场景/事件/音量/shutdown契约，不改Main/UI/Bridge/Core/project.godot/P1。Main生命周期接线归客户端、音量控件归UI后排；先本树headless/私有fixture，听感保留用户反馈。严禁从通知中文猜成功或用测量代替听感。
+
+P1原生观察曾因180秒测试预算超时，记录为invalid_timeout而非产品退出；经有界预算修正只补剩余native流程，不重复已绿统一。长错误/expired末尾六张图已由美术逐张复核，QA-END与真实尾字均可见；layout-fixture与真实错误分开，PCK仍待对应实际包验收。
+
+### P1源码验收与打包放行（2026-11-08）
+
+技术架构师已直接读取统一verification-result（exit0/window=true）与QA tail-and-native-20261108/result及candidate-after，4个runtime源逐字节匹配本地候选提交83d496e：Main c7019d…、UI7406dcc…、Bridge23f42456…，动态库296cd…与QA稳定。NativeDebug15/15（13.23s）、Release15/15（7.66s）；最终源运行visual179/0，三尺寸真实expired尾与独立QA-END末尾均通过真实滚到底/可见性及美术目检。三组CUA native启动关窗、游戏保存退出、写失败保活/取消/明确放弃均已结束且终态有证；旧观察器超时/setup误入不计通过。
+
+已正式放行主程序独占20261108.1 App/ZIP打包、签名和基本启动；此阶段不混M2/棚舍/世界观/音频，不重跑已绿统一。QA停止源测试，包路径/哈希与释放信号到后接唯一实际PCK/App验收；项目总负责人做独立包签名/哈希审查，客户端填最终README/VALIDATION，主程序最后审查提交。P1包验尚未完成，UX-01/02不因源码通过提前标整版闭环。
 
 ### 依赖顺序与完整完成标准
 
@@ -537,7 +701,7 @@ ctest --test-dir build --output-on-failure
 
 | 路 | 谁 | 本轮主攻 |
 |----|----|----------|
-| 总架构与跨对话调度 | 进行中 · 《统筹 MidOfChaos 整体架构》 | §0.2架构/职责/依赖与验收；协调现有三个对话，不接管其在写生产文件。 |
+| 总架构与跨对话调度 | 进行中 · 技术架构师 | §0.2架构/职责/依赖与验收；协调现有三个对话，不接管其在写生产文件。 |
 | 输入审查修复 | 已完成 · Codex | 四项输入/UI修复；game_input正式回归；Debug/Release 13/13，65/65截图，Mac应用20261103.1（2026-11-03） |
 | Godot矿洞与第三段剧情 | 已完成本轮 · 《继续完善游戏》集成 | 实施负责人负责Core/桥接/场景/素材/流程；《继续完善游戏 (2)》负责战斗与坏档测试；《协助另外两个 Mid of Chaos 对话》负责SampleUI与矿洞UI专项。详见§0.2，保留完整范围。 |
 | Godot农场经营 | 进行中 · Codex | 本轮28种季节作物、种苗担、工作台与6类户外机具接入；窗口及交付PCK各2822检查/15897步/0失败，版本20261107.2，见§15.12。畜牧、果树、暖棚等仍按完整范围继续。 |
@@ -864,10 +1028,22 @@ ctest --test-dir build --output-on-failure
 - 统一Godot验证：桥接950步、兼容3045、移动headless/窗口各1794检查869步、素材1061、四季手账447/463检查、农场2386/2822检查（15897步、28作物）、矿洞733/757检查（7132步），以及真实键鼠与四天气，全部0失败。矿洞UI在统一流水线时headless44/窗口66检查0失败；提交前已修强可能落边框的穿透断言，实际PCK最终headless44/窗口86检查0失败，三个OS窗口实际达到960×540/1280×720/1920×1080。分别在可见_notice_text内部内容点经真实viewport按下/释放创建路线，并通过Main真实physics以58/12/12步走到对应世界坐标；只证明这三个内容点，不扩称文字区域所有像素。最终日志见`.cache/mine-ui-label-20261107/{headless-final,window-final}.log`。
 - 修复提示条新增Control拦地图点击；美术指出前景怪物遮玩家后，按最小冻结例外复用既有淡化。随后定向重跑素材1061、窗口移动1794/869步、矿洞757/7132步和UI66，全部0失败；修后22张矿洞/UI图替换进本轮58张实机图。美术接受范围只覆盖三尺寸同机位单怪静帧，动态/多怪等后续继续。
 - 本机App与ZIP版本 **20261107.3**，交付路径严格签名通过。实际PCK素材1061、矿洞757、农场2822（28作物）均0失败；普通启动capture/正常退出输出MOC_CAPTURE_OK。PCK SHA256：`9d37438a003c509ce57e16f6fbaf4f8e525a79261b37933935a9c2defd55ffe0`。上一版App保留备份，用户存档保持独立测试目录约定。
-- 58张实机图见 `godot-rebuild/shots/`；日志、逐文件源码哈希和交付证明见忽略的verification目录及`.cache`；详细口径见 `godot-rebuild/VALIDATION.md`。本节记录本地验收/交付，源码提交、PR合并状态由实施负责人完成后另核对。
+- 58张实机图见 `godot-rebuild/shots/`；日志、逐文件源码哈希和交付证明见忽略的verification目录及`.cache`；详细口径见 `godot-rebuild/VALIDATION.md`。源码提交a9ec05c已通过PR #8合并至main ca6c0dc；本地已ff同步，28文件runtime manifest与已测源码一致。tracked无差异时仍保留其他会话未跟踪docs/player-experience，不能据此声称整个目录没有其他文件。
 
 完整目标继续active。下一轮首切片为现有棚舍一天：照料→收蛋奶→出货→睡眠→次日产出→存读档；其余农牧、果树、暖棚、场景、完整社交/节日/后期等仍按§6推进。当前UI全文阅读、美术深化和策划生态/睡前期待仍为后续工作，不能因本轮矿洞交付而标全游戏完成。
 
+
+### 15.14 2026-11-08 进度保护实际包验收
+
+正式交付已合并[PR #9](https://github.com/WhiteCatNa/MidOfChaos/pull/9)：source head `6f95ef206b6af14d137b0d1ae828228d13532a29`，main/merge `f44aeb9156c810a1559d0a730118a9934c9081ca`。source与merge tree一致；相对运行候选`83d496e8040dfbf9a3314b7697c28fae056891b8`仅15份QA/编排/正式文档后补，src/bridge/project runtime无差异。GitHub未返回status或关联PR workflow，本轮依据实际本地与交付包证据，不称CI绿。新增save_path_override及CLI独立槽、missing/present/unavailable区分、启动继续/新生活、会话与路径绑定覆盖确认、保存失败保留、保存退出/不保存退出/取消、原生关窗同路由与退出终态门禁。旧8专项仅迁独立存档，未弱化旧断言。
+
+- 正式本地包：`/Users/jiangzhiwei/Applications/潮间带·海风新章.app`，CFBundleVersion `20261108.1`；ZIP同目录同名。实际PCK SHA256 `26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0`；ZIP `f1c60e35d0bcf2799ab0bc8b2944dcc7f5192969add63c02155eecdb5febac76`；包内dylib `4d94b30032bea3506d693f7c62377c88c77e75c3e17b1e8a4a40944cc6bbc2ca`。codesign deep/strict通过；包库和源库整体hash因重签不同，独立去签payload核对相同，不能据此误报代码漂移。
+- 源码统一`/tmp/moc-p1-unified-20261107-client-final/verification-result.json` exit0且窗口全套运行，243输入前后hash稳定；Native Debug/Release各15/15。后续真实长错误与expired尾部源窗口179/0、三组真实native路径结束。旧预算超时/setup错误明确无效，不计通过。
+- 实际包权威`docs/player-experience/20261107/package-20261108.1/result.json`：status=critical_package_paths_passed，window_released=true；实际包内引擎/PCK专项92/0、窗口179/0，独立保存/重开/启动关窗17/14/8均0fail。App四文件before/after一致；真实错误末尾和标记fixture三尺寸截图分别审阅，不能将布局fixture当正常游戏进度。
+- `package-20261108.1/normal-launcher/result.json`：真实Intertidal正常Main、无外部测试脚本，两进程73263/75214均exit0；N新生活保留旧档、默认Enter取消覆盖、Tab明确覆盖、原生关窗取消、原生保存退出、新进程L继续不写盘、明确不保存退出保持文件逐字节一致，共七项true。CLI隔离路径在add_child之前验证，未操作真实玩家槽。
+- 项目总负责人独立核源码四文件对应83d496e、App/ZIP内PCK一致与去签库内容；美术只读接受实际检查的三尺寸startup/expired末尾/长文fixture共9帧，UI复核相关画面。QA明确释放所有引擎与前台，无本轮必要包路径等待。
+
+验收结论：UX-01/02已识别进度丢失关键路径修复通过，20261108.1实际App/PCK证据齐备；不宣称穷举所有上下文、完整游戏通过或真人好玩。真人试玩尚未开始；UX03拒收语义、UX04出货结算与UX05睡前机会仍在后续队列。M2必须新源码/库/PCK与build，不引用纯P1包证明睡眠面板交付。
 
 ## 16. 2026-11-07 玩法策划：发现、期待与渔村变化
 

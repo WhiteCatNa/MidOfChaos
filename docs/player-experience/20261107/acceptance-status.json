@@ -1,0 +1,31 @@
+{
+  "status": "identified_progress_loss_defects_package_verified",
+  "source_suite": "tail-and-native-20261108/result.json",
+  "window_suite": "tail-and-native-20261108/visual",
+  "requirements": {
+    "PS01": "实际20261108.1 PCK专项92/0验证无档进入且不创建空档；正常launcher隔离路径在ready前生效，见package-20261108.1/result.json及launcher-args/launcher-args-result.json",
+    "PS02": "实际20261108.1 PCK跨OS进程17/14和normal Intertidal两进程均已验证；还原指纹与记录保护通过",
+    "PS03": "新生活保留旧文件和后续明确覆盖已验",
+    "PS04": "取消保持世界/旧文件已验",
+    "PS05": "实际20261108.1 PCK专项覆盖确认/token重放/外改后取消与重新申请，normal-launcher明确Tab+Enter才覆盖且默认Enter取消，见package-20261108.1/result.json与normal-launcher/result.json；不扩称所有组合",
+    "PS06": "Main坏档/未来档入口已验；未迁移场景和旧格式入口仍依既有兼容证据，需补最终交付范围",
+    "PS07": "父为普通文件的实际写失败已验；有效覆盖token在普通写失败后的重试需补证",
+    "PS08": "最终源Q/WM与包内关键退出路径已验：Q重复不放弃，原生关闭取消/保存/明确放弃通过，见tail-and-native-20261108/result.json和package-20261108.1/result.json；全部模态组合仍列PS16",
+    "PS09": "实际App/PCK保存退出与再次进入已验，退出码0",
+    "PS10": "实际normal App明确不保存退出后，测试槽与重启前逐字节一致",
+    "PS11": "背包模态、焦点恢复软件已验；原生取消回bag过程已验",
+    "PS12": "实际写失败不退出、可取消已验",
+    "PS13": "重复Q/原生关闭与token重放已验",
+    "PS14": "源最终原生WM与实际normal App取消/保存退出/放弃退出均有真实CUA、PID、退出码和文件证据",
+    "PS15": "按约定所有进入游戏后的退出均询问；未实现/未要求dirty标记",
+    "PS16": "背包已验；对话/手账/床/电梯取消上下文未全部独立覆盖",
+    "PS17": "确认安全焦点与键盘选择、普通命令门禁已有部分证据，完整鼠标/按键组合待统一UI回归",
+    "PS18": "原焦点取消恢复已验；失焦和返回的独立原生覆盖待补",
+    "PS19": "源与实际20261108.1 PCK均179项窗口通过；真实expired和唯一QA-END末尾三尺寸可读，按键到max-page、末尾可见断言及目检/美术复核通过",
+    "PS20": "既有compat3045由主实施报告通过；本对话尚未完成8/9/current10全部真实启动入口验收"
+  },
+  "human_playtest": "not_started",
+  "UX03_UX04_UX05": "production_fixes_pending",
+  "next_gate": "Next fixes UX03/04/05 and remaining broad-context/human experience coverage",
+  "actual_package": "package-20261108.1/result.json"
+}
