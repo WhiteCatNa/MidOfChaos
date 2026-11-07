@@ -2140,11 +2140,18 @@ Interactable World::Query(Vec2 pos) const {
     auto& list = (scene == Scene::Coop) ? coopAnimals : barnAnimals;
     for (int i = 0; i < (int)list.size(); ++i) {
       Vec2 p = list[i].pos; float r = 12; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue;
-      const char* title = "鸡";
-      if (list[i].kind == AnimalKind::Duck) title = "鸭";
-      else if (list[i].kind == AnimalKind::Cow) title = "牛";
-      else if (list[i].kind == AnimalKind::Goat) title = "羊";
-      bestD2=d2; best={InteractKind::Animal, p, r, list[i].produceReady ? "收" : "喂", title, i};
+      bestD2=d2; best={InteractKind::Animal, p, r, !list[i].CanCare() ? "查看" : list[i].CanCollect() ? "收" : "喂", AnimalName(list[i].kind), i};
+    }
+    if (scene == Scene::Coop) {
+      for (const auto kind : {InteractKind::Incubator, InteractKind::AutoFeeder}) {
+        const Place p = PlayPlace(kind);
+        const float dx = pos.x - p.pos.x, dy = pos.y - p.pos.y;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 <= p.radius * p.radius && d2 < bestD2) {
+          bestD2 = d2;
+          best = {kind, p.pos, p.radius, "互动", p.name, 0};
+        }
+      }
     }
     {
       Place d = InteriorDoor(); Vec2 p = d.pos; float r = d.radius; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorOut, p, r, "出门", "门", 0}; }
@@ -3126,20 +3133,22 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       auto& list = (scene == Scene::Barn) ? barnAnimals : coopAnimals;
       if (it.index < 0 || it.index >= (int)list.size()) return "";
       Animal& a = list[it.index];
-      if (a.produceReady) {
+      if (!a.CanCare()) return "孵化中，还需" + std::to_string(a.incubateDays) + "天。";
+      if (a.CanCollect()) {
         const ItemId got = AnimalProduct(a.kind);
         const uint8_t q = a.mood >= 80 ? 2 : (a.mood >= 50 ? 1 : 0);
         if (AddItem(got, 1, AbsDay(), q) < 1) return "背包满了，产物还留着。";
         a.produceReady = false;
         a.fed = true;
+        if (!a.petted) a.mood = ClampInt(a.mood + 8, 0, 100);
         a.petted = true;
-        a.mood = ClampInt(a.mood + 8, 0, 100);
         AddSkillXp(SkillId::Farming, 6);
         return std::string("收了：") + ItemName(got) + "。";
       }
+      if (a.fed && a.petted) return "今天已经照料过了。";
       a.fed = true;
+      if (!a.petted) a.mood = ClampInt(a.mood + 10, 0, 100);
       a.petted = true;
-      a.mood = ClampInt(a.mood + 10, 0, 100);
       return "喂过了。明天再来。";
     }
     case InteractKind::FishSpot: {
@@ -4574,7 +4583,9 @@ bool World::LoadInPlace(const std::string& path) {
       float x = 0, y = 0;
       in >> area >> i >> kind >> x >> y >> fed >> prod >> mood >> petted >> outside >> incubating >> days;
       if (!in || area < 0 || area >= 2 || !SavedCollectionIndex(i) ||
-          !SavedRange(kind, 0, int(AnimalKind::Dinosaur))) return false;
+          !SavedRange(kind, 0, int(AnimalKind::Dinosaur)) || !SavedRange(fed, 0, 1) ||
+          !SavedRange(prod, 0, 1) || !SavedRange(petted, 0, 1) ||
+          !SavedRange(outside, 0, 1) || !SavedRange(incubating, 0, 1)) return false;
       if (ver >= 9) {
         if (!sawCollections9) return false;
         auto& seen = area == 0 ? seenCoopRecords9 : seenBarnRecords9;

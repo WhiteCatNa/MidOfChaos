@@ -207,6 +207,9 @@ struct Animal {
   bool outside = false;
   bool incubating = false;
   int incubateDays = 0;
+
+  bool CanCare() const { return !incubating; }
+  bool CanCollect() const { return CanCare() && produceReady; }
 };
 
 struct Machine {

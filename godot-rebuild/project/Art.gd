@@ -5,6 +5,7 @@ class_name SampleArt
 
 const BASE: String = "res://assets/art/coastal-v2/"
 const FARM: String = "res://assets/art/farm-v4/"
+const LIVESTOCK: String = "res://assets/art/livestock-v1/"
 # One sprite pixel is half a world unit.  The same small native sprites are
 # used in the world and the UI, so neither inherits the old illustration scale.
 const PIXEL_PALETTE: Array[String] = [
@@ -20,6 +21,9 @@ var _regions: Dictionary = {}
 var _regions_loaded: bool = false
 var _farm_regions: Dictionary = {}
 var _farm_regions_loaded := false
+var _livestock_regions: Dictionary = {}
+var _livestock_regions_loaded := false
+var _livestock_cache: Dictionary = {}
 var _native_cache: Dictionary = {}
 var _actor_rows: Dictionary = {}
 var _palette: Array[Color] = []
@@ -193,6 +197,8 @@ func _load_regions() -> void:
 		_regions["%s:%s:%s" % [file, match_result.get_string(2), match_result.get_string(3)]] = Rect2i(left, top, right - left, bottom - top)
 
 func item(id: int) -> Texture2D:
+	var animal_product := livestock_product(id)
+	if animal_product != null: return animal_product
 	if id >= 5000 and id <= 5011: return mine_prop(id-5000)
 	if id >= 5100 and id <= 5111: return mine_creature(id-5100)
 	if id >= 6000 and id <= 6011: return mine_weapon(id-6000)
@@ -223,6 +229,92 @@ func item(id: int) -> Texture2D:
 	if legacy.has(id):
 		var index: int = int(legacy[id])
 		return _native(piece("res://assets/art/props@2x.png", 8, 8, index % 8, index / 8), 24)
+	return null
+
+func _load_livestock() -> void:
+	if _livestock_regions_loaded: return
+	_livestock_regions_loaded = true
+	var decoded: Variant = JSON.parse_string(FileAccess.get_file_as_string(LIVESTOCK + "regions.json"))
+	if decoded is Dictionary and int(decoded.get("schema_version",0)) == 1:
+		_livestock_regions = decoded
+	else:
+		push_warning("Livestock atlas metadata is missing or invalid")
+
+func _livestock_entry(category: String, key: String) -> Dictionary:
+	_load_livestock()
+	var lookup: Dictionary = (_livestock_regions.get(category,{}) as Dictionary).get(key,{})
+	if lookup.is_empty(): return {}
+	var source_name := str(lookup.get("source",""))
+	var source: Dictionary = (_livestock_regions.get("sources",{}) as Dictionary).get(source_name,{})
+	var entries: Array = source.get("entries",[])
+	var index := int(lookup.get("entry_index",-1))
+	if index < 0 or index >= entries.size(): return {}
+	return {"lookup":lookup,"source":source,"entry":entries[index]}
+
+func _livestock_piece(category: String, key: String) -> Dictionary:
+	var cache_key := category + ":" + key
+	if _livestock_cache.has(cache_key): return _livestock_cache[cache_key]
+	var record := _livestock_entry(category,key)
+	if record.is_empty(): return {}
+	var metadata: Dictionary = record.entry
+	var source: Dictionary = record.source
+	var image := _source(LIVESTOCK + str(source.get("path","")))
+	if image == null: return {}
+	var dimensions: Array = source.get("source_size",[])
+	var bounds: Array = metadata.get("source_rect_xywh",[])
+	if dimensions.size()!=2 or bounds.size()!=4 or image.get_width()!=int(dimensions[0]) or image.get_height()!=int(dimensions[1]):
+		push_error("Livestock atlas does not match reviewed regions: " + key)
+		return {}
+	var rect := Rect2i(int(bounds[0]),int(bounds[1]),int(bounds[2]),int(bounds[3]))
+	if not Rect2i(0,0,image.get_width(),image.get_height()).encloses(rect) or not rect.has_area(): return {}
+	var pixels := _hard_image(image.get_region(rect))
+	var result: Dictionary = {}
+	if category == "animals":
+		var canvas: Array = metadata.get("native_canvas",[])
+		var feet: Array = metadata.get("native_feet",[])
+		if canvas.size()!=2 or feet.size()!=2: return {}
+		var height := int(metadata.get("native_content_height",0))
+		if height<=0: return {}
+		var width := maxi(1,roundi(float(pixels.get_width())*height/float(pixels.get_height())))
+		var offset := Vector2i(floori((float(canvas[0])-width)*0.5),roundi(float(feet[1])+1-height))
+		if offset.x<0 or offset.y<0 or offset.x+width>int(canvas[0]) or offset.y+height>int(canvas[1]): return {}
+		pixels.resize(width,height,Image.INTERPOLATE_NEAREST)
+		_palette_image(pixels)
+		var fixed := Image.create(int(canvas[0]),int(canvas[1]),false,Image.FORMAT_RGBA8)
+		fixed.blit_rect(pixels,Rect2i(0,0,width,height),offset)
+		result = {"texture":ImageTexture.create_from_image(fixed),"feet":Vector2(float(feet[0]),float(feet[1])+1),"canvas":Vector2i(int(canvas[0]),int(canvas[1]))}
+	elif category == "buildings":
+		var size: Array = metadata.get("native_size",[])
+		if size.size()!=2 or int(size[0])<=0 or int(size[1])<=0: return {}
+		pixels.resize(int(size[0]),int(size[1]),Image.INTERPOLATE_NEAREST)
+		_palette_image(pixels)
+		result = {"texture":ImageTexture.create_from_image(pixels),"anchor":float(metadata.get("door_anchor_fraction_x",0.5))}
+	else:
+		var max_size: Array = metadata.get("native_max_bounds",[])
+		if max_size.size()!=2: return {}
+		var scale := minf(float(max_size[0])/pixels.get_width(),float(max_size[1])/pixels.get_height())
+		pixels.resize(maxi(1,roundi(pixels.get_width()*scale)),maxi(1,roundi(pixels.get_height()*scale)),Image.INTERPOLATE_NEAREST)
+		_palette_image(pixels)
+		result = {"texture":ImageTexture.create_from_image(pixels)}
+	_livestock_cache[cache_key] = result
+	return result
+
+func livestock_animal(kind: int) -> Dictionary:
+	_load_livestock()
+	var entries: Dictionary = _livestock_regions.get("animals",{})
+	for key: String in entries:
+		if int(entries[key].get("kind_id",-1)) == kind: return _livestock_piece("animals",key)
+	return {}
+
+func livestock_building(key: String) -> Dictionary:
+	return _livestock_piece("buildings",key)
+
+func livestock_product(icon: int) -> Texture2D:
+	_load_livestock()
+	var entries: Dictionary = _livestock_regions.get("products",{})
+	for key: String in entries:
+		if int(entries[key].get("bridge_icon_code",-1)) == icon:
+			return _livestock_piece("products",key).get("texture") as Texture2D
 	return null
 
 func mine_prop(index: int, height: int = 24) -> Texture2D:

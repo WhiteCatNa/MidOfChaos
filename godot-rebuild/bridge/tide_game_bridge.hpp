@@ -40,6 +40,9 @@ class TideGameBridge : public godot::RefCounted {
   double move_towards(godot::Vector2 target, double delta);
   godot::Dictionary snapshot() const;
   godot::Dictionary interact();
+  godot::Dictionary husbandry_data() const;
+  godot::Dictionary pet_animal(int64_t index);
+  godot::Dictionary let_out_animals();
   godot::Array path_to(godot::Vector2 at) const;
   godot::Dictionary query_at(godot::Vector2 at) const;
   godot::Array recipe_list() const;

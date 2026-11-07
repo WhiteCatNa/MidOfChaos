@@ -124,3 +124,11 @@ python3 godot-rebuild/tools/pack_macos.py \
 当前主要画面使用新增的 `project/assets/art/farm-v4` 原创像素素材，均通过ChatGPT内置图像生成。保留原稿，运行时清理低alpha边缘、按审核边界裁切并缩为原生像素，映射共享色板；行走帧保留固定24×28画布和脚底线。物品沿用 `ui-v3` 原稿，并统一转为24px原生像素图标。旧 `coastal-v2` 素材作为未迁移地点的回退资源保留。
 
 `shots/` 保存真实运行截图：原有界面/流程与晴雨昼夜图，以及四季、跨年春景、手账三个栏目和新增种苗担、工作台、建造图纸、成熟菜畦与加工流程截图。包含主街、背包、采集后背包、家中、对话、交易、暂停及960×540/1920×1080背包。另含矿洞攻击前摇/受击/胜利、深度5/20/40/80/100/120、电梯、战斗手账和三个窗口尺寸的生命/装备/电梯图；标注layout-fixture的电梯图仅用于布局检查。视觉检查与代码测试分别记录，详见 [验收记录](VALIDATION.md)；截图不能证明全部后期内容已经迁移。
+
+## M3棚舍客户端集成候选
+
+本候选以完整M2源码46501d5为基线，三方迁入已冻结的棚舍Core/Bridge、孵化阶段、农牧Art/WorldView和只读HUD。通用Main E入口沿真实Bridge执行进入、照料/收取、孵化器与设施，HUD消费同一snapshot。当前仅headless开发候选，未验窗口或新App/PCK；不含完整可见放牧、音频、售卖反馈或社交改动。
+
+`test_husbandry_gameplay.gd`从新档用正常路径和实际E/Enter运行鸡舍/畜棚、产物出货、M2睡眠、次日产出与两日孵化、出壳照料后再产出、P1保存读取与Q取消；不注入物品/时刻/位置。运行时设置新的绝对`MOC_HUSBANDRY_GAMEPLAY_DIR`。原生CTest增加husbandry、husbandry_save、incubation_phase。
+
+verify默认运行Main日流程、Art和UI专项。完整Bridge专项需显式设置`MOC_HUSBANDRY_FIXTURES`（八份Core合法存档目录）和`MOC_INCUBATION_FIXTURES`（原生24例manifest和存档目录）；Main专项正常路线始终执行，显式提供棚舍fixtures时追加Main满包/一格正控/材料及容量拒绝/喂食器检查并分开计数。未设置的项记录not_run，不能声称全专项通过。输入复制到独立输出后运行并记录哈希，不要求任何开发者.cache路径。

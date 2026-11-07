@@ -78,6 +78,8 @@ func _draw() -> void:
 	_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["feet"].y) < float(b["feet"].y))
 	for object: Dictionary in _objects:
 		_paint_object(object)
+	if scene in ["coop","barn"]:
+		_draw_husbandry_badges()
 	if scene == "mine":
 		_draw_mine_light()
 		_draw_mine_effect()
@@ -196,6 +198,11 @@ func _draw_outdoors() -> void:
 			var p: Vector2 = _snap_point(feet+Vector2(float(i%2)-2,float(i*2)+1))
 			draw_rect(Rect2(p,Vector2(4,1.5)),Color("bfa56e"))
 			draw_rect(Rect2(p,Vector2(4,0.5)),Color("ecd294"))
+	for key: String in ["coop","barn"]:
+		var building := _art.livestock_building(key)
+		var texture := building.get("texture") as Texture2D
+		if texture != null:
+			_add_object(texture,_place(key,Vector2.ZERO),texture.get_width()*PIXEL,texture.get_height()*PIXEL,float(building.get("anchor",0.5)),true)
 	_furniture(3,_place("shipping",Vector2(20,248)),18,15)
 	_furniture(11,_place("quests",Vector2(188,214)),19,17)
 	if bool(_state.get("cart_today",false)):
@@ -383,8 +390,11 @@ func _draw_room(scene: String) -> void:
 		draw_rect(Rect2(x+1,6,17,PIXEL),Color("c4e9e0"))
 		draw_rect(Rect2(x+8.5,6,PIXEL,7),Color("ffe2a2"))
 		draw_rect(Rect2(x+1,9.5,17,PIXEL),Color("ffe2a2"))
-	_rug(Rect2(61,70,38,13))
-	if scene=="home":
+	if scene not in ["coop","barn"]:
+		_rug(Rect2(61,70,38,13))
+	if scene in ["coop","barn"]:
+		_draw_husbandry_contents()
+	elif scene=="home":
 		_rug(Rect2(23,29,27,20))
 		_furniture(0,Vector2(36,40),18,24)
 		_furniture(1,Vector2(112,40),17,20)
@@ -413,6 +423,48 @@ func _draw_room(scene: String) -> void:
 	draw_rect(Rect2(69,87,22,7),Color("9e6835"))
 	draw_rect(Rect2(71,87,18,3.5),Color("e8b16b"))
 	draw_rect(Rect2(71,90.5,18,PIXEL),Color("ffdb97"))
+
+func _draw_husbandry_contents() -> void:
+	var data: Dictionary = _state.get("husbandry",{})
+	for facility: Dictionary in data.get("facilities",[]):
+		var p: Vector2 = facility.get("pos",Vector2.ZERO)
+		if str(facility.get("key","")) == "incubator":
+			_add_object(_art.machine(6,24),p,12,12,0.5,true)
+		elif str(facility.get("key","")) == "auto_feeder":
+			var q := _snap_point(p)
+			draw_rect(Rect2(q+Vector2(-5,-4),Vector2(10,4)),Color("81472c"))
+			draw_rect(Rect2(q+Vector2(-4.5,-3.5),Vector2(9,2)),Color("d6a464"))
+			draw_rect(Rect2(q+Vector2(-4,-3),Vector2(8,1)),Color("f4c66a") if bool(data.get("auto_feed",false)) else Color("a97845"))
+	for animal: Dictionary in data.get("animals",[]):
+		var p: Vector2 = animal.get("pos",Vector2.ZERO)
+		if bool(animal.get("incubating",false)):
+			var egg := _art.livestock_product(int(animal.get("incubation_icon",71)))
+			_add_object(egg,p,8,8)
+			continue
+		var sprite := _art.livestock_animal(int(animal.get("kind",-1)))
+		var texture := sprite.get("texture") as Texture2D
+		if texture == null: continue
+		var feet: Vector2 = sprite.get("feet",Vector2(texture.get_width()*0.5,texture.get_height()))
+		_add_object(texture,p,texture.get_width()*PIXEL,texture.get_height()*PIXEL,feet.x/float(texture.get_width()),true)
+
+func _draw_husbandry_badges() -> void:
+	var data: Dictionary = _state.get("husbandry",{})
+	for animal: Dictionary in data.get("animals",[]):
+		var p: Vector2 = animal.get("pos",Vector2.ZERO)
+		var sprite := _art.livestock_animal(int(animal.get("kind",-1)))
+		var canvas: Vector2i = sprite.get("canvas",Vector2i(24,20))
+		var top := _snap_point(p-Vector2(0,canvas.y*PIXEL+2))
+		if bool(animal.get("can_collect",false)):
+			var icon := _art.livestock_product(int(animal.get("product_icon",-1)))
+			if icon != null:
+				draw_rect(Rect2(top-Vector2(3.5,7),Vector2(7,7)),Color("fff0bb"))
+				var scale := minf(6.0/icon.get_width(),6.0/icon.get_height())
+				var size := Vector2(maxf(PIXEL,_snap(icon.get_width()*scale)),maxf(PIXEL,_snap(icon.get_height()*scale)))
+				draw_texture_rect(icon,Rect2(_snap_point(top-Vector2(size.x*0.5,3.5+size.y*0.5)),size),false)
+		if int(animal.get("index",-1)) != int(data.get("focused_index",-1)) or _font == null: continue
+		var text := "孵化中" if bool(animal.get("incubating",false)) else ("已喂" if bool(animal.get("fed",false)) else "待喂") + " " + ("已摸" if bool(animal.get("petted",false)) else "待摸")
+		draw_rect(Rect2(top+Vector2(-13,-14),Vector2(26,6)),Color("29323b"))
+		draw_string(_font,top+Vector2(-12,-9),text,HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("fff0bb"))
 
 func _rug(rect: Rect2) -> void:
 	draw_rect(rect,Color("4a7779"))

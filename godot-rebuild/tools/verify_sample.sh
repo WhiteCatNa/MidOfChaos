@@ -101,6 +101,39 @@ MOC_NATIVE_BASELINE="$moc_output/native-baseline.json" "$moc_engine" --headless 
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_farming.gd > "$moc_output/farming.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_mining.gd > "$moc_output/mining.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_mine_ui.gd > "$moc_output/mine-ui.log" 2>&1
+# M3 always exercises actual Main and the independent HUD/art contracts.
+mkdir -p "$moc_output/husbandry-art"
+MOC_HUSBANDRY_GAMEPLAY_DIR="$moc_output/husbandry-gameplay" MOC_HUSBANDRY_GAMEPLAY_FIXTURES="${MOC_HUSBANDRY_FIXTURES:-}" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_husbandry_gameplay.gd > "$moc_output/husbandry-gameplay.log" 2>&1
+MOC_HUSBANDRY_ART_TEST_DIR="$moc_output/husbandry-art" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_husbandry_art.gd > "$moc_output/husbandry-art.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_husbandry_ui.gd > "$moc_output/husbandry-ui.log" 2>&1
+# Frozen Core fixtures are explicit optional inputs, not developer-cache paths.
+python3 - "$moc_output" "${MOC_HUSBANDRY_FIXTURES:-}" "${MOC_INCUBATION_FIXTURES:-}" <<'PYHERD'
+from pathlib import Path
+import hashlib, json, shutil, sys
+out = Path(sys.argv[1]); result = {}
+for key, raw in zip(["husbandry", "incubation"], sys.argv[2:]):
+    if not raw:
+        result[key] = {"status": "not_run", "reason": "explicit native fixture directory not supplied"}
+        continue
+    source = Path(raw)
+    if not source.is_absolute() or not source.is_dir(): raise SystemExit("Invalid absolute fixture directory: " + raw)
+    expected = ["full-bag.txt", "one-space.txt", "incubate.txt", "capacity.txt", "wrong-input.txt", "feeder.txt", "pasture.txt", "rain.txt"] if key == "husbandry" else ["manifest.json"]
+    if any(not (source / name).is_file() for name in expected): raise SystemExit("Incomplete " + key + " fixture directory")
+    target = out / ("husbandry-bridge/fixtures" if key == "husbandry" else "incubation-fixtures")
+    shutil.copytree(source, target)
+    result[key] = {"status": "inputs_prepared", "sha256": {str(p.relative_to(target)): hashlib.sha256(p.read_bytes()).hexdigest() for p in target.rglob("*") if p.is_file()}}
+(out / "husbandry-fixture-inputs.json").write_text(json.dumps(result, indent=2) + "\n")
+PYHERD
+if [[ -n "${MOC_HUSBANDRY_FIXTURES:-}" ]]; then
+  MOC_HUSBANDRY_TEST_DIR="$moc_output/husbandry-bridge" "$moc_engine" --headless --path "$moc_project" \
+    --script ../tests/test_husbandry_bridge.gd > "$moc_output/husbandry-bridge.log" 2>&1
+fi
+if [[ -n "${MOC_INCUBATION_FIXTURES:-}" ]]; then
+  MOC_INCUBATION_TEST_DIR="$moc_output/incubation-bridge" MOC_INCUBATION_FIXTURE_DIR="$moc_output/incubation-fixtures" \
+    "$moc_engine" --headless --path "$moc_project" --script ../tests/test_incubation_bridge.gd > "$moc_output/incubation-bridge.log" 2>&1
+fi
 # Separate OS processes share only this run's explicit test slot, never user://.
 MOC_PROGRESS_PHASE=suite MOC_PROGRESS_DIR="$moc_output/progress-suite" \
   "$moc_engine" --headless --path "$moc_project" --script ../tests/test_progress_safety.gd \
@@ -144,7 +177,7 @@ if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
 fi
 moc_snapshot "$moc_output/candidate-after.json"
 moc_compare "$moc_output/candidate-before.json" "$moc_output/candidate-after.json" binary
-if rg -n 'PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL' "$moc_output"/*.log; then
+if rg -n 'HUSBANDRY_GAMEPLAY_FAIL|HUSBANDRY_BRIDGE_FAIL|HUSBANDRY_UI_FAIL|HUSBANDRY_ART_FAIL|INCUBATION_BRIDGE_FAIL|PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL' "$moc_output"/*.log; then
   echo "Verification log contains errors; see $moc_output" >&2
   exit 1
 fi
