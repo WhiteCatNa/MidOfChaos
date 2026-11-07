@@ -450,6 +450,8 @@ struct World {
   bool TryUpgradeTool(ToolId id, std::string* msg);
   bool TrySmelt(std::string* msg);
   bool TryCraftIndex(int recipeIndex, std::string* msg);
+  static constexpr int kCartSeedPrice = 24;
+  ItemId CartSeedOffer() const;
   bool TryDonateBundle(std::string* msg);
   bool TryDonateMuseum(std::string* msg, int cabinet = -1);
   int BundlesDone() const;
@@ -499,6 +501,9 @@ struct World {
   bool TryDiscoverBook(int i);
   bool TryDiscoverNote(int i);
   int GrowNeed(CropId c) const;
+  bool FarmReady(const FarmTile& tile) const;
+  const char* FarmVerb(const FarmTile& tile) const;
+  CropId FarmPlantingCrop(bool greenhouse) const;
   uint8_t RollQuality(bool forage, bool fertilized, int fertTier) const;
   ItemId AnimalProduct(AnimalKind k) const;
   void RefreshCombatHp();

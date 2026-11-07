@@ -152,15 +152,15 @@ Place World::PlayPlace(InteractKind k) const {
   const bool over = scene == Scene::Overworld;
   switch (k) {
     case InteractKind::Hive:
-      return over ? Place{"蜂箱", {56, 248}, 10} : none;
+      return over ? Place{"蜂箱", {40, 316}, 10} : none;
     case InteractKind::Tapper:
-      return over ? Place{"树液", {64, 216}, 10} : none;
+      return over ? Place{"树液", {126, 302}, 10} : none;
     case InteractKind::Keg:
-      return over ? Place{"酿酒桶", {72, 248}, 10} : none;
+      return over ? Place{"酿酒桶", {100, 316}, 10} : none;
     case InteractKind::Jar:
-      return over ? Place{"制罐机", {88, 248}, 10} : none;
+      return over ? Place{"制罐机", {112, 316}, 10} : none;
     case InteractKind::MushroomBox:
-      return over ? Place{"蘑菇箱", {104, 248}, 10} : none;
+      return over ? Place{"蘑菇箱", {100, 334}, 10} : none;
     case InteractKind::Elevator:
       return scene == Scene::Mine ? Place{"电梯", {80, 56}, 10} : none;
     case InteractKind::Minecart:
@@ -187,7 +187,7 @@ Place World::PlayPlace(InteractKind k) const {
       if (scene == Scene::Desert) return Place{"雾灯人的牌", {80, 72}, 10};
       return none;
     case InteractKind::RecycleBin:
-      return over ? Place{"回收机", {176, 248}, 10} : none;
+      return over ? Place{"回收机", {126, 328}, 10} : none;
     case InteractKind::DesertBus:
       // The old bus marker remains an API alias, but the visible/interactive
       // route is SkullDoor so the desert and deep-cave entrances share one

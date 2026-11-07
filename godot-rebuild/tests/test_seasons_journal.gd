@@ -1,4 +1,5 @@
 extends SceneTree
+const RenderFrame = preload("render_frame.gd")
 ## Ordinary Core walking, interaction, gifting, sleep and reload. No gameplay
 ## setters or injected saves: seasons cross a full year through actual bed use.
 var game: Node2D
@@ -81,7 +82,7 @@ func capture(name: String) -> void:
  game.camera.force_update_scroll()
  await process_frame
  await process_frame
- await RenderingServer.frame_post_draw
+ check(await RenderFrame.draw(self),"Actual seasonal frame rendered "+name)
  check(root.get_texture().get_image().save_png(directory.path_join(name+".png")) == OK,"Save real viewport "+name)
 
 func home_bed() -> bool:
