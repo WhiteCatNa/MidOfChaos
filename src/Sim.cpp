@@ -1,4 +1,5 @@
 #include "Sim.hpp"
+#include "Content.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -378,7 +379,7 @@ bool IsGift(ItemId id) {
 }
 
 bool ShopKeepsItem(ItemId id) {
-  if (IsGift(id)) return true;
+  if (IsGift(id) || CropFromSeed(id) != CropId::None) return true;
   switch (id) {
     case ItemId::SeedClam:
     case ItemId::OysterSpat:

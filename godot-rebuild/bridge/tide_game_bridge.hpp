@@ -38,6 +38,10 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary query_at(godot::Vector2 at) const;
   godot::Array recipe_list() const;
   godot::Dictionary cook(int64_t index);
+  godot::Array craft_list() const;
+  godot::Dictionary craft(int64_t index);
+  godot::Dictionary seed_cart() const;
+  godot::Dictionary buy_seed();
   godot::Array quest_list() const;
   godot::Dictionary journal_data() const;
   godot::Dictionary quest_action(int64_t index);

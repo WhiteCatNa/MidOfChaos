@@ -188,12 +188,15 @@ func _apply_result(result: Dictionary) -> void:
 	ui.refresh(state)
 	var message: String = str(result.get("message",""))
 	if not message.is_empty():
-		ui.show_message(message)
+		ui.show_message(message,str(result.get("kind",""))=="farm_action")
 	match str(result.get("kind","")):
 		"dialog": ui.show_dialog(result)
 		"sleep": ui.show_sleep()
 		"trade": ui.show_trade()
 		"cook": ui.show_recipes(bridge.recipe_list())
+		"craft": ui.show_recipes(bridge.craft_list(),true)
+		"seeds": ui.show_seed_cart(bridge.seed_cart())
+		"machine_plan": ui.show_machine_plan(result)
 		"quests": ui.show_quests(bridge.quest_list())
 		"journal": ui.show_journal(bridge.journal_data(),world_view.portrait)
 
@@ -212,6 +215,13 @@ func _command(action: String,payload: Dictionary) -> void:
 		"cook":
 			result = bridge.cook(int(payload.get("index",0)))
 			ui.show_recipes(bridge.recipe_list())
+		"craft":
+			result = bridge.craft(int(payload.get("index",0)))
+			ui.show_recipes(bridge.craft_list(),true)
+		"buy_seed":
+			result = bridge.buy_seed()
+			_refresh()
+			ui.show_seed_cart(bridge.seed_cart())
 		"quest":
 			result = bridge.quest_action(int(payload.get("index",0)))
 			ui.show_quests(bridge.quest_list())

@@ -18,6 +18,10 @@ window/size/min_height=540
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 
+[editor]
+; Avoid the font import race on a fresh cache in Godot 4.7.2 (#111039).
+import/use_multiple_threads=false
+
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"

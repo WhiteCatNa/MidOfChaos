@@ -1,4 +1,5 @@
 extends SceneTree
+const RenderFrame = preload("render_frame.gd")
 ## Real-render weather checks. All conditions come from normal seeded Core
 ## initialization and tick(0.05); no state injection, teleport or time setters.
 var game: Node2D
@@ -33,7 +34,7 @@ func capture(name: String, expected_rain: bool, expected_night: bool) -> void:
 	game._refresh()
 	await process_frame
 	await process_frame
-	await RenderingServer.frame_post_draw
+	check(await RenderFrame.draw(self),"Real weather frame completed "+name)
 	var state: Dictionary = game.bridge.snapshot()
 	var weather: String = str(state.get("weather", ""))
 	check(weather.contains("雨") == expected_rain, "Unexpected seeded weather for " + name)
