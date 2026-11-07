@@ -117,6 +117,8 @@ func run() -> void:
 		steps+=1
 	check(result.get("code")=="caught" and result.ok,"real tracking earns caught result")
 	check(result.awards.size()>0 and result.xp_delta==10,"typed concrete awards and existing ordinary XP")
+	for award: Dictionary in result.awards:
+		check(award.quality_name==["普通","银星","金星","砗磲星"][int(award.quality)],"award quality label matches existing inventory vocabulary")
 	file=FileAccess.open(output.path_join("actual-terminal-dto.json"),FileAccess.WRITE);file.store_string(JSON.stringify(result,"  "));file.close()
 	frozen=JSON.stringify(b.snapshot())
 	check(b.fishing_confirm(token).replayed,"terminal replay is marked")

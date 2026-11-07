@@ -389,7 +389,7 @@ Dictionary TideGameBridge::fishing_response(const tide::FishingResult& value) co
   Dictionary d=result(value.ok,value.message);d["kind"]="fishing";d["code"]=str(tide::FishingCodeName(value.code));
   d["session_id"]=fishing_token_;d["epoch"]=fishing_epoch_;d["replayed"]=value.replayed;d["state"]=fishing_data();
   d["bait_cost"]=value.baitCost;d["xp_delta"]=value.xpDelta;d["legend_changed"]=value.legendChanged;
-  Array awards;for(const auto& award:value.awards){Dictionary row;row["item_id"]=int(award.item);row["name"]=str(tide::ItemName(award.item));row["count"]=award.count;row["quality"]=int(award.quality);row["day"]=award.day;row["icon"]=item_icon(award.item);awards.append(row);}d["awards"]=awards;return d;
+  Array awards;for(const auto& award:value.awards){Dictionary row;row["item_id"]=int(award.item);row["name"]=str(tide::ItemName(award.item));row["count"]=award.count;row["quality"]=int(award.quality);row["quality_name"]=str(tide::QualityName(award.quality));row["day"]=award.day;row["icon"]=item_icon(award.item);awards.append(row);}d["awards"]=awards;return d;
 }
 Dictionary TideGameBridge::fishing_error(tide::FishingCode code,const char* message) const {
   tide::FishingResult failure;failure.code=code;failure.message=message;return fishing_response(failure);
