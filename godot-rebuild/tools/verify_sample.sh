@@ -30,7 +30,7 @@ fi
 moc_snapshot() {
   python3 - "$moc_root" "$moc_engine" "$1" <<'PYHASH'
 from pathlib import Path
-import hashlib, json, subprocess, sys
+import hashlib, json, os, subprocess, sys
 root, engine, target = Path(sys.argv[1]), Path(sys.argv[2]).resolve(), Path(sys.argv[3])
 files = set()
 for folder in ["src", "assets", "tests", "godot-rebuild/project", "godot-rebuild/bridge", "godot-rebuild/tests", "godot-rebuild/tools"]:
@@ -43,7 +43,19 @@ for folder in ["src", "assets", "tests", "godot-rebuild/project", "godot-rebuild
         files.add(p)
 for name in ["CMakeLists.txt", "godot-rebuild/CMakeLists.txt", "godot-rebuild/build-profile.json"]:
     files.add(root / name)
-source = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)}
+for variable in ["MOC_SLEEP_PROJECTION_FIXTURES", "MOC_SLEEP_UI_FIXTURES"]:
+    fixture_manifest = os.environ.get(variable, "")
+    if not fixture_manifest: continue
+    manifest = Path(fixture_manifest)
+    if not manifest.is_absolute(): raise SystemExit("Sleep projection manifest must be absolute")
+    cases = json.loads(manifest.read_text())
+    if not isinstance(cases, list) or not cases: raise SystemExit("Sleep projection manifest must be a nonempty array")
+    files.add(manifest)
+    for case in cases:
+        slot = Path(case["save_path"])
+        if not slot.is_absolute() or not slot.is_file(): raise SystemExit("Unreadable absolute fixture save: " + str(slot))
+        files.add(slot)
+source = {str(p.relative_to(root)) if p.is_relative_to(root) else str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)}
 binary = root / "godot-rebuild/project/bin/libtide_game.dylib"
 report = {"root": str(root), "head": subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip(),
           "source": source, "binary": hashlib.sha256(binary.read_bytes()).hexdigest() if binary.exists() else None,
@@ -101,6 +113,22 @@ MOC_NATIVE_BASELINE="$moc_output/native-baseline.json" "$moc_engine" --headless 
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_farming.gd > "$moc_output/farming.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_mining.gd > "$moc_output/mining.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_mine_ui.gd > "$moc_output/mine-ui.log" 2>&1
+# These scripts are tracked; optional native fixtures require an explicit manifest.
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_sleep_preview.gd > "$moc_output/sleep-preview.log" 2>&1
+MOC_CAPTURE_DIR="$moc_output/sleep-headless" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_sleep_ui.gd > "$moc_output/sleep-ui.log" 2>&1
+python3 - "$moc_output" "${MOC_SLEEP_PROJECTION_FIXTURES:-}" "${MOC_SLEEP_UI_FIXTURES:-}" <<'PYSLEEP'
+from pathlib import Path
+import json, sys
+out = Path(sys.argv[1])
+statuses = {}
+for name, manifest in zip(["sleep_preview", "sleep_ui"], sys.argv[2:4]):
+    statuses[name] = {"status": "executed" if manifest else "not_run",
+        "manifest": manifest or None,
+        "cases": len(json.loads(Path(manifest).read_text())) if manifest else 0,
+        "reason": "explicit native inputs" if manifest else "optional manifest not supplied; normal checks run independently"}
+(out / "sleep-fixture-status.json").write_text(json.dumps(statuses, indent=2) + "\n")
+PYSLEEP
 # Separate OS processes share only this run's explicit test slot, never user://.
 MOC_PROGRESS_PHASE=suite MOC_PROGRESS_DIR="$moc_output/progress-suite" \
   "$moc_engine" --headless --path "$moc_project" --script ../tests/test_progress_safety.gd \
@@ -125,6 +153,8 @@ if len({r["pid"] for r in results}) != len(results):
 (out / "progress-processes.json").write_text(json.dumps(results, indent=2) + "\n")
 PYPROCESS
 if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
+  MOC_CAPTURE_DIR="$moc_output/sleep-window" "$moc_engine" --path "$moc_project" \
+    --script ../tests/test_sleep_ui.gd > "$moc_output/sleep-ui-window.log" 2>&1
   MOC_PROGRESS_PHASE=suite MOC_PROGRESS_DIR="$moc_output/progress-window" \
     "$moc_engine" --path "$moc_project" --script ../tests/test_progress_safety.gd \
     > "$moc_output/progress-window.log" 2>&1
@@ -144,7 +174,7 @@ if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
 fi
 moc_snapshot "$moc_output/candidate-after.json"
 moc_compare "$moc_output/candidate-before.json" "$moc_output/candidate-after.json" binary
-if rg -n 'PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL' "$moc_output"/*.log; then
+if rg -n 'SLEEP_PREVIEW_FAIL|SLEEP_UI_FAIL|PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL' "$moc_output"/*.log; then
   echo "Verification log contains errors; see $moc_output" >&2
   exit 1
 fi

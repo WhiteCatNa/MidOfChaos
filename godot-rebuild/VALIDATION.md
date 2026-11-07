@@ -1,3 +1,19 @@
+# M2睡前机会候选验收 · 2026-11-08
+
+候选source `46501d53bcad887ee182609e2f73d0390b7377a8`，正式P1 `f44aeb9`为祖先；App版本20261108.2。此节为当前候选，其后P1/M1为历史证据。运行源码已冻结，音频、棚舍、果树及UX03未混入。
+
+- Core shipping79/0、原睡前292/0、石头26/0，Debug/Release各18/18；source客户端真实窗口108检查/1307步/0失败。独立QA完整赶海→阿珍实际交易→6件出货→床→实际睡眠83/1117/0、初次退潮前正常出货19/209/0；两次exit0、源库稳定，详`docs/player-experience/20261107/m2-20261108/shipping-fixed-result.json`。
+- 新shipping六图覆盖实际960×540、1280×720、1920×1080，动态鱼饵/米酒及两卡正文已审；美术接受限定所看7帧，不扩称所有状态或实际包。旧2344/2808睡眠套件保留在出货修复前范围，不冒认新shipping全部重验。
+- 新源Bridge常规96/0、两fixture111/0、原九fixture160/0，数量不同来自额外输入；160绑定九例manifest及原生存档，不按日志文件名推断覆盖。未知潮字段缺省，跨目标日期的未知id/text一致；清晨跨日清箱/金额匹配Core，同日低潮货物和金额不结算，投苗优先保留。
+- 当前PCK SHA256 `a80aa57a509a20eac605c72b12f97cd036f540bfb5da921f663ddb51c85c465e`；source dylib `6fbff883f1c7faa76a46736fa4a2e023efcea93c629c325fbd8ba19fccd57955`；包内重签dylib `b94f72693d9e275ae3aeace6c9a9016f7db8c9348ec4d1a9e76cd1d75bbf5609`；ZIP `b58e6baa6fc54dcac32cc7d48e7c24019300d7def010a5bf7406d718afce7289`。strict签名exit0、ZIP三文件相同；仅移除签名仍有一字节Mach-O元数据不同，私有副本用相同显式identifier重签后整文件相同，原件未修改。
+- 实际App/PCK完整原链83/0、对照19/0、同日休息及零体力放石56/0，包内P1 suite92与独立17/14/8项均通过。权威`docs/player-experience/20261107/m2-20261108/package-final-result.json`明确这些进程使用包内引擎、Resources项目路径及实际a80 PCK；原始脚本继承的source scope由汇总更正，不冒称脚本含原生Q/WM。首次遗漏Resources路径的启动在玩法前失败，保留但不计通过。
+- 正常Intertidal默认Main已有继续、取消恢复、保存退出和独立进程恢复春2日112金的证据，见`package-normal-launcher/result.json`和`native-cancel-checks.json`。**原生不保存退出仍未证明**：第二进程拟放弃步骤的槽变为day3，原因未诊断；第三进程退出0且文件未变，但画面未独立证明游戏内guard及明确放弃焦点。不能只凭exit0或动作工具返回成功关闭此门槛，也不能在原因未定时直接归因产品或工具。
+- 主程序随后按授权仅尝试一次全新隔离槽补验：真实应用与AX窗口身份可见，但首次CUA画面读取超时，尚未发送L/移动/Q等游戏按键即停止；仅清理自有进程（exit -15、槽未变），不计正常退出通过。记录在本地交付目录`native-discard-once-024732/`。源码、实际App/PCK与用户存档未因补验改动。[草稿PR #10](https://github.com/WhiteCatNa/MidOfChaos/pull/10)保持draft，未合并。
+
+统一verify新增两份正式GD专项；分别绑定`MOC_SLEEP_PROJECTION_FIXTURES`与`MOC_SLEEP_UI_FIXTURES`的清单和输入存档，两个专项各自记录executed／not_run，不依赖开发者.cache。本次脚本收口通过bash语法、六段内嵌Python编译、两类清单/存档绑定和UI-only输入变化拒绝的定向检查，并分别验证双清单、仅UI、无清单的状态记录；这些仅为验证工具元数据检查，不因文档/编排改变重复全年/农矿。UX04完整结算报告、真人试玩、全部玩法及长期体验仍未验；睡前出货提示通过不关闭这些范围。
+
+---
+
 # P1交付验收：启动、覆盖保存与退出保护
 
 记录日期：2026-11-07至2026-11-08。本节对应根目录P1进度保护交付，App构建版本为 **20261108.1**，源码、实际PCK及正常启动器关键路径验收已收齐；下方矿洞版本20261107.3仅为历史已交付版本。睡前Core/Bridge和棚舍隔离候选不混入本轮。生产写入范围与排班以`agent.md`为准。
