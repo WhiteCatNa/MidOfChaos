@@ -12,6 +12,12 @@ moc_root="$(cd "$(dirname "$0")/../.." && pwd)"
 moc_engine="${GODOT_BIN:?Set GODOT_BIN to the verified Godot 4.7.2 executable}"
 moc_build="${MOC_BUILD_DIR:-$moc_root/build-godot}"
 moc_project="$moc_root/godot-rebuild/project"
+# Isolated fishing module entry; no Main fishing UI or current release-package claim.
+if [[ "${MOC_RUN_FISHING_CORE:-0}" == 1 ]]; then
+  moc_fishing_output="${MOC_VERIFY_DIR:-$(mktemp -d /tmp/moc-fishing-core-XXXXXX)}"
+  exec python3 "$moc_root/godot-rebuild/tools/verify_fishing_core.py" \
+    --engine "$moc_engine" --build "$moc_build" --output "$moc_fishing_output"
+fi
 # Explicit backend entry avoids claiming the later Main/UI freeze was exercised.
 if [[ "${MOC_RUN_UNIFIED_BACKEND:-0}" == 1 ]]; then
   moc_backend_output="${MOC_VERIFY_DIR:-$(mktemp -d /tmp/moc-unified-backend-XXXXXX)}"
