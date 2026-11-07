@@ -390,11 +390,9 @@ void Game::Update(float dt) {
     if (KeyHit(KEY_UP) || KeyHit(KEY_W)) elevatorSel_ = std::max(0, elevatorSel_ - 1);
     if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) elevatorSel_ = std::min(maxFloor / 5, elevatorSel_ + 1);
     if (InteractPressed()) {
-      world_.mineFloor = elevatorSel_ * 5;
-      if (world_.mineFloor == 0) world_.mineFloor = 1;
-      world_.GenerateMineFloor();
-      panel_ = Panel::None;
-      Note("电梯到了。");
+      std::string message;
+      if (world_.TryTakeMineElevator(elevatorSel_ * 5, &message)) panel_ = Panel::None;
+      Note(message);
     }
     if (KeyHit(KEY_ESCAPE)) panel_ = Panel::None;
   }

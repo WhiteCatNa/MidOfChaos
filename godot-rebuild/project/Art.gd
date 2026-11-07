@@ -193,6 +193,9 @@ func _load_regions() -> void:
 		_regions["%s:%s:%s" % [file, match_result.get_string(2), match_result.get_string(3)]] = Rect2i(left, top, right - left, bottom - top)
 
 func item(id: int) -> Texture2D:
+	if id >= 5000 and id <= 5011: return mine_prop(id-5000)
+	if id >= 5100 and id <= 5111: return mine_creature(id-5100)
+	if id >= 6000 and id <= 6011: return mine_weapon(id-6000)
 	if id >= 1001 and id <= 1030:
 		return seed_packet(id-1000)
 	if id >= 2001 and id <= 2030:
@@ -221,6 +224,18 @@ func item(id: int) -> Texture2D:
 		var index: int = int(legacy[id])
 		return _native(piece("res://assets/art/props@2x.png", 8, 8, index % 8, index / 8), 24)
 	return null
+
+func mine_prop(index: int, height: int = 24) -> Texture2D:
+	if index < 0 or index > 11: return null
+	return _farm_piece("mine-props-v1.png",4,3,index%4,index/4,height)
+
+func mine_creature(index: int, height: int = 24) -> Texture2D:
+	if index < 0 or index > 11: return null
+	return _farm_piece("mine-creatures-v1.png",4,3,index%4,index/4,height)
+
+func mine_weapon(index: int, height: int = 24) -> Texture2D:
+	if index < 0 or index > 11: return null
+	return _farm_piece("mine-weapons-v1.png",4,3,index%4,index/4,height)
 
 func crop(id: int, height: int = 24) -> Texture2D:
 	if id < 1 or id > 30: return null

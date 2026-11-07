@@ -838,7 +838,7 @@ int main() {
     std::ifstream header(path);
     std::string first;
     std::getline(header, first);
-    CHECK(first == "CHAOjian 9");
+    CHECK(first == "CHAOjian 10");
     World loaded;
     CHECK(loaded.Load(path));
     CHECK(loaded.seed == source.seed && loaded.clock.year == source.clock.year &&
@@ -977,7 +977,7 @@ int main() {
     const std::string futurePath = tide_test::SavePath("future_save");
     {
       std::ofstream future(futurePath);
-      future << "CHAOjian 10\n";
+      future << "CHAOjian 11\n";
     }
     World guard;
     guard.Init(8810);
@@ -1713,6 +1713,51 @@ int main() {
     w.Init(12104);
     w.player = {HomeRect().pos.x, HomeRect().pos.y + 8};
     CHECK(w.Query(w.player).kind == InteractKind::DoorHome);
+  }
+
+  // Elevator travel is a checked Core action. Its surface entry must really
+  // leave the mine, and unavailable/remote requests must preserve the floor.
+  {
+    World w;
+    w.Init(12110);
+    std::string message;
+    CHECK(!w.TryTakeMineElevator(5, &message));
+    w.scene = Scene::Mine;
+    w.mineKind = MineKind::Town;
+    w.mineFloor = 10;
+    w.GenerateMineFloor();
+    w.player = w.PlayPlace(InteractKind::Elevator).pos;
+    const auto inventory = w.inv;
+    const int money = w.money;
+    for (int floor : {-1, 2, 4, 6, 15, 121, 2147483647}) {
+      CHECK(!w.TryTakeMineElevator(floor, &message));
+      CHECK(w.mineFloor == 10 && w.scene == Scene::Mine && w.mineElevator == 10);
+      CHECK(SameInventory(w.inv, inventory) && w.money == money);
+    }
+    w.player = {80, 88};
+    CHECK(!w.TryTakeMineElevator(5, &message) && w.mineFloor == 10);
+    w.player = w.PlayPlace(InteractKind::Elevator).pos;
+    CHECK(w.TryTakeMineElevator(5, &message));
+    CHECK(w.mineFloor == 5 && w.mineElevator == 10 && w.scene == Scene::Mine);
+    w.player = w.PlayPlace(InteractKind::Elevator).pos;
+    CHECK(w.TryTakeMineElevator(1, &message) && w.mineFloor == 1);
+    w.player = w.PlayPlace(InteractKind::Elevator).pos;
+    World doorExit = w;
+    doorExit.ExitInterior();
+    CHECK(w.TryTakeMineElevator(0, &message) && w.scene == Scene::Overworld);
+    CHECK(Dist(w.player, doorExit.player) < 0.001f && w.CanWalk(w.player));
+    CHECK(Dist(w.player, MineEntrance().pos) > MineEntrance().radius);
+    CHECK(SameInventory(w.inv, inventory) && w.money == money);
+    for (MineKind kind : {MineKind::Skull, MineKind::Volcano}) {
+      w.scene = kind == MineKind::Skull ? Scene::Skull : Scene::Volcano;
+      w.mineKind = kind;
+      w.player = {80, 56};
+      CHECK(!w.TryTakeMineElevator(5, &message));
+    }
+    for (int id = 0; id <= int(MobKind::Dragon); ++id) {
+      for (int other = 0; other < id; ++other)
+        CHECK(std::string(MobName(static_cast<MobKind>(id))) != MobName(static_cast<MobKind>(other)));
+    }
   }
 
   if (gFails) {

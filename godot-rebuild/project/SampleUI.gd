@@ -68,6 +68,14 @@ var _book_frame: Control
 var _book_body: Control
 var _portraits: Callable
 var _box_cache: Dictionary = {}
+var _battle_panel: PanelContainer
+var _battle_title: Label
+var _battle_text: Label
+var _battle_queue: Array[Dictionary] = []
+var _battle_age := 99.0
+var _elevator_buttons: Array[Button] = []
+var _elevator_floors: Array[int] = []
+var _elevator_index := 0
 
 func build_ui(font: Font, icon_provider: Callable) -> void:
 	_font = font
@@ -97,15 +105,38 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_modal_layer.size = DESIGN
 	_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_modal_layer)
-	_notice = _paper(Vector2(210, 158), Vector2(860, 48), PAPER_LIGHT)
+	_notice = _paper(Vector2(330, 158), Vector2(620, 48), PAPER_LIGHT)
 	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_notice)
-	_notice_text = _label("", 18, INK)
+	# A fixed-height inner control prevents wrapped text from expanding the
+	# PanelContainer and obscuring the playfield after a long notification.
+	var notice_content := Control.new()
+	notice_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_content.custom_minimum_size.y = 32
+	_notice.add_child(notice_content)
+	_notice_text = _label("", 16, INK)
 	_notice_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_notice_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_notice.add_child(_notice_text)
+	_notice_text.clip_text = true
+	notice_content.add_child(_notice_text)
+	_notice_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_notice.visible = false
+	_battle_panel = _paper(Vector2(24,320),Vector2(300,160),PAPER_LIGHT)
+	_hud.add_child(_battle_panel)
+	var battle_rows := VBoxContainer.new()
+	battle_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	battle_rows.add_theme_constant_override("separation",6)
+	_battle_panel.add_child(battle_rows)
+	_battle_title = _label("",18,ACCENT)
+	battle_rows.add_child(_battle_title)
+	_battle_text = _label("",16,INK)
+	_battle_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	battle_rows.add_child(_battle_text)
+	var battle_hint := _label("J  在手账中重读", 12, MUTED)
+	battle_rows.add_child(battle_hint)
+	_battle_panel.visible = false
+	_battle_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not get_viewport().size_changed.is_connected(_resize):
 		get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -122,6 +153,14 @@ func _resize() -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(_notice):
 		return
+	if not is_modal_open():
+		_battle_age += delta
+		if _battle_age >= 10.0 and not _battle_queue.is_empty():
+			var story: Dictionary = _battle_queue.pop_front()
+			_battle_title.text = str(story.get("title",""))
+			_battle_text.text = str(story.get("body",""))
+			_battle_age = 0.0
+	_battle_panel.visible = _battle_age < 10.0 and not is_modal_open()
 	_message_age += delta
 	_notice.visible = _message_age < _message_duration
 	if _notice.visible:
@@ -350,7 +389,9 @@ func refresh(state: Dictionary) -> void:
 		return
 	var farm: Dictionary = state.get("farm_focus",{})
 	var machine: Dictionary = state.get("machine_focus",{})
-	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty()) and not is_modal_open()
+	var mine: Dictionary = state.get("mine",{})
+	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty() or not mine.is_empty()) and not is_modal_open()
+	_farm_progress.add_theme_stylebox_override("fill",_box(RUST if not mine.is_empty() else Color("6b923a")))
 	if not farm.is_empty():
 		var crop_id := int(farm.get("crop",0))
 		var ready := bool(farm.get("ready",false))
@@ -388,6 +429,13 @@ func refresh(state: Dictionary) -> void:
 		else:
 			_farm_growth.text = "空着 · E 动手"
 			_farm_hint.text = "酿酒桶与制罐机：先手持水果或作物。\n蜂箱、树液和蘑菇箱会随日子产出。"
+	elif not mine.is_empty():
+		_farm_name.text = "潮窟 · 第 %d 层" % int(mine.get("floor",1))
+		_farm_growth.text = "生命 %d / %d" % [maxi(0,roundi(float(state.get("hp",0)))),roundi(float(state.get("hp_max",100)))]
+		_farm_progress.visible = true
+		_farm_progress.max_value = float(state.get("hp_max",100))
+		_farm_progress.value = float(state.get("hp",0))
+		_farm_hint.text = "装备 · "+str(mine.get("weapon_name","木杆"))+"\nE 敲矿 / 攻击   R 装备手持物\n看到蓄力标记时，退开避让。"
 	_date.text = str(state.get("clock", ""))
 	_weather.text = str(state.get("weather", ""))
 	var tide_name := str(state.get("tide_phase", ""))
@@ -476,7 +524,7 @@ func show_message(text: String, compact: bool = false) -> void:
 	_message_age = 0.0
 	_message_duration = 3.0 if compact else 5.0
 	if is_instance_valid(_notice_text):
-		_notice.size.x = 520.0 if compact else 860.0
+		_notice.size.x = 520.0 if compact else 620.0
 		_notice.position.x = (DESIGN.x-_notice.size.x)*0.5
 		_notice_text.text = text
 		_notice.visible = true
@@ -492,6 +540,8 @@ func close_modal() -> void:
 	_modal = ""
 	_dialog = {}
 	_bag_cells.clear()
+	_elevator_buttons.clear()
+	_elevator_floors.clear()
 	if is_instance_valid(_modal_layer):
 		_clear_children(_modal_layer)
 	if is_instance_valid(_shade):
@@ -552,8 +602,8 @@ func open_bag() -> void:
 	_place(sell_fish, frame, Vector2(20, 490), Vector2(272, 46))
 	var sell_goods := _button("2  批量售卖可交易物品", func() -> void: command.emit("sell", {"kind": 1}))
 	_place(sell_goods, frame, Vector2(304, 490), Vector2(284, 46))
-	var help := _label("方向键 / 点击选格\nE 选手持 · Tab / Esc 关闭", 16, MUTED)
-	_place(help, frame, Vector2(618, 490), Vector2(350, 48))
+	var help := _label("方向键 / 点击选格\nE 选手持 · R 装备 · Tab 关闭\n装备后排物品会交换至快捷栏", 16, MUTED)
+	_place(help, frame, Vector2(618, 490), Vector2(350, 60))
 	_refresh_bag()
 
 func _select_bag(index: int) -> void:
@@ -605,6 +655,10 @@ func _refresh_bag() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_detail.add_child(spacer)
+	if bool(item.get("equipable",false)):
+		var equip := _button("已装备" if bool(item.get("equipped",false)) else "R  装备",func() -> void: command.emit("equip",{"slot":_selected}))
+		equip.disabled = bool(item.get("equipped",false))
+		_detail.add_child(equip)
 	var action_text := "E  选为手持物品" if _selected < 9 else "E  与快捷栏 %d 交换" % (int(_state.get("hotbar", 0)) + 1)
 	_swap_button = _button(action_text, _activate_selected, true)
 	_detail.add_child(_swap_button)
@@ -742,6 +796,20 @@ func handle_key(event: InputEvent) -> bool:
 			command.emit("sell", {"kind": 0})
 		elif key == KEY_2:
 			command.emit("sell", {"kind": 1})
+		elif key == KEY_R:
+			command.emit("equip",{"slot":_selected})
+		return true
+	if _modal == "elevator":
+		if not _elevator_buttons.is_empty():
+			var offset := 0
+			if key == KEY_LEFT or key == KEY_A: offset = -1
+			elif key == KEY_RIGHT or key == KEY_D: offset = 1
+			elif key == KEY_UP or key == KEY_W: offset = -5
+			elif key == KEY_DOWN or key == KEY_S: offset = 5
+			if offset != 0:
+				_focus_elevator(clampi(_elevator_index + offset, 0, _elevator_buttons.size() - 1))
+			elif key == KEY_E or key == KEY_SPACE or key == KEY_ENTER or key == KEY_KP_ENTER:
+				command.emit("elevator", {"floor": _elevator_floors[_elevator_index]})
 		return true
 	if _modal == "dialog":
 		if key == KEY_E or key == KEY_SPACE or key == KEY_ENTER:
@@ -778,6 +846,9 @@ func handle_key(event: InputEvent) -> bool:
 		close_modal()
 		return true
 	if is_modal_open():
+		return true
+	if key == KEY_R:
+		command.emit("equip",{"slot":int(_state.get("hotbar",0))})
 		return true
 	if key >= KEY_1 and key <= KEY_9:
 		command.emit("select_hotbar", {"slot": int(key - KEY_1)})
@@ -989,3 +1060,43 @@ func show_restart_confirm() -> void:
 	_place(start,frame,Vector2(24,120),Vector2(504,48))
 	var cancel := _button("返回继续游玩",close_modal)
 	_place(cancel,frame,Vector2(24,183),Vector2(504,42))
+
+func queue_battle_story(title: String, body: String) -> void:
+	_battle_queue.append({"title":title,"body":body})
+
+func clear_battle_stories() -> void:
+	_battle_queue.clear()
+	_battle_age = 99.0
+	if is_instance_valid(_battle_panel): _battle_panel.visible = false
+
+func show_elevator(data: Dictionary) -> void:
+	_start_modal("elevator")
+	var frame := _modal_frame("潮窟升降梯","方向键选择 · E 前往 · 每到第五层记录一次")
+	var rows := _book_scroll(frame,Vector2(24,112),Vector2(950,416))
+	_book_text(rows,"最深停靠：第 %d 层。选一枚木牌，就沿着灯火回去。" % int(data.get("reached",0)),20,MUTED)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation",12)
+	grid.add_theme_constant_override("v_separation",12)
+	rows.add_child(grid)
+	for floor_data: Dictionary in data.get("floors",[]):
+		var floor_number := int(floor_data.get("floor",0))
+		var label := "回到地面" if floor_number==0 else "第 %d 层" % floor_number
+		var button := _button(label,func() -> void: command.emit("elevator",{"floor":floor_number}))
+		button.custom_minimum_size = Vector2(168,56)
+		grid.add_child(button)
+		_elevator_floors.append(floor_number)
+		_elevator_buttons.append(button)
+	if not _elevator_buttons.is_empty():
+		_focus_elevator(0)
+
+func _focus_elevator(index: int) -> void:
+	_elevator_index = index
+	var button := _elevator_buttons[index]
+	button.grab_focus()
+	var ancestor := button.get_parent()
+	while ancestor != null:
+		if ancestor is ScrollContainer:
+			(ancestor as ScrollContainer).ensure_control_visible.call_deferred(button)
+			break
+		ancestor = ancestor.get_parent()

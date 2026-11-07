@@ -726,6 +726,31 @@ bool World::TryDouseLava(std::string* msg) {
   return true;
 }
 
+bool World::TryTakeMineElevator(int floor, std::string* msg) {
+  const auto landing = PlayPlace(InteractKind::Elevator);
+  if (scene != Scene::Mine || mineKind != MineKind::Town || mineElevator < 5 ||
+      Dist(player, landing.pos) > landing.radius) {
+    if (msg) *msg = "先走到已经修通的潮窟电梯旁。";
+    return false;
+  }
+  if (floor < 0 || floor > kMineTownFloors || floor > mineElevator ||
+      (floor != 0 && floor != 1 && floor % 5 != 0)) {
+    if (msg) *msg = "电梯还没到过这一层。";
+    return false;
+  }
+  if (floor == 0) {
+    ExitInterior();
+    if (msg) *msg = "电梯回到地面，海风又来了。";
+    return true;
+  }
+  mineFloor = floor;
+  GenerateMineFloor();
+  player = InteriorSpawn(Scene::Mine);
+  moving = false;
+  if (msg) *msg = "电梯到了。";
+  return true;
+}
+
 bool World::TryPlaceMachine(MachineKind kind, std::string* msg) {
   ItemId kit = ItemId::None;
   bool valid = true;

@@ -16,13 +16,18 @@ var _season: int = -1
 var _grass: Array[Color] = []
 var _dirt: Array[Color] = []
 const SEASON_GROUND: Array = [
- {"grass":["76ad41","78af43","74ab40"],"dirt":["e3af60","e8b86b","d9a353"],"edge":"538c32","dark":"579835","light":"9ecb57","sand":"edcc87"},
- {"grass":["599b39","5d9e3c","569737"],"dirt":["e5b465","eabc73","dca85e"],"edge":"397334","dark":"3d8035","light":"8cbb4d","sand":"edcc87"},
- {"grass":["c6a34c","c9a750","c2a049"],"dirt":["d0a05d","ddae6d","c59655"],"edge":"92753b","dark":"aa793d","light":"e4c476","sand":"dbc390"},
- {"grass":["e7f0f4","eaf3f7","e2edf3"],"dirt":["b5a38f","bfad99","aa9d8d"],"edge":"a0bacb","dark":"c3d6e1","light":"f7fbfc","sand":"d4ccb8"}
+	{"grass":["76ad41","78af43","74ab40"],"dirt":["e3af60","e8b86b","d9a353"],"edge":"538c32","dark":"579835","light":"9ecb57","sand":"edcc87"},
+	{"grass":["599b39","5d9e3c","569737"],"dirt":["e5b465","eabc73","dca85e"],"edge":"397334","dark":"3d8035","light":"8cbb4d","sand":"edcc87"},
+	{"grass":["c6a34c","c9a750","c2a049"],"dirt":["d0a05d","ddae6d","c59655"],"edge":"92753b","dark":"aa793d","light":"e4c476","sand":"dbc390"},
+	{"grass":["e7f0f4","eaf3f7","e2edf3"],"dirt":["b5a38f","bfad99","aa9d8d"],"edge":"a0bacb","dark":"c3d6e1","light":"f7fbfc","sand":"d4ccb8"}
 ]
 var _objects: Array[Dictionary] = []
 var _plants: Array[Dictionary] = []
+var _mine_effect := ""
+var _mine_effect_at := Vector2.ZERO
+var _mine_effect_age := 1.0
+var _last_hp := 100.0
+var _hurt_age := 1.0
 
 func setup(font: Font) -> void:
 	_font = font
@@ -34,6 +39,11 @@ func setup(font: Font) -> void:
 func update_state(state: Dictionary, delta: float) -> void:
 	_state = state
 	_time += maxf(delta, 0.0)
+	_mine_effect_age += maxf(delta,0.0)
+	_hurt_age += maxf(delta,0.0)
+	var hp := float(state.get("hp",100))
+	if hp < _last_hp: _hurt_age = 0.0
+	_last_hp = hp
 	var world_seed: int = int(state.get("seed", 20261106))
 	var season: int = clampi(int(state.get("season",0)),0,3)
 	if _terrain == null or world_seed != _terrain_seed or season != _season:
@@ -60,12 +70,17 @@ func _draw() -> void:
 	var scene: String = str(_state.get("scene_key", "overworld"))
 	if scene == "overworld":
 		_draw_outdoors()
+	elif scene == "mine":
+		_draw_mine()
 	else:
 		_draw_room(scene)
 	_draw_people(scene)
 	_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["feet"].y) < float(b["feet"].y))
 	for object: Dictionary in _objects:
 		_paint_object(object)
+	if scene == "mine":
+		_draw_mine_light()
+		_draw_mine_effect()
 	_draw_evening(scene)
 
 func _snap(value: float) -> float:
@@ -106,6 +121,9 @@ func _make_ground(world_seed: int) -> void:
 				if wy < coast_edge + PIXEL:
 					color = Color(SEASON_GROUND[_season]["edge"])
 			var distance: float = absf(wy - road_y)
+			if wy >= road_y and wy <= 295.0:
+				var mine_x := 568.0 + sin((wy-road_y)*0.05)*2.0
+				distance = minf(distance,absf(wx-mine_x)+2.5)
 			for door: Vector2 in spurs:
 				if wy >= door.y and wy <= road_y + 1.0:
 					distance = minf(distance, absf(wx - door.x) + 2.7)
@@ -161,6 +179,7 @@ func _draw_outdoors() -> void:
 		draw_texture_rect(_terrain, Rect2(0,0,640,360),false)
 	_draw_sea()
 	_draw_dike()
+	_add_object(_art.mine_prop(0,64),_place("mine",Vector2(568,292)),100,32,0.5,true)
 	for x: int in range(104,128,4):
 		draw_rect(Rect2(x,178,3.5,51),Color("ac713d"))
 		draw_rect(Rect2(x,178,0.5,51),Color("d49752"))
@@ -421,7 +440,9 @@ func _draw_people(scene: String) -> void:
 	var frame: int = int(_time*8.0)%8 if bool(_state.get("moving",false)) else 0
 	var sprite: Dictionary = _art.player(float(_state.get("facing",PI*0.5)),frame)
 	var texture: Texture2D = sprite.get("texture") as Texture2D
-	if texture!=null: _add_object(texture,player_pos,24,14.0,0.5,false,bool(sprite.get("mirror",false)))
+	if texture!=null:
+		_add_object(texture,player_pos,24,14.0,0.5,false,bool(sprite.get("mirror",false)))
+		_objects.back()["hurt"] = _hurt_age<0.25
 
 func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height: float, anchor: float = 0.5, occludes: bool = false, mirror: bool = false, opacity: float = 1.0) -> void:
 	if texture==null or texture.get_height()==0: return
@@ -444,6 +465,7 @@ func _paint_object(object: Dictionary) -> void:
 	var size: Vector2 = object["size"]
 	var rect: Rect2 = Rect2(_snap_point(feet-Vector2(size.x*float(object["anchor"]),size.y)),size)
 	var tint: Color = Color.WHITE
+	if bool(object.get("hurt",false)): tint = Color("ffdbb2")
 	tint.a = float(object.get("opacity",1.0))
 	var player_pos: Vector2 = _state.get("player",Vector2.ZERO)
 	if bool(object["occludes"]) and player_pos.y<feet.y and rect.has_point(player_pos-Vector2(0,6)): tint.a=0.52
@@ -473,3 +495,102 @@ func _draw_evening(scene: String) -> void:
 			var p: Vector2 = _snap_point(Vector2(fmod(float(i*83)+_time*7,640),fmod(float(i*29)+_time*65,360)))
 			draw_rect(Rect2(p,Vector2(PIXEL,1.5)),Color(0.73,0.88,0.96,0.45))
 			draw_rect(Rect2(p+Vector2(-PIXEL,1.5),Vector2(PIXEL,1)),Color(0.73,0.88,0.96,0.30))
+
+func play_mine_effect(kind: String, at: Vector2) -> void:
+	_mine_effect = kind
+	_mine_effect_at = at
+	_mine_effect_age = 0.0
+
+func _draw_mine() -> void:
+	var mine: Dictionary = _state.get("mine",{})
+	var floor_number := int(mine.get("floor",1))
+	var depth := 0 if floor_number <= 40 else 1 if floor_number <= 80 else 2
+	var earth: Array[Color] = [Color("927858"),Color("6c8184"),Color("9e7c50")]
+	var wall: Array[Color] = [Color("54433e"),Color("3f5261"),Color("67473d")]
+	var soil: Color = earth[depth]
+	draw_rect(Rect2(-40,-16,240,144),wall[depth].darkened(0.28))
+	draw_rect(Rect2(16,24,128,64),soil)
+	# Random seams and clustered chips avoid a checkerboard floor. The continuous
+	# walk rectangle is the Core's exact room boundary, with crags outside it.
+	for i: int in range(125):
+		var h := _hash(i,floor_number,938)
+		var p := Vector2(18+(h%247)*0.5,26+(_hash(i,42,floor_number)%119)*0.5)
+		var size := Vector2(1+(h%5)*0.5,0.5)
+		draw_rect(Rect2(p,size),soil.lightened(0.07) if i%3 else soil.darkened(0.12))
+		if i%9==0: draw_rect(Rect2(p+Vector2(1,0.5),Vector2(2,0.5)),soil.darkened(0.09))
+	for i: int in range(21):
+		var x := 12.0+i*6.5
+		var h := 5.0+float(_hash(i,7,floor_number)%6)
+		draw_rect(Rect2(x,24-h,7,h),wall[depth])
+		draw_rect(Rect2(x,24-h,6,1),wall[depth].lightened(0.26))
+		draw_rect(Rect2(x+1,24-h+2,4,0.5),wall[depth].lightened(0.1))
+	for side: float in [12.0,144.0]:
+		for i: int in range(11):
+			var h := 4.0+float(_hash(i,int(side),floor_number)%5)
+			draw_rect(Rect2(side,24+i*6,4,h),wall[depth])
+			draw_rect(Rect2(side,24+i*6,0.5,h),wall[depth].lightened(0.28))
+	# Overlapping boulders sit outside the walkable floor. Their uneven crowns
+	# soften the room boundary without hiding legal paths behind solid scenery.
+	for i: int in range(10):
+		var p := Vector2(19.0+i*13.0,23.0-float(_hash(i,31,floor_number)%3)*0.5)
+		_add_object(_art.mine_prop(3,32),p,100,12.0+float(i%3),0.5,false,i%2==0)
+	for side: float in [6.0,154.0]:
+		for i: int in range(6):
+			var p := Vector2(side,30.0+i*10+float(_hash(i,int(side),floor_number)%4))
+			_add_object(_art.mine_prop(3,32),p,16,12.0+float(i%3),0.5,false,i%2==0)
+	draw_rect(Rect2(16,88,128,5),wall[depth])
+	draw_rect(Rect2(70,86,20,5),Color("543d31"))
+	for p: Vector2 in [Vector2(24,24),Vector2(137,24)]:
+		_add_object(_art.mine_prop(10,24),p,100,12)
+	_add_object(_art.mine_prop(2,28),mine.get("ladder",Vector2(120,36)),100,14)
+	if int(mine.get("elevator",0)) >= 5:
+		_add_object(_art.mine_prop(1,42),mine.get("lift",Vector2(80,56)),100,21,0.5,true)
+	else:
+		draw_rect(Rect2(74,52,12,4),soil.darkened(0.12))
+		if _font != null: draw_string(_font,Vector2(74,53),"5",HORIZONTAL_ALIGNMENT_LEFT,-1,5,soil.lightened(0.3))
+	for rock: Dictionary in mine.get("rocks",[]):
+		var p: Vector2 = rock.get("pos",Vector2.ZERO)
+		if bool(rock.get("broken",false)):
+			draw_rect(Rect2(_snap_point(p-Vector2(2,1)),Vector2(2,0.5)),soil.darkened(0.22))
+			draw_rect(Rect2(_snap_point(p+Vector2(1,-0.5)),Vector2(1.5,1)),soil.lightened(0.22))
+		else:
+			_add_object(_art.mine_prop(int(rock.get("sprite",3)),20),p,100,10)
+	for mob: Dictionary in mine.get("mobs",[]):
+		if bool(mob.get("dead",false)) or bool(mob.get("fled",false)): continue
+		var p: Vector2 = mob.get("pos",Vector2.ZERO)
+		var kind := int(mob.get("kind",0))
+		var phase := float(mob.get("phase",0.0))
+		var lift := 0.5 if kind>=5 and int(phase*5)%2 else 0.0
+		_add_object(_art.mine_creature(kind,24),p-Vector2(0,lift),100,12,0.5,true,p.x>float((_state.get("player",Vector2.ZERO) as Vector2).x))
+		if float(mob.get("windup",0))>0:
+			var aim: Vector2 = _snap_point(mob.get("attack_target",p))
+			draw_rect(Rect2(aim-Vector2(6,3),Vector2(12,6)),Color(0.92,0.49,0.22,0.24))
+			draw_rect(Rect2(aim-Vector2(6,3),Vector2(12,6)),Color("ffd481"),false,0.5)
+			draw_rect(Rect2(_snap_point(p-Vector2(0.5,17)),Vector2(1,3)),Color("ffdb83"))
+		if bool(mob.get("fleeing",false)) and _font != null:
+			draw_string(_font,_snap_point(p+Vector2(-3,-15)),"逃",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("ffdd91"))
+		if float(mob.get("hp",1)) < float(mob.get("max_hp",1)):
+			var amount := clampf(float(mob.get("hp",0))/maxf(1,float(mob.get("max_hp",1))),0,1)
+			draw_rect(Rect2(_snap_point(p+Vector2(-5,2)),Vector2(10,1)),Color("443039"))
+			draw_rect(Rect2(_snap_point(p+Vector2(-5,2)),Vector2(_snap(10*amount),1)),Color("c4e35b"))
+
+func _draw_mine_light() -> void:
+	var player: Vector2 = _state.get("player",Vector2.ZERO)
+	var radius := float((_state.get("mine",{}) as Dictionary).get("light_radius",18))
+	for x: int in range(16,144,4):
+		for y: int in range(24,88,4):
+			var distance := Vector2(x+2,y+2).distance_to(player)
+			var opacity := clampf((distance-radius)/(radius*2),0,1)*0.35
+			if opacity>0: draw_rect(Rect2(x,y,4,4),Color(0.1,0.12,0.2,opacity))
+
+func _draw_mine_effect() -> void:
+	if _mine_effect_age>0.22 or _mine_effect not in ["attack","pick"]: return
+	var p := _snap_point(_mine_effect_at)
+	var step := int(_mine_effect_age*30)
+	var ink := Color("fff0bb") if _mine_effect=="attack" else Color("f4c66a")
+	for i: int in range(4):
+		var at := p+Vector2(-5+i*3,-12+abs(2-i)*2+step)
+		draw_rect(Rect2(at,Vector2(3,1)),ink)
+	var icon: Texture2D = _art.item(int((_state.get("mine",{}) as Dictionary).get("weapon_icon",6011)))
+	if _mine_effect=="attack" and icon!=null:
+		draw_texture_rect(icon,Rect2(p+Vector2(3,-11),Vector2(icon.get_width()*0.3,7)),false)
