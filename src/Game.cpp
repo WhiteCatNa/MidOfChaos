@@ -405,23 +405,17 @@ void Game::HandlePlay(float dt) {
   }
   if (tideForecastOpen_ && Clicked({8, 60, 240, 84})) return;
   if (world_.fishGameId >= 0) {
-    float hold = 0.f;
-    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) hold = 1.f;
-    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) hold = -1.f;
-    world_.TickFishGame(dt, hold);
-    if (InteractPressed() && world_.fishGameId >= 0) {
-      std::string m;
-      if (world_.fishGameProg >= 0.55f) {
-        world_.TryCatchFish(&m);
-        Note(m.empty() ? "漂了。" : m);
-      } else {
-        Note("跑了。");
-      }
-      world_.fishGameId = -1;
+    if (!world_.fishingSession.id) {
+      const auto recovered = world_.RecoverFishing();
+      if (recovered.code == FishingCode::Restored) world_.ResumeFishing(world_.fishingSession.id);
+      else if (!recovered.message.empty()) Note(recovered.message);
     }
-    if (KeyHit(KEY_ESCAPE)) world_.fishGameId = -1;
-    world_.Tick(dt, true, world_.sitting ? kSitTimeScale : 1.f);
-    return;
+    const int hold = int(IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) - int(IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN));
+    auto result = world_.StepFishing(world_.fishingSession.id,hold,std::min(dt,.05f));
+    if (world_.fishGameId >= 0 && InteractPressed()) result = world_.ConfirmFishing(world_.fishingSession.id);
+    if (world_.fishGameId >= 0 && KeyHit(KEY_ESCAPE)) result = world_.CancelFishing(world_.fishingSession.id);
+    if (!result.message.empty() && result.code != FishingCode::Active && !result.replayed) Note(result.message);
+    return;  // StepFishing owns the single world tick for this branch.
   }
   if (KeyHit(KEY_ESCAPE)) {
     if (tideForecastOpen_) { tideForecastOpen_ = false; return; }
@@ -786,11 +780,12 @@ void Game::DrawHud() {
     rend_.PaperCard(200, 120, 240, 52, 0.92f);
     rend_.Text(208, 124, "稳住绿条", 12, Ink());
     DrawRectangle(208, 144, 224, 12, Color{80, 72, 64, 255});
-    const int gw = 40;
-    const int gx = 208 + int(world_.fishGameBar * (224 - gw));
+    const float left = std::max(0.f,world_.fishGameBar-world_.FishingBarHalfWidth());
+    const float right = std::min(1.f,world_.fishGameBar+world_.FishingBarHalfWidth());
+    const int gx = 208 + int(left*224.f), gw = int((right-left)*224.f);
     DrawRectangle(gx, 144, gw, 12, Color{90, 160, 90, 255});
-    const int fx = 208 + int(world_.fishPos * 216.f);
-    DrawRectangle(fx, 144, 8, 12, Color{220, 180, 80, 255});
+    const int fx = 208 + int(world_.fishPos * 224.f);
+    DrawRectangle(fx-2, 144, 4, 12, Color{220, 180, 80, 255});
     DrawRectangle(208, 158, int(world_.fishGameProg * 224.f), 4, Color{70, 140, 90, 255});
   }
 
@@ -1784,8 +1779,8 @@ void Game::DoInteract() {
     return;
   }
   if (it.kind == InteractKind::FishSpot) {
-    world_.StartFishGame();
-    Note("鱼咬了。上下稳住绿条，进度满了再按 E。");
+    const auto result = world_.TryBeginFishing(it.index);
+    Note(result.message);
     return;
   }
   if (it.kind == InteractKind::MineMob && attackCooldown_ > 0.f) {

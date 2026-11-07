@@ -471,14 +471,21 @@ int main() {
     int caughtN = 0;
     for (uint32_t b = w.legendCaught; b; b >>= 1) caughtN += int(b & 1u);
     CHECK(caughtN == 5);
-    w.StartFishGame();
-    w.TickFishGame(0.5f, 0.f);
+    // Manual fishing now requires a legal spot/session and bounded frames.
+    w.scene = Scene::Overworld; w.player = FishSpotPlace().pos;
+    w.clock.day = 1; w.clock.minute = 600; w.forecast.weather = Weather::Clear;
+    w.stamina = kStaminaMax;
+    CHECK(w.TryBeginFishing(0).ok);
+    CHECK(w.fishingSession.phase == FishingPhase::Active);
+    for (int frame = 0; frame < 10; ++frame) w.TickFishGame(0.05f, 0.f);
     CHECK(w.fishGameBar > 0.f);
-    w.StartFishGame();
+    w.CancelFishing(w.fishingSession.id);
+    CHECK(w.TryBeginFishing(0).ok);
+    CHECK(w.fishingSession.phase == FishingPhase::Active);
     w.fishGameProg = 0.7f;
     w.fishPos = 0.92f;
     w.fishGameBar = 0.08f;
-    w.TickFishGame(0.35f, 0.f);
+    for (int frame = 0; frame < 7; ++frame) w.TickFishGame(0.05f, 0.f);
     CHECK(w.fishGameProg < 0.7f);
     CHECK(std::strcmp(RodTierDisplay(0), "竹竿") == 0);
     CHECK(std::strstr(RodTierDisplay(2), "玻") != nullptr);
@@ -760,14 +767,19 @@ int main() {
 
     World fishing;
     fishing.Init(612);
-    fishing.fishGameId = 0;
+    fishing.scene = Scene::Overworld; fishing.player = FishSpotPlace().pos;
+    fishing.clock.minute = 600; fishing.forecast.weather = Weather::Clear;
+    CHECK(fishing.TryBeginFishing(0).ok);
+    CHECK(fishing.fishingSession.phase == FishingPhase::Active);
     fishing.fishGameBar = 0.5f;
     fishing.fishPos = 0.70f;
     fishing.fishGameProg = 0.5f;
     World fishingBuff = fishing;
     fishingBuff.foodBuff = BuffId::Fishing;
-    fishing.TickFishGame(0.1f, 0.f);
-    fishingBuff.TickFishGame(0.1f, 0.f);
+    for (int frame = 0; frame < 2; ++frame) {
+      fishing.TickFishGame(0.05f, 0.f);
+      fishingBuff.TickFishGame(0.05f, 0.f);
+    }
     CHECK(fishingBuff.fishGameProg > fishing.fishGameProg);
 
     CHECK(plain.MoveSpeedMultiplier() == 1.f);
@@ -1335,9 +1347,13 @@ int main() {
     extra.hiveHasFlower = false;
     extra.TickPlayDaily();
     CHECK(extra.hiveHasFlower);
-    extra.StartFishGame();
+    extra.scene = Scene::Overworld; extra.player = FishSpotPlace().pos;
+    extra.clock.day = 1; extra.clock.minute = 600; extra.forecast.weather = Weather::Clear;
+    extra.stamina = kStaminaMax;
+    CHECK(extra.TryBeginFishing(0).ok);
+    CHECK(extra.fishingSession.phase == FishingPhase::Active);
     CHECK(extra.fishGameId >= 0);
-    extra.TickFishGame(0.2f, 1.f);
+    for (int frame = 0; frame < 4; ++frame) extra.TickFishGame(0.05f, 1.f);
     CHECK(extra.fishGameBar > 0.f);
 
     World cage;

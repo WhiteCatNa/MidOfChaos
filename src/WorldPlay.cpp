@@ -367,11 +367,90 @@ int World::PickFishIndex() const {
   return pick;
 }
 
+namespace {
+enum class FishingResolution { PlayerEarned, AutoSimulated };
+bool CommitFishCatch(World& w, int pick, FishingResolution resolution, std::string* msg, FishingResult* outcome = nullptr) {
+  World staged = w;
+  FishingResult planned;
+  const int skill = staged.SkillLevel(SkillId::Fishing);
+  const int rod = staged.toolTier[int(ToolId::Rod)];
+  Rng rng(Mix(staged.seed ^ uint64_t(staged.AbsDay()) ^ uint64_t(int(staged.clock.minute)) ^ uint64_t(staged.forageCount)));
+  const bool qualityHook = staged.CountItem(ItemId::HookQuality) > 0;
+  const bool barbedHook = staged.CountItem(ItemId::HookBarbed) > 0;
+  const uint8_t fishQuality = staged.RollQuality(false, qualityHook, barbedHook ? 2 : 0);
+  const ItemId fishItem = FishItem(pick);
+  const bool bait = staged.CountItem(ItemId::Bait) > 0 || staged.CountItem(ItemId::BaitDeluxe) > 0;
+  planned.baitCost = bait ? 1 : 0;
+  if (bait) {
+    if (staged.CountItem(ItemId::BaitDeluxe) > 0) staged.TakeItem(ItemId::BaitDeluxe, 1);
+    else staged.TakeItem(ItemId::Bait, 1);
+  }
+  if (resolution == FishingResolution::AutoSimulated && !w.SimulateFishGame(pick, skill, rod, Mix(w.seed ^ uint64_t(pick) ^ uint64_t(staged.AbsDay())))) {
+    staged.AddSkillXp(SkillId::Fishing, 2);
+    staged.fishGameId = -1;
+    w = std::move(staged);
+    if (msg) *msg = "跑了。";
+    if (outcome) { outcome->code = FishingCode::Escaped; outcome->message = "跑了。"; outcome->baitCost = planned.baitCost; outcome->xpDelta = 2; }
+    return false;
+  }
+  staged.lastFish = fishItem;
+  staged.lastFishQuality = fishQuality;
+  staged.lastFishTreasure = rng.Chance(staged.HasProf(SkillId::Fishing, true, 2) ? 0.3f : 0.12f);
+  staged.lastFishTrash = rng.Chance(0.08f);
+  if (staged.AddItem(staged.lastFish, 1, staged.AbsDay(), staged.lastFishQuality) < 1) {
+    w.fishGameId = -1;
+    if (outcome) { outcome->code = FishingCode::InventoryFull; outcome->message = "背包满了，鱼没有起网。"; }
+    if (msg) *msg = "背包满了，鱼没有起网。";
+    return false;
+  }
+  planned.awards.push_back({fishItem,1,fishQuality,staged.AbsDay()});
+  if (FishIsLegend(pick)) {
+    const int li = LegendIndex(pick);
+    if (li >= 0) { staged.legendCaught |= (1u << li); planned.legendChanged = true; }
+  }
+  if (staged.lastFishTreasure) {
+    ItemId treasure = ItemId::None;
+    const int start = rng.Int(0, kArtifactN - 1);
+    for (int offset = 0; offset < kArtifactN && treasure == ItemId::None; ++offset) {
+      const ItemId candidate = static_cast<ItemId>(static_cast<int>(ItemId::ArtFirst) +
+                                                   (start + offset) % kArtifactN);
+      bool donated = false;
+      for (int i = 0; i < staged.museumN; ++i)
+        if (staged.museum[i] == candidate) donated = true;
+      if (!donated && staged.CountItem(candidate) == 0) treasure = candidate;
+    }
+    if (treasure == ItemId::None) treasure = ItemId::CopperOre;
+    if (staged.AddItem(treasure, 1, staged.AbsDay()) < 1) {
+      w.fishGameId = -1;
+      if (outcome) { outcome->code = FishingCode::InventoryFull; outcome->message = "背包满了，鱼和奖励没有起网。"; }
+      if (msg) *msg = "背包满了，鱼和奖励没有起网。";
+      return false;
+    }
+    planned.awards.push_back({treasure,1,0,staged.AbsDay()});
+  }
+  if (staged.lastFishTrash && staged.AddItem(ItemId::Trash, 1, staged.AbsDay()) < 1) {
+    w.fishGameId = -1;
+    if (outcome) { outcome->code = FishingCode::InventoryFull; outcome->message = "背包满了，鱼和奖励没有起网。"; }
+    if (msg) *msg = "背包满了，鱼和奖励没有起网。";
+    return false;
+  }
+  if (staged.lastFishTrash) planned.awards.push_back({ItemId::Trash,1,0,staged.AbsDay()});
+  const int xpBefore = staged.skillXp[int(SkillId::Fishing)];
+  staged.AddSkillXp(SkillId::Fishing, FishIsLegend(pick) ? 40 : 10);
+  planned.xpDelta = staged.skillXp[int(SkillId::Fishing)] - xpBefore;
+  staged.CheckSeasonAchievements();
+  staged.fishGameId = -1;
+  w = std::move(staged);
+  planned.ok = true; planned.code = FishingCode::Caught;
+  planned.message = std::string("钓上了") + FishName(pick) + "。";
+  if (msg) *msg = planned.message;
+  if (outcome) *outcome = std::move(planned);
+  return true;
+}
+}  // namespace
+
 bool World::TryCatchFish(std::string* msg) {
   const int n = FishSpeciesCount();
-  const int skill = SkillLevel(SkillId::Fishing);
-  const int rod = toolTier[(int)ToolId::Rod];
-  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(clock.minute)) ^ uint64_t(forageCount)));
   int pick = fishGameId;
   if (pick < -1 || pick >= n) {
     fishGameId = -1;
@@ -400,56 +479,7 @@ bool World::TryCatchFish(std::string* msg) {
     if (msg) *msg = "这会儿这片水没有鱼。";
     return false;
   }
-  const bool qualityHook = CountItem(ItemId::HookQuality) > 0;
-  const bool barbedHook = CountItem(ItemId::HookBarbed) > 0;
-  const uint8_t fishQuality = RollQuality(false, qualityHook, barbedHook ? 2 : 0);
-  const ItemId fishItem = FishItem(pick);
-  const auto invBefore = inv;
-  const bool bait = CountItem(ItemId::Bait) > 0 || CountItem(ItemId::BaitDeluxe) > 0;
-  if (bait) {
-    if (CountItem(ItemId::BaitDeluxe) > 0) TakeItem(ItemId::BaitDeluxe, 1);
-    else TakeItem(ItemId::Bait, 1);
-  }
-  if (!SimulateFishGame(pick, skill, rod, Mix(seed ^ uint64_t(pick) ^ uint64_t(AbsDay())))) {
-    AddSkillXp(SkillId::Fishing, 2);
-    fishGameId = -1;
-    if (msg) *msg = "跑了。";
-    return false;
-  }
-  lastFish = fishItem;
-  lastFishQuality = fishQuality;
-  lastFishTreasure = rng.Chance(HasProf(SkillId::Fishing, true, 2) ? 0.3f : 0.12f);
-  lastFishTrash = rng.Chance(0.08f);
-  if (AddItem(lastFish, 1, AbsDay(), lastFishQuality) < 1) {
-    inv = invBefore;
-    fishGameId = -1;
-    if (msg) *msg = "背包满了，鱼没有起网。";
-    return false;
-  }
-  if (FishIsLegend(pick)) {
-    const int li = LegendIndex(pick);
-    if (li >= 0) legendCaught |= (1u << li);
-  }
-  if (lastFishTreasure) {
-    ItemId treasure = ItemId::None;
-    const int start = rng.Int(0, kArtifactN - 1);
-    for (int offset = 0; offset < kArtifactN && treasure == ItemId::None; ++offset) {
-      const ItemId candidate = static_cast<ItemId>(static_cast<int>(ItemId::ArtFirst) +
-                                                   (start + offset) % kArtifactN);
-      bool donated = false;
-      for (int i = 0; i < museumN; ++i)
-        if (museum[i] == candidate) donated = true;
-      if (!donated && CountItem(candidate) == 0) treasure = candidate;
-    }
-    if (treasure == ItemId::None) treasure = ItemId::CopperOre;
-    AddItem(treasure, 1, AbsDay());
-  }
-  if (lastFishTrash) AddItem(ItemId::Trash, 1, AbsDay());
-  AddSkillXp(SkillId::Fishing, FishIsLegend(pick) ? 40 : 10);
-  CheckSeasonAchievements();
-  fishGameId = -1;
-  if (msg) *msg = std::string("钓上了") + FishName(pick) + "。";
-  return true;
+  return CommitFishCatch(*this, pick, FishingResolution::AutoSimulated, msg);
 }
 
 bool World::TryResetSkills(std::string* msg) {
@@ -1335,30 +1365,135 @@ bool World::TryCollectMeteorShard(std::string* msg) {
   return true;
 }
 
-void World::StartFishGame() {
-  fishGameId = PickFishIndex();
-  fishGameBar = 0.5f;
-  fishGameProg = 0;
-  fishPos = 0.5f;
+namespace {
+FishingResult FishResult(FishingCode code, const char* message, bool ok = false) {
+  FishingResult r; r.code = code; r.message = message; r.ok = ok; return r;
+}
+int ActualFishSpot(const World& w) {
+  if (!std::isfinite(w.player.x) || !std::isfinite(w.player.y) || !w.CanWalk(w.player)) return -1;
+  const auto q = w.Query(w.player);
+  if (q.kind != InteractKind::FishSpot || q.index < 0 || q.index >= int(FishSpots().size())) return -1;
+  const auto& spot = FishSpots()[size_t(q.index)];
+  return spot.scene == w.scene && Dist(w.player, spot.place.pos) <= spot.place.radius ? q.index : -1;
+}
+bool ValidFishContext(const World& w) {
+  const auto& s = w.fishingSession;
+  return s.spot == ActualFishSpot(w) && s.scene == w.scene && s.floor == w.mineFloor &&
+      s.mineKind == w.mineKind && Dist(s.actor,w.player) <= .01f && FishMatchesNow(w,w.fishGameId);
+}
+FishingResult ChangedFishContext(const World& w) {
+  if (w.fishGameId >= 0 && w.fishGameId < FishSpeciesCount() && FishIsLegend(w.fishGameId)) {
+    const int legend = LegendIndex(w.fishGameId);
+    if (legend >= 0 && (w.legendCaught & (1u << legend)))
+      return FishResult(FishingCode::LegendAlreadyCaught,"这条已经进过一次网。");
+  }
+  return FishResult(FishingCode::ConditionsChanged,"钓点或鱼的条件已改变，已收竿。");
+}
+FishingResult FinishFish(World& w, FishingResult result) {
+  w.fishGameId = -1; w.fishingSession.phase = FishingPhase::Terminal;
+  w.fishingSession.last = result; return result;
+}
+FishingResult SessionCheck(const World& w, uint64_t id) {
+  if (!id || id != w.fishingSession.id) return FishResult(FishingCode::StaleSession,"这次鱼影已经失效。");
+  if (w.fishingSession.phase == FishingPhase::Terminal) {
+    auto r = w.fishingSession.last; r.replayed = true; return r;
+  }
+  return FishResult(FishingCode::Active,"",true);
+}
+}
+const char* FishingCodeName(FishingCode code) {
+  static const char* names[] = {"idle","active","paused","restored","caught","escaped","cancelled",
+    "not_at_spot","unsupported_scene","busy","exhausted","no_fish","invalid_argument",
+    "stale_session","inventory_full","conditions_changed","legend_already_caught","recovery_cancelled"};
+  const int n = int(code); return n >= 0 && n < int(sizeof(names)/sizeof(*names)) ? names[n] : "invalid_argument";
+}
+float World::FishingBarHalfWidth() const {
+  return .14f + .012f*float(SkillLevel(SkillId::Fishing)) + .02f*float(toolTier[int(ToolId::Rod)]) +
+      (foodBuff == BuffId::Fishing ? .08f : 0.f);
+}
+bool World::FishingInside() const { return std::fabs(fishPos-fishGameBar) <= FishingBarHalfWidth(); }
+FishingResult World::TryBeginFishing(int spotIndex) {
+  if (fishingSession.phase == FishingPhase::Active || fishingSession.phase == FishingPhase::Paused || fishGameId >= 0)
+    return FishResult(FishingCode::Busy,"先收起这一杆。");
+  if (spotIndex < 0 || spotIndex >= int(FishSpots().size()) || ActualFishSpot(*this) != spotIndex)
+    return FishResult(FishingCode::NotAtSpot,"先走到安全的钓点旁。");
+  if (stamina <= 0) return FishResult(FishingCode::Exhausted,"没力气了。");
+  const int candidate = PickFishIndex();
+  if (candidate < 0) return FishResult(FishingCode::NoFish,"这会儿这片水没有鱼。");
+  if (fishingSequence == UINT64_MAX) return FishResult(FishingCode::InvalidArgument,"会话编号已用尽。");
+  std::string blocked;
+  if (!TrySpendStamina(8.f*ToolStaminaScale(ToolId::Rod),&blocked)) return FishResult(FishingCode::Exhausted,blocked.c_str());
+  fishGameId=candidate; fishGameBar=.5f; fishGameProg=0; fishPos=.5f;
+  fishingSession={}; fishingSession.phase=FishingPhase::Active; fishingSession.id=++fishingSequence;
+  fishingSession.spot=spotIndex; fishingSession.scene=scene; fishingSession.actor=player;
+  fishingSession.floor=mineFloor; fishingSession.mineKind=mineKind;
+  fishingSession.last=FishResult(FishingCode::Active,"鱼咬了。稳住绿条，达到55%可起网，满条自动起网。",true);
+  return fishingSession.last;
+}
+FishingResult World::StepFishing(uint64_t session, int axis, float dt) {
+  if (!std::isfinite(dt) || dt <= 0 || dt > .05f || axis < -1 || axis > 1)
+    return FishResult(FishingCode::InvalidArgument,"钓鱼输入无效。");
+  auto checked=SessionCheck(*this,session);
+  if (!checked.ok || checked.replayed) return checked;
+  if (fishingSession.phase == FishingPhase::Paused) return FishResult(FishingCode::Paused,"已暂停。",true);
+  if (!ValidFishContext(*this)) return FinishFish(*this,ChangedFishContext(*this));
+  Tick(dt,true,1.f);
+  if (!ValidFishContext(*this)) return FinishFish(*this,ChangedFishContext(*this));
+  const int difficulty=FishDifficulty(fishGameId);
+  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(fishGameProg*997))));
+  const float dart=(rng.F01()-.5f)*2.f*dt*(.22f+.008f*float(difficulty));
+  fishPos=std::clamp(fishPos+dart,.05f,.95f);
+  fishGameBar=std::clamp(fishGameBar+float(axis)*dt*(1.05f+.08f*float(toolTier[int(ToolId::Rod)])),.05f,.95f);
+  fishGameProg=std::max(0.f,fishGameProg+dt*(FishingInside()?.45f:-.18f));
+  if (fishGameProg >= 1.f) {
+    FishingResult result; CommitFishCatch(*this,fishGameId,FishingResolution::PlayerEarned,nullptr,&result);
+    return FinishFish(*this,std::move(result));
+  }
+  return FishResult(FishingCode::Active,"",true);
+}
+FishingResult World::ConfirmFishing(uint64_t session) {
+  auto checked=SessionCheck(*this,session); if (!checked.ok || checked.replayed) return checked;
+  if (fishingSession.phase==FishingPhase::Paused) return FishResult(FishingCode::Paused,"先恢复钓鱼。");
+  if (!ValidFishContext(*this)) return FinishFish(*this,ChangedFishContext(*this));
+  if (fishGameProg < .55f) return FinishFish(*this,FishResult(FishingCode::Escaped,"还未稳住，鱼跑了。"));
+  FishingResult result; CommitFishCatch(*this,fishGameId,FishingResolution::PlayerEarned,nullptr,&result);
+  return FinishFish(*this,std::move(result));
+}
+FishingResult World::CancelFishing(uint64_t session) {
+  auto checked=SessionCheck(*this,session); if (!checked.ok || checked.replayed) return checked;
+  return FinishFish(*this,FishResult(FishingCode::Cancelled,"已收竿。",true));
+}
+FishingResult World::PauseFishing(uint64_t session) {
+  auto checked=SessionCheck(*this,session); if (!checked.ok || checked.replayed) return checked;
+  fishingSession.phase=FishingPhase::Paused; return FishResult(FishingCode::Paused,"已暂停。",true);
+}
+FishingResult World::ResumeFishing(uint64_t session) {
+  auto checked=SessionCheck(*this,session); if (!checked.ok || checked.replayed) return checked;
+  if (!ValidFishContext(*this)) return FinishFish(*this,ChangedFishContext(*this));
+  fishingSession.phase=FishingPhase::Active; return FishResult(FishingCode::Active,"继续钓鱼。",true);
+}
+FishingResult World::RecoverFishing() {
+  if (fishGameId < 0) { fishingSession={}; return FishResult(FishingCode::Idle,"",true); }
+  const int spot=ActualFishSpot(*this);
+  if (spot < 0 || !std::isfinite(fishGameProg) || fishGameProg < 0 || fishGameProg >= 1 ||
+      !std::isfinite(fishGameBar) || fishGameBar < 0 || fishGameBar > 1 || !std::isfinite(fishPos) || fishPos < 0 || fishPos > 1 ||
+      !FishMatchesNow(*this,fishGameId) || fishingSequence==UINT64_MAX) {
+    fishingSession={}; fishGameId=-1; return FishResult(FishingCode::RecoveryCancelled,"原来的鱼影已失效，已收竿。",true);
+  }
+  fishingSession={}; fishingSession.phase=FishingPhase::Paused; fishingSession.id=++fishingSequence;
+  fishingSession.spot=spot; fishingSession.scene=scene; fishingSession.actor=player;
+  fishingSession.floor=mineFloor; fishingSession.mineKind=mineKind;
+  fishingSession.last=FishResult(FishingCode::Restored,"已恢复鱼影，准备好后继续。",true);
+  return fishingSession.last;
 }
 
+void World::StartFishGame() {
+  const auto target = Query(player);
+  TryBeginFishing(target.kind == InteractKind::FishSpot ? target.index : -1);
+}
 void World::TickFishGame(float dt, float holdDir) {
-  if (fishGameId < 0) return;
-  const int skill = SkillLevel(SkillId::Fishing);
-  const int rod = toolTier[(int)ToolId::Rod];
-  const int diff = FishDifficulty(ClampInt(fishGameId, 0, FishSpeciesCount() - 1));
-  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(fishGameProg * 997))));
-  const float dart = (rng.F01() - 0.5f) * 2.f * dt * (0.22f + 0.008f * float(diff));
-  fishPos = std::max(0.05f, std::min(0.95f, fishPos + dart));
-  fishGameBar = std::max(0.05f, std::min(0.95f, fishGameBar + holdDir * dt * (1.05f + 0.08f * float(rod))));
-  const float food = foodBuff == BuffId::Fishing ? 0.08f : 0.f;
-  const float half = 0.14f + 0.012f * float(skill) + 0.02f * float(rod) + food;
-  if (std::fabs(fishPos - fishGameBar) <= half) fishGameProg += dt * 0.45f;
-  else fishGameProg = std::max(0.f, fishGameProg - dt * 0.18f);
-  if (fishGameProg >= 1.f) {
-    TryCatchFish(nullptr);
-    fishGameId = -1;
-  }
+  if (!std::isfinite(holdDir)) return;
+  StepFishing(fishingSession.id, holdDir > 0 ? 1 : holdDir < 0 ? -1 : 0, dt);
 }
 
 }  // namespace tide
