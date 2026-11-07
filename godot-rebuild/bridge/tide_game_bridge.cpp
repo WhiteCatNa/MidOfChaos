@@ -431,7 +431,7 @@ Dictionary TideGameBridge::husbandry_data() const {
   const bool daytime=world_.clock.minute>=360.f&&world_.clock.minute<1080.f;
   data["can_release_animals"]=near_door&&adult&&weather&&daytime;
   data["can_bring_in_animals"]=near_door&&out;
-  data["pasture_reason"]=!near_door?"走近棚舍门。":!adult?"还没有可以放牧的动物。":!weather?"天气不适合放牧。":!daytime?"夜间动物留在棚里。":"";
+  data["pasture_reason"]=str(!near_door?"走近棚舍门。":!adult?"还没有可以放牧的动物。":!weather?"天气不适合放牧。":!daytime?"夜间动物留在棚里。":"");
   return data;
 }
 Dictionary TideGameBridge::pet_animal(int64_t index){

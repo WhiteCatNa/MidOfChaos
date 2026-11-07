@@ -139,6 +139,12 @@ MOC_SUPPLY_FIXTURES="$moc_output/supply-fixtures" "$moc_engine" --headless --pat
 MOC_SUPPLY_FIXTURES="$moc_output/supply-fixtures" "$moc_engine" --headless --path "$moc_project" \
   --script ../tests/test_fishing_supply_dto.gd > "$moc_output/supply-dto.log" 2>&1
 if grep -E 'SCRIPT ERROR|ERROR:|SUPPLY_FAIL|SUPPLY_BRIDGE_FAIL|SUPPLY_DTO_FAIL' "$moc_output"/supply-{native,fixtures,bridge,dto}.log; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/native_pasture_reason_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/pasture-reason-generator"
+"$moc_output/pasture-reason-generator" "$moc_output/pasture-reason-fixtures" > "$moc_output/pasture-reason-fixtures.log" 2>&1
+MOC_PASTURE_REASON_FIXTURES="$moc_output/pasture-reason-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_pasture_reason_utf8.gd > "$moc_output/pasture-reason.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|PASTURE_UTF8_FAIL' "$moc_output/pasture-reason.log"; then exit 1; fi
 
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_movement.gd > "$moc_output/movement.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_art_contract.gd > "$moc_output/art.log" 2>&1
