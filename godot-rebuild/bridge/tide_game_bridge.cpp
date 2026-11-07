@@ -13,6 +13,10 @@ namespace {
 String str(const std::string& s) { return String::utf8(s.c_str()); }
 String str(const char* s) { return String::utf8(s ? s : ""); }
 Vector2 vec(tide::Vec2 p) { return {p.x,p.y}; }
+constexpr InteractKind kMachineKinds[] = {InteractKind::Keg,InteractKind::Jar,InteractKind::Hive,
+  InteractKind::Tapper,InteractKind::MushroomBox,InteractKind::RecycleBin,InteractKind::Incubator};
+constexpr ItemId kMachineKits[] = {ItemId::KegKit,ItemId::JarKit,ItemId::HiveKit,
+  ItemId::TapperKit,ItemId::MushroomBoxKit,ItemId::RecycleKit,ItemId::IncubatorKit};
 bool building_contains(Vector2 at,float margin=0) {
   for(auto p:{tide::HomeRect().pos,tide::ShopRect().pos,tide::SaloonRect().pos})
     if(at.x>p.x-15-margin&&at.x<p.x+15+margin&&at.y>p.y-12-margin&&at.y<p.y-3+margin)return true;
@@ -44,6 +48,10 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("query_at","at"),&TideGameBridge::query_at);
   ClassDB::bind_method(D_METHOD("recipe_list"),&TideGameBridge::recipe_list);
   ClassDB::bind_method(D_METHOD("cook","index"),&TideGameBridge::cook);
+  ClassDB::bind_method(D_METHOD("craft_list"),&TideGameBridge::craft_list);
+  ClassDB::bind_method(D_METHOD("craft","index"),&TideGameBridge::craft);
+  ClassDB::bind_method(D_METHOD("seed_cart"),&TideGameBridge::seed_cart);
+  ClassDB::bind_method(D_METHOD("buy_seed"),&TideGameBridge::buy_seed);
   ClassDB::bind_method(D_METHOD("quest_list"),&TideGameBridge::quest_list);
   ClassDB::bind_method(D_METHOD("journal_data"),&TideGameBridge::journal_data);
   ClassDB::bind_method(D_METHOD("quest_action","index"),&TideGameBridge::quest_action);
@@ -160,7 +168,28 @@ int TideGameBridge::item_icon(ItemId id) const {
   if(id==ItemId::Clam)return 0;
   if(id==ItemId::Bait||id==ItemId::BaitDeluxe)return 1;
   if(id==ItemId::SeedClam||id==ItemId::OysterSpat)return 2;
-  if(tide::CropFromSeed(id)!=tide::CropId::None||id==ItemId::SeedVial)return 3;
+  const auto seed=tide::CropFromSeed(id);
+  if(seed!=tide::CropId::None)return 1000+int(seed);
+  for(int c=1;c<int(tide::CropId::COUNT);++c)
+    if(tide::CropHarvestOf(static_cast<tide::CropId>(c))==id)return 2000+c;
+  if(id==ItemId::SeedVial)return 3;
+  if(id==ItemId::ScarecrowKit)return 3001;
+  if(id==ItemId::SprinklerKit)return 3003;
+  if(id==ItemId::SprinklerFine)return 3004;
+  if(id==ItemId::SprinklerBest)return 3005;
+  if(id==ItemId::Fertilizer)return 3006;
+  if(id==ItemId::FertilizerFine||id==ItemId::FertilizerBest)return 3007;
+  if(id==ItemId::SpeedGro)return 3008;
+  if(id==ItemId::ChestKit)return 3010;
+  for(int i=0;i<7;++i)if(id==kMachineKits[i])return 4000+i;
+  if(id==ItemId::Wine||id==ItemId::AgedWine)return 4007;
+  if(id==ItemId::Pickle)return 4008;
+  if(id==ItemId::Honey)return 4009;
+  if(id==ItemId::Mushroom)return 4010;
+  if(id==ItemId::MapleSyrup)return 4011;
+  if(id==ItemId::Jam)return 4012;
+  if(id==ItemId::PineTar)return 4013;
+  if(id==ItemId::OakResin||id==ItemId::Sap)return 4014;
   if(id==ItemId::Wood||id==ItemId::Driftwood||id==ItemId::HardWood)return 4;
   if(id==ItemId::Stone||tide::IsMineral(id))return 5;
   if(id==ItemId::Plank)return 6;
@@ -225,6 +254,11 @@ Dictionary TideGameBridge::snapshot() const {
     const int fresh=tide::ItemFreshnessDays(item.id,item.day,world_.AbsDay());
     d["value"]=world_.ValueOf(item.id,fresh,item.quality);d["fresh"]=tide::IsSeafood(item.id)&&fresh<=1;
     d["category"]=str(tide::IsSeafood(item.id)?"赶海与渔获":tide::CropFromSeed(item.id)!=tide::CropId::None?"田间种苗":tide::IsCookFood(item.id)?"料理与饮品":"材料与用品");
+    const auto seed=tide::CropFromSeed(item.id);
+    if(seed!=tide::CropId::None){
+      const char* seasons[]={"春","夏","秋","冬"};
+      d["growing_info"]=(tide::CropAnySeason(seed)?str("四季可种"):str(seasons[int(tide::CropSeasonOf(seed))])+str("季可种"))+str(" · 需生长 ")+String::num_int64(world_.GrowNeed(seed))+str(" 天");
+    }
     inventory.append(d);
   }s["inventory"]=inventory;
   const auto q=query(world_.player);Dictionary prompt;
@@ -237,15 +271,62 @@ Dictionary TideGameBridge::snapshot() const {
   Array rocks;for(const auto& r:world_.rocks){Dictionary d;d["pos"]=vec(r.pos);d["flipped"]=r.flipped;d["replaced"]=r.replaced;d["looted"]=r.looted;d["icon"]=item_icon(r.hide);rocks.append(d);}s["rocks"]=rocks;
   Array bubbles;for(const auto& b:world_.bubbles){Dictionary d;d["pos"]=vec(b.pos);d["dug"]=b.dug;bubbles.append(d);}s["bubbles"]=bubbles;
   Array drift;for(const auto& b:world_.drift){Dictionary d;d["pos"]=vec(b.pos);d["taken"]=b.taken;d["icon"]=item_icon(b.item);drift.append(d);}s["drift"]=drift;
-  Array farm;for(int i=0;i<int(world_.farm.size());++i){const auto& t=world_.farm[i];Dictionary d;d["pos"]=vec(tide::FarmCellPos(i%tide::kFarmCols,i/tide::kFarmCols));d["tilled"]=t.tilled;d["watered"]=t.watered;d["crop"]=int(t.crop);d["stage"]=t.stage;farm.append(d);}s["farm"]=farm;
+  Array farm;Dictionary focus;const auto planting=world_.FarmPlantingCrop(false);
+  for(int i=0;i<int(world_.farm.size());++i){
+    const auto& t=world_.farm[i];Dictionary d;
+    d["index"]=i;d["pos"]=vec(tide::FarmCellPos(i%tide::kFarmCols,i/tide::kFarmCols));d["tilled"]=t.tilled;d["watered"]=t.watered;
+    d["crop"]=int(t.crop);d["name"]=str(tide::CropName(t.crop));d["stage"]=t.stage;d["need"]=world_.GrowNeed(t.crop);
+    d["ready"]=world_.FarmReady(t);d["fertilized"]=t.fertilized;d["fert_tier"]=int(t.fertTier);d["speed_gro"]=t.speedGro;
+    d["sprinkler_tier"]=std::max(int(t.sprinklerTier),t.sprinkler?1:0);d["giant"]=t.giant;d["quality"]=int(t.quality);d["verb"]=str(world_.FarmVerb(t));
+    d["plant_name"]=str(tide::CropName(planting));
+    d["plant_allowed"]=planting!=tide::CropId::None&&tide::CropGrowsIn(planting,tide::GetSeason(world_.clock.day));
+    farm.append(d);if(world_.scene==Scene::Overworld&&q.kind==InteractKind::Farm&&q.index==i)focus=d;
+  }
+  s["farm"]=farm;s["farm_focus"]=focus;s["scarecrow"]=world_.scarecrowOnFarm||tide::HasFlag(world_.flags,tide::Flag::HasScarecrow);
+  Array machines,sites;Dictionary machine_focus;
+  for(int i=0;i<int(world_.machines.size());++i){
+    const auto& machine=world_.machines[i];const int kind=int(machine.kind);if(kind<0||kind>=7)continue;
+    Dictionary row;row["index"]=i;row["kind"]=kind;row["name"]=str(tide::ItemName(kMachineKits[kind]));row["pos"]=vec(machine.pos);
+    row["output"]=int(machine.output);row["output_name"]=str(tide::ItemName(machine.output));row["output_icon"]=item_icon(machine.output);
+    row["ready"]=machine.output!=ItemId::None&&machine.readyDay>=0&&machine.readyDay<=world_.AbsDay();
+    row["days_left"]=std::max(0,machine.readyDay-world_.AbsDay());machines.append(row);
+    if(world_.scene==Scene::Overworld&&q.kind==kMachineKinds[kind]&&q.index==i)machine_focus=row;
+  }
+  for(int kind=0;kind<6;++kind){
+    const auto site=world_.PlayPlace(kMachineKinds[kind]);Dictionary row;
+    row["kind"]=kind;row["pos"]=vec(site.pos);row["name"]=str(tide::ItemName(kMachineKits[kind]));
+    const bool have=world_.CountItem(kMachineKits[kind])>0;
+    row["have_kit"]=have;row["placing"]=have;row["plan"]=!have;
+    bool occupied=false;for(const auto& machine:world_.machines)
+      if(int(machine.kind)==kind&&tide::Dist(machine.pos,site.pos)<tide::kTile)occupied=true;
+    row["occupied"]=occupied;sites.append(row);
+    if(world_.scene==Scene::Overworld&&q.kind==kMachineKinds[kind]&&q.index==-1)machine_focus=row;
+  }
+  s["machines"]=machines;s["machine_sites"]=sites;s["machine_focus"]=machine_focus;
+  s["cart_today"]=tide::IsTravelCartDay(world_.clock.day);
+  int shipped=0;for(const auto& slot:world_.bin)shipped+=slot.count;s["shipping_count"]=shipped;
   Array plots;for(const auto& p:world_.plots){Dictionary d;d["pos"]=vec(p.pos);d["occupied"]=p.occupied;d["growth"]=p.growth;d["icon"]=item_icon(p.crop);d["kind"]=int(p.kind);plots.append(d);}s["plots"]=plots;
   Array places;auto place=[&](const char* key,tide::Place p){Dictionary d;d["key"]=key;d["name"]=str(p.name);d["pos"]=vec(p.pos);places.append(d);};
-  place("home",tide::HomeRect());place("shop",tide::ShopRect());place("saloon",tide::SaloonRect());place("dock",tide::BoatDock());place("shipping",tide::ShippingBinPlace());place("board",tide::QuestBoardPlace());place("bed",tide::InteriorBed());place("stove",tide::InteriorStove());place("chest",tide::InteriorChest());s["places"]=places;
+  place("home",tide::HomeRect());place("shop",tide::ShopRect());place("saloon",tide::SaloonRect());place("dock",tide::BoatDock());place("shipping",tide::ShippingBinPlace());place("board",tide::QuestBoardPlace());place("bed",tide::InteriorBed());place("stove",tide::InteriorStove());place("chest",tide::InteriorChest());place("craft",tide::InteriorCraft());place("cart",tide::TravelCartPlace());place("scarecrow",tide::ScarecrowPlace());s["places"]=places;
   return s;
 }
 Dictionary TideGameBridge::interact() {
   close_interaction();const auto it=query(world_.player);
   if(it.kind==InteractKind::None)return result(false,"附近没有可交互的对象。");
+  if(world_.scene==Scene::Overworld&&it.index==-1){
+    for(int kind=0;kind<6;++kind){
+      if(it.kind!=kMachineKinds[kind]||world_.CountItem(kMachineKits[kind])>0)continue;
+      Dictionary plan=result(true,"");plan["kind"]="machine_plan";plan["name"]=str(tide::ItemName(kMachineKits[kind]));plan["icon"]=4000+kind;
+      int count=0;const auto* recipes=tide::CraftRecipes(&count);
+      for(int i=0;i<count;++i)if(recipes[i].result==kMachineKits[kind]){
+        plan["desc"]=str(recipes[i].desc);String need;
+        for(int j=0;j<3;++j)if(recipes[i].need[j]!=ItemId::None&&recipes[i].qty[j]>0)
+          need+=str(tide::ItemName(recipes[i].need[j]))+" "+String::num_int64(world_.CountItem(recipes[i].need[j]))+"/"+String::num_int64(recipes[i].qty[j])+"  ";
+        plan["need"]=need;break;
+      }
+      return plan;
+    }
+  }
   switch(it.kind){
     case InteractKind::Npc:{world_.Act(it,nullptr);return dialog_for(it.index,world_.Talk(world_.npcs[it.index].id,false));}
     case InteractKind::Bed:{Dictionary d=result(true,"");d["kind"]="sleep";return d;}
@@ -255,10 +336,14 @@ Dictionary TideGameBridge::interact() {
     case InteractKind::SaloonBar:{trade_open_=true;trade_kind_=0;Dictionary d=result(true,"");d["kind"]="trade";return d;}
     case InteractKind::DoorHome:case InteractKind::DoorShop:case InteractKind::DoorSaloon:case InteractKind::DoorOut:
     case InteractKind::Rock:case InteractKind::Bubble:case InteractKind::Drift:case InteractKind::ShellBed:
-    case InteractKind::Sand:case InteractKind::Plot:case InteractKind::Farm:case InteractKind::ShippingBin:
-    case InteractKind::Chest:case InteractKind::Pet:case InteractKind::SitDike:case InteractKind::Boat:
+    case InteractKind::Sand:case InteractKind::Plot:case InteractKind::ShippingBin:
+    case InteractKind::Chest:case InteractKind::Pet:case InteractKind::SitDike:case InteractKind::Boat:case InteractKind::Scarecrow:
+    case InteractKind::Keg:case InteractKind::Jar:case InteractKind::Hive:case InteractKind::Tapper:case InteractKind::MushroomBox:case InteractKind::RecycleBin:
       return result(true,world_.Act(it,nullptr));
+    case InteractKind::Farm:{Dictionary d=result(true,world_.Act(it,nullptr));d["kind"]="farm_action";return d;}
     case InteractKind::Stove:{Dictionary d=result(true,"");d["kind"]="cook";return d;}
+    case InteractKind::Craft:{Dictionary d=result(true,"");d["kind"]="craft";return d;}
+    case InteractKind::TravelCart:{Dictionary d=result(true,"");d["kind"]="seeds";return d;}
     case InteractKind::QuestBoard:{Dictionary d=result(true,"");d["kind"]="quests";return d;}
     case InteractKind::Journal:{
       const auto message=world_.Act(it,nullptr);
@@ -392,6 +477,48 @@ Dictionary TideGameBridge::cook(int64_t index){
   if(index<0||index>=count)return result(false,"没有这份配方。");
   if(world_.scene!=Scene::Home||tide::Dist(world_.player,tide::InteriorStove().pos)>18)return result(false,"请先走到家里的灶台旁。");
   std::string message;const bool ok=world_.TryCook(int(index),&message);return result(ok,message);
+}
+Array TideGameBridge::craft_list() const {
+  Array list;int count=0;const auto* recipes=tide::CraftRecipes(&count);
+  for(int i=0;i<count;++i){
+    const auto& r=recipes[i];Dictionary d;String need;bool available=true;
+    d["index"]=i;d["name"]=str(r.name);d["desc"]=str(r.desc);d["icon"]=item_icon(r.result);
+    for(int j=0;j<3;++j){
+      if(r.need[j]==ItemId::None||r.qty[j]<=0)continue;
+      const int have=world_.CountItem(r.need[j]);if(have<r.qty[j])available=false;
+      need+=str(tide::ItemName(r.need[j]))+" "+String::num_int64(have)+"/"+String::num_int64(r.qty[j])+"  ";
+    }
+    d["need"]=need;d["available"]=available;list.append(d);
+  }return list;
+}
+Dictionary TideGameBridge::craft(int64_t index){
+  int count=0;tide::CraftRecipes(&count);
+  if(index<0||index>=count)return result(false,"没有这道工序。");
+  if(world_.scene!=Scene::Home||tide::Dist(world_.player,tide::InteriorCraft().pos)>18)return result(false,"请先走到家里的工作台旁。");
+  std::string message;const bool ok=world_.TryCraftIndex(int(index),&message);return result(ok,message);
+}
+Dictionary TideGameBridge::seed_cart() const {
+  Dictionary data;const auto offer=world_.CartSeedOffer();
+  data["name"]=str(tide::ItemName(offer));data["icon"]=item_icon(offer);data["price"]=tide::World::kCartSeedPrice;
+  data["can_buy"]=tide::IsTravelCartDay(world_.clock.day)&&world_.money>=tide::World::kCartSeedPrice&&world_.CanAddItem(offer,1,world_.AbsDay(),0);
+  Array varieties;
+  for(int c=1;c<int(tide::CropId::COUNT);++c){
+    const auto crop=static_cast<tide::CropId>(c);
+    if(crop==tide::CropId::Ancient||crop==tide::CropId::Starfruit)continue;
+    if(tide::CropAnySeason(crop)||tide::CropSeasonOf(crop)!=tide::GetSeason(world_.clock.day))continue;
+    Dictionary row;row["crop"]=c;row["name"]=str(tide::CropName(crop));row["icon"]=2000+c;
+    row["owned"]=world_.CountItem(tide::CropSeedOf(crop));row["days"]=world_.GrowNeed(crop);varieties.append(row);
+  }
+  data["varieties"]=varieties;return data;
+}
+Dictionary TideGameBridge::buy_seed(){
+  if(world_.scene!=Scene::Overworld||!tide::IsTravelCartDay(world_.clock.day)||tide::Dist(world_.player,tide::TravelCartPlace().pos)>tide::TravelCartPlace().radius)
+    return result(false,"等货郎到访时，到堤坝东侧的种苗担前看看。");
+  const auto offer=world_.CartSeedOffer();
+  if(world_.money<tide::World::kCartSeedPrice)return result(false,"零钱不够，先收些东西卖吧。");
+  if(!world_.CanAddItem(offer,1,world_.AbsDay(),0))return result(false,"竹筐满了，先留一格给种苗。");
+  const auto p=tide::TravelCartPlace();
+  return result(true,world_.Act({InteractKind::TravelCart,p.pos,p.radius,"","",0},nullptr));
 }
 Array TideGameBridge::quest_list() const {
   Array list;for(int i=0;i<int(world_.quests.size());++i){const auto& q=world_.quests[i];if(q.kind==tide::QuestKind::None)continue;Dictionary d;d["index"]=i;d["name"]=str(tide::QuestKindName(q.kind))+str(" · ")+str(tide::NpcName(q.from));d["accepted"]=q.accepted;d["completed"]=q.completed;d["reward"]=q.reward;

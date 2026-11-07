@@ -1603,6 +1603,118 @@ int main() {
     }
   }
 
+  // Field prompts must use the same maturity rule as harvesting, in every
+  // growing area. A three-day seedling is not a mature four-day melon.
+  {
+    World w;
+    w.Init(12100);
+    w.inv = {};
+    for (Scene scene : {Scene::Overworld, Scene::Greenhouse, Scene::Island}) {
+      w.scene = scene;
+      auto& tile = scene == Scene::Overworld ? w.farm[0] :
+                   scene == Scene::Greenhouse ? w.ghFarm[0] : w.islandFarm[0];
+      const Vec2 point = scene == Scene::Overworld ? FarmCellPos(0, 0) :
+                         scene == Scene::Greenhouse ? GhCellPos(0, 0) : IslandFarmCellPos(0);
+      tile = {};
+      tile.tilled = true;
+      tile.crop = CropId::Melon;
+      tile.stage = 3;
+      tile.watered = false;
+      w.player = point;
+      auto action = w.Query(point);
+      CHECK(action.kind == InteractKind::Farm && std::string(action.verb) == "浇");
+      tile.watered = true;
+      action = w.Query(point);
+      CHECK(action.kind == InteractKind::Farm && std::string(action.verb) == "看看");
+      tile.stage = w.GrowNeed(tile.crop);
+      action = w.Query(point);
+      CHECK(action.kind == InteractKind::Farm && std::string(action.verb) == "收");
+    }
+  }
+  // Consumable field upgrades cannot accidentally harvest/water or consume a
+  // second scarecrow when the requested upgrade is already installed.
+  {
+    World w;
+    w.Init(12101);
+    w.inv = {};
+    auto& tile = w.farm[0];
+    tile.tilled = true;
+    tile.crop = CropId::Greens;
+    tile.stage = w.GrowNeed(tile.crop);
+    CHECK(w.AddItem(ItemId::SpeedGro, 2, w.AbsDay()) == 2);
+    w.hotbarSel = 0;
+    w.ActFarmTile(tile, false);
+    CHECK(tile.speedGro && tile.fertilized && w.CountItem(ItemId::SpeedGro) == 1);
+    const float stamina = w.stamina;
+    w.ActFarmTile(tile, false);
+    CHECK(tile.crop == CropId::Greens && tile.speedGro && w.CountItem(ItemId::SpeedGro) == 1);
+    CHECK(w.stamina == stamina);
+    w.inv = {};
+    w.ActFarmTile(tile, false);
+    CHECK(tile.crop == CropId::None && !tile.speedGro && !tile.fertilized && tile.fertTier == 0);
+    w.inv = {};
+    CHECK(w.AddItem(ItemId::ScarecrowKit, 2, w.AbsDay()) == 2);
+    w.scarecrowOnFarm = false;
+    w.flags &= ~static_cast<uint64_t>(Flag::HasScarecrow);
+    const Interactable action{InteractKind::Farm, FarmCellPos(0, 0), 6, "", "", 0};
+    w.Act(action, nullptr);
+    w.Act(action, nullptr);
+    CHECK(w.scarecrowOnFarm && w.CountItem(ItemId::ScarecrowKit) == 1);
+    w.inv = {};
+    CHECK(w.AddItem(ItemId::SprinklerFine, 2, w.AbsDay()) == 2);
+    w.ActFarmTile(tile, false);
+    tile.watered = false;
+    tile.crop = CropId::Greens;
+    tile.stage = w.GrowNeed(tile.crop);
+    w.ActFarmTile(tile, false);
+    CHECK(tile.crop == CropId::Greens && tile.sprinklerTier == 2 && !tile.watered && w.CountItem(ItemId::SprinklerFine) == 1);
+  }
+
+  // Bulk trading must retain every crop's seed, not just the four starter
+  // varieties. Newly bought seeds must survive an ordinary shop sale.
+  for (int c = 1; c < int(CropId::COUNT); ++c) {
+    World w;
+    w.Init(12102);
+    w.inv = {};
+    const auto crop = static_cast<CropId>(c);
+    CHECK(w.AddItem(CropSeedOf(crop), 2, w.AbsDay()) == 2);
+    CHECK(w.AddItem(CropHarvestOf(crop), 1, w.AbsDay()) == 1);
+    w.SellAtShop(nullptr);
+    CHECK(w.CountItem(CropSeedOf(crop)) == 2);
+  }
+
+  // Construction plans remain queryable without a kit. Looking cannot spend
+  // materials; carrying a kit enables real placement, then the actual machine.
+  {
+    const InteractKind kinds[] = {InteractKind::Keg, InteractKind::Jar, InteractKind::Hive,
+        InteractKind::Tapper, InteractKind::MushroomBox, InteractKind::RecycleBin};
+    const ItemId kits[] = {ItemId::KegKit, ItemId::JarKit, ItemId::HiveKit,
+        ItemId::TapperKit, ItemId::MushroomBoxKit, ItemId::RecycleKit};
+    for (int i = 0; i < 6; ++i) {
+      World w;
+      w.Init(12103);
+      w.inv = {};
+      w.player = w.PlayPlace(kinds[i]).pos;
+      const auto plan = w.Query(w.player);
+      CHECK(plan.kind == kinds[i] && plan.index == -1 && std::string(plan.verb) == "看图");
+      const auto before = w.inv;
+      const int money = w.money;
+      w.Act(plan, nullptr);
+      CHECK(w.machines.empty() && SameInventory(w.inv, before) && w.money == money);
+      CHECK(w.AddItem(kits[i], 1, w.AbsDay()) == 1);
+      w.hotbarSel = 0;
+      const auto action = w.Query(w.player);
+      CHECK(action.kind == kinds[i] && action.index == -1);
+      w.Act(action, nullptr);
+      CHECK(w.machines.size() == 1 && w.CountItem(kits[i]) == 0);
+      CHECK(w.Query(w.player).kind == kinds[i] && w.Query(w.player).index == 0);
+    }
+    World w;
+    w.Init(12104);
+    w.player = {HomeRect().pos.x, HomeRect().pos.y + 8};
+    CHECK(w.Query(w.player).kind == InteractKind::DoorHome);
+  }
+
   if (gFails) {
     std::printf("test_regressions: %d checks failed\n", gFails);
     return 1;

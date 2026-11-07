@@ -179,6 +179,8 @@ func _draw_outdoors() -> void:
 			draw_rect(Rect2(p,Vector2(4,0.5)),Color("ecd294"))
 	_furniture(3,_place("shipping",Vector2(20,248)),18,15)
 	_furniture(11,_place("quests",Vector2(188,214)),19,17)
+	if bool(_state.get("cart_today",false)):
+		_add_object(_art.farm_prop(0,56),_place("cart",Vector2(300,204)),100,28,0.5,true)
 	for plant: Dictionary in _plants:
 		_add_object(_art.plant(int(plant["id"])),plant["p"],100,32.0 if int(plant["id"])>=3 else (6.0 if int(plant["id"])==2 else 7.0),0.5,int(plant["id"])>=3)
 	for i: int in range(19):
@@ -187,6 +189,7 @@ func _draw_outdoors() -> void:
 			_add_object(_art.plant(1),point,100,8)
 	_draw_yards()
 	_draw_farm()
+	_draw_machines()
 	for rock: Dictionary in _state.get("rocks",[]):
 		var p: Vector2 = _snap_point(rock.get("pos",Vector2.ZERO))
 		if p.y < _waterline(p.x): continue
@@ -270,14 +273,64 @@ func _draw_yards() -> void:
 		_add_object(_art.plant(2),p,100,6)
 
 func _draw_farm() -> void:
+	var focused: Dictionary = _state.get("farm_focus",{})
 	for tile: Dictionary in _state.get("farm",[]):
-		if not bool(tile.get("tilled",false)) and int(tile.get("crop",0))==0: continue
 		var p: Vector2 = _snap_point(tile.get("pos",Vector2.ZERO))
-		var color: Color = Color("9c622f") if bool(tile.get("watered",false)) else Color("bd803d")
-		draw_rect(Rect2(p-Vector2(4,3),Vector2(8,6)),Color("85572e"))
-		draw_rect(Rect2(p-Vector2(3.5,2.5),Vector2(7,5)),color)
-		for dy: float in [-1.0,1.0]: draw_rect(Rect2(p+Vector2(-2.5,dy),Vector2(5,PIXEL)),Color("8c5d31"))
-		if int(tile.get("crop",0))>0: _add_object(_art.plant(0),p,4,minf(6,2.5+float(tile.get("stage",0))))
+		if bool(tile.get("tilled",false)) or int(tile.get("crop",0))>0:
+			var wet := bool(tile.get("watered",false))
+			var color := Color("86512f") if wet else Color("b67b40")
+			draw_rect(Rect2(p-Vector2(4,3.5),Vector2(8,7)),Color("754e31"))
+			draw_rect(Rect2(p-Vector2(3.5,3),Vector2(7,6)),color)
+			for dy: float in [-2.0,0.0,2.0]:
+				draw_rect(Rect2(p+Vector2(-3,dy),Vector2(6,PIXEL)),Color("70472e") if wet else Color("986335"))
+			if wet:
+				draw_rect(Rect2(p+Vector2(2,-2),Vector2(PIXEL,PIXEL)),Color("a2b2a4"))
+			if bool(tile.get("fertilized",false)):
+				for offset: Vector2 in [Vector2(-2.5,-1.5),Vector2(1.5,1.5)]:
+					draw_rect(Rect2(p+offset,Vector2(PIXEL,PIXEL)),Color("e1c481"))
+			var crop_id := int(tile.get("crop",0))
+			if crop_id>0:
+				var ratio := float(tile.get("stage",0))/maxf(1,float(tile.get("need",1)))
+				if bool(tile.get("ready",false)):
+					var native_height := 28 if bool(tile.get("giant",false)) else 14
+					_add_object(_art.crop(crop_id,native_height),p+Vector2(0,1),100,float(native_height)*PIXEL)
+				elif ratio>=0.65:
+					_add_object(_art.crop(crop_id,10),p+Vector2(0,1),100,5)
+				else:
+					var height := 1.5+floorf(ratio*4)*PIXEL
+					draw_rect(Rect2(p-Vector2(PIXEL,height),Vector2(PIXEL,height)),Color("28643d"))
+					draw_rect(Rect2(p-Vector2(1.5,height),Vector2(1.5,PIXEL)),Color("7cb83e"))
+					draw_rect(Rect2(p+Vector2(0,-height-PIXEL),Vector2(1.5,PIXEL)),Color("a2ce49"))
+			var tier := int(tile.get("sprinkler_tier",0))
+			if tier>0: _add_object(_art.farm_prop(2+tier,12),p,100,6)
+		if not focused.is_empty() and int(focused.get("index",-1))==int(tile.get("index",-2)):
+			# Only the current reachable cell is outlined; uncultivated land keeps
+			# its natural ground rather than becoming a permanent checkerboard.
+			for corner: Vector2 in [Vector2(-4,-4),Vector2(3,-4),Vector2(-4,3),Vector2(3,3)]:
+				draw_rect(Rect2(p+corner,Vector2(1,1)),Color("fff0bb"))
+	if bool(_state.get("scarecrow",false)):
+		_add_object(_art.farm_prop(1,34),_place("scarecrow",Vector2(20,268)),100,17)
+
+func _draw_machines() -> void:
+	for site: Dictionary in _state.get("machine_sites",[]):
+		if bool(site.get("occupied",false)): continue
+		var position: Vector2 = _snap_point(site.get("pos",Vector2.ZERO))
+		if bool(site.get("have_kit",false)):
+			_add_object(_art.machine(int(site.get("kind",0)),28),position,100,14,0.5,false,false,0.45)
+		else:
+			# A small illustrated construction plaque is a real, readable plan
+			# point. Empty plans never pretend a finished machine already exists.
+			draw_rect(Rect2(position+Vector2(-0.5,-2),Vector2(1,2)),Color("81472c"))
+			draw_rect(Rect2(position+Vector2(-2.5,-5),Vector2(5,3.5)),Color("b57842"))
+			_add_object(_art.machine(int(site.get("kind",0)),6),position-Vector2(0,2),100,3)
+	for machine: Dictionary in _state.get("machines",[]):
+		var p: Vector2 = machine.get("pos",Vector2.ZERO)
+		_add_object(_art.machine(int(machine.get("kind",0)),28),p,100,14,0.5,true)
+		if bool(machine.get("ready",false)):
+			var icon := _art._native(_art.item(int(machine.get("output_icon",-1))),10)
+			_add_object(icon,p-Vector2(0,15),100,5)
+		elif int(machine.get("output",0))>0:
+			draw_rect(Rect2(_snap_point(p+Vector2(-2,1)),Vector2(4,PIXEL)),Color("e7a94f"))
 
 func _draw_room(scene: String) -> void:
 	draw_rect(Rect2(-160,-130,480,360),Color("29323b"))
@@ -370,13 +423,13 @@ func _draw_people(scene: String) -> void:
 	var texture: Texture2D = sprite.get("texture") as Texture2D
 	if texture!=null: _add_object(texture,player_pos,24,14.0,0.5,false,bool(sprite.get("mirror",false)))
 
-func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height: float, anchor: float = 0.5, occludes: bool = false, mirror: bool = false) -> void:
+func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height: float, anchor: float = 0.5, occludes: bool = false, mirror: bool = false, opacity: float = 1.0) -> void:
 	if texture==null or texture.get_height()==0: return
 	var ratio: float = minf(max_width/float(texture.get_width()),max_height/float(texture.get_height()))
 	var size: Vector2 = Vector2(_snap(float(texture.get_width())*ratio),_snap(float(texture.get_height())*ratio))
 	var position: Vector2 = _snap_point(feet)
-	_objects.append({"texture":texture,"feet":position,"size":size,"anchor":anchor,"occludes":occludes,"mirror":mirror})
-	_pixel_shadow(position,minf(size.x*0.40,25),minf(2,size.y*0.06),SHADOW)
+	_objects.append({"texture":texture,"feet":position,"size":size,"anchor":anchor,"occludes":occludes,"mirror":mirror,"opacity":opacity})
+	_pixel_shadow(position,minf(size.x*0.40,25),minf(2,size.y*0.06),Color(SHADOW.r,SHADOW.g,SHADOW.b,SHADOW.a*opacity))
 
 func _pixel_shadow(feet: Vector2, half_width: float, height: float, color: Color) -> void:
 	var width: float = maxf(1,_snap(half_width*2))
@@ -391,6 +444,7 @@ func _paint_object(object: Dictionary) -> void:
 	var size: Vector2 = object["size"]
 	var rect: Rect2 = Rect2(_snap_point(feet-Vector2(size.x*float(object["anchor"]),size.y)),size)
 	var tint: Color = Color.WHITE
+	tint.a = float(object.get("opacity",1.0))
 	var player_pos: Vector2 = _state.get("player",Vector2.ZERO)
 	if bool(object["occludes"]) and player_pos.y<feet.y and rect.has_point(player_pos-Vector2(0,6)): tint.a=0.52
 	if bool(object["mirror"]):

@@ -18,6 +18,14 @@ namespace {
 
 constexpr int kMaxSavedCollectionItems = 4096;
 
+bool FarmFertilizer(ItemId item) {
+  return item == ItemId::Fertilizer || item == ItemId::FertilizerFine ||
+         item == ItemId::FertilizerBest || item == ItemId::SpeedGro;
+}
+bool FarmSprinkler(ItemId item) {
+  return item == ItemId::SprinklerKit || item == ItemId::SprinklerFine || item == ItemId::SprinklerBest;
+}
+
 // flags2 reserves its low bits for Flag2.  These high ranges persist compact
 // collection milestones without changing the save schema.
 constexpr int kSeasonCropSeenShift = 16;
@@ -1242,6 +1250,52 @@ bool World::TryDonateMuseum(std::string* msg, int cabinet) {
   return true;
 }
 
+bool World::FarmReady(const FarmTile& tile) const {
+  return tile.crop != CropId::None &&
+         (tile.stage >= GrowNeed(tile.crop) || (tile.giant && tile.stage >= 3));
+}
+
+const char* World::FarmVerb(const FarmTile& tile) const {
+  const ItemId hand = HotbarItem();
+  if (hand == ItemId::ScarecrowKit) return "扎草人";
+  if (!tile.tilled) return "锄";
+  if (FarmFertilizer(hand)) return "施肥";
+  if (FarmSprinkler(hand)) return "安潮灌";
+  if (tile.crop == CropId::None) return "种";
+  if (FarmReady(tile)) return "收";
+  return tile.watered ? "看看" : "浇";
+}
+
+CropId World::FarmPlantingCrop(bool greenhouse) const {
+  CropId pick = CropFromSeed(HotbarItem());
+  if (pick != CropId::None) return pick;
+  const Season season = GetSeason(clock.day);
+  for (int pass = 0; pass < 2; ++pass) {
+    for (int c = 1; c < int(CropId::COUNT); ++c) {
+      const auto crop = static_cast<CropId>(c);
+      if (pass == 0 && !greenhouse && CropSeasonOf(crop) != season) continue;
+      if (CountItem(CropSeedOf(crop)) > 0) return crop;
+    }
+  }
+  return CropId::None;
+}
+
+ItemId World::CartSeedOffer() const {
+  const Season season = GetSeason(clock.day);
+  // The preview and purchase share the original missing-variety-first rule.
+  for (int pass = 0; pass < 3; ++pass) {
+    for (int c = 1; c < int(CropId::COUNT); ++c) {
+      const auto crop = static_cast<CropId>(c);
+      if (CropAnySeason(crop) || CropSeasonOf(crop) != season) continue;
+      const ItemId seed = CropSeedOf(crop);
+      if (pass == 0 && (CountItem(seed) > 0 || HasGrownCrop(crop))) continue;
+      if (pass == 1 && CountItem(seed) > 0) continue;
+      return seed;
+    }
+  }
+  return season == Season::Summer ? ItemId::SeedMelon : ItemId::Bait;
+}
+
 std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
   auto tool = [&](float cost, ToolId id) -> std::string {
     std::string blocked;
@@ -1249,9 +1303,8 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
     return {};
   };
   const ItemId hand = HotbarItem();
-  if ((hand == ItemId::Fertilizer || hand == ItemId::FertilizerFine || hand == ItemId::FertilizerBest ||
-       hand == ItemId::SpeedGro) &&
-      t.tilled && !t.fertilized) {
+  if (FarmFertilizer(hand) && t.tilled) {
+    if (t.fertilized) return "这格已经施过肥了，先把手里的肥料收好。";
     TakeItem(hand, 1);
     t.fertilized = true;
     if (hand == ItemId::SpeedGro) {
@@ -1263,8 +1316,8 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
     AddSkillXp(SkillId::Farming, 2);
     return hand == ItemId::SpeedGro ? "生长激素洒上了。" : "肥泥撒上了。";
   }
-  if ((hand == ItemId::SprinklerKit || hand == ItemId::SprinklerFine || hand == ItemId::SprinklerBest) &&
-      t.tilled && !t.sprinkler) {
+  if (FarmSprinkler(hand) && t.tilled) {
+    if (t.sprinkler || t.sprinklerTier > 0) return "这格已有潮灌，先把手里的潮灌收好。";
     if (farmLayout == FarmLayout::Beach) return "海滩畦不能用潮灌。";
     TakeItem(hand, 1);
     t.sprinkler = true;
@@ -1280,26 +1333,8 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
     return "锄好了。";
   }
   if (t.crop == CropId::None) {
-    CropId pick = CropFromSeed(hand);
+    const CropId pick = FarmPlantingCrop(greenhouse);
     const Season s = GetSeason(clock.day);
-    if (pick == CropId::None) {
-      for (int c = 1; c < (int)CropId::COUNT; ++c) {
-        const auto id = static_cast<CropId>(c);
-        if ((greenhouse || CropSeasonOf(id) == s) && CountItem(CropSeedOf(id)) > 0) {
-          pick = id;
-          break;
-        }
-      }
-    }
-    if (pick == CropId::None) {
-      for (int c = 1; c < (int)CropId::COUNT; ++c) {
-        const auto id = static_cast<CropId>(c);
-        if (CountItem(CropSeedOf(id)) > 0) {
-          pick = id;
-          break;
-        }
-      }
-    }
     if (pick == CropId::None) return "需要种子。";
     if (!greenhouse && !CropAnySeason(pick) && CropSeasonOf(pick) != s) return "这个季节不长。暖棚里可以。";
     const std::string e = tool(2, ToolId::Hoe);
@@ -1313,7 +1348,7 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
     CheckSeasonAchievements();
     return std::string("种下了") + CropName(pick) + "。";
   }
-  if (t.stage >= GrowNeed(t.crop) || (t.giant && t.stage >= 3)) {
+  if (FarmReady(t)) {
     int n = t.giant ? 9 : 1;
     if (t.fertilized && t.fertTier < 4) n++;
     const int ft = t.fertTier <= 3 ? t.fertTier : 0;
@@ -1332,6 +1367,7 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
     t.watered = t.sprinkler || t.sprinklerTier > 0;
     t.fertilized = false;
     t.fertTier = 0;
+    t.speedGro = false;
     t.giant = false;
     t.quality = q;
     flags2 |= SeasonCropSeenBit(harvestedCrop);
@@ -1927,7 +1963,7 @@ Interactable World::Query(Vec2 pos) const {
           Vec2 p = GhCellPos(col, row);
           float rr = 6; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 > rr*rr || d2 >= bestD2) continue;
           const auto& tt = ghFarm[i];
-          const char* verb = !tt.tilled ? "锄" : (tt.crop == CropId::None ? "种" : (tt.stage >= 3 ? "收" : "浇"));
+          const char* verb = FarmVerb(tt);
           bestD2 = d2; best.kind = InteractKind::Farm; best.pos = p; best.radius = rr; best.verb = verb; best.title = "暖棚畦"; best.index = i;
         }
       }
@@ -1987,7 +2023,7 @@ Interactable World::Query(Vec2 pos) const {
         const float rr = 6.f, dx = pos.x - p.x, dy = pos.y - p.y, d2 = dx * dx + dy * dy;
         if (d2 > rr * rr || d2 >= bestD2) continue;
         const auto& tt = islandFarm[i];
-        const char* verb = !tt.tilled ? "锄" : (tt.crop == CropId::None ? "种" : (tt.stage >= 3 ? "收" : "浇"));
+        const char* verb = FarmVerb(tt);
         bestD2 = d2;
         best = {InteractKind::Farm, p, rr, verb, "岛上的畦", i};
       }
@@ -2181,13 +2217,11 @@ Interactable World::Query(Vec2 pos) const {
         Vec2 pp = FarmCellPos(col, row);
         float r = 6; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue;
         const auto& tt = farm[i];
-        const char* verb;
+        const char* verb = FarmVerb(tt);
         const char* title;
-        if (!tt.tilled) { verb = "锄"; title = "荒地"; }
-        else if (tt.crop == CropId::None) { verb = "种"; title = "畦"; }
-        else if (tt.stage >= 3) { verb = "收"; title = CropName(tt.crop); }
-        else if (!tt.watered) { verb = "浇"; title = CropName(tt.crop); }
-        else { verb = "看看"; title = CropName(tt.crop); }
+        if (!tt.tilled) title = "荒地";
+        else if (tt.crop == CropId::None) title = "畦";
+        else title = CropName(tt.crop);
         bestD2=d2; best.kind=InteractKind::Farm; best.pos=pp; best.radius=r; best.verb=verb; best.title=title; best.index=i;
       }
     }
@@ -2235,12 +2269,19 @@ Interactable World::Query(Vec2 pos) const {
     float r = p.radius;
     float dx = pos.x - pp.x, dy = pos.y - pp.y, d2 = dx * dx + dy * dy;
     if (d2 <= r * r && d2 < bestD2) {
-      bestD2 = d2;
       const bool machineMarker = kind == InteractKind::Hive || kind == InteractKind::Tapper ||
                                  kind == InteractKind::Keg || kind == InteractKind::Jar ||
                                  kind == InteractKind::MushroomBox ||
                                  kind == InteractKind::RecycleBin;
-      best = {kind, pp, r, "互动", p.name, machineMarker ? -1 : 0};
+      bool haveKit = false;
+      if (machineMarker) {
+        const ItemId kit = kind == InteractKind::Hive ? ItemId::HiveKit :
+            kind == InteractKind::Tapper ? ItemId::TapperKit : kind == InteractKind::Keg ? ItemId::KegKit :
+            kind == InteractKind::Jar ? ItemId::JarKit : kind == InteractKind::MushroomBox ? ItemId::MushroomBoxKit : ItemId::RecycleKit;
+        haveKit = CountItem(kit) > 0;
+      }
+      bestD2 = d2;
+      best = {kind, pp, r, machineMarker ? (haveKit ? "放置" : "看图") : "互动", p.name, machineMarker ? -1 : 0};
     }
   }
   return best;
@@ -2701,6 +2742,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
                            : FarmAt(it.index, scene == Scene::Greenhouse);
       if (!t) return "畦不在了。";
       if (HotbarItem() == ItemId::ScarecrowKit) {
+        if (scarecrowOnFarm || HasFlag(flags, Flag::HasScarecrow)) return "草人已经扎好了，留一个下次用。";
         TakeItem(ItemId::ScarecrowKit, 1);
         scarecrowOnFarm = true;
         SetFlag(flags, Flag::HasScarecrow);
@@ -2925,25 +2967,10 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return "碗又挂上了。";
     }
     case InteractKind::TravelCart: {
-      if (money < 24) return "货郎摇头：今天这价。";
-      const Season season = GetSeason(clock.day);
-      ItemId got = ItemId::None;
-      // Restock every seasonal seed, including the four starter crops. Prioritize
-      // unplanted varieties so repeated visits can fill the crop journal.
-      for (int pass = 0; pass < 3 && got == ItemId::None; ++pass) {
-        for (int c = 1; c < static_cast<int>(CropId::COUNT); ++c) {
-          const CropId crop = static_cast<CropId>(c);
-          if (CropAnySeason(crop) || CropSeasonOf(crop) != season) continue;
-          const ItemId seed = CropSeedOf(crop);
-          if (pass == 0 && (CountItem(seed) > 0 || HasGrownCrop(crop))) continue;
-          if (pass == 1 && CountItem(seed) > 0) continue;
-          got = seed;
-          break;
-        }
-      }
-      if (got == ItemId::None) got = (season == Season::Summer) ? ItemId::SeedMelon : ItemId::Bait;
+      if (money < kCartSeedPrice) return "货郎摇头：今天这价。";
+      const ItemId got = CartSeedOffer();
       if (AddItem(got, 1, AbsDay()) < 1) return "背包满了，货郎先把货收回去。";
-      money -= 24;
+      money -= kCartSeedPrice;
       Discover(std::string("货郎递来：") + ItemName(got) + "。这季的种子都有。");
       return std::string("货郎给了你") + ItemName(got) + "。";
     }

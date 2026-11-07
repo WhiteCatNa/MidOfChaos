@@ -18,6 +18,8 @@ var _images: Dictionary = {}
 var _pieces: Dictionary = {}
 var _regions: Dictionary = {}
 var _regions_loaded: bool = false
+var _farm_regions: Dictionary = {}
+var _farm_regions_loaded := false
 var _native_cache: Dictionary = {}
 var _actor_rows: Dictionary = {}
 var _palette: Array[Color] = []
@@ -107,6 +109,21 @@ func piece(file: String, columns: int = 1, rows: int = 1, column: int = 0, row: 
 	var width: int = original.get_width()
 	var height: int = original.get_height()
 	var rect: Rect2i = Rect2i(column * width / columns, row * height / rows, (column + 1) * width / columns - column * width / columns, (row + 1) * height / rows - row * height / rows)
+	if file.begins_with(FARM):
+		if not _farm_regions_loaded:
+			_farm_regions_loaded = true
+			var decoded: Variant = JSON.parse_string(FileAccess.get_file_as_string(FARM+"regions.json"))
+			if decoded is Dictionary: _farm_regions = decoded
+		var metadata: Dictionary = _farm_regions.get(file.get_file(),{})
+		if not metadata.is_empty():
+			var dimensions: Array = metadata.get("source_size",[])
+			var bounds: Array = metadata.get("rects",[])
+			var index := row*columns+column
+			if dimensions.size()!=2 or int(dimensions[0])!=width or int(dimensions[1])!=height or index<0 or index>=bounds.size():
+				push_error("Farm atlas does not match its reviewed regions: "+file)
+				return null
+			var source_bounds: Array = bounds[index]
+			rect = Rect2i(int(source_bounds[0]),int(source_bounds[1]),int(source_bounds[2]),int(source_bounds[3]))
 	var region_key: String = "%s:%d:%d" % [file.trim_prefix("coastal-v2/"), column, row]
 	if _regions.has(region_key):
 		var source_rect: Rect2i = _regions[region_key]
@@ -176,6 +193,14 @@ func _load_regions() -> void:
 		_regions["%s:%s:%s" % [file, match_result.get_string(2), match_result.get_string(3)]] = Rect2i(left, top, right - left, bottom - top)
 
 func item(id: int) -> Texture2D:
+	if id >= 1001 and id <= 1030:
+		return seed_packet(id-1000)
+	if id >= 2001 and id <= 2030:
+		return crop(id-2000)
+	if id >= 3000 and id <= 3008:
+		return farm_prop(id-3000,24)
+	if id == 3010: return _native(furniture(3),24)
+	if id >= 4000 and id <= 4014: return machine(id-4000)
 	if id >= 0 and id < 12:
 		return _native(piece("res://assets/art/ui-v3/items.png", 4, 3, id % 4, id / 4), 24)
 	# Tool IDs 12..15 are presentation-only; 81 is 20 + ItemId::WeaponPole.
@@ -196,6 +221,34 @@ func item(id: int) -> Texture2D:
 		var index: int = int(legacy[id])
 		return _native(piece("res://assets/art/props@2x.png", 8, 8, index % 8, index / 8), 24)
 	return null
+
+func crop(id: int, height: int = 24) -> Texture2D:
+	if id < 1 or id > 30: return null
+	var index := id-1
+	return _farm_piece("crops-v1.png",6,5,index%6,index/6,height)
+
+func farm_prop(index: int, height: int = 24) -> Texture2D:
+	if index < 0 or index > 8: return null
+	return _farm_piece("farm-props-v1.png",3,3,index%3,index/3,height)
+
+func machine(index: int, height: int = 24) -> Texture2D:
+	if index < 0 or index > 14: return null
+	return _farm_piece("farm-machines-v1.png",5,3,index%5,index/5,height)
+
+func seed_packet(crop_id: int) -> Texture2D:
+	var key := "seed-packet:%d" % crop_id
+	if _native_cache.has(key): return _native_cache[key]
+	var packet := farm_prop(2,24)
+	var badge := crop(crop_id,12)
+	if packet == null or badge == null: return null
+	var pixels := Image.create(28,24,false,Image.FORMAT_RGBA8)
+	pixels.fill(Color.TRANSPARENT)
+	pixels.blend_rect(packet.get_image(),Rect2i(Vector2i.ZERO,packet.get_size()),Vector2i(0,0))
+	var badge_image := badge.get_image()
+	pixels.blend_rect(badge_image,Rect2i(Vector2i.ZERO,badge_image.get_size()),Vector2i(28-badge_image.get_width(),12))
+	var texture := ImageTexture.create_from_image(pixels)
+	_native_cache[key] = texture
+	return texture
 
 func building(key: String) -> Texture2D:
 	var rebuilt: Dictionary = {"home":0, "shop":1, "saloon":2}
