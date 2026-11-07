@@ -4669,7 +4669,9 @@ bool World::LoadInPlace(const std::string& path) {
       int i = -1, stage = 0, tapped = 0, harvested = 0, blocked = 0, sap = 0;
       float x = 0, y = 0;
       in >> i >> x >> y >> stage >> tapped >> harvested >> blocked >> sap;
-      if (!in || !SavedCollectionIndex(i) || !SavedItem(sap)) return false;
+      if (!in || !SavedCollectionIndex(i) || !SavedItem(sap) ||
+          !SavedRange(tapped, 0, 1) || !SavedRange(harvested, 0, 1) ||
+          !SavedRange(blocked, 0, 1)) return false;
       if (ver >= 9) {
         if (!sawCollections9 || i >= (int)fruitTrees.size() || seenTreeRecords9[i]) return false;
         seenTreeRecords9[i] = true;
