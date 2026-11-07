@@ -1,3 +1,9 @@
+# 2026-11-08 统一候选与代码收尾
+
+当前源码、实际 `.7` / `.8` 候选、P1 历史交付是不同验证对象。最新证据和范围见 [统一收尾记录](UNIFIED_CLOSEOUT_20261108.md)。`.8` 已通过受影响实际窗口和必要包检查；本次仅合代码，未导出/安装正式 `.9`。完整注册套件未在最终统一版本全量完成，不能将分段通过写成整套全绿。源码原 P1 测试 92/0 但出现 4 个 ObjectDB 泄漏，与实际包使用明确音频清理的控制器 92/0、清洁退出分别保留；旧 native discard 仍延期，真人游玩和长段听感未验收。
+
+以下为各历史版本原有验收记录，版本号及 scope 不迁移到新包。
+
 # M3棚舍客户端集成 · headless候选已冻结
 
 基线完整M2候选46501d5；原M3阶段独立测试仅适用于原来源。本树Core/Bridge/Auto/Play/WorldPlay/Glyphs八文件与Core负责人权威并集逐字节相同，来源`husbandry-phase-20261108/m3-m2-handoff-20261108.json`。Main保持M2 `cc04aada`，未凑新增专用分发；UI a6b758a2、Art/WorldView与13农牧资源按冻结来源迁入。本树独立Release GDExtension库SHA256 `a81ca60c04a3dd8ade48c8571df0e1d3dea9c9fcd42234f65b3cfbcc69ee8931`，不能把来源库712bd9当本树已运行库。
