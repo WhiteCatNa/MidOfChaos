@@ -1,15 +1,19 @@
-# 声音 v2 与真实时间退出清理候选 · 2026-11-08
+# 声音 v2、自然海声与真实时间退出候选 · 2026-11-08
 
-当前仅独立交付候选，未替换安装版、未合并。base为561f860；Core/Bridge/源库保持M2已验6fbf版本。实际Main与Director/UI来源先按音频作者冻结清单原样接入；随后仅修改Main._quit_cleanly真实等待，当前Main SHA256 `b01b686b4d7fdac80090b78804ea9f3140dcfdac416a0f353b1126bfd7ba7355`。
+当前仅独立交付候选，未替换安装版、未合并。base561f860，Core/Bridge/源库保持M2的6fbf来源；UI7028f601、Director d3ead501及两首音乐均来自作者冻结。当前Main SHA256 `7b906d42623ee3eb5991f3a0e77f3d14396e8c38b20c3f331b2b938cb7ca84a8`，包含音频接线、真实退出等待和唯一sea资源映射；本候选不混统一UI、棚舍、交易或社交增量。
 
-- 原a70f/dc0a候选（20261108.3）实际PCK+CoreAudio窗口suite99、keyboard17、write/read各9、quit8均0失败，5进程exit0/clean；设备初始化2ch/44100Hz/512frames。作者脚本暂停Main physics和Director自动process，属于确定性控制器/实际包检查，未证明整曲实时循环或真人听感。另有包内资源入口12/0。该结果不移植为新Main已全验。
-- 真实早退回归在900ms长帧后调用生产退出：旧dc0a实际包只等待4.690ms，4项中1失败、exit1，8 ObjectDB实例及2资源未释放。新源码513.159ms、实际20261108.4包531.003ms，均4/0、exit0、clean；普通音频退出8/0。以Time.get_ticks_usec截止时间逐帧等待替换SceneTreeTimer；原包/原Main/红日志保留。总负责人另在新实际包独立复验512.226ms、4/0、clean。
-- 新实际包P1 suite92及save/reopen/startup-close独立17/14/8均0失败、进程exit0、clean。缓存派生P1脚本仅在ready前指定独立音量配置，以及夹具销毁后真实等待；全部原断言保持，非OS原生关闭/不保存证据。用户已要求M2人工放弃退出稍后再验，PR10保留draft及原缺口，不以这些脚本替代。
-- 私有App版本20261108.4，PCK `c264a87b1b6c685c38f5cb8a9df1b4aa7300b1a256737fce8b87f34fbe6d78fa`，ZIP `3965aae51d5466f8356df49974e46eaac8ad6f450427f720fd17ee10d2b1a083`，包库b94与M2相同。strict签名、ZIP全CRC及四关键文件与实际App逐字节一致，源/包起止hash稳定；原dc0a候选仍保留。
-- 原实时探针37/5失败保留：完整loop前场景已转shop，缺输入原证不归因音乐loop；960边界断言误用stretch逻辑坐标和物理像素，PNG本身面板完整，修正探针而未改UI。首轮未完成两曲完整循环，未做piano-loop证明。
-- 新包最小真实焦点诊断4.14秒：PID27798调用Godot OS激活后Window.has_focus与DisplayServer均为true，生产Esc打开pause并导出一帧；该帧后焦点又真实丢失，故4项1失败，不能称稳定OS焦点通过。输入为程序派发，不是OS-native键。未伪造focus信号或改变生产失焦规则，已释放窗口，失焦原因仍待诊断。
+- 当前私有App **20261108.5**，PCK `fe5d54f01db416e2536f26e771847556c87ff6fa4fb9f521e51c413dc1e0b59f`，ZIP `06853c2cf2160cfa769ab91bd76c971e76544ff22d4e4d95dd17e9c71e62594a`，包库b94与M2相同。strict签名、ZIP全CRC及四关键文件与实际App逐字节一致；源/包起止哈希稳定。旧dc0a/c264私有包和已安装M2均保留。
+- 原样消费自然海声提交510cd3f的六文件，Main唯一sea→`natural-sea-v1/shore_real_loop.wav`；移除本交付分支未使用的合成sea，不修改作者树。资源SHA cc441d297…，53.561905秒；无增益变更、不叠第二海声。实际新包资源14/0，含9,448,320 PCM数据字节和原WAV数据SHA完全相同，证明导入未归一化/加增益；不是设备听感证明。
+- 当前fe5实际CoreAudio窗口受影响验证共72.26秒、两进程exit0/clean。自然sea组件完整回绕12/0：播放位置53.5597→0.00943、starts1→1，2,300,928帧Master采样、0满幅样本、0丢帧。Main真实设置入口、写失败回退、取消恢复及正常Core路线home→outside→mine共45/0；六张960×540/1280×720/1920×1080实际渲染图逐张检查，标签/控件/错误文字完整。该Main驱动停自动physics与无关自动输入，指定生产handler/按钮callback和真实路由由脚本驱动，不是OS-native键鼠、稳定焦点或真人体验。
+- 两首音乐在前一c264包以独立Director组件、自动_process和真实CoreAudio时钟完成一次完整回绕，185.54秒、17/0、exit0/clean：吉他85.3246→0.00290、starts1→1；钢琴95.9942→0.00580、starts2→2。音乐资源与Director之后未变；自然sea替换只重验受影响的环境/混音/场景，不重复185秒。各次Master采样的无满幅结论仅覆盖该固定组合与采样范围，不代表物理输出真峰值或所有未来组合无削波，更不代表人耳认可。
+- 早退回归：旧a70f/dc0a在900ms长帧后只等待4.690ms，4项中1失败、exit1，8 ObjectDB实例及2资源未释放。仅Main._quit_cleanly改真实单调时钟500ms+逐帧等待；新源码513.159ms、新c264实际包531.003ms，均4/0、clean。总负责人独立复验512.226ms。当前fe5包再验508.841ms、4/0/clean；普通音频退出8/0已在c264通过。退出函数之后未变，原失败包/源码/日志均保留。
+- c264实际包P1 suite92及save/reopen/startup-close独立17/14/8均0失败、exit0/clean。缓存派生P1脚本仅在ready前指定独立音量配置、夹具销毁后真实等待，全部原断言保持。用户已要求M2人工放弃退出稍后再验，PR10保留draft及原缺口；此证据不代替OS原生关闭/不保存。
+- 原a70f/dc0a包的CoreAudio窗口Main suite99、keyboard17、write/read各9、quit8共142/0，5进程exit0/clean；设备2ch/44100Hz/512frames。作者脚本暂停Main physics和Director自动process，属于确定性控制器/包检查，未证明整曲实时循环，亦不迁移为新Main已全验。
+- 失败证据保留：第一实时探针37/5时loop前场景转shop，缺输入原证，不归因音乐循环；960边界断言误用stretch逻辑坐标比较物理像素，已在新驱动修正而未改UI。新c264最小焦点诊断4.14秒：OS激活后实际Window/DisplayServer焦点为true，生产Esc打开pause并导出一帧，随后实际焦点又丢失，故4项1失败；未伪造焦点或改变生产失焦规则，原因未诊断。不能据后续程序UI渲染成功关闭稳定OS焦点缺口。
 
-本地原始证据保留在本树 `.cache/audio-delivery/`（含旧候选）及 `exit-fix/`（新包与早退对照）。完整实时循环/设备混音采样、Main三尺寸设置与错误画面、余下集成回归和最终曲目听感仍待完成；此候选不关闭完整游戏目标。
+本地完整证据在本树 `.cache/audio-delivery/`（dc0a）、`exit-fix/`（c264/红绿/完整音乐loop）与 `natural-sea/`（fe5/原PCM/实际海声loop/六图）。统一verify已登记原样Main音频五阶段、UI与新增早退专项；bash语法、八段Python编译、有效/失败/缺完成标记的元数据定向检查通过。此轮未因工具注册改动重跑完整统一C++/年度/农矿套件，不把这些工具检查计作玩法通过。后续统一集成、稳定原生输入、真人与长版听感仍待完成。
+
+视觉轻微备注：六图中世界欢迎提示条压住模态框下方少量装饰边框，未遮控件或错误正文；留后续UI润色，不新增当前候选门槛。
 
 ---
 

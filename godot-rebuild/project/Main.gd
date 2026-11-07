@@ -116,7 +116,7 @@ func _setup_audio() -> void:
 	if is_instance_valid(_audio_director): return
 	_load_audio_settings()
 	var streams: Dictionary = {}
-	var resources := {"day":"natural-v2/coastal_guitar_light_v2.wav", "night":"natural-v2/coastal_piano_gentle_v2.wav", "sea":"shore_ambience_candidate.wav", "door":"door.ogg"}
+	var resources := {"day":"natural-v2/coastal_guitar_light_v2.wav", "night":"natural-v2/coastal_piano_gentle_v2.wav", "sea":"natural-sea-v1/shore_real_loop.wav", "door":"door.ogg"}
 	for key: String in resources:
 		var path: String = "res://assets/audio/" + str(resources[key])
 		if ResourceLoader.exists(path):

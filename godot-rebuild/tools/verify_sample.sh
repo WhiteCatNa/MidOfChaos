@@ -172,6 +172,39 @@ if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
   MOC_CAPTURE_DIR="$moc_output/mine-ui" "$moc_engine" --path "$moc_project" \
     --script ../tests/test_mine_ui.gd > "$moc_output/mine-ui-window.log" 2>&1
 fi
+# Audio settings use independent directories; write/read intentionally share only
+# their own configuration. These are source/Dummy checks, not device listening.
+for moc_audio_phase in suite keyboard write read quit; do
+  moc_audio_state="$moc_output/audio-$moc_audio_phase"
+  if [[ "$moc_audio_phase" == write || "$moc_audio_phase" == read ]]; then
+    moc_audio_state="$moc_output/audio-persistence"
+  fi
+  MOC_AUDIO_MAIN_PHASE="$moc_audio_phase" MOC_AUDIO_MAIN_DIR="$moc_audio_state" \
+    "$moc_engine" --headless --audio-driver Dummy --path "$moc_project" \
+    --script ../tests/test_audio_main.gd > "$moc_output/audio-$moc_audio_phase.log" 2>&1
+done
+"$moc_engine" --headless --audio-driver Dummy --path "$moc_project" \
+  --script ../tests/test_audio_ui.gd > "$moc_output/audio-ui.log" 2>&1
+python3 - "$moc_output" <<'PYAUDIO'
+import json, re, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+results = {}
+for phase in ["suite", "keyboard", "write", "read", "quit", "ui"]:
+    log = (out / ("audio-" + phase + ".log")).read_text()
+    if phase == "quit":
+        pattern = r"AUDIO_MAIN_QUIT checks=(\d+) failures=(\d+)"
+    elif phase == "ui":
+        pattern = r"AUDIO_UI: (\d+) checks, (\d+) failures"
+    else:
+        pattern = r"AUDIO_MAIN checks=(\d+) failures=(\d+) phase=" + phase + r"\b"
+    matches = re.findall(pattern, log)
+    if len(matches) != 1 or int(matches[0][0]) <= 0 or int(matches[0][1]) != 0:
+        raise SystemExit("Missing or failed audio completion marker: " + phase)
+    results[phase] = {"checks": int(matches[0][0]), "failures": 0}
+(out / "audio-source-results.json").write_text(json.dumps({"results": results,
+    "scope": "Source headless/Dummy; actual PCK, OS input and listening are separate"}, indent=2) + "\n")
+PYAUDIO
 MOC_AUDIO_EXIT_DIR="$moc_output/audio-early-quit" "$moc_engine" --headless --audio-driver Dummy \
   --path "$moc_project" --script ../tests/test_audio_early_quit.gd \
   > "$moc_output/audio-early-quit.log" 2>&1
