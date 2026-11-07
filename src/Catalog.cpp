@@ -144,7 +144,12 @@ void AppendGeneratedJournal(std::vector<JournalPage>& out) {
       {"失落书·外岛", "阿强修好的远礁船先带人登岛。金潮果不是船票：十枚通火礁，三十枚亮雾灯人的牌。", Flag::IslandOpen, false},
       {"失落书·完美", "金钟是最后一格。外婆龛要四盏灯。", Flag::GrandpaEval, false},
   };
-  out.insert(out.end(), extra, extra + 5);
+  for (const auto& page : extra) {
+    bool duplicate = false;
+    for (const auto& existing : out)
+      if (std::strcmp(existing.title, page.title) == 0) { duplicate = true; break; }
+    if (!duplicate) out.push_back(page);
+  }
 }
 
 const char* RodTierDisplay(int toolTier) {

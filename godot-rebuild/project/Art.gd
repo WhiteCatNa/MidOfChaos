@@ -11,7 +11,8 @@ const PIXEL_PALETTE: Array[String] = [
 	"271e2d","443039","643d3a","80503d","9b5d3c","b57842","d18e46","e7a94f","f4c66a","f8dc93","fff0bb","fff5d8",
 	"453f3d","66605a","8a8170","aba38c","cec4a8","eee2c1","194b3a","28643d","3d803d","5a9b3e","7cb83e","a2ce49","c4e35b",
 	"214354","2b5c70","397c94","4c9fb1","78bac7","b2d9da","f5dfb0","e8b780","cf925f","b2744c","963f39","c45139","e7743c","f39544",
-	"6e3953","95526b","ba7686","da9c9d","f2c2ac","fcdfc6","313749","4b5364","65758a","8f9ca9","b6c2c4","efeee1"
+	"6e3953","95526b","ba7686","da9c9d","f2c2ac","fcdfc6","313749","4b5364","65758a","8f9ca9","b6c2c4","efeee1",
+	"e8f1f5","cbdfea","a9c9e4","82a9d0","f8fbfc","d27833","a44731","1e713b","398b35"
 ]
 var _images: Dictionary = {}
 var _pieces: Dictionary = {}
@@ -21,6 +22,13 @@ var _native_cache: Dictionary = {}
 var _actor_rows: Dictionary = {}
 var _palette: Array[Color] = []
 var _color_cache: Dictionary = {}
+var _season: int = 0
+
+func set_season(value: int) -> void:
+	_season = clampi(value, 0, 3)
+
+func _environment() -> String:
+	return ["environment.png", "environment-summer.png", "environment-autumn.png", "environment-winter.png"][_season]
 
 func _hard_image(source: Image) -> Image:
 	var pixels: Image = source.duplicate()
@@ -192,7 +200,7 @@ func item(id: int) -> Texture2D:
 func building(key: String) -> Texture2D:
 	var rebuilt: Dictionary = {"home":0, "shop":1, "saloon":2}
 	if rebuilt.has(key):
-		return _farm_piece("environment.png", 3, 2, int(rebuilt[key]), 0, 110 if key == "saloon" else 88)
+		return _farm_piece(_environment(), 3, 2, int(rebuilt[key]), 0, 110 if key == "saloon" else 88)
 	var names: Dictionary = {"home":"bld_cottage.png", "shop":"bld_fishmonger.png", "saloon":"bld_restaurant.png", "boatyard":"bld_boatyard.png", "lab":"bld_scholar.png", "hut":"bld_thatch.png", "lighthouse":"bld_lighthouse.png"}
 	return _native(piece(str(names.get(key, "bld_cottage.png"))), 88)
 
@@ -215,6 +223,8 @@ func pet() -> Texture2D:
 	return _farm_piece("furniture.png", 4, 3, 3, 2, 22)
 
 func npc(id: int) -> Texture2D:
+	if id == 8:
+		return _farm_piece("mayor.png", 1, 1, 0, 0, 28)
 	if id >= 0 and id < 5:
 		return _farm_piece("villagers.png", 3, 2, id % 3, id / 3, 28)
 	if id == 21:
@@ -258,11 +268,13 @@ func player(facing: float, frame: int) -> Dictionary:
 
 func plant(id: int) -> Texture2D:
 	if id == 4:
-		return _farm_piece("environment.png", 3, 2, 0, 1, 64)
+		return _farm_piece(_environment(), 3, 2, 0, 1, 64)
 	if id == 0 or id == 2:
-		return _farm_piece("environment.png", 3, 2, 2, 1, 14 if id == 0 else 12)
+		return _farm_piece(_environment(), 3, 2, 2, 1, 14 if id == 0 else 12)
 	if id == 3:
-		return _farm_piece("environment.png", 3, 2, 1, 1, 64)
+		return _farm_piece(_environment(), 3, 2, 1, 1, 64)
+	if _season == 3:
+		return _farm_piece(_environment(), 3, 2, 2, 1, 16)
 	return _native(piece("plants.png", 5, 2, clampi(id, 0, 4), 0), 16)
 
 func prop(id: int) -> Texture2D:

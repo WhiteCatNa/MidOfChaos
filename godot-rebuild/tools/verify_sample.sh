@@ -20,14 +20,17 @@ MOC_NATIVE_BASELINE="$moc_output/native-baseline.json" "$moc_engine" --headless 
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_compat.gd > "$moc_output/compat.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_movement.gd > "$moc_output/movement.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_art_contract.gd > "$moc_output/art.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_seasons_journal.gd > "$moc_output/seasons-journal.log" 2>&1
 if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
   MOC_CAPTURE_DIR="$moc_output/screenshots" "$moc_engine" --path "$moc_project" \
     --script ../tests/test_ui_flow.gd > "$moc_output/ui-flow.log" 2>&1
   MOC_CAPTURE_DIR="$moc_output/conditions" "$moc_engine" --path "$moc_project" \
     --script ../tests/test_visual.gd > "$moc_output/visual.log" 2>&1
   "$moc_engine" --path "$moc_project" --script ../tests/test_movement.gd > "$moc_output/movement-window.log" 2>&1
+  MOC_CAPTURE_DIR="$moc_output/seasons-story" "$moc_engine" --path "$moc_project" \
+    --script ../tests/test_seasons_journal.gd > "$moc_output/seasons-journal-window.log" 2>&1
 fi
-if rg -n 'SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL' "$moc_output"/*.log; then
+if rg -n 'SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL' "$moc_output"/*.log; then
   echo "Verification log contains errors; see $moc_output" >&2
   exit 1
 fi
