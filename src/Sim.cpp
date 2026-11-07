@@ -347,10 +347,34 @@ bool IsSeafood(ItemId id) {
   }
 }
 
+ZhenSaleStatus ZhenSaleStatusFor(ItemId id, int caughtDay, int today, int count) {
+  if (count <= 0 || id == ItemId::None) return ZhenSaleStatus::Empty;
+  if (!IsSeafood(id) || id == ItemId::Sandworm || id == ItemId::Starfish ||
+      id == ItemId::RareSpecimen) return ZhenSaleStatus::NotBought;
+  return ItemFreshnessDays(id, caughtDay, today) <= 1 ?
+      ZhenSaleStatus::Accepted : ZhenSaleStatus::NotFresh;
+}
+
+const char* ZhenSaleStatusKey(ZhenSaleStatus status) {
+  switch (status) {
+    case ZhenSaleStatus::Accepted: return "accepted";
+    case ZhenSaleStatus::NotBought: return "not_bought";
+    case ZhenSaleStatus::NotFresh: return "not_fresh";
+    default: return "empty";
+  }
+}
+
+const char* ZhenSaleStatusText(ZhenSaleStatus status) {
+  switch (status) {
+    case ZhenSaleStatus::Accepted: return "这份新鲜渔获符合阿珍的收购条件。";
+    case ZhenSaleStatus::NotBought: return "阿珍不收这一类物品。";
+    case ZhenSaleStatus::NotFresh: return "这份渔获已不新鲜，阿珍不收。";
+    default: return "这一格是空的。";
+  }
+}
+
 bool ZhenAccepts(ItemId id, int caughtDay, int today) {
-  if (!IsSeafood(id)) return false;
-  if (id == ItemId::Sandworm || id == ItemId::Starfish || id == ItemId::RareSpecimen) return false;
-  return ItemFreshnessDays(id, caughtDay, today) <= 1;
+  return ZhenSaleStatusFor(id, caughtDay, today) == ZhenSaleStatus::Accepted;
 }
 
 bool IsGift(ItemId id) {

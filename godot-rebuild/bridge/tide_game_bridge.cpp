@@ -416,6 +416,9 @@ Dictionary TideGameBridge::snapshot() const {
     d["quality_name"]=str(tide::QualityName(item.quality));d["icon"]=item_icon(item.id);
     const int fresh=tide::ItemFreshnessDays(item.id,item.day,world_.AbsDay());
     d["value"]=world_.ValueOf(item.id,fresh,item.quality);d["fresh"]=tide::IsSeafood(item.id)&&fresh<=1;
+    const auto sale_status=tide::ZhenSaleStatusFor(item.id,item.day,world_.AbsDay(),item.count);
+    d["zhen_sale_status"]=str(tide::ZhenSaleStatusKey(sale_status));
+    d["zhen_sale_text"]=str(tide::ZhenSaleStatusText(sale_status));
     d["equipable"]=item.count>0&&equipable(item.id);d["equipped"]=item.id!=ItemId::None&&(item.id==world_.weaponEq||item.id==world_.shoes||item.id==world_.rings[0]||item.id==world_.rings[1]);
     d["category"]=str(tide::IsSeafood(item.id)?"赶海与渔获":tide::CropFromSeed(item.id)!=tide::CropId::None?"田间种苗":tide::IsCookFood(item.id)?"料理与饮品":"材料与用品");
     const auto seed=tide::CropFromSeed(item.id);
@@ -548,7 +551,22 @@ Dictionary TideGameBridge::interact() {
       const bool after=tide::HasFlag(world_.flags,tide::Flag::HasAutoFeed);
       Dictionary d=result(!before&&after,message);d["kind"]="husbandry_action";d["action"]="auto_feed";return d;
     }
-    case InteractKind::Npc:{world_.Act(it,nullptr);return dialog_for(it.index,world_.Talk(world_.npcs[it.index].id,false));}
+    case InteractKind::Npc:{
+      world_.Act(it,nullptr);
+      const auto id=world_.npcs[it.index].id;
+      const bool dedicated=world_.pendingHeartKind==tide::HeartPendingKind::Dedicated && world_.pendingHeartNpc==id;
+      const int threshold=world_.pendingHeartThreshold, revision=world_.pendingHeartRevision;
+      const auto lines=world_.Talk(id,false);
+      Dictionary response=dialog_for(it.index,lines);
+      const int index=tide::DedicatedHeartIndex(id);
+      if(dedicated && index>=0 && threshold>=2 && threshold<=12 && revision==1 &&
+         (world_.dedicatedHeartDelivered[index]&(1u<<(threshold/2-1)))!=0 &&
+         !lines.empty() && std::string(lines.front().text)==tide::HeartEventText(id,threshold)){
+        response["heart_content_key"]=String("heart:")+String::num_int64(int(id))+":"+String::num_int64(threshold)+":1";
+        response["heart_content_revision"]=1;
+      }
+      return response;
+    }
     case InteractKind::FestivalStall:return claim_festival();
     case InteractKind::Bed:{Dictionary d=result(true,"");d["kind"]="sleep";return d;}
     case InteractKind::ShopCounter:{
@@ -600,8 +618,16 @@ Dictionary TideGameBridge::sell(int64_t kind){
     ((kind==1&&world_.scene==Scene::Shop&&tide::Dist(world_.player,tide::InteriorCounter().pos)<=18)||
      (kind==0&&world_.scene==Scene::Saloon&&tide::Dist(world_.player,tide::InteriorBar().pos)<=18));
   if(kind<0||kind>1||(!counter&&!(kind==0&&zhen)))return result(false,"请到铺子柜台，或和阿珍当面交易。");
-  std::string message;const int gained=kind==0?world_.SellToZhen(&message):world_.SellAtShop(&message);
-  return result(gained>0,message);
+  tide::ZhenSaleReport sale;
+  std::string message;const int gained=kind==0?world_.SellToZhen(&message,&sale):world_.SellAtShop(&message);
+  Dictionary response=result(kind==0?sale.soldCount>0:gained>0,message);
+  response["gained"]=gained;
+  if(kind==0){
+    response["kind"]="trade_result";
+    response["sold_count"]=sale.soldCount;response["not_bought_count"]=sale.notBoughtCount;response["not_fresh_count"]=sale.notFreshCount;
+    response["sale_status"]=sale.outcome==tide::ZhenSaleOutcome::BalanceLimit?"balance_limit":sale.outcome==tide::ZhenSaleOutcome::Sold?"sold":"no_goods";
+  }
+  return response;
 }
 Dictionary TideGameBridge::gift(int64_t npc){
   if(npc!=active_npc_||!npc_near(int(npc)))return result(false,"先走近这位乡邻，再把礼物递过去。");
@@ -877,16 +903,28 @@ Dictionary TideGameBridge::journal_data() const {
     page["unlocked"]=open;pages.append(page);if(open)++unlocked;
   }
   for(const auto& n:world_.npcs){
-    if(!n.met)continue;
+    const int dedicated=tide::DedicatedHeartIndex(n.id);
+    const bool knownDedicated=dedicated>=0&&world_.dedicatedHeartDelivered[dedicated]!=0;
+    if(!n.met&&!knownDedicated)continue;
     Dictionary person;person["id"]=int(n.id);person["name"]=str(tide::NpcName(n.id));person["role"]=str(tide::NpcRole(n.id));
     person["relation"]=n.relation;person["hearts"]=tide::HeartsOf(n.relation);
     person["gifts_left"]=std::max(0,tide::kGiftsPerWeek-(n.giftWeek==world_.AbsDay()/7?n.giftsThisWeek:0));
     const int birthday=tide::NpcBirthdayDay(n.id);person["birthday"]=str(tide::SeasonName(birthday))+String::num_int64(tide::SeasonDayOf(birthday))+str("日");
     Array memories;const int marks[]={2,4,6,8,10,12};
-    for(int i=0;i<6;++i)if((n.heartSeen&(1u<<i))!=0){Dictionary memory;memory["hearts"]=marks[i];memory["text"]=str(tide::HeartEventText(n.id,marks[i]));memories.append(memory);}
+    const uint8_t delivered=dedicated>=0?world_.dedicatedHeartDelivered[dedicated]:n.heartSeen;
+    for(int i=0;i<6;++i)if((delivered&(1u<<i))!=0){
+      Dictionary memory;memory["hearts"]=marks[i];memory["text"]=str(tide::HeartEventText(n.id,marks[i]));
+      if(dedicated>=0){memory["revision"]=1;memory["content_key"]=String("heart:")+String::num_int64(int(n.id))+":"+String::num_int64(marks[i])+":1";}
+      memories.append(memory);
+    }
     person["memories"]=memories;people.append(person);
   }
-  book["pages"]=pages;book["unlocked"]=unlocked;book["total"]=count+tide::kMineStoryCount;book["people"]=people;
+  Dictionary archive;archive["present"]=world_.hasLegacyHeartArchive;
+  archive["original_npc"]=int(world_.legacyHeartArchiveNpc);archive["text"]=str(world_.legacyHeartArchiveText);
+  book["legacy_heart_archive"]=archive;
+  const bool archivePage=world_.hasLegacyHeartArchive&&!world_.legacyHeartArchiveText.empty();
+  if(archivePage){Dictionary page;page["kind"]="legacy_heart_archive";page["title"]=str("旧记录");page["body"]=str(world_.legacyHeartArchiveText);page["unlocked"]=true;pages.append(page);++unlocked;}
+  book["pages"]=pages;book["unlocked"]=unlocked;book["total"]=count+tide::kMineStoryCount+(archivePage?1:0);book["people"]=people;
   book["quests"]=quest_list();book["story_stage"]=world_.storyStage;
   const char* chapters[]={"回村的问候","留一颗海星","矿石与潮声","把日子交给潮水"};
   book["chapter"]=str(chapters[std::clamp(world_.storyStage,0,3)]);

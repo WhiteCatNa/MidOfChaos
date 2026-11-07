@@ -545,13 +545,79 @@ int main() {
     CHECK(hugeShop.SellAtShop(nullptr) == std::numeric_limits<int>::max());
     CHECK(hugeShop.money == std::numeric_limits<int>::max());
 
+    // An entire Zhen batch must fit the balance before any goods are removed.
+    // Keep the original huge-stack/null-message control and strengthen it to
+    // the product's atomic rejection rule instead of saturating away goods.
+    auto saleState = [](const World& w) {
+      const std::string path = tide_test::SavePath("zhen_balance_state");
+      std::string encoded;
+      CHECK(w.Save(path));
+      CHECK(ReadText(path, &encoded));
+      std::remove(path.c_str());
+      return encoded;
+    };
+    auto unchangedSale = [&](const World& actual, const World& expected) {
+      CHECK(saleState(actual) == saleState(expected));
+      CHECK(actual.thought == expected.thought);
+      CHECK(actual.toasts.size() == expected.toasts.size());
+      if (actual.toasts.size() == expected.toasts.size())
+        for (size_t i = 0; i < actual.toasts.size(); ++i) {
+          CHECK(actual.toasts[i].text == expected.toasts[i].text);
+          CHECK(actual.toasts[i].age == expected.toasts[i].age);
+        }
+    };
     World hugeZhen;
     hugeZhen.Init(8555);
     hugeZhen.inv = {};
     hugeZhen.money = 0;
     hugeZhen.inv[0] = {ItemId::Clam, std::numeric_limits<int>::max(), hugeZhen.AbsDay(), 3};
-    CHECK(hugeZhen.SellToZhen(nullptr) == std::numeric_limits<int>::max());
-    CHECK(hugeZhen.money == std::numeric_limits<int>::max());
+    const World hugeZhenBefore = hugeZhen;
+    CHECK(hugeZhen.SellToZhen(nullptr) == 0);
+    CHECK(hugeZhen.money == hugeZhenBefore.money);
+    unchangedSale(hugeZhen, hugeZhenBefore);
+    ZhenSaleReport blockedSale;
+    std::string blockedMessage;
+    CHECK(hugeZhen.SellToZhen(&blockedMessage, &blockedSale) == 0);
+    CHECK(blockedSale.outcome == ZhenSaleOutcome::BalanceLimit &&
+          blockedSale.soldCount == 0 && blockedSale.gained == 0);
+    CHECK(!blockedMessage.empty());
+    unchangedSale(hugeZhen, hugeZhenBefore);
+
+    World saleEdge;
+    saleEdge.Init(8555);
+    saleEdge.AdvanceTo(330.f, 4); // legal dated stale/fresh controls
+    saleEdge.inv = {};
+    saleEdge.inv[0] = {ItemId::Clam, 2, saleEdge.AbsDay(), 0};
+    saleEdge.inv[1] = {ItemId::Clam, 1, saleEdge.AbsDay(), 3};
+    saleEdge.inv[2] = {ItemId::Stone, 3, saleEdge.AbsDay(), 0};
+    saleEdge.inv[3] = {ItemId::Clam, 2, saleEdge.AbsDay() - 3, 0};
+    const int edgePayment = 2 * SellPrice(ItemId::Clam, 0, 0) +
+                            SellPrice(ItemId::Clam, 0, 3);
+    CHECK(edgePayment > 0);
+    World exactZhen = saleEdge;
+    exactZhen.money = std::numeric_limits<int>::max() - edgePayment;
+    ZhenSaleReport exactSale;
+    CHECK(exactZhen.SellToZhen(&msg, &exactSale) == edgePayment);
+    CHECK(exactZhen.money == std::numeric_limits<int>::max());
+    CHECK(exactSale.outcome == ZhenSaleOutcome::Sold && exactSale.soldCount == 3 &&
+          exactSale.gained == edgePayment && exactSale.notBoughtCount == 3 &&
+          exactSale.notFreshCount == 2);
+    CHECK(exactZhen.inv[0].count == 0 && exactZhen.inv[1].count == 0);
+    CHECK(exactZhen.inv[2].id == ItemId::Stone && exactZhen.inv[2].count == 3 &&
+          exactZhen.inv[3].id == ItemId::Clam && exactZhen.inv[3].count == 2 &&
+          exactZhen.inv[3].day == saleEdge.inv[3].day && exactZhen.inv[3].quality == 0);
+
+    World shortZhen = saleEdge;
+    shortZhen.money = std::numeric_limits<int>::max() - edgePayment + 1;
+    const World shortZhenBefore = shortZhen;
+    ZhenSaleReport shortSale;
+    CHECK(shortZhen.SellToZhen(&blockedMessage, &shortSale) == 0);
+    CHECK(shortZhen.money == shortZhenBefore.money);
+    CHECK(shortSale.outcome == ZhenSaleOutcome::BalanceLimit &&
+          shortSale.soldCount == 0 && shortSale.gained == 0 &&
+          shortSale.notBoughtCount == 3 && shortSale.notFreshCount == 2);
+    CHECK(!blockedMessage.empty());
+    unchangedSale(shortZhen, shortZhenBefore);
 
     World hugeBin;
     hugeBin.Init(8556);
@@ -784,6 +850,7 @@ int main() {
     source.fishGameProg = 0.73f;
     source.fishPos = 0.27f;
     source.pendingHeart = "一段未说完的潮声";
+    source.pendingHeartKind = HeartPendingKind::Legacy;
     source.pendingHeartNpc = NpcId::Mei;
     source.rings = {ItemId::RingMagnet, ItemId::RingGlow};
     source.shoes = ItemId::ShoeTide;
@@ -838,7 +905,7 @@ int main() {
     std::ifstream header(path);
     std::string first;
     std::getline(header, first);
-    CHECK(first == "CHAOjian 10");
+    CHECK(first == "CHAOjian 11");
     World loaded;
     CHECK(loaded.Load(path));
     CHECK(loaded.seed == source.seed && loaded.clock.year == source.clock.year &&
@@ -977,7 +1044,7 @@ int main() {
     const std::string futurePath = tide_test::SavePath("future_save");
     {
       std::ofstream future(futurePath);
-      future << "CHAOjian 11\n";
+      future << "CHAOjian 12\n";
     }
     World guard;
     guard.Init(8810);

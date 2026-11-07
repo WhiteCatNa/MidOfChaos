@@ -215,6 +215,60 @@ bool ValidSavedWorld(const World& w) {
   return true;
 }
 
+bool EligibleDedicated12(const World& w, NpcId id) {
+  return w.HeartsOfNpc(id) >= 12 && HasFlag(w.flags, Flag::Married) && w.spouseId == id;
+}
+
+bool ValidSave11State(const World& w) {
+  const int64_t day = w.AbsDay();
+  const int64_t maxDay = (std::numeric_limits<int>::max() - 2 * kMinutesPerDay) / kMinutesPerDay;
+  for (const auto& tree : w.fruitTrees) {
+    if (tree.tapped && tree.stage >= 3) {
+      if (tree.sapReadyAbsDay < 0 || tree.sapReadyAbsDay > day + 1 ||
+          tree.sapReadyAbsDay > maxDay + 1) return false;
+    } else if (tree.sapReadyAbsDay != -1) return false;
+  }
+  for (auto mask : w.dedicatedHeartDelivered) if (mask > 63) return false;
+  switch (w.pendingHeartKind) {
+    case HeartPendingKind::None:
+      if (!w.pendingHeart.empty() || w.pendingHeartNpc != NpcId::COUNT ||
+          w.pendingHeartThreshold != 0 || w.pendingHeartRevision != 0) return false;
+      break;
+    case HeartPendingKind::Legacy:
+      if (w.pendingHeart.empty() || !SavedRange(int(w.pendingHeartNpc), 0, int(NpcId::COUNT)-1) ||
+          w.pendingHeartThreshold != 0 || w.pendingHeartRevision != 0) return false;
+      break;
+    case HeartPendingKind::Dedicated: {
+      const int index = DedicatedHeartIndex(w.pendingHeartNpc);
+      if (index < 0 || w.pendingHeart.empty() || w.pendingHeartRevision != 1 ||
+          w.pendingHeartThreshold < 2 || w.pendingHeartThreshold > 12 ||
+          w.pendingHeartThreshold % 2 != 0 ||
+          (w.dedicatedHeartDelivered[index] & (1u << (w.pendingHeartThreshold / 2 - 1)))) return false;
+      break;
+    }
+    default: return false;
+  }
+  if (!SavedNpc(int(w.legacyHeartArchiveNpc))) return false;
+  if (!w.hasLegacyHeartArchive) {
+    if (w.legacyHeartArchiveNpc != NpcId::COUNT || !w.legacyHeartArchiveText.empty()) return false;
+  } else {
+    const bool noNpc = w.legacyHeartArchiveNpc == NpcId::COUNT;
+    if (noNpc == w.legacyHeartArchiveText.empty()) return false;
+  }
+  return true;
+}
+
+// Read quoted strings directly from the stream (legacy text may contain newlines).
+// Only the suffix after the closing token is restricted to horizontal whitespace.
+bool FinishSave11Record(std::istream& in) {
+  for (;;) {
+    const int c = in.peek();
+    if (c == '\n') { in.get(); return true; }
+    if (c == ' ' || c == '\t' || c == '\r') { in.get(); continue; }
+    return false;
+  }
+}
+
 bool WriteSaveAtomically(const std::string& path, const std::string& data) {
   namespace fs = std::filesystem;
   const fs::path target(path);
@@ -321,6 +375,7 @@ void World::Init(uint64_t worldSeed) {
   for (int i = 0; i < kFruitTreeN; ++i) {
     FruitTree t{FruitTreePos(i), 3, true, false, false,
                 (i % 3 == 0) ? ItemId::MapleSyrup : (i % 3 == 1) ? ItemId::OakResin : ItemId::PineTar};
+    t.sapReadyAbsDay = AbsDay();  // One prefilled starting bowl, not a reusable fallback.
     fruitTrees.push_back(t);
   }
   chests.clear();
@@ -650,6 +705,15 @@ SleepPreview World::PreviewSleep(int kind) const {
     preview.preparationText = "要有船才能过去，先去问问阿强。";
   } else {
     if (!DescribeSleepShipping(*this, future, kind, preview)) {
+      // Only identify a crop already known before sleep. Its later growth,
+      // survival and wake date are not promised or encoded in this fallback.
+      for (size_t i = 0; i < farm.size(); ++i) {
+        const int crop = int(farm[i].crop);
+        if (crop <= int(CropId::None) || crop >= int(CropId::COUNT)) continue;
+        preview.opportunityId = "farm:" + std::to_string(i) + ":" + std::to_string(crop);
+        preview.opportunityText = std::string("之前种下的") + CropName(farm[i].crop) + "，醒来可以回菜畦看看。";
+        return preview;
+      }
       preview.opportunityId = "rest";
       preview.opportunityText = "好好睡一觉。醒来看看海，也可以先整理铺子。";
     }
@@ -1769,17 +1833,36 @@ bool World::TryDate(NpcId id, std::string* msg) {
   return true;
 }
 
+void World::ClearPendingHeart() {
+  pendingHeart.clear();
+  pendingHeartNpc = NpcId::COUNT;
+  pendingHeartKind = HeartPendingKind::None;
+  pendingHeartThreshold = 0;
+  pendingHeartRevision = 0;
+}
+
+void World::DeferInvalidDedicated12() {
+  if (pendingHeartKind == HeartPendingKind::Dedicated && pendingHeartThreshold == 12 &&
+      !EligibleDedicated12(*this, pendingHeartNpc)) ClearPendingHeart();
+}
+
 void World::MaybeHeartEvent(Npc& n) {
+  DeferInvalidDedicated12();  // Must precede the generic unread-slot early return.
+  if (!pendingHeart.empty()) return;
   const int h = HeartsOf(n.relation);
+  const int dedicated = DedicatedHeartIndex(n.id);
   const int marks[] = {2, 4, 6, 8, 10, 12};
   for (int i = 0; i < 6; ++i) {
     if (h < marks[i]) continue;
-    const uint8_t bit = static_cast<uint8_t>(1u << i);
-    if (n.heartSeen & bit) continue;
     if (marks[i] == 12 && (!HasFlag(flags, Flag::Married) || spouseId != n.id)) continue;
-    n.heartSeen |= bit;
+    const uint8_t bit = static_cast<uint8_t>(1u << i);
+    if (dedicated >= 0 ? (dedicatedHeartDelivered[dedicated] & bit) : (n.heartSeen & bit)) continue;
+    n.heartSeen |= bit;  // A catch-up bit was already set; no rewards are replayed.
     pendingHeart = HeartEventText(n.id, marks[i]);
     pendingHeartNpc = n.id;
+    pendingHeartKind = dedicated >= 0 ? HeartPendingKind::Dedicated : HeartPendingKind::Legacy;
+    pendingHeartThreshold = dedicated >= 0 ? marks[i] : 0;
+    pendingHeartRevision = dedicated >= 0 ? 1 : 0;
     Discover(pendingHeart);
     return;
   }
@@ -2558,6 +2641,7 @@ Interactable World::Query(Vec2 pos) const {
 }
 
 std::vector<Line> World::Talk(NpcId id, bool gift) {
+  DeferInvalidDedicated12();
   int rel = 0;
   for (auto& n : npcs)
     if (n.id == id) rel = n.relation;
@@ -2568,8 +2652,14 @@ std::vector<Line> World::Talk(NpcId id, bool gift) {
     static thread_local std::string displayedHeart;
     displayedHeart = pendingHeart;
     L.insert(L.begin(), Line{NpcName(id), displayedHeart.c_str()});
-    pendingHeart.clear();
-    pendingHeartNpc = NpcId::COUNT;
+    // Constructing the first returned line is the delivery boundary. Nothing
+    // before this successful insertion, including Load/queueing, marks it read.
+    if (pendingHeartKind == HeartPendingKind::Dedicated) {
+      const int index = DedicatedHeartIndex(id);
+      if (index >= 0 && pendingHeartThreshold >= 2 && pendingHeartThreshold <= 12)
+        dedicatedHeartDelivered[index] |= uint8_t(1u << (pendingHeartThreshold / 2 - 1));
+    }
+    ClearPendingHeart();
   }
   return L;
 }
@@ -3268,6 +3358,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
         return "树上的果子熟了。";
       }
       if (t.tapped) {
+        if (t.sapReadyAbsDay < 0 || AbsDay() < t.sapReadyAbsDay) return "树脂还在慢慢积，明天再来看看。";
         ItemId sap = t.sapKind;
         if (sap == ItemId::None || sap == ItemId::Sap) sap = SapOfTree(it.index % 3);
         const auto before = inv;
@@ -3277,10 +3368,14 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
           return "背包满了，树脂还在碗里。";
         }
         AddSkillXp(SkillId::Foraging, 4);
-        if (!HasProf(SkillId::Foraging, true, 2)) t.tapped = false;
+        if (!HasProf(SkillId::Foraging, true, 2)) {
+          t.tapped = false;
+          t.sapReadyAbsDay = -1;
+        } else t.sapReadyAbsDay = AbsDay() + 1;
         return "碗里有一摊树脂。";
       }
       t.tapped = true;
+      t.sapReadyAbsDay = AbsDay() + 1;
       return "碗又挂上了。";
     }
     case InteractKind::TravelCart: {
@@ -3558,25 +3653,46 @@ float World::PickupRadius() const { return WearingRing(ItemId::RingMagnet) ? 22.
 
 float World::MineLightRadius() const { return WearingRing(ItemId::RingGlow) ? 38.f : 18.f; }
 
-int World::SellToZhen(std::string* msg) {
+int World::SellToZhen(std::string* msg, ZhenSaleReport* report) {
   int64_t total = 0;
-  int refused = 0;
+  int64_t sold = 0, notBought = 0, notFresh = 0;
   for (auto& s : inv) {
-    if (s.count <= 0) continue;
-    if (!ZhenAccepts(s.id, s.day, AbsDay())) {
-      if (IsSeafood(s.id)) refused += s.count;
+    const auto status = ZhenSaleStatusFor(s.id, s.day, AbsDay(), s.count);
+    if (status != ZhenSaleStatus::Accepted) {
+      if (status == ZhenSaleStatus::NotBought) notBought += s.count;
+      if (status == ZhenSaleStatus::NotFresh) notFresh += s.count;
       continue;
     }
-    AddSaleValue(total, ValueOf(s.id, ItemFreshnessDays(s.id, s.day, AbsDay()), s.quality),
-                 s.count);
-    s = InvSlot{};
+    sold += s.count;
+    // Keep one value beyond the balance ceiling so a huge batch cannot look
+    // affordable merely because the old sale accumulator saturated at INT_MAX.
+    const int price = ValueOf(s.id, ItemFreshnessDays(s.id, s.day, AbsDay()), s.quality);
+    const int64_t line = int64_t(std::max(0, price)) * s.count;
+    total = std::min(int64_t(std::numeric_limits<int>::max()) + 1, total + line);
   }
-  const int gained = CreditMoney(money, total);
-  if (gained <= 0) {
-    if (msg) *msg = refused ? "阿珍摇头：不新鲜。" : "她今天不缺货。";
+  const int64_t room = int64_t(std::numeric_limits<int>::max()) - std::max(0, money);
+  if (sold > 0 && total > room) {
+    if (report) *report = ZhenSaleReport{0, notBought, notFresh, 0, ZhenSaleOutcome::BalanceLimit};
+    if (msg) *msg = "零钱快装不下了，先花些零钱再来吧。货物都仍在竹筐里。";
     return 0;
   }
-  if (msg) *msg = "阿珍收下了新鲜的。零钱多了 " + std::to_string(gained) + "。";
+  // Nothing changes before the entire payment fits. Rejected categories stay put.
+  for (auto& s : inv)
+    if (ZhenSaleStatusFor(s.id, s.day, AbsDay(), s.count) == ZhenSaleStatus::Accepted)
+      s = InvSlot{};
+  const int gained = CreditMoney(money, total);
+  if (report) *report = ZhenSaleReport{sold, notBought, notFresh, gained,
+      sold > 0 ? ZhenSaleOutcome::Sold : ZhenSaleOutcome::NoGoods};
+  if (msg) {
+    *msg = sold > 0 ? "阿珍收下了 " + std::to_string(sold) + " 件渔获。" : "";
+    if (sold > 0) {
+      if (gained > 0) *msg += "零钱多了 " + std::to_string(gained) + "。";
+      else *msg += "本次没有增加零钱。";
+    }
+    if (notBought > 0) *msg += std::to_string(notBought) + " 件物品阿珍不收，仍留在竹筐。";
+    if (notFresh > 0) *msg += std::to_string(notFresh) + " 件渔获已不新鲜，仍留在竹筐。";
+    if (sold == 0 && notBought == 0 && notFresh == 0) *msg = "竹筐里没有可卖的物品。";
+  }
   return gained;
 }
 
@@ -3807,11 +3923,14 @@ void World::CheckSeasonAchievements() {
 }
 
 bool World::Save(const std::string& path) const {
+  // Reject inconsistent S11 state before reserving a temporary or touching an
+  // existing record. Dynamic relationship eligibility is deliberately excluded.
+  if (!SavedClock(clock) || !ValidSave11State(*this)) return false;
   std::ostringstream f;
   f << std::setprecision(9);
-  // Version 10 retains the complete v9 record set and terminal marker, then
-  // requires combat state and story records. Versions 1-9 retain safe defaults.
-  f << "CHAOjian 10\n";
+  // S11 is one combined schema: explicit sap deadlines and delivered content.
+  // Old formats are migrated only after their original grammar validates.
+  f << "CHAOjian 11\n";
   f << "seed " << seed << "\n";
   f << "year " << clock.year << " day " << clock.day << " minute " << clock.minute << "\n";
   f << "player " << player.x << " " << player.y << " fatigue " << fatigue << " boat " << hasBoat
@@ -3927,6 +4046,10 @@ bool World::Save(const std::string& path) const {
   f << "equip9 " << int(rings[0]) << " " << int(rings[1]) << " " << int(shoes) << " "
     << int(weaponEq) << "\n";
   f << "pending9 " << std::quoted(pendingHeart) << "\n";
+  f << "pending_heart11 " << int(pendingHeartKind) << " " << pendingHeartThreshold << " " << pendingHeartRevision << "\n";
+  f << "legacy_heart_archive11 " << int(hasLegacyHeartArchive) << " " << int(legacyHeartArchiveNpc) << " " << std::quoted(legacyHeartArchiveText) << "\n";
+  for (int i = 0; i < 3; ++i)
+    f << "heart_content11 " << int(kDedicatedHeartNpcs[i]) << " 1 " << int(dedicatedHeartDelivered[i]) << "\n";
 
   // Preserve exact inventory/bin slots (the legacy records intentionally use
   // AddItem for older saves, while these records restore slot identity).
@@ -4001,6 +4124,7 @@ bool World::Save(const std::string& path) const {
     f << "tree9 " << i << " " << t.pos.x << " " << t.pos.y << " " << t.stage << " "
       << int(t.tapped) << " " << int(t.harvested) << " " << int(t.blocked) << " "
       << int(t.sapKind) << "\n";
+    f << "tree_sap11 " << i << " " << t.sapReadyAbsDay << "\n";
   }
   for (int i = 0; i < (int)chests.size(); ++i) {
     const auto& c = chests[i];
@@ -4043,7 +4167,7 @@ bool World::LoadInPlace(const std::string& path) {
   std::string tag;
   int ver = 0;
   head >> tag >> ver;
-  if (!head || tag != "CHAOjian" || ver < 1 || ver > 10) return false;
+  if (!head || tag != "CHAOjian" || ver < 1 || ver > 11) return false;
 
   uint64_t loadedSeed = 1;
   {
@@ -4091,6 +4215,9 @@ bool World::LoadInPlace(const std::string& path) {
   bool sawPending9 = false;
   bool sawBooks9 = false;
   bool sawNotes9 = false;
+  bool sawPending11 = false, sawArchive11 = false;
+  std::array<bool, 3> seenHeart11{};
+  std::vector<bool> seenSap11;
   std::vector<bool> seenMachineRecords9;
   std::vector<bool> seenCoopRecords9;
   std::vector<bool> seenBarnRecords9;
@@ -4102,7 +4229,39 @@ bool World::LoadInPlace(const std::string& path) {
   std::string k;
   while (in >> k) {
     if (ver >= 9 && sawEnd9) return false;
-    if (k == "seed") {
+    if (ver >= 11 && k == "tree_sap11") {
+      int index = -1, ready = -2;
+      in >> index >> ready;
+      if (!in || !sawCollections9 || index < 0 || index >= int(fruitTrees.size()) ||
+          !seenTreeRecords9[index] || seenSap11[index] || !FinishSave11Record(in)) return false;
+      seenSap11[index] = true;
+      fruitTrees[index].sapReadyAbsDay = ready;
+    } else if (ver >= 11 && k == "heart_content11") {
+      int npc = -1, revision = -1, mask = -1;
+      in >> npc >> revision >> mask;
+      const int index = SavedNpc(npc) ? DedicatedHeartIndex(static_cast<NpcId>(npc)) : -1;
+      if (!in || index < 0 || seenHeart11[index] || revision != 1 ||
+          !SavedRange(mask, 0, 63) || !FinishSave11Record(in)) return false;
+      seenHeart11[index] = true;
+      dedicatedHeartDelivered[index] = uint8_t(mask);
+    } else if (ver >= 11 && k == "pending_heart11") {
+      int kind = -1;
+      in >> kind >> pendingHeartThreshold >> pendingHeartRevision;
+      if (!in || sawPending11 || !sawState9b || !sawPending9 || !SavedRange(kind, 0, 2) ||
+          !FinishSave11Record(in)) return false;
+      pendingHeartKind = static_cast<HeartPendingKind>(kind);
+      sawPending11 = true;
+    } else if (ver >= 11 && k == "legacy_heart_archive11") {
+      int present = -1, npc = -1;
+      in >> present >> npc >> std::ws;
+      if (in.peek() != '"') return false;
+      in >> std::quoted(legacyHeartArchiveText);
+      if (!in || sawArchive11 || !SavedRange(present, 0, 1) || !SavedNpc(npc) ||
+          !FinishSave11Record(in)) return false;
+      hasLegacyHeartArchive = present != 0;
+      legacyHeartArchiveNpc = static_cast<NpcId>(npc);
+      sawArchive11 = true;
+    } else if (k == "seed") {
       if (ver >= 9 && sawSeed9) return false;
       in >> seed;
       sawSeed9 = true;
@@ -4408,6 +4567,7 @@ bool World::LoadInPlace(const std::string& path) {
       seenMineRockRecords9.assign(static_cast<size_t>(rockN), false);
       seenMineMobRecords9.assign(static_cast<size_t>(mobN), false);
       seenMineAi10.assign(static_cast<size_t>(mobN), false);
+      seenSap11.assign(static_cast<size_t>(treeN), false);
       seenTreeRecords9.assign(static_cast<size_t>(treeN), false);
       seenChestRecords9.assign(static_cast<size_t>(chestN), false);
       // The element records below must not clear these pre-sized vectors on
@@ -4791,6 +4951,26 @@ bool World::LoadInPlace(const std::string& path) {
         allSeen(seenChestRecords9);
     if (!completeHeader || !completeCollections) return false;
     if (ver >= 10 && (!sawMineStory10 || !allSeen(seenMineAi10))) return false;
+  }
+  if (ver >= 11) {
+    if (!sawPending11 || !sawArchive11 ||
+        !std::all_of(seenHeart11.begin(), seenHeart11.end(), [](bool v) { return v; }) ||
+        !std::all_of(seenSap11.begin(), seenSap11.end(), [](bool v) { return v; }) ||
+        !ValidSave11State(*this)) return false;
+  } else {
+    // Migration never consumes or queues dialogue and never touches the file.
+    for (auto& tree : fruitTrees)
+      tree.sapReadyAbsDay = tree.tapped && tree.stage >= 3 ? AbsDay() : -1;
+    dedicatedHeartDelivered.fill(0);
+    if (!pendingHeart.empty() && pendingHeartNpc != NpcId::COUNT) {
+      pendingHeartKind = HeartPendingKind::Legacy;
+    } else if (!pendingHeart.empty() || pendingHeartNpc != NpcId::COUNT) {
+      hasLegacyHeartArchive = true;
+      legacyHeartArchiveNpc = pendingHeartNpc;
+      legacyHeartArchiveText = pendingHeart;
+      ClearPendingHeart();
+    }
+    if (!ValidSave11State(*this)) return false;
   }
   const bool completeNpcPositions =
       std::all_of(sawNpcPos9.begin(), sawNpcPos9.end(), [](bool seen) { return seen; });

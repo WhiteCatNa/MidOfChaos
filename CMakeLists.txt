@@ -118,6 +118,7 @@ add_sim_test(test_catalog catalog tests/test_catalog.cpp)
 add_sim_test(test_sleep_preview sleep_preview tests/test_sleep_preview.cpp)
 add_sim_test(test_sleep_shipping sleep_shipping tests/test_sleep_shipping.cpp)
 add_sim_test(test_rock_care rock_care tests/test_rock_care.cpp)
+add_sim_test(test_sale_feedback sale_feedback tests/test_sale_feedback.cpp)
 
 # Asset contracts are intentionally checked outside the C++ renderer so a
 # missing/transparent atlas cell cannot be hidden by a successful headless boot.
@@ -145,3 +146,17 @@ target_compile_definitions(test_game_input PRIVATE
 add_sim_test(test_husbandry husbandry tests/test_husbandry.cpp)
 add_sim_test(test_husbandry_save husbandry_save tests/test_husbandry_save.cpp)
 add_sim_test(test_incubation_phase incubation_phase tests/test_incubation_phase.cpp)
+
+add_sim_test(test_save11 save11 tests/test_save11.cpp)
+add_sim_test(test_sap_timing sap_timing tests/test_sap_timing.cpp)
+add_sim_test(test_heart_delivery heart_delivery tests/test_heart_delivery.cpp)
+# A fixture emitter is not an additional test or a player-facing debug API.
+add_executable(gen_save11_fixtures tests/tools/gen_save11_fixtures.cpp ${SIM_SOURCES})
+target_include_directories(gen_save11_fixtures PRIVATE src)
+
+add_sim_test(test_sleep_farm sleep_farm tests/test_sleep_farm.cpp)
+
+add_executable(gen_social_player tests/native_social_player_fixtures.cpp ${SIM_SOURCES})
+target_include_directories(gen_social_player PRIVATE src)
+add_executable(gen_social_route tests/native_social_route_fixtures.cpp ${SIM_SOURCES})
+target_include_directories(gen_social_route PRIVATE src)

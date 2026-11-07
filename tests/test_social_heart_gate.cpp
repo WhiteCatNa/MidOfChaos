@@ -9,9 +9,9 @@ int checks=0, failures=0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (false)
 Npc& npc(World& w, NpcId id) { for (auto& n:w.npcs) if(n.id==id) return n; std::abort(); }
 void talk(World& w, NpcId id) { Interactable i; i.kind=InteractKind::Npc; i.index=int(&npc(w,id)-w.npcs.data()); w.Act(i,nullptr); }
-void ready(World& w, NpcId id) { auto& n=npc(w,id); n.relation=120; n.heartSeen=31; }
+void ready(World& w, NpcId id) { auto& n=npc(w,id); n.relation=120; n.heartSeen=31; w.dedicatedHeartDelivered[DedicatedHeartIndex(id)]=31; }
 void rejected(World& w, NpcId id) {
-  w.pendingHeart="existing pending"; w.pendingHeartNpc=NpcId::Chen; w.thought="existing thought";
+  w.pendingHeartKind=HeartPendingKind::Legacy; w.pendingHeart="existing pending"; w.pendingHeartNpc=NpcId::Chen; w.thought="existing thought";
   World control=w; npc(control,id).heartSeen |= 32; talk(control,id); talk(w,id);
   CHECK(npc(w,id).heartSeen==31); CHECK(w.pendingHeart=="existing pending");
   CHECK(w.pendingHeartNpc==NpcId::Chen); CHECK(w.thought==control.thought); CHECK(w.toasts.size()==control.toasts.size());

@@ -66,7 +66,8 @@ std::string Version9(const std::string& text){
   std::istringstream input(text);std::string out;
   for(std::string line;std::getline(input,line);){
     if(line.rfind("mineai10 ",0)==0||line.rfind("minestory10 ",0)==0)continue;
-    out+=(line=="CHAOjian 10"?"CHAOjian 9":line)+"\n";
+    if (line.rfind("tree_sap11 ", 0) == 0 || line.rfind("heart_content11 ", 0) == 0 || line.rfind("pending_heart11 ", 0) == 0 || line.rfind("legacy_heart_archive11 ", 0) == 0) continue;
+    out+=(line=="CHAOjian 11"?"CHAOjian 9":line)+"\n";
   }return out;
 }
 World Reload(const World& w,int version){
