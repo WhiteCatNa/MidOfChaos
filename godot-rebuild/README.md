@@ -14,6 +14,8 @@ Godot 重建的第一版可玩样板。场景、界面与输入由 Godot 负责�
 
 2026-11-07 接通主街东侧潮窟的120层探索：敲矿、装备、战斗、每五层电梯停靠与返回地面均使用Core规则。怪物会在巢穴附近巡游、发现玩家后追击并蓄力攻击，标记落点可通过走位躲开；不同生物有不同速度和攻击节奏。重伤且仍存活时仅判定一次0.5%的逃跑机会，逃走不发击败奖励，追上击败仍只结算一次。新增8段与外婆手账、老陈、矿层和险情相连的见闻，战斗中轻提示并可用J重读；第三段铜矿委托可在告示板实际交付。三套新原创素材统一为共享色板的清晰像素。
 
+进度保护更新（实际App 20261108.1的关键路径已验收通过，真人试玩未开始）：已有记录时，先选择继续上次生活或开始新生活；开始新生活保留原文件，首次保存替换前需要明确确认。Q或关闭窗口统一提供保存并退出、直接离开和返回，保存失败继续留在游戏。取消保护界面会返回原背包、对话或手账，保留原选项与焦点。所有进入游戏后的退出都询问，避免以不完整的状态比较推断是否需要保护。
+
 ## 本版可玩范围
 
 - 主街、潮滩、外婆的小屋、渔具铺、阿珍的餐厅与120层潮窟。
@@ -26,7 +28,7 @@ Godot 重建的第一版可玩样板。场景、界面与输入由 Godot 负责�
 
 ## 直接游玩
 
-本机交付应用：`~/Applications/潮间带·海风新章.app`，版本 `20261107.3`，面向 macOS 26 / Apple Silicon Mac，已在本机 macOS 26.5.2 验证。
+本机交付应用构建版本为 **`20261108.1`**，路径为 `~/Applications/潮间带·海风新章.app`，ZIP在同目录，面向 macOS 26 / Apple Silicon Mac。P1源码统一回归、正文末尾／原生关闭定向、实际PCK保存保护与正常Intertidal启动器双进程关键路径均已通过，strict签名校验退出0。此版本交付范围为启动、覆盖保存和退出保护，不含尚在独立树验收的M2睡前机会；完整迁移与真人试玩仍未完成。此前矿洞版本 `20261107.3` 的证据保留在历史验收记录。
 
 | 操作 | 作用 |
 | --- | --- |
@@ -63,6 +65,8 @@ GODOT_CPP_DIR=/path/to/godot-cpp bash godot-rebuild/tools/build_sample.sh
 /path/to/Godot.app/Contents/MacOS/Godot --path godot-rebuild/project
 ```
 
+自动化或其他独立配置可在Main实例加入场景树之前赋绝对`save_path_override`，真实应用可用用户参数`-- --save-path=/absolute/isolated/slot.txt`选择隔离路径。未指定时使用正常独立用户目录；不合法路径不会回退到用户槽。现有全部Main回归已改为初始化前选择测试槽，避免启动检查先触及真实记录。保存写入与一次性覆盖确认由Bridge校验，界面不持有或自行发放覆盖权限。
+
 当前本机开发副本位于 `~/Developer/MidOfChaos-Godot`，工具链位于 `~/Developer/MidOfChaos-toolchain`；建议使用不参与云端按需下载的目录，避免素材的导入配置变成占位文件。项目已设置顺序资源导入，处理Godot 4.7.2首次并行导入多字体时的崩溃（[引擎问题记录](https://github.com/godotengine/godot/issues/111039)）。
 
 未指定 `GODOT_CPP_DIR` 时，构建脚本会将指定官方绑定版本克隆到忽略的 `.deps/godot-cpp`。本版构建脚本与扩展配置面向 macOS arm64，不宣称已支持其他平台。
@@ -75,6 +79,20 @@ GODOT_BIN=/path/to/Godot.app/Contents/MacOS/Godot \
 MOC_RUN_UI=1 bash godot-rebuild/tools/verify_sample.sh
 ```
 
+验证默认先重建和导入，再串行运行 headless 回归；`MOC_RUN_UI=1` 随后运行真实窗口回归。前台测试须由项目统一排班，不与其他 Godot 窗口或构建同时运行。`MOC_VERIFY_DIR` 可指定新建或空的输出目录，脚本拒绝复用已有非空目录，避免混入历史日志；未指定时创建独立临时目录。
+
+每次运行输出 `source-before.json`、`candidate-before.json`、`candidate-after.json` 和 `verification-result.json`，绑定 Core、Bridge、Godot脚本、资源、测试、工具脚本、引擎及动态库。构建／导入期间源码变化或运行期间候选／动态库变化会失败；命令失败保留日志和 `candidate-failed.json`。`GODOT_SAMPLE_VERIFIED` 只表示本次选定的源码测试套件通过，不代表真实 OS 关闭或交付 PCK 已验。
+
+P1进度保护由同一次编排执行 `suite`、`save_process`、`reopen_process`、`startup_close_process`；后三项各为独立OS进程，共享该次输出目录内的专用测试槽，并核对结果、退出状态及进程ID。`MOC_RUN_UI=1`另跑窗口suite。`native_wait`只供已排班的原生关闭取证使用，不由脚本自动模拟成OS关闭。
+
+也可仅复现独立的headless套件（先按上文构建／导入，使用新的绝对目录）：
+
+```bash
+MOC_PROGRESS_PHASE=suite MOC_PROGRESS_DIR=/absolute/new-test-dir/suite \
+  /path/to/Godot.app/Contents/MacOS/Godot --headless \
+  --path godot-rebuild/project --script ../tests/test_progress_safety.gd
+```
+
 - `test_bridge.gd`：原生 World 与扩展初态对比，真实 move/tick 走通采集、对话赠礼、交易、出货、次日和存读档。
 - `test_movement.gd`：真实输入/步进验证路点、近距离、不同帧率与速度、墙角、键盘中断、失焦、旧档站位和镜头逐帧相位。
 - `test_art_contract.gd`：检查16帧固定画布与脚底线、独立行走姿态、原生图标尺寸、统一色板和硬透明边缘。
@@ -82,6 +100,7 @@ MOC_RUN_UI=1 bash godot-rebuild/tools/verify_sample.sh
 - `test_farming.gd`：不注入存档/物品/金钱/时间/成长/站位，通过真实寻路移动、E、鼠标工作台/货郎和床铺，逐季购买、种植并收获28种作物；验证施肥、错季拒绝、成熟/加工存读档、忙碌时保留原料、收取加工品和品质出货的次晨结算。
 - `test_mining.gd`：正常走路完成三段委托、真实主动攻击/躲避、连续攻击冷却与防读档连击、采铜、120层逐层探索及电梯真实出井。
 - `test_mine_ui.gd`：生命/装备/故事卡、模态暂停、三尺寸可见提示文字内部的真实鼠标点击与实际走到目标；电梯完整列表的额外夹具只检布局，不替代矿洞解锁流程。
+- `test_progress_safety.gd`：启动继续／新生活、覆盖许可及撤销、保存失败保现场、取消恢复原模态与焦点、退出幂等及终止状态拒绝重复命令；跨进程阶段使用独立存档。控制器内WM通知是合成测试，真实窗口关闭和交付包另验。
 - `test_compat.gd`：旧档选中槽兼容、损坏或缺失存档保当前状态、读档或新游戏清旧路线、面板同步停止动画。
 - `test_ui_flow.gd`：真实 OpenGL 中派发键鼠事件，验证实际输入、模态暂停、移动与场景切换，导出多尺寸截图。测试用 `Engine.time_scale=3` 加速，未使用 teleport 或直接修改玩法状态。
 - 旧项目 CTest 继续单独执行；不能以旧控制器测试代替 Godot 输入测试。
