@@ -49,7 +49,8 @@ std::string Version9(const std::string& text) {
   std::string legacy;
   for (std::string line; std::getline(input, line);) {
     if (line.rfind("mineai10 ", 0) == 0 || line.rfind("minestory10 ", 0) == 0) continue;
-    legacy += (line == "CHAOjian 10" ? "CHAOjian 9" : line) + "\n";
+    if (line.rfind("tree_sap11 ", 0) == 0 || line.rfind("heart_content11 ", 0) == 0 || line.rfind("pending_heart11 ", 0) == 0 || line.rfind("legacy_heart_archive11 ", 0) == 0) continue;
+    legacy += (line == "CHAOjian 11" ? "CHAOjian 9" : line) + "\n";
   }
   return legacy;
 }
@@ -186,7 +187,7 @@ int main() {
   World source;
   source.Init(18001);
   const std::string valid10 = Serialized(source);
-  CHECK(valid10.rfind("CHAOjian 10\n", 0) == 0);
+  CHECK(valid10.rfind("CHAOjian 11\n", 0) == 0);
   LegalStates(valid10);
   RejectMalformedBooleans(valid10);
   std::printf("HUSBANDRY_SAVE_RESULT checks=%d failures=%d\n", checks, failures);

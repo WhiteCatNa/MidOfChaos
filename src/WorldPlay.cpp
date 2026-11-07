@@ -1049,7 +1049,11 @@ void World::TickPlayDaily() {
   mushroomCaveDay++;
   if (mushroomCaveDay % 3 == 0) AddItem(ItemId::Mushroom, 1, AbsDay());
   for (int i = 0; i < (int)fruitTrees.size(); ++i) {
-    if (fruitTrees[i].stage < 3 && FruitTreeSpaceClear(i)) fruitTrees[i].stage++;
+    auto& tree = fruitTrees[i];
+    if (tree.stage < 3 && FruitTreeSpaceClear(i)) {
+      tree.stage++;
+      if (tree.stage == 3 && tree.tapped) tree.sapReadyAbsDay = AbsDay() + 1;
+    }
   }
   if (HasFlag(flags, Flag::HasBus)) desertVisits++;
   Rng ev(Mix(seed ^ uint64_t(AbsDay()) * 99));

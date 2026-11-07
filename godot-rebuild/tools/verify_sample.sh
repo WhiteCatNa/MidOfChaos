@@ -12,6 +12,12 @@ moc_root="$(cd "$(dirname "$0")/../.." && pwd)"
 moc_engine="${GODOT_BIN:?Set GODOT_BIN to the verified Godot 4.7.2 executable}"
 moc_build="${MOC_BUILD_DIR:-$moc_root/build-godot}"
 moc_project="$moc_root/godot-rebuild/project"
+# Explicit backend entry avoids claiming the later Main/UI freeze was exercised.
+if [[ "${MOC_RUN_UNIFIED_BACKEND:-0}" == 1 ]]; then
+  moc_backend_output="${MOC_VERIFY_DIR:-$(mktemp -d /tmp/moc-unified-backend-XXXXXX)}"
+  exec python3 "$moc_root/godot-rebuild/tools/verify_unified_backend.py" \
+    --engine "$moc_engine" --build "$moc_build" --output "$moc_backend_output"
+fi
 # A fresh directory prevents old successful logs from being mixed into this run.
 if [[ -n "${MOC_VERIFY_DIR:-}" ]]; then
   moc_output="$(python3 - "$MOC_VERIFY_DIR" <<'PYDIR'

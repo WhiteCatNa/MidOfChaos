@@ -64,6 +64,10 @@ const char* DawnOmenText(const DayForecast& f);
 std::pair<float, bool> NextExtremum(double fromAbs, bool wantHigh, int maxScanMin = 18 * 60);
 
 int ItemFreshnessDays(ItemId id, int caughtDay, int today);
+enum class ZhenSaleStatus { Empty, Accepted, NotBought, NotFresh };
+ZhenSaleStatus ZhenSaleStatusFor(ItemId id, int caughtDay, int today, int count = 1);
+const char* ZhenSaleStatusKey(ZhenSaleStatus status);
+const char* ZhenSaleStatusText(ZhenSaleStatus status);
 bool ZhenAccepts(ItemId id, int caughtDay, int today);
 bool IsSeafood(ItemId id);
 bool IsFishItem(ItemId id);

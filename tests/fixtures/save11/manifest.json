@@ -1,0 +1,76 @@
+{
+  "baseline": "952956e",
+  "scope": "All fixtures loaded by unchanged baseline reader; v1..9 reconstructed, not original historical files",
+  "files": {
+    "legacy-v10.txt": {
+      "sha256": "201a095a4da996dbfd2943b664d7da38802c55a7a8d0c3794774013584223f83",
+      "provenance": "unchanged baseline952956e v10 writer",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v9.txt": {
+      "sha256": "fb6f65a1f83dcb182bf158a9882b0f3a00c72e229ddf246c82440abbf783ebda",
+      "provenance": "v9 complete schema reconstructed from v10 by removing v10-only records",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v1.txt": {
+      "sha256": "8275021ccc9a5b44354200c59c08da298063ee3f71fcc735e42c7735960b3387",
+      "provenance": "reconstructed actual legacy grammar; old inv/npc/farm widths, newer fields absent and safely defaulted",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v2.txt": {
+      "sha256": "4e93f2815942d085ac83ba61bf3c1a08228f3ded4d3d4de8296c63d560a56458",
+      "provenance": "reconstructed actual legacy grammar; old inv/npc/farm widths, newer fields absent and safely defaulted",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v3.txt": {
+      "sha256": "22aea9cd04e9d00f6b65116006771d32499e517322be5d3c8a220decd2fb464d",
+      "provenance": "reconstructed actual legacy grammar; old inv/npc/farm widths, newer fields absent and safely defaulted",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v4.txt": {
+      "sha256": "fcaeba4772f36351e580e598aa4c5a035b25e12f543051100b761fea9c4ee56d",
+      "provenance": "reconstructed actual legacy grammar; old inv/npc/farm widths, newer fields absent and safely defaulted",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v5.txt": {
+      "sha256": "7a60075566978df7e5098bd3315c0e4aa92a56a3421bd3843c8883a15aa8a3bf",
+      "provenance": "reconstructed actual legacy grammar; old inv/npc/farm widths, newer fields absent and safely defaulted",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v6.txt": {
+      "sha256": "5d7861b66cd96fa83190efb70d4dd4b062685d575578ee13ae8d63a4d7d93a6a",
+      "provenance": "reconstructed actual legacy grammar; old inv/npc/farm widths, newer fields absent and safely defaulted",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v7.txt": {
+      "sha256": "353920b47be3c899cc137a73511f349f43ad0a1cade86216a4e818a784c42445",
+      "provenance": "reconstructed actual legacy grammar; old inv/npc/farm widths, newer fields absent and safely defaulted",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "legacy-v8.txt": {
+      "sha256": "94601e6e9c68821748cdac430ad728d19057fd50bb1eae0b39821746258736bd",
+      "provenance": "reconstructed actual legacy grammar; old inv/npc/farm widths, newer fields absent and safely defaulted",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "pending-pair-0.txt": {
+      "sha256": "201a095a4da996dbfd2943b664d7da38802c55a7a8d0c3794774013584223f83",
+      "provenance": "unchanged baseline writer: original pending text/NPC pair",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "pending-pair-1.txt": {
+      "sha256": "19a8aac92c715d37668af5731a356bf3964e6e4a3050191ea8e4b0ad876903ed",
+      "provenance": "unchanged baseline writer: original pending text/NPC pair",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "pending-pair-2.txt": {
+      "sha256": "8744380d1e6565dd8c23b673b480e3ed05e47e71d8fc40a225f7cf5b141f32cd",
+      "provenance": "unchanged baseline writer: original pending text/NPC pair",
+      "unchanged_baseline_reader_exit": 0
+    },
+    "pending-pair-3.txt": {
+      "sha256": "25c315c3112eecc3baaf7bac8f649a2dc38cd77c0cd38ece49672d9854cde0a9",
+      "provenance": "unchanged baseline writer: original pending text/NPC pair",
+      "unchanged_baseline_reader_exit": 0
+    }
+  }
+}

@@ -1,0 +1,7 @@
+CHAOjian 7
+seed 110011
+year 1 day 1 minute 360
+money 86 eco 0 ecology 0.72 flags 0
+inv 30 6 0
+npc 6 40 1 -1 0 3
+farm 0 0 0 0 0 0 0
