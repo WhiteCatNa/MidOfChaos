@@ -115,6 +115,10 @@ int main() {
 
   int pn = 0;
   const JournalPage* journal = JournalPages(&pn);
+  // Authored and generated chapters share one book, without duplicate titles.
+  for (int i = 0; i < pn; ++i)
+    for (int j = i + 1; j < pn; ++j)
+      CHECK(std::strcmp(journal[i].title, journal[j].title) != 0);
   CHECK(pn >= 21);
   CHECK(std::strcmp(AchievementName(1), "十二家常菜") == 0);
   bool islandRouteCopy = false;
