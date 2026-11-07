@@ -1,0 +1,52 @@
+{
+  "reviewer": "AI visual inspection",
+  "resolution": "1280x720",
+  "reviewed_all_18": true,
+  "frames": {
+    "01-new-life.png": "潮汐、初始资源、E/Tab/J/Esc入口和首次回家睡提示可见；路线由程序已知，不证自主发现。",
+    "02-first-journal.png": "外婆信正文到最后一句可见，标签与合上说明无重叠。",
+    "03-quest-targets.png": "委托栏目可见未接状态/数量/交付地点；本轮未实际接受或交付普通委托。",
+    "04-board.png": "三项普通委托和接取按钮可见；更多项目位于滚动区域，本轮未验证其自主发现。",
+    "05-tilled-ground.png": "锄地结果、待种品种、Tab选种/E种及消耗后力气可读。",
+    "06-planted-crop.png": "青菜0/3天、未浇水/E浇、成功提示可读。",
+    "07-crop-next-day-expectation.png": "确认UX05-B：已种且浇水，但两卡仍通用休息文案。",
+    "08-ready-crop.png": "春4日成熟条、可以收获/E收可见。",
+    "09-crop-harvest-feedback.png": "实际收获青菜提示与田格转待种一致。",
+    "10-crop-shipping.png": "正常青菜投箱，明早结账提示可见；本段尚未睡过此次结算。",
+    "11-mine-arrival.png": "首层生命/装备/E敲矿攻击/R装备/蓄力避让与洞口返程提示可见。",
+    "12-enemy-windup.png": "实际蓄力黄框与敌人可见，当前HP100；随后正常移动躲开。",
+    "13-first-victory.png": "敌人已散、攻击效果与提示可见；早先故事卡仍按真实秒队列，不误当新胜利全文。",
+    "14-mine-return.png": "正常回到矿洞外，生命100；未证明失败/晕倒/掉物恢复。",
+    "15-mine-journal-page-23.png": "实际解锁蓄力避让故事可重读，正文完整。",
+    "15-mine-journal-page-24.png": "实际胜利解锁潮声回音可重读，正文含回去问老陈的后续方向；未验证本轮交谈触发。",
+    "16-journal-return-targets.png": "返回后的委托栏目仍可阅读；仅未接任务，非任务完成证据。",
+    "17-final-next-step.png": "真实青菜出货后两卡回应青菜和结算，未知低潮不显示精确时刻。"
+  },
+  "new_findings": [
+    "UX05-B"
+  ],
+  "no_critical_text_overlap_in_reviewed_frames": true,
+  "limits": [
+    "Program-driven real movement/E and viewport inventory clicks, not OS native or human",
+    "Bounded first crop/first floor/two unlocked mine pages; not all crops/floors/30 pages",
+    "No real-time combat difficulty, novice independent completion, retention or fun inference",
+    "Existing native discard gap unchanged"
+  ],
+  "minor_layout_notes": [
+    {
+      "id": "UI-NOTE01",
+      "priority": "P3",
+      "evidence": "07-crop-next-day-expectation.png",
+      "finding": "清晨卡醒来行在清/晨之间换行，下一行从晨05:30开始；全文可见，没有裁切。",
+      "acceptance": "后续UI排版使清晨/日期/时刻等语义单元尽量不被拆断，仍显示Core完整字符串，三尺寸复验，不新增M2门槛。"
+    }
+  ],
+  "human_validation_questions": [
+    {
+      "evidence": "12-enemy-windup.png",
+      "observation": "目标脚下金色框可见，怪物上方小标记相对不显眼；只检查单帧，不判动态前摇/手感失败。",
+      "question": "玩家刚才注意到了什么，为什么选择退开或继续攻击？",
+      "limits": "不预先解释地框/敌人攻击含义；不能用程序成功躲避来推断初学者理解。"
+    }
+  ]
+}

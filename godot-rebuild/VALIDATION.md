@@ -10,6 +10,8 @@
 - 正常Intertidal默认Main已有继续、取消恢复、保存退出和独立进程恢复春2日112金的证据，见`package-normal-launcher/result.json`和`native-cancel-checks.json`。**原生不保存退出仍未证明**：第二进程拟放弃步骤的槽变为day3，原因未诊断；第三进程退出0且文件未变，但画面未独立证明游戏内guard及明确放弃焦点。不能只凭exit0或动作工具返回成功关闭此门槛，也不能在原因未定时直接归因产品或工具。
 - 主程序随后按授权仅尝试一次全新隔离槽补验：真实应用与AX窗口身份可见，但首次CUA画面读取超时，尚未发送L/移动/Q等游戏按键即停止；仅清理自有进程（exit -15、槽未变），不计正常退出通过。记录在本地交付目录`native-discard-once-024732/`。源码、实际App/PCK与用户存档未因补验改动。[草稿PR #10](https://github.com/WhiteCatNa/MidOfChaos/pull/10)保持draft，未合并。
 
+- 后续实际a80包的农场→首层战斗→返程→手账短流程91项/1830程序移动步/0失败，退出0，四项包hash稳定。独立QA审18张1280×720图，主程序集成人另看睡眠与敌人蓄力两帧；详细及准确运行范围见`docs/player-experience/20261107/m2-20261108/visible-loop-package-run/integration-scope-binding.json`。原始result继承的source/native scope不适用于本次，实际为包内引擎/PCK+外部QA脚本，不是正常无脚本/OS原生/真人。新发现UX05-B：田间种菜浇水后睡前仍通用提示，另有清晨语义折行P3；保留后续修复，不新增为本轮合并门槛，既有原生放弃缺口不变。
+
 统一verify新增两份正式GD专项；分别绑定`MOC_SLEEP_PROJECTION_FIXTURES`与`MOC_SLEEP_UI_FIXTURES`的清单和输入存档，两个专项各自记录executed／not_run，不依赖开发者.cache。本次脚本收口通过bash语法、六段内嵌Python编译、两类清单/存档绑定和UI-only输入变化拒绝的定向检查，并分别验证双清单、仅UI、无清单的状态记录；这些仅为验证工具元数据检查，不因文档/编排改变重复全年/农矿。UX04完整结算报告、真人试玩、全部玩法及长期体验仍未验；睡前出货提示通过不关闭这些范围。
 
 ---

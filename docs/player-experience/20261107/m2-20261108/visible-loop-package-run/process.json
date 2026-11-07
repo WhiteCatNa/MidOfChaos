@@ -1,0 +1,14 @@
+{
+  "pid": 86189,
+  "command": [
+    "/Users/jiangzhiwei/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/MacOS/Godot",
+    "--path",
+    "/Users/jiangzhiwei/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/Resources",
+    "--main-pack",
+    "/Users/jiangzhiwei/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/Resources/game.pck",
+    "--script",
+    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/m2-20261108/visible-loop-review.gd"
+  ],
+  "cwd": "/Users/jiangzhiwei/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/Resources",
+  "scope": "Actual packaged engine/PCK with external QA script; program-driven production actions, not normal no-script or human."
+}

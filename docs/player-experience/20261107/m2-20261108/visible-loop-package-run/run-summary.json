@@ -1,0 +1,35 @@
+{
+  "returncode": 0,
+  "seconds": 8.27,
+  "package_stable": true,
+  "after_hashes": {
+    "Contents/MacOS/Intertidal": "da5b4f44881455134e3b4d872a3e2cc4ff987374e3abcefba44bb618ad24260a",
+    "Contents/MacOS/Godot": "0faf964b268d64f9d492dd0c5bb435edbe18da52b730deb700dbecff6dc1a717",
+    "Contents/Resources/game.pck": "a80aa57a509a20eac605c72b12f97cd036f540bfb5da921f663ddb51c85c465e",
+    "Contents/Resources/bin/libtide_game.dylib": "b94f72693d9e275ae3aeace6c9a9016f7db8c9348ec4d1a9e76cd1d75bbf5609"
+  },
+  "errors": [],
+  "frames": [
+    "01-new-life.png",
+    "02-first-journal.png",
+    "03-quest-targets.png",
+    "04-board.png",
+    "05-tilled-ground.png",
+    "06-planted-crop.png",
+    "07-crop-next-day-expectation.png",
+    "08-ready-crop.png",
+    "09-crop-harvest-feedback.png",
+    "10-crop-shipping.png",
+    "11-mine-arrival.png",
+    "12-enemy-windup.png",
+    "13-first-victory.png",
+    "14-mine-return.png",
+    "15-mine-journal-page-23.png",
+    "15-mine-journal-page-24.png",
+    "16-journal-return-targets.png",
+    "17-final-next-step.png"
+  ],
+  "window_released": true,
+  "build_released": true,
+  "scope": "Program-driven package and RenderFrame captures; AI image inspection pending. Not native discard or human evidence."
+}

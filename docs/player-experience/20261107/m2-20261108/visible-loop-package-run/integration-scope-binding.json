@@ -1,0 +1,24 @@
+{
+  "scope_override": "Actual package engine, Resources path and a80 PCK with external QA script; production movement/E/viewport inventory. Not OS-native Q/WM or human. Raw result.json scope is inherited from source script and does not describe this run.",
+  "binding": "process.json command plus run-summary.json stable package hashes",
+  "checks": 91,
+  "steps": 1830,
+  "failures": 0,
+  "exit": 0,
+  "native_discard_gap_unchanged": true,
+  "new_product_gap": "UX05-B farm expectation, not a new M2 merge gate",
+  "reviewed_by_integrator": [
+    "07-crop-next-day-expectation.png",
+    "12-enemy-windup.png"
+  ],
+  "author_18_image_review": "visual-review.json",
+  "source_artifact_sha256": {
+    "result.json": "ed2f6d78480bee4f97958e8ced062cea0eab3976659a47472a89d00cf1c2dc48",
+    "process.json": "ed18977331714c6c9927b9b1dcfa63ee115605b35b606d75466a4efc8777d142",
+    "run-summary.json": "1210c1d2e04388a4b8389e638acdb148f225d8071d3355af9ced084afab25181",
+    "visual-review.json": "240c7f2dd704f553799d175e8e833b5f894a9ce4953aa1df6f8ac95cff8a7246",
+    "UX05-B-farm-expectation.json": "487ccd5d3713e7889fd819a18b800dbc1c970c898de031029d5bae0008eaba10",
+    "review.md": "26eca9fcfec473587c1584c3782aec65a76d45ac97f55e0847a018ce0494c8be"
+  },
+  "runtime_or_package_changed": false
+}

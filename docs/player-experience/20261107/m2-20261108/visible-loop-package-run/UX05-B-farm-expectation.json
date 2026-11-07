@@ -1,0 +1,52 @@
+{
+  "id": "UX05-B",
+  "priority": "P2",
+  "title": "田间作物种植并浇水后，睡前仍无个人投入回应",
+  "status": "reproduced_on_actual_package_not_fixed",
+  "build": "20261108.2",
+  "pck": "a80aa57a509a20eac605c72b12f97cd036f540bfb5da921f663ddb51c85c465e",
+  "reproduction": [
+    "独立新生活，步行到第0农格，E锄地",
+    "Tab真实选格青菜籽，E选手持，Esc回游戏，E种植",
+    "E正常浇水，步行入家至床，E打开睡眠卡"
+  ],
+  "observed_state": {
+    "crop": 1,
+    "fert_tier": 0,
+    "fertilized": false,
+    "giant": false,
+    "index": 0,
+    "name": "青菜",
+    "need": 3,
+    "plant_allowed": true,
+    "plant_name": "青菜",
+    "pos": "(28.0, 260.0)",
+    "quality": 0,
+    "ready": false,
+    "speed_gro": false,
+    "sprinkler_tier": 0,
+    "stage": 0,
+    "tilled": true,
+    "verb": "看看",
+    "watered": true
+  },
+  "shipping_count": 0,
+  "actual_card_texts": [
+    "好好睡一觉。醒来看看海，也可以先整理铺子。",
+    "好好睡一觉。醒来看看海，也可以先整理铺子。"
+  ],
+  "evidence": [
+    "06-planted-crop.png",
+    "07-crop-next-day-expectation.png",
+    "07-crop-next-day-expectation.json"
+  ],
+  "impact": "玩家完成正常种田投入后，两种休息选项仍没有承接青菜生长/照料，缺少这条经营路线的具体次日期待；未证明真人因此流失。",
+  "acceptance": [
+    "至少一条机会回应实际已种田间作物的真实已知生长或照料状态",
+    "未成熟不承诺可收，雨天/跨季/毁坏/空地等情形由Core实际规则决定",
+    "与天气/机器/船/滩涂养殖/出货优先级由现有策划裁决，不在UI复制规则",
+    "纯出货、正常蛤苗回应与未知潮不泄露继续回归",
+    "实际包可见复验；真人具体次日目标仍单独记录"
+  ],
+  "release_boundary": "属于更广体验发现，不新增为M2 PR10合并前置，不擅改生产。"
+}
