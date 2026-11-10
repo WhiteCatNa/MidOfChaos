@@ -138,6 +138,7 @@ func run() -> void:
  DirAccess.make_dir_recursive_absolute(directory)
  var scene: PackedScene=load("res://Main.tscn")
  game=scene.instantiate();game.save_path_override=directory.path_join("slot.txt")
+ game.audio_settings_path_override=directory.path_join("audio-settings.cfg")
  root.add_child(game);game.set_physics_process(false)
  check(game._session_started,"new isolated Main starts normal session")
  if not await enter("coop"):finish();return
@@ -243,4 +244,7 @@ func finish() -> void:
  var result: Dictionary={"checks":checks,"failures":failures,"steps":steps,"normal_complete":complete,"normal_checks":normal_checks,"fixture_checks":checks-normal_checks,"fixture_status":fixture_status,"scope":"Main E/Enter inputs; normal public Bridge routes separate from explicitly loaded legal Core fixture section; no full pasture/window/PCK claim"}
  var f:=FileAccess.open(directory.path_join("result.json"),FileAccess.WRITE);f.store_string(JSON.stringify(result,"  "));f.close()
  print("HUSBANDRY_GAMEPLAY checks=",checks," failures=",failures," steps=",steps," normal_complete=",complete)
+ game._shutdown_audio()
+ var audio_deadline:=Time.get_ticks_usec()+500000
+ while Time.get_ticks_usec()<audio_deadline: await process_frame
  game.free();quit(1 if failures or not complete else 0)

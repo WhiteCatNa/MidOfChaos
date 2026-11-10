@@ -125,6 +125,7 @@ func run() -> void:
  game = packed.instantiate()
  packed = null
  game.save_path_override = OS.get_cache_dir().path_join("moc-journal-save-%d-%d.txt" % [OS.get_process_id(),Time.get_ticks_usec()])
+ game.audio_settings_path_override = directory.path_join("audio-settings.cfg")
  root.add_child(game)
  game.set_physics_process(false)
  game.bridge.set_save_path(game.save_path_override)
@@ -236,6 +237,9 @@ func run() -> void:
   if int(person.get("id",-1)) == 0:
    check(not person.get("memories",[]).is_empty(),"Shared heart memories remain after the year changes")
  print("SEASONS_JOURNAL checks=",checks," steps=",steps," failures=",failures," directory=",directory)
+ game._shutdown_audio()
+ var audio_deadline:=Time.get_ticks_usec()+500000
+ while Time.get_ticks_usec()<audio_deadline: await process_frame
  game.queue_free()
  game = null
  await process_frame
