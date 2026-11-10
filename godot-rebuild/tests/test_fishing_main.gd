@@ -70,20 +70,30 @@ func run() -> void:
 		check(game._fish_axis == mapping[1], "actual key press selects expected fishing direction")
 		await set_fishing_key(mapping[0], false)
 		check(game._fish_axis == 0, "actual key release resets fishing direction")
-	await set_fishing_key(KEY_A, true)
-	await set_fishing_key(KEY_LEFT, true)
-	check(game._fish_axis == -1, "same-direction keys do not double the axis")
-	await set_fishing_key(KEY_A, false)
-	check(game._fish_axis == -1, "releasing one same-direction key keeps the other held")
-	await set_fishing_key(KEY_LEFT, false)
-	check(game._fish_axis == 0, "releasing both same-direction keys returns neutral")
-	await set_fishing_key(KEY_A, true)
-	await set_fishing_key(KEY_RIGHT, true)
-	check(game._fish_axis == 0, "opposite held keys combine to neutral")
-	await set_fishing_key(KEY_A, false)
-	check(game._fish_axis == 1, "releasing one opposing key preserves the other")
-	await set_fishing_key(KEY_RIGHT, false)
-	check(game._fish_axis == 0 and game.bridge.snapshot().player == player_before, "releases do not move the character")
+	var positive_keys: Array = [KEY_D, KEY_RIGHT, KEY_W, KEY_UP]
+	var negative_keys: Array = [KEY_A, KEY_LEFT, KEY_S, KEY_DOWN]
+	for group: Array in [[positive_keys, 1], [negative_keys, -1]]:
+		var keys: Array = group[0]
+		var expected_axis: int = group[1]
+		for i in range(keys.size()):
+			for j in range(i + 1, keys.size()):
+				await set_fishing_key(keys[i], true)
+				await set_fishing_key(keys[j], true)
+				check(game._fish_axis == expected_axis, "same-direction keys do not double the axis")
+				await set_fishing_key(keys[i], false)
+				check(game._fish_axis == expected_axis, "releasing one same-direction key preserves the other")
+				await set_fishing_key(keys[j], false)
+				check(game._fish_axis == 0, "releasing both same-direction keys returns neutral")
+	for left_key: int in negative_keys:
+		for right_key: int in positive_keys:
+			await set_fishing_key(left_key, true)
+			await set_fishing_key(right_key, true)
+			check(game._fish_axis == 0, "opposite held keys combine to neutral")
+			await set_fishing_key(left_key, false)
+			check(game._fish_axis == 1, "releasing one opposing key preserves the other")
+			await set_fishing_key(right_key, false)
+			check(game._fish_axis == 0, "releasing both opposing keys returns neutral")
+	check(game.bridge.snapshot().player == player_before, "fishing key events do not move the character")
 	# Pass a real Bridge rejection through the same Main result handler used by
 	# fishing commands, without injecting a fish outcome or changing world state.
 	var before_rejection := JSON.stringify(game.bridge.snapshot())
