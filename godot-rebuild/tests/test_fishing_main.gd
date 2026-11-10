@@ -1,5 +1,13 @@
 extends "test_audio_main.gd"
 ## Real Main/UI/public Bridge. No Core or world-state injection. Headless input only.
+func set_fishing_key(code: int, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	await process_frame
+
 func run() -> void:
 	phase = "fishing_main"
 	create_timer(120).timeout.connect(func() -> void:
@@ -30,6 +38,19 @@ func run() -> void:
 	var token := int(first.session_id)
 	check(token > 0 and game._fish_session == token, "Main retains exact Bridge token")
 	check(not first.has("fish_id") and not first.has("fish_name"), "active UI DTO hides catch")
+	var player_before: Vector2 = game.bridge.snapshot().player
+	for mapping: Array in [[KEY_A,-1], [KEY_LEFT,-1], [KEY_D,1], [KEY_RIGHT,1], [KEY_W,1], [KEY_UP,1], [KEY_S,-1], [KEY_DOWN,-1]]:
+		await set_fishing_key(mapping[0], true)
+		check(game._fish_axis == mapping[1], "actual key press selects expected fishing direction")
+		await set_fishing_key(mapping[0], false)
+		check(game._fish_axis == 0, "actual key release resets fishing direction")
+	await set_fishing_key(KEY_A, true)
+	await set_fishing_key(KEY_RIGHT, true)
+	check(game._fish_axis == 0, "opposite held keys combine to neutral")
+	await set_fishing_key(KEY_A, false)
+	check(game._fish_axis == 1, "releasing one opposing key preserves the other")
+	await set_fishing_key(KEY_RIGHT, false)
+	check(game._fish_axis == 0 and game.bridge.snapshot().player == player_before, "releases do not move the character")
 	# Pass a real Bridge rejection through the same Main result handler used by
 	# fishing commands, without injecting a fish outcome or changing world state.
 	var before_rejection := JSON.stringify(game.bridge.snapshot())
@@ -45,12 +66,12 @@ func run() -> void:
 	game._physics_process(0.0)
 	game._physics_process(NAN)
 	check(JSON.stringify(game.bridge.snapshot()) == frozen, "zero and nonfinite frames do not mutate cast")
-	game.ui.command.emit("fishing_hold", {"session_id":token, "axis":1})
-	check(game._fish_axis == 1, "UI hold selects direction without stepping")
+	await set_fishing_key(KEY_D, true)
+	check(game._fish_axis == 1, "actual UI hold selects direction without stepping")
 	game.ui.command.emit("fishing_hold", {"session_id":token + 1, "axis":-1})
 	check(game._fish_axis == 1, "stale input cannot alter current direction")
 	game._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
-	check(game._fish_axis == 0 and game.bridge.call("fishing_data").paused, "focus out clears direction and pauses Core")
+	check(game._fish_axis == 0 and game.ui._fish_keys.is_empty() and game.bridge.call("fishing_data").paused, "focus out clears UI keys and direction and pauses Core")
 	frozen = JSON.stringify(game.bridge.snapshot())
 	game._physics_process(0.05)
 	check(JSON.stringify(game.bridge.snapshot()) == frozen, "unfocused frame does not advance Core")
