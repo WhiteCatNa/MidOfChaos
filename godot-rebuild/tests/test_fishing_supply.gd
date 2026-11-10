@@ -95,6 +95,8 @@ func fixtures() -> void:
   elif mode==2:rejects(0,1,"insufficient_funds")
   elif mode==3:rejects(0,1,"inventory_full")
   elif mode==4:
+   var restored: Dictionary=b.fishing_data()
+   check(restored.get("active",false) and restored.get("paused",false),"busy fixture restores real paused cast")
    check(not b.fishing_supply_offers().get("available",true),"busy unavailable")
    rejects(0,1,"busy")
   elif mode==6:
