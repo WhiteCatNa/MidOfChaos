@@ -43,6 +43,10 @@ var _energy_bar: ProgressBar
 var _scene_name: Label
 var _prompt: PanelContainer
 var _prompt_text: Label
+var _precast_panel: PanelContainer
+var _precast_title: Label
+var _precast_effect: Label
+var _precast_signature := ""
 var _hotbar: Array[Button] = []
 var _hotbar_names: Label
 var _dialog: Dictionary = {}
@@ -484,6 +488,40 @@ func _build_hud() -> void:
 	_prompt_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_prompt.add_child(_prompt_text)
 	_prompt.visible = false
+	_precast_panel = _paper(Vector2(830, 365), Vector2(426, 190), PAPER_LIGHT)
+	_precast_panel.name = "FishingPrecast"
+	_precast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_precast_panel)
+	var precast_rows := VBoxContainer.new()
+	precast_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	precast_rows.add_theme_constant_override("separation", 6)
+	_precast_panel.add_child(precast_rows)
+	_precast_title = _label("", 18, INK)
+	_precast_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	precast_rows.add_child(_precast_title)
+	_precast_effect = _label("", 12, INK)
+	_precast_effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	precast_rows.add_child(_precast_effect)
+	var precast_help := _label("Tab 打开背包：选鱼饵按 E；后排先交换到快捷栏。\n关闭背包后按对应数字选中快捷栏。", 12, MUTED)
+	precast_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	precast_rows.add_child(precast_help)
+	_precast_signature = ""
+	_precast_panel.visible = false
+
+func _refresh_precast(state: Dictionary) -> void:
+	if not is_instance_valid(_precast_panel): return
+	var prompt: Variant = state.get("prompt")
+	var fish: Variant = state.get("fishing")
+	var valid: bool = prompt is Dictionary and prompt.get("is_fishing_precast_target") == true and fish is Dictionary
+	if valid:
+		valid = fish.get("active") == false and fish.get("paused") == false and fish.get("prepared_bait_name") is String and not fish.prepared_bait_name.is_empty() and fish.get("prepared_bait_count") is int and fish.prepared_bait_count >= 0 and fish.get("prepared_bait_effect_text") is String and not fish.prepared_bait_effect_text.is_empty()
+	_precast_panel.visible = valid and not is_modal_open()
+	if not valid: return
+	var signature := JSON.stringify([fish.prepared_bait_name, fish.prepared_bait_count, fish.prepared_bait_effect_text])
+	if signature == _precast_signature: return
+	_precast_signature = signature
+	_precast_title.text = "下一杆：%s（本格 %d 份）" % [fish.prepared_bait_name, fish.prepared_bait_count]
+	_precast_effect.text = fish.prepared_bait_effect_text
 
 # Read-only: the animal index comes from the same Core query as E interaction.
 func _build_husbandry_hud() -> void:
@@ -628,6 +666,7 @@ func refresh(state: Dictionary) -> void:
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not is_modal_open()
 	_prompt_text.text = "E  %s  ·  %s" % [str(prompt.get("verb", "互动")), prompt_title]
+	_refresh_precast(state)
 	var inventory: Array = state.get("inventory", [])
 	var signature := str(inventory) + ":" + str(state.get("hotbar", 0))
 	if signature != _inventory_signature:
@@ -760,6 +799,7 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		if is_instance_valid(focused) and _progress_guard_layer.is_ancestor_of(focused):
 			selected_choice = str(focused.get_meta("progress_choice", ""))
 	_progress_guard_kind = kind
+	if is_instance_valid(_precast_panel): _precast_panel.visible = false
 	_progress_guard_data = data.duplicate(true)
 	_progress_choice_pending = false
 	_progress_guard_buttons.clear()
@@ -887,6 +927,7 @@ func close_progress_guard() -> void:
 	if is_instance_valid(_progress_guard_previous_focus) and _progress_guard_previous_focus.is_inside_tree() and _progress_guard_previous_focus.is_visible_in_tree():
 		_progress_guard_previous_focus.grab_focus()
 	_progress_guard_previous_focus = null
+	_refresh_precast(_state)
 
 func close_modal() -> void:
 	if _modal == "fishing": release_fishing_controls()
@@ -903,12 +944,14 @@ func close_modal() -> void:
 		var focus := _root.get_viewport().gui_get_focus_owner()
 		if focus != null:
 			focus.release_focus()
+	_refresh_precast(_state)
 
 func _start_modal(kind: String) -> void:
 	close_modal()
 	_modal = kind
 	_shade.visible = true
 	_prompt.visible = false
+	_precast_panel.visible = false
 
 func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64), dimensions: Vector2 = Vector2(1024, 588), close_action: Callable = Callable()) -> Control:
 	var panel := _paper(at, dimensions)
