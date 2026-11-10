@@ -2,7 +2,12 @@ extends Node
 ## Independent prototype. Streams are supplied by the integrator; no project paths.
 ## update_context takes semantic keys, not game state. Empty key means silence.
 const BUS_NAMES := {"master":"Master", "music":"Music", "ambience":"Ambience", "sfx":"SFX"}
-const EVENT_KEYS := {"pickup":"pickup", "door":"door", "till":"till", "fest":"fest"}
+const EVENT_KEYS := {"pickup":"pickup", "door":"door", "till":"till", "fest":"fest",
+	"fish_cast_water":"fish_cast_water", "fish_caught":"fish_caught",
+	"fish_escaped":"fish_escaped", "fish_cancel":"fish_cancel"}
+enum FishingSound { CAST_WATER, CAUGHT, ESCAPED, CANCEL }
+const FISHING_KEYS := {FishingSound.CAST_WATER:"fish_cast_water", FishingSound.CAUGHT:"fish_caught",
+	FishingSound.ESCAPED:"fish_escaped", FishingSound.CANCEL:"fish_cancel"}
 const SILENCE_DB := -80.0
 const FADE_SECONDS := 0.6
 const SFX_VOICES := 4
@@ -19,6 +24,11 @@ var _recent_events: Dictionary = {}
 var _recent_order: Array[String] = []
 var _closed := false
 var _configured := false
+# Bridge session IDs increase throughout this Bridge's lifetime; one live cast at a time.
+var _fish_session := 0
+var _fish_epoch := 0
+var _fish_cast_played := false
+var _fish_terminal_played := false
 
 func configure(streams: Dictionary) -> bool:
 	if _configured or _closed or not is_inside_tree(): return false
@@ -86,6 +96,26 @@ func handle_event(event: String, succeeded: bool, event_id: String = "") -> bool
 	player.stop()
 	player.stream = stream
 	player.play()
+	return true
+
+# Call only for a validated Bridge transition, not UI text or frame updates.
+# fresh_cast is true only for a newly started cast, never for restored sessions.
+func play_fishing_event(kind: int, epoch: int, session_id: int, fresh_cast: bool, replayed: bool) -> bool:
+	if _closed or not _configured or replayed or epoch <= 0 or session_id <= 0 or not FISHING_KEYS.has(kind): return false
+	if session_id < _fish_session: return false
+	var same := session_id == _fish_session
+	if same and epoch != _fish_epoch: return false
+	var is_cast := kind == FishingSound.CAST_WATER
+	if is_cast and (not fresh_cast or (same and (_fish_cast_played or _fish_terminal_played))): return false
+	if not is_cast and same and _fish_terminal_played: return false
+	if not handle_event(FISHING_KEYS[kind], true): return false
+	if not same:
+		_fish_session = session_id
+		_fish_epoch = epoch
+		_fish_cast_played = false
+		_fish_terminal_played = false
+	if is_cast: _fish_cast_played = true
+	else: _fish_terminal_played = true
 	return true
 
 func _process(delta: float) -> void:

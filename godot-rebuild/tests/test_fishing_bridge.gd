@@ -66,7 +66,7 @@ func run() -> void:
 		b = null
 		quit(1)
 		return
-	check(begun.state.bait_policy_label=="自动优先精饵→鱼饵；无饵也可","UTF-8 bait policy label")
+	check(begun.state.bait_policy_label=="从快捷栏选饵；无饵也可","UTF-8 bait policy label")
 	var token: int = begun.session_id
 	check(before.stamina-b.snapshot().stamina==8,"one entry cost")
 	check(not begun.state.has("fish_id") and not begun.state.has("fish_name"),"active species remains hidden")
@@ -136,7 +136,7 @@ func run() -> void:
 			result=b.fishing_step(token,0 if abs(gap)<.02 else (1 if gap>0 else -1),1.0/60.0)
 			limit+=1
 		check(result.code=="caught","initial bait consumed only by real caught transactions")
-	check(b.fishing_data().bait_count==0 and b.fishing_data().bait_name=="无饵","UTF-8 no-bait fallback after normal consumption")
+	check(b.fishing_data().bait_count==0 and b.fishing_data().bait_name=="鱼饵" and b.fishing_data().prepared_bait_name=="无饵","terminal keeps last choice and next cast previews no bait")
 	var no_bait: Dictionary = b.fishing_begin(0)
 	check(no_bait.ok and no_bait.state.bait_id==0,"no bait is a legal cast")
 	file=FileAccess.open(output.path_join("actual-no-bait-dto.json"),FileAccess.WRITE);file.store_string(JSON.stringify(no_bait,"  "));file.close()

@@ -47,12 +47,12 @@ func finish_cast(token: int) -> Dictionary:
  return outcome
 func assert_busy(label: String) -> void:
  var snapshot:=JSON.stringify(b.snapshot());var fishing:=JSON.stringify(b.fishing_data())
- var h: Dictionary=b.buy_fishing_supply(0,1);var seed: Dictionary=b.buy_seed()
+ var h: Dictionary=b.buy_fishing_supply(0,2);var seed: Dictionary=b.buy_seed()
  check(not h.get("ok",true) and h.get("code")=="busy" and h.get("spent")==0 and h.get("added")==0,label+" hook busy")
  check(not seed.get("ok",true) and seed.get("code")=="busy",label+" seed busy")
  check(not b.fishing_supply_offers().get("available",true),label+" offers unavailable")
  for entry in [["select",b.select_hotbar(1)],["swap",b.swap_slot(1)],["gift",b.gift(0)],
-   ["interact",b.interact()],["sell",b.sell(0)],["cook",b.cook(0)]]:
+   ["interact",b.interact()],["sell",b.sell(0)],["cook",b.cook(0)],["craft",b.craft(0)]]:
   check(not entry[1].get("ok",true) and entry[1].get("code")=="busy",label+" "+entry[0]+" blocked")
  b.move(Vector2.RIGHT,.05);b.move_towards(Vector2(300,204),.05);b.tick(.05)
  check(JSON.stringify(b.snapshot())==snapshot and JSON.stringify(b.fishing_data())==fishing,label+" all state and time frozen")
@@ -78,7 +78,7 @@ func run() -> void:
  check(tick_to_day(4),"natural cart visit")
  if not walk(place("cart")):quit(1);return
  check(b.interact().get("kind")=="seeds","cart interaction")
- var bought: Dictionary=b.buy_fishing_supply(0,1)
+ var bought: Dictionary=b.buy_fishing_supply(0,2)
  check(bought.get("ok",false) and bought.get("spent")==40 and bought.get("added")==1,"normal acquired barbed hook")
  var seed: Dictionary=b.seed_cart();var oldmoney:int=b.snapshot().money
  check(seed.get("price")==24 and b.buy_seed().get("ok",false) and b.snapshot().money==oldmoney-24,"seed purchase restored after cast")
