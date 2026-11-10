@@ -157,6 +157,12 @@ MOC_BAIT_BRIDGE_FIXTURES="$moc_output/bait-bridge-fixtures" "$moc_engine" --head
   --script ../tests/test_fishing_bait_dto.gd > "$moc_output/bait-dto.log" 2>&1
 if grep -E 'SCRIPT ERROR|ERROR:|BAIT_DTO_FAIL' "$moc_output/bait-dto.log"; then exit 1; fi
 c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/native_fishing_precast_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/precast-fixture-generator"
+"$moc_output/precast-fixture-generator" "$moc_output/bait-bridge-fixtures" > "$moc_output/precast-fixtures.log" 2>&1
+MOC_BAIT_BRIDGE_FIXTURES="$moc_output/bait-bridge-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_fishing_precast_dto.gd > "$moc_output/precast-dto.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|PRECAST_DTO_FAIL' "$moc_output/precast-dto.log"; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
   -I"$moc_root/src" "$moc_root/tests/test_bait_craft.cpp" "$moc_build/libtide_core.a" -o "$moc_output/bait-craft"
 "$moc_output/bait-craft" > "$moc_output/bait-craft.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_bait_supply.gd > "$moc_output/bait-supply.log" 2>&1

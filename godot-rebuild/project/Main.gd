@@ -379,12 +379,14 @@ func _physics_process(delta: float) -> void:
 		return
 	var modal: bool = ui.is_modal_open()
 	var entered_modal: bool = modal and not _was_modal
-	if _was_modal and not modal:
+	var exited_modal: bool = _was_modal and not modal
+	if exited_modal:
 		bridge.close_interaction()
 	_was_modal = modal
 	if modal or not _window_focused or not _session_started:
 		bridge.move(Vector2.ZERO,delta)
-		if entered_modal:
+		if entered_modal or exited_modal:
+			_refresh_time = 0.0
 			_refresh()
 		return
 	var direction: Vector2 = Input.get_vector("left","right","up","down")
@@ -399,7 +401,7 @@ func _physics_process(delta: float) -> void:
 		bridge.move(Vector2.ZERO,delta)
 	bridge.tick(delta)
 	_refresh_time += delta
-	if _refresh_time >= 0.035 or not direction.is_zero_approx() or following_route or bool(state.get("moving",false)):
+	if exited_modal or _refresh_time >= 0.035 or not direction.is_zero_approx() or following_route or bool(state.get("moving",false)):
 		_refresh_time = 0.0
 		_refresh()
 	if following_route and not route.is_empty():
@@ -424,6 +426,12 @@ func _process(delta: float) -> void:
 		world_view.update_state(state,delta)
 
 func _refresh() -> void:
+	# Some commands close a modal and refresh immediately (for example load).
+	# Consume that transition here so the next physics step does not re-snapshot.
+	if _was_modal and not ui.is_modal_open():
+		bridge.close_interaction()
+		_was_modal = false
+		_refresh_time = 0.0
 	state = bridge.snapshot()
 	var scene: String = str(state.get("scene_key","overworld"))
 	var location := scene + (":" + str(state.get("mine",{}).get("floor",0)) if scene == "mine" else "")

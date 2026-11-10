@@ -1392,6 +1392,17 @@ bool World::TryCollectMeteorShard(std::string* msg) {
 }
 
 namespace {
+struct FishingBaitEffect {
+  float lossPerSecond;
+  const char* text;
+};
+FishingBaitEffect FishingBaitEffectFor(FishingBaitKind kind) {
+  switch(kind) {
+    case FishingBaitKind::Standard:return {.12f,"鱼饵：脱离绿条时进度流失更慢，每秒回退12个百分点；成功起网消耗1份。"};
+    case FishingBaitKind::Deluxe:return {.06f,"精饵：脱离绿条时进度流失更慢，每秒回退6个百分点；成功起网消耗1份。"};
+    default:return {.18f,"无饵也能钓鱼；脱离绿条时每秒回退18个百分点。"};
+  }
+}
 FishingResult FishResult(FishingCode code, const char* message, bool ok = false) {
   FishingResult r; r.code = code; r.message = message; r.ok = ok; return r;
 }
@@ -1474,15 +1485,13 @@ int World::FishingBaitRemaining() const {
   return std::max(0,inv[size_t(slot)].count);
 }
 float World::FishingProgressLossRate() const {
-  const auto bait=SelectedFishingBait();
-  return bait==FishingBaitKind::Standard ? .12f : bait==FishingBaitKind::Deluxe ? .06f : .18f;
+  return FishingBaitEffectFor(SelectedFishingBait()).lossPerSecond;
 }
 const char* World::FishingBaitEffectText() const {
-  switch(SelectedFishingBait()) {
-    case FishingBaitKind::Standard:return "鱼饵：脱离绿条时进度流失更慢，每秒回退12个百分点；成功起网消耗1份。";
-    case FishingBaitKind::Deluxe:return "精饵：脱离绿条时进度流失更慢，每秒回退6个百分点；成功起网消耗1份。";
-    default:return "无饵也能钓鱼；脱离绿条时每秒回退18个百分点。";
-  }
+  return FishingBaitEffectFor(SelectedFishingBait()).text;
+}
+const char* World::PreparedFishingBaitEffectText() const {
+  return FishingBaitEffectFor(PreparedFishingBait()).text;
 }
 FishingResult World::TryBeginFishing(int spotIndex) {
   if (fishingSession.phase == FishingPhase::Active || fishingSession.phase == FishingPhase::Paused || fishGameId >= 0)
