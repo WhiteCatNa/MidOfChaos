@@ -3513,6 +3513,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return "碗又挂上了。";
     }
     case InteractKind::TravelCart: {
+      if (fishGameId >= 0 || fishingSession.phase == FishingPhase::Active ||
+          fishingSession.phase == FishingPhase::Paused) return "先完成或取消这一杆。";
       if (money < kCartSeedPrice) return "货郎摇头：今天这价。";
       const ItemId got = CartSeedOffer();
       if (AddItem(got, 1, AbsDay()) < 1) return "背包满了，货郎先把货收回去。";
