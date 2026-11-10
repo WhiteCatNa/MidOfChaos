@@ -488,7 +488,7 @@ func _build_hud() -> void:
 	_prompt_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_prompt.add_child(_prompt_text)
 	_prompt.visible = false
-	_precast_panel = _paper(Vector2(830, 365), Vector2(426, 190), PAPER_LIGHT)
+	_precast_panel = _paper(Vector2(830, 350), Vector2(426, 190), PAPER_LIGHT)
 	_precast_panel.name = "FishingPrecast"
 	_precast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(_precast_panel)
@@ -499,10 +499,12 @@ func _build_hud() -> void:
 	_precast_title = _label("", 18, INK)
 	_precast_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	precast_rows.add_child(_precast_title)
-	_precast_effect = _label("", 12, INK)
+	_precast_effect = _label("", 16, INK)
+	_precast_effect.add_theme_font_size_override("font_size", 16)
 	_precast_effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	precast_rows.add_child(_precast_effect)
-	var precast_help := _label("Tab 打开背包：选鱼饵按 E；后排先交换到快捷栏。\n关闭背包后按对应数字选中快捷栏。", 12, MUTED)
+	var precast_help := _label("Tab 打开背包：选鱼饵按 E；后排先交换到快捷栏。\n关闭背包后按对应数字选中快捷栏。", 16, MUTED)
+	precast_help.add_theme_font_size_override("font_size", 16)
 	precast_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	precast_rows.add_child(precast_help)
 	_precast_signature = ""
