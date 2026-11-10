@@ -93,6 +93,18 @@ func run() -> void:
 			check(game._fish_axis == 1, "releasing one opposing key preserves the other")
 			await set_fishing_key(right_key, false)
 			check(game._fish_axis == 0, "releasing both opposing keys returns neutral")
+	game.ui._fish_down.grab_focus()
+	await process_frame
+	await set_fishing_key(KEY_ENTER, true)
+	check(game._fish_axis == -1, "Enter held on left control reaches Main")
+	await set_fishing_key(KEY_ENTER, false)
+	check(game._fish_axis == 0, "Enter release on left control reaches Main")
+	game.ui._fish_up.grab_focus()
+	await process_frame
+	await set_fishing_key(KEY_KP_ENTER, true)
+	check(game._fish_axis == 1, "keypad Enter held on right control reaches Main")
+	await set_fishing_key(KEY_KP_ENTER, false)
+	check(game._fish_axis == 0, "keypad Enter release on right control reaches Main")
 	check(game.bridge.snapshot().player == player_before, "fishing key events do not move the character")
 	# Pass a real Bridge rejection through the same Main result handler used by
 	# fishing commands, without injecting a fish outcome or changing world state.
@@ -173,8 +185,8 @@ func run() -> void:
 		fish = game.bridge.call("fishing_data")
 		frames += 1
 	if check(fish.active and fish.can_confirm, "actual tracking reaches early catch threshold"):
-		game.ui.command.emit("fishing_confirm", {"session_id":current})
-		check(not game.bridge.call("fishing_data").active and game.ui.modal_kind() == "fishing_result", "real early catch opens actual result")
+		await tap(KEY_E)
+		check(not game.bridge.call("fishing_data").active and game.ui.modal_kind() == "fishing_result", "real E early catch opens actual result")
 		check(not game.ui._fish_result_text.text.is_empty(), "UI displays real catch result and awards")
 		frozen = JSON.stringify(game.bridge.snapshot())
 		game.ui.command.emit("fishing_confirm", {"session_id":current})
@@ -197,9 +209,10 @@ func run() -> void:
 			await tap(KEY_ESCAPE)
 			await tap(KEY_E)
 			if check(game._fish_active and game.ui.modal_kind() == "fishing", "third real cast opens"):
-				var next_token: int = int(game._fish_session)
-				game.ui.command.emit("fishing_cancel", {"session_id":next_token})
-				check(not game.bridge.call("fishing_data").active and game.ui.modal_kind() == "fishing_result", "actual cancel shows terminal result")
+				game.ui._fish_cancel.grab_focus()
+				await process_frame
+				await tap(KEY_ENTER)
+				check(not game.bridge.call("fishing_data").active and game.ui.modal_kind() == "fishing_result", "Enter on focused cancel shows actual terminal result")
 	await tap(KEY_ESCAPE)
 	if not game.bridge.has_method("fishing_supply_offers"):
 		check(false, "merged Bridge exposes real merchant offers")
