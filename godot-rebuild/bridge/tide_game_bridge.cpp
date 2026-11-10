@@ -383,6 +383,7 @@ Dictionary TideGameBridge::fishing_data() const {
       prepared==tide::FishingBaitKind::Deluxe?ItemId::BaitDeluxe:ItemId::None;
   data["prepared_bait_kind"]=int(prepared);data["prepared_bait_id"]=int(preparedItem);
   data["prepared_bait_name"]=preparedItem==ItemId::None?str("无饵"):str(tide::ItemName(preparedItem));
+  data["prepared_bait_effect_text"]=str(world_.PreparedFishingBaitEffectText());
   const int preparedSlot=world_.hotbarSel;
   data["prepared_bait_count"]=(preparedItem!=ItemId::None && preparedSlot>=0 && preparedSlot<int(world_.inv.size()) &&
       world_.inv[size_t(preparedSlot)].id==preparedItem)?std::max(0,world_.inv[size_t(preparedSlot)].count):0;
@@ -652,7 +653,14 @@ Dictionary TideGameBridge::snapshot() const {
   }s["inventory"]=inventory;
   const auto q=query(world_.player);Dictionary prompt;
   prompt["title"]=str(q.title);prompt["verb"]=str(q.verb);prompt["pos"]=vec(q.pos);
-  prompt["kind"]=int(q.kind);prompt["index"]=q.index;s["prompt"]=prompt;
+  prompt["kind"]=int(q.kind);prompt["index"]=q.index;
+  const bool fishingScene=world_.scene==Scene::Overworld ||
+      (world_.scene==Scene::Mine && world_.mineKind==tide::MineKind::Town);
+  const bool fishingSpot=q.kind==InteractKind::FishSpot && q.index>=0 && q.index<int(tide::FishSpots().size()) &&
+      tide::FishSpots()[size_t(q.index)].scene==world_.scene &&
+      tide::Dist(world_.player,tide::FishSpots()[size_t(q.index)].place.pos)<=tide::FishSpots()[size_t(q.index)].place.radius;
+  prompt["is_fishing_precast_target"]=fishingScene && fishingSpot && !fishing_busy() && can_walk(vec(world_.player));
+  s["prompt"]=prompt;
   Array npcs;for(int i=0;i<int(world_.npcs.size());++i){
     const auto& n=world_.npcs[i];if(!npc_visible(i))continue;
     Dictionary d;d["index"]=i;d["id"]=int(n.id);d["name"]=str(tide::NpcName(n.id));d["role"]=str(tide::NpcRole(n.id));d["pos"]=vec(n.pos);d["relation"]=n.relation;npcs.append(d);

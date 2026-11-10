@@ -597,6 +597,8 @@ struct World {
   int FishingBaitRemaining() const;
   float FishingProgressLossRate() const;
   const char* FishingBaitEffectText() const;
+  // Next cast follows the current slot, including after a terminal result.
+  const char* PreparedFishingBaitEffectText() const;
   float FishingBarHalfWidth() const;
   bool FishingInside() const;
   bool SimulateFishGame(int fishIndex, int skill, int rodTier, uint64_t rngSeed) const;
