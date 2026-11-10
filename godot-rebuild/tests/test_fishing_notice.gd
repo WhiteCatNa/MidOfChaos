@@ -34,6 +34,23 @@ func run() -> void:
 	var first_token: int = game._fish_session
 	var begin_message: String = game.ui._notice_text.text
 	check(not begin_message.is_empty(), "actual begin notice is shown")
+	# Isolated synthetic DTOs exercise the client guard only; Core stays active.
+	var actual: Dictionary = game.bridge.call("fishing_data")
+	for kind: String in ["missing-active", "paused", "nonterminal"]:
+		var malformed: Dictionary = actual.duplicate(true)
+		malformed["active"] = false
+		malformed["paused"] = false
+		malformed["phase"] = "terminal"
+		match kind:
+			"missing-active": malformed.erase("active")
+			"paused": malformed["paused"] = true
+			"nonterminal": malformed["phase"] = "idle"
+		game._fish_publish({"ok":false, "session_id":first_token, "replayed":false, "message":"合成错误不应替换提示", "state":malformed})
+		check(game.ui._notice_text.text == begin_message, "synthetic " + kind + " DTO cannot replace notice")
+		game._fish_active = true
+		game._fish_paused = false
+		game.ui.update_fishing_state(actual)
+	check(game.bridge.call("fishing_data") == actual, "synthetic guard fixture leaves actual Core state intact")
 	await tap(KEY_ESCAPE)
 	notice_equals_terminal("cancel")
 	check(game.ui._notice_text.text != begin_message, "cancel no longer leaves the start notice")

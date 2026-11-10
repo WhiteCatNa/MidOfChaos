@@ -317,7 +317,7 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 			"cancelled": _fish_audio_transition(result, AudioSource.FishingSound.CANCEL, false)
 		# Replace the begin notice only for the actual, non-replayed terminal
 		# transition of this session; never infer a result from its text.
-		if int(result.get("session_id", 0)) == token and not bool(result.get("replayed", false)):
+		if fish.get("active") == false and fish.get("paused") == false and fish.get("phase") == "terminal" and int(result.get("session_id", 0)) == token and not bool(result.get("replayed", false)):
 			ui.show_message(str(result.get("message", "")))
 		_fish_clear_controls()
 		_fish_pause_owned = false
