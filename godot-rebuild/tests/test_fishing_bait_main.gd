@@ -116,6 +116,17 @@ func run() -> void:
 	var selected_count: int = int(cast.bait_count)
 	check(cast.bait_policy == "selected_hotbar_optional" and cast.bait_name == "鱼饵" and int(cast.bait_slot) == selected_slot, "Core reports the selected stack, not automatic bait preference")
 	check(game.ui._fish_detail.text.contains(str(cast.bait_effect_text)), "UI presents Core's actual bait effect text")
+	var before_restore: Dictionary = game.bridge.snapshot()
+	var voice_before_restore: int = game._audio_director._voice_index
+	game._command("save", {})
+	game._command("load", {})
+	var recovered: Dictionary = game.bridge.call("fishing_data")
+	check(recovered.active and int(recovered.session_id) != token, "S11 active cast receives a fresh session token")
+	check(recovered.bait_name == "鱼饵" and int(recovered.bait_slot) == selected_slot and int(recovered.bait_count) == selected_count, "S11 restores the exact selected bait stack")
+	check(is_equal_approx(float(recovered.progress), float(cast.progress)) and game._audio_director._voice_index == voice_before_restore, "restoring cast preserves progress and does not replay cast audio")
+	for key: String in ["minute", "stamina", "money", "inventory"]:
+		check(JSON.stringify(game.bridge.snapshot().get(key)) == JSON.stringify(before_restore.get(key)), "active S11 recovery preserves " + key)
+	token = int(recovered.session_id)
 	var frozen := JSON.stringify(game.bridge.snapshot())
 	game.ui.command.emit("swap", {"slot":selected_slot})
 	check(JSON.stringify(game.bridge.snapshot()) == frozen and game._fish_active, "active cast rejects equipment change without advancing or mutation")
