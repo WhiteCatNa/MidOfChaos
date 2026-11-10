@@ -6,6 +6,21 @@
 #include <vector>
 
 namespace tide {
+namespace {
+bool FishAvailability(const FishDef& fish, Season season, float minute, Weather weather,
+                      FishSpotKind water) {
+  if (!std::isfinite(minute) || minute < 0.f || minute >= 1440.f ||
+      int(weather) > int(Weather::Typhoon) || fish.spot != water ||
+      (!fish.anySeason && fish.season != season)) return false;
+  const int at = int(minute);
+  const int end = fish.t1 > 0 ? fish.t1 : 1440;
+  const bool inWindow = end - fish.t0 >= 1440 ||
+      (end >= 1440 ? (at >= fish.t0 || at <= end - 1440) :
+                     (at >= fish.t0 && at <= end));
+  const int bit = 1 << int(weather);
+  return inWindow && (!fish.weatherMask || (fish.weatherMask & bit) != 0);
+}
+}  // namespace
 
 const ItemInfo& CatalogItem(ItemId id) { return GetItem(id); }
 
@@ -110,14 +125,7 @@ const FishDef& FishOf(int index) {
 
 bool FishAvailable(int index, const Clock& c, Weather w, FishSpotKind spot) {
   if (index < 0 || index >= FishSpeciesCount()) return false;
-  const FishDef& f = FishOf(index);
-  if (f.spot != spot) return false;
-  if (!f.anySeason && f.season != GetSeason(c.day)) return false;
-  const int m = int(c.minute);
-  if (m < f.t0 || m > f.t1) return false;
-  const int bit = 1 << int(w);
-  if (f.weatherMask && (f.weatherMask & bit) == 0) return false;
-  return true;
+  return FishAvailability(FishOf(index), GetSeason(c.day), c.minute, w, spot);
 }
 
 int LegendFishIndex(int n) {
@@ -170,15 +178,7 @@ int GiftBoostForTaste(GiftTaste t, bool birthday) {
 }
 const FishDef& GetFishDef(int index) { return FishOf(index); }
 bool FishAvailable(const FishDef& f, Season s, float minute, Weather w, FishSpotKind spot) {
-  if (f.spot != spot) return false;
-  if (!f.anySeason && f.season != s) return false;
-  const int t = int(minute);
-  const int t0 = f.t0;
-  const int t1 = f.t1 > 0 ? f.t1 : 1440;
-  if (t < t0 || t > t1) return false;
-  const int bit = 1 << int(w);
-  if (f.weatherMask && (f.weatherMask & bit) == 0) return false;
-  return true;
+  return FishAvailability(f, s, minute, w, spot);
 }
 int FishCount() { return FishSpeciesCount(); }
 int LegendFishCount() { return kLegendFishN; }

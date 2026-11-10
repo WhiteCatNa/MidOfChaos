@@ -31,6 +31,12 @@ var _session_started := false
 var _progress_kind := ""
 var _save_intent := ""
 var _pending_save_token := 0
+# Fishing's session token belongs to Bridge and is distinct from save tokens.
+var _fish_session := 0
+var _fish_axis := 0
+var _fish_active := false
+var _fish_paused := false
+var _fish_pause_owned := false
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
@@ -259,8 +265,98 @@ func _follow_route(delta: float) -> void:
 	if route.is_empty():
 		bridge.move(Vector2.ZERO,delta)
 
+# A live fishing cast owns world time; never run the ordinary tick/movement path.
+func _fish_has_api() -> bool:
+	return bridge != null and bridge.has_method("fishing_data")
+
+func _fish_clear_controls() -> void:
+	_fish_axis = 0
+	if ui != null and ui.has_method("release_fishing_controls"):
+		ui.call("release_fishing_controls")
+
+func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
+	var fish: Variant = result.get("state")
+	if not fish is Dictionary: return
+	var token := int(fish.get("session_id", 0))
+	if not allow_open and token != _fish_session: return
+	var was_active := _fish_active
+	if allow_open:
+		_fish_clear_controls()
+		_fish_session = token
+		_fish_pause_owned = false
+	_fish_active = bool(fish.get("active", false))
+	_fish_paused = bool(fish.get("paused", false))
+	if _fish_active:
+		if allow_open and ui.has_method("show_fishing"):
+			_clear_route()
+			ui.call("show_fishing", fish)
+		elif not bool(result.get("ok", true)) and ui.has_method("update_fishing_result"):
+			# The UI keeps active/paused sessions open and presents the full error.
+			ui.call("update_fishing_result", result)
+		elif ui.has_method("update_fishing_state"):
+			ui.call("update_fishing_state", fish)
+	elif was_active and not allow_open:
+		# Replace the begin notice only for the actual, non-replayed terminal
+		# transition of this session; never infer a result from its text.
+		if fish.get("active") == false and fish.get("paused") == false and fish.get("phase") == "terminal" and int(result.get("session_id", 0)) == token and not bool(result.get("replayed", false)):
+			ui.show_message(str(result.get("message", "")))
+		_fish_clear_controls()
+		_fish_pause_owned = false
+		if ui.has_method("update_fishing_result"):
+			ui.call("update_fishing_result", result)
+
+func _fish_suspend() -> void:
+	_fish_clear_controls()
+	if not _fish_active or _fish_paused or not _fish_has_api(): return
+	var result: Dictionary = bridge.call("fishing_pause", _fish_session)
+	_fish_publish(result)
+	_fish_pause_owned = _fish_active and _fish_paused and bool(result.get("ok", false))
+
+func _fish_resume_if_unblocked() -> void:
+	if not _fish_pause_owned or not _fish_active or not _fish_paused: return
+	if not _window_focused or not _progress_kind.is_empty() or not _session_started: return
+	_fish_axis = 0
+	_fish_pause_owned = false
+	var result: Dictionary = bridge.call("fishing_resume", _fish_session)
+	_fish_publish(result)
+
+func _fish_after_load(result: Dictionary) -> void:
+	if not bool(result.get("ok", false)) or not _fish_has_api(): return
+	_fish_clear_controls()
+	_fish_session = 0
+	_fish_active = false
+	_fish_paused = false
+	_fish_pause_owned = false
+	var fish: Dictionary = bridge.call("fishing_data")
+	if bool(fish.get("active", false)):
+		_fish_publish({"ok":true, "state":fish}, true)
+		# Recovery deliberately yields a paused cast; Main owns resuming it once
+		# all focus / progress-guard blockers are gone.
+		_fish_pause_owned = _fish_paused
+		if not _window_focused or not _progress_kind.is_empty(): _fish_suspend()
+		else: _fish_resume_if_unblocked()
+	var recovery: Variant = result.get("fishing_result")
+	if recovery is Dictionary and str(recovery.get("code", "")) in ["restored", "recovery_cancelled"]:
+		var message := str(recovery.get("message", ""))
+		if not message.is_empty(): ui.show_message(message)
+
+func _show_seed_cart() -> void:
+	ui.show_seed_cart(bridge.seed_cart())
+	if bridge.has_method("fishing_supply_offers") and ui.has_method("update_fishing_supplies"):
+		ui.call("update_fishing_supplies", bridge.call("fishing_supply_offers"))
+
 func _physics_process(delta: float) -> void:
 	if bridge == null or ui == null:
+		return
+	if _fish_active:
+		if not _window_focused or not _progress_kind.is_empty() or not _session_started:
+			_fish_suspend()
+			return
+		_fish_resume_if_unblocked()
+		if _fish_active and not _fish_paused and is_finite(delta) and delta > 0.0:
+			var fish_result: Dictionary = bridge.call("fishing_step", _fish_session, _fish_axis, minf(delta, 0.05))
+			_fish_publish(fish_result)
+			_refresh()
 		return
 	var modal: bool = ui.is_modal_open()
 	var entered_modal: bool = modal and not _was_modal
@@ -395,7 +491,11 @@ func _apply_result(result: Dictionary) -> void:
 		"trade_result": ui.set_trade_result(result)
 		"cook": ui.show_recipes(bridge.recipe_list())
 		"craft": ui.show_recipes(bridge.craft_list(),true)
-		"seeds": ui.show_seed_cart(bridge.seed_cart())
+		"seeds": _show_seed_cart()
+		"fishing":
+			var fish: Variant = result.get("state")
+			if fish is Dictionary and bool(fish.get("active", false)) and int(fish.get("session_id", 0)) > 0:
+				_fish_publish(result, true)
 		"machine_plan": ui.show_machine_plan(result)
 		"quests": ui.show_quests(bridge.quest_list())
 		"journal": ui.show_journal(bridge.journal_data(),world_view.portrait)
@@ -480,7 +580,29 @@ func _command(action: String,payload: Dictionary) -> void:
 		"buy_seed":
 			result = bridge.buy_seed()
 			_refresh()
-			ui.show_seed_cart(bridge.seed_cart())
+			_show_seed_cart()
+		"buy_fishing_supply":
+			if not bridge.has_method("buy_fishing_supply"): return
+			result = bridge.call("buy_fishing_supply", int(payload.get("offer_id", -1)), int(payload.get("revision", -1)))
+			_refresh()
+			if ui.has_method("update_fishing_supply_result"): ui.call("update_fishing_supply_result", result)
+			if bridge.has_method("fishing_supply_offers") and ui.has_method("update_fishing_supplies"):
+				ui.call("update_fishing_supplies", bridge.call("fishing_supply_offers"))
+			return
+		"fishing_hold", "fishing_release":
+			if not _fish_active or _fish_paused or not _window_focused: return
+			if int(payload.get("session_id", 0)) != _fish_session: return
+			var axis := int(payload.get("axis", 0)) if action == "fishing_hold" else 0
+			if axis >= -1 and axis <= 1: _fish_axis = axis
+			return
+		"fishing_confirm", "fishing_cancel":
+			if not _fish_active or _fish_paused or not _window_focused: return
+			if int(payload.get("session_id", 0)) != _fish_session: return
+			_fish_clear_controls()
+			result = bridge.call(action, _fish_session)
+			_fish_publish(result)
+			_refresh()
+			return
 		"quest":
 			result = bridge.quest_action(int(payload.get("index",0)))
 			ui.show_quests(bridge.quest_list())
@@ -495,6 +617,10 @@ func _command(action: String,payload: Dictionary) -> void:
 				_clear_route()
 				_refresh_time = 0.0
 				ui.close_modal()
+				_apply_result(result)
+				_fish_after_load(result)
+				_refresh()
+				return
 		"new_game":
 			_start_new_life()
 			return
@@ -503,6 +629,7 @@ func _command(action: String,payload: Dictionary) -> void:
 	_refresh()
 
 func _show_progress(kind: String, error: String = "") -> void:
+	_fish_suspend()
 	_progress_kind = kind
 	var save_state: Dictionary = bridge.snapshot()
 	ui.show_progress_guard(kind,{"has_save":bool(save_state.get("has_save",false)),"can_continue":str(save_state.get("save_status","unavailable"))!="missing","can_confirm":_pending_save_token>0,"purpose":_save_intent,"error":error})
@@ -517,6 +644,11 @@ func request_exit() -> void:
 	_show_progress("quit")
 
 func _start_new_life() -> void:
+	_fish_clear_controls()
+	_fish_session = 0
+	_fish_active = false
+	_fish_paused = false
+	_fish_pause_owned = false
 	bridge.new_game(20261106)
 	_session_started = true
 	_progress_kind = ""
@@ -551,6 +683,7 @@ func _complete_save(result: Dictionary) -> void:
 	_save_intent = ""
 	_progress_kind = ""
 	ui.close_progress_guard()
+	if not exit_after_save: _fish_resume_if_unblocked()
 	_apply_result(result)
 	_refresh()
 	if exit_after_save: _quit_cleanly()
@@ -573,6 +706,7 @@ func _progress_choice(choice: String) -> void:
 					_clear_route()
 					_refresh_time = 0.0
 					_apply_result(result)
+					_fish_after_load(result)
 					_refresh()
 				"new_game": _start_new_life()
 				"exit": _quit_cleanly()
@@ -585,6 +719,7 @@ func _progress_choice(choice: String) -> void:
 					_save_intent = ""
 					_progress_kind = ""
 					ui.close_progress_guard()
+					_fish_resume_if_unblocked()
 		"overwrite":
 			match choice:
 				"confirm_overwrite": _complete_save(bridge.confirm_save(_pending_save_token))
@@ -598,6 +733,7 @@ func _progress_choice(choice: String) -> void:
 						_save_intent = ""
 						_progress_kind = ""
 						ui.close_progress_guard()
+						_fish_resume_if_unblocked()
 
 func _capture_samples() -> void:
 	await get_tree().create_timer(1.0).timeout
@@ -618,18 +754,20 @@ func _notification(what: int) -> void:
 		request_exit()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_window_focused = false
+		_fish_suspend()
 		_clear_route()
 		# A key-up can be delivered to another window after Cmd-Tab. Clear the
 		# mapped actions now so returning to the game cannot keep walking.
 		for action: String in ["left","right","up","down"]:
 			if InputMap.has_action(action):
 				Input.action_release(action)
-		if bridge != null:
+		if bridge != null and not _fish_active:
 			bridge.move(Vector2.ZERO,0.01)
 			if ui != null and camera != null:
 				_refresh()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
 		_window_focused = true
+		_fish_resume_if_unblocked()
 
 func _quit_cleanly() -> void:
 	if _quitting:
