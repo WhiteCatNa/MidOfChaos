@@ -134,6 +134,7 @@ func run() -> void:
 	# receives an isolated path before ready, including startup inspection.
 	main = load("res://Main.tscn").instantiate()
 	main.save_path_override = directory.path_join("controller-copy.txt")
+	main.audio_settings_path_override = directory.path_join("audio-settings.cfg")
 	root.add_child(main)
 	main.set_physics_process(false)
 	main.set_process(false)
@@ -193,7 +194,11 @@ func run() -> void:
 	main._physics_process(0.02)
 	check(not bool(main.bridge.snapshot().get("moving", true)), "Modal stops Core movement")
 	check(not bool(main.state.get("moving", true)), "Modal stops displayed walking animation")
+	main._shutdown_audio()
+	var audio_deadline := Time.get_ticks_usec() + 500000
+	while Time.get_ticks_usec() < audio_deadline: await process_frame
 	main.queue_free()
+	await process_frame
 	finish()
 
 func finish() -> void:
