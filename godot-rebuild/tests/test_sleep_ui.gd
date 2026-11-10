@@ -126,11 +126,16 @@ func expected_sleep(slot: String, kind: int) -> Dictionary:
 
 func expect_one_sleep(code: int, kind: int, slot: String) -> void:
 	var expected := expected_sleep(slot, kind)
+	var actual_epoch_before: int = int(state()["husbandry"]["epoch"])
 	sleep_commands.clear()
 	await tap(code)
 	check(sleep_commands == [kind], "key emits exactly one correct sleep command " + str(code))
 	check(game.ui._modal != "sleep", "successful execution closes modal")
-	check(fingerprint() == JSON.stringify(expected), "actual wake state matches independent Core execution")
+	var actual := state()
+	check(int(actual["husbandry"]["epoch"]) == actual_epoch_before, "sleep preserves actual Bridge animal epoch")
+	actual["husbandry"].erase("epoch")
+	expected["husbandry"].erase("epoch")
+	check(JSON.stringify(actual) == JSON.stringify(expected), "actual wake state matches independent Core execution except instance-local epoch")
 
 func layout_and_capture(label: String = "normal") -> void:
 	if DisplayServer.get_name() == "headless": return
@@ -398,9 +403,15 @@ func run() -> void:
 	await invalid_keyboard_layout()
 	await rock_care_flow()
 	await fixture_flow()
-	finish()
+	await finish()
 
 func finish() -> void:
+	if is_instance_valid(game):
+		game._shutdown_audio()
+		game.queue_free()
+		await process_frame
+	var deadline := Time.get_ticks_usec() + 500_000
+	while Time.get_ticks_usec() < deadline:
+		await process_frame
 	print("SLEEP_UI checks=%d steps=%d failures=%d directory=%s" % [checks,steps,failures,directory])
-	if is_instance_valid(game): game.queue_free()
 	quit(1 if failures else 0)

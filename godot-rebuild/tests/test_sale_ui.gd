@@ -176,7 +176,7 @@ func run() -> void:
 		var panel: Control = ui._trade_scroll
 		var panel_rect := panel.get_global_rect()
 		check(Rect2(Vector2.ZERO, Vector2(dimensions)).encloses(panel_rect), "scroll area within viewport " + str(dimensions))
-		check(factor > 0.0 and panel.size == Vector2(650,124), "scroll region stays inside dedicated area " + str(dimensions))
+		check(factor > 0.0 and panel.size == Vector2(760,252), "scroll region stays inside dedicated area " + str(dimensions))
 	ui.handle_key(key(KEY_ESCAPE))
 	check(not ui.is_modal_open(), "escape still closes trade")
 	print("SALE_UI_FIXTURE checks=%d failures=%d" % [checks, failures])

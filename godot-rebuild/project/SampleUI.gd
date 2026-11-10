@@ -629,8 +629,11 @@ func refresh(state: Dictionary) -> void:
 		var facts: Array[String] = []
 		for pair in [["sold_count", "售出", "件"], ["not_bought_count", "不收", "件"], ["not_fresh_count", "超收购时限", "件"], ["gained", "到账", "金"]]:
 			var value: Variant = _trade_result.get(pair[0])
-			if value is int and value >= 0: facts.append("%s %d %s" % [pair[1], value, pair[2]])
-		if not facts.is_empty(): result_lines.append(" · ".join(facts))
+			if value is int and value >= 0:
+				var fact := "%s %d %s" % [pair[1], value, pair[2]]
+				if current_kind == 0 and pair[0] == "not_bought_count": fact += "（随身物品中）"
+				facts.append(fact)
+		if not facts.is_empty(): result_lines.append("\n".join(facts))
 		if not result_lines.is_empty(): description = "本次交易\n" + "\n".join(result_lines) + "\n\n" + description
 		if _trade_summary.text != description:
 			_trade_summary.text = description
@@ -1108,25 +1111,25 @@ func show_trade() -> void:
 	_start_modal("trade")
 	_trade_result.clear()
 	_trade_context_kind = int(_state.get("trade_kind", -1))
-	var frame := _modal_frame("今日收购", "先看看竹筐里的收获，再决定换些什么", Vector2(270, 140), Vector2(740, 440))
+	var frame := _modal_frame("今日收购", "先看看竹筐里的收获，再决定换些什么", Vector2(215, 80), Vector2(850, 560))
 	_trade_scroll = ScrollContainer.new()
 	_trade_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_place(_trade_scroll, frame, Vector2(24, 116), Vector2(650, 124))
+	_place(_trade_scroll, frame, Vector2(24, 116), Vector2(760, 252))
 	_trade_summary = _label("", 21)
 	_trade_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_trade_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trade_summary.custom_minimum_size.x = 610
+	_trade_summary.custom_minimum_size.x = 720
 	_trade_scroll.add_child(_trade_summary)
 	_trade_scroll_hint = _label("↑↓ / PageUp、PageDown  查看收购说明", 12, MUTED)
-	_place(_trade_scroll_hint, frame, Vector2(24, 244), Vector2(650, 18))
+	_place(_trade_scroll_hint, frame, Vector2(24, 375), Vector2(760, 18))
 	_trade_fish_button = _button("1  售卖全部新鲜渔获", func() -> void: command.emit("sell", {"kind": 0}), true)
 	_trade_fish_button.disabled = int(_state.get("trade_kind", -1)) != 0
-	_place(_trade_fish_button, frame, Vector2(24, 266), Vector2(320, 48))
+	_place(_trade_fish_button, frame, Vector2(24, 402), Vector2(370, 48))
 	_trade_goods_button = _button("2  售卖可交易物资", func() -> void: command.emit("sell", {"kind": 1}))
 	_trade_goods_button.disabled = int(_state.get("trade_kind", -1)) != 1
-	_place(_trade_goods_button, frame, Vector2(358, 266), Vector2(320, 48))
+	_place(_trade_goods_button, frame, Vector2(410, 402), Vector2(370, 48))
 	var back := _button("Esc  返回", close_modal)
-	_place(back, frame, Vector2(24, 332), Vector2(654, 42))
+	_place(back, frame, Vector2(24, 472), Vector2(756, 42))
 	refresh(_state)
 
 func show_pause() -> void:
