@@ -1095,7 +1095,7 @@ Dictionary TideGameBridge::fishing_supply_offers() const {
 }
 Dictionary TideGameBridge::buy_fishing_supply(int64_t offer_id,int64_t revision){
   using C=tide::FishingSupplyCode;
-  C status=world_.FishingSupplyStatus(offer_id,revision);
+  C status=fishing_busy()?C::Busy:world_.FishingSupplyStatus(offer_id,revision);
   if(status!=C::InvalidOffer && status!=C::StaleRevision && status!=C::Busy &&
      query(world_.player).kind!=InteractKind::TravelCart)status=C::InvalidContext;
   if(status==C::Purchased)status=world_.BuyFishingSupply(offer_id,revision);

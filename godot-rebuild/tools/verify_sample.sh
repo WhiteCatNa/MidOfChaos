@@ -146,6 +146,11 @@ MOC_SUPPLY_FIXTURES="$moc_output/supply-fixtures" "$moc_engine" --headless --pat
   --script ../tests/test_fishing_supply_dto.gd > "$moc_output/supply-dto.log" 2>&1
 if grep -E 'SCRIPT ERROR|ERROR:|SUPPLY_FAIL|SUPPLY_BRIDGE_FAIL|SUPPLY_DTO_FAIL' "$moc_output"/supply-{native,fixtures,bridge,dto}.log; then exit 1; fi
 c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/test_joint_fish_effect.cpp" "$moc_build/libtide_core.a" -o "$moc_output/joint-fish-native"
+"$moc_output/joint-fish-native" > "$moc_output/joint-fish-native.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_joint_fish_supply.gd > "$moc_output/joint-fish-supply.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|JOINT_FAIL|JOINT_NATIVE_FAIL' "$moc_output"/joint-fish-{native,supply}.log; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
   -I"$moc_root/src" "$moc_root/tests/native_pasture_reason_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/pasture-reason-generator"
 "$moc_output/pasture-reason-generator" "$moc_output/pasture-reason-fixtures" > "$moc_output/pasture-reason-fixtures.log" 2>&1
 MOC_PASTURE_REASON_FIXTURES="$moc_output/pasture-reason-fixtures" "$moc_engine" --headless --path "$moc_project" \

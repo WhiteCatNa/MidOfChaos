@@ -37,7 +37,8 @@ FishingSupplyCode World::FishingSupplyStatus(int64_t offerId, int64_t revision) 
   FishingSupplyOffer offer{};
   if (!FishingSupplyOfferFor(offerId, &offer)) return FishingSupplyCode::InvalidOffer;
   if (revision != kFishingSupplyRevision) return FishingSupplyCode::StaleRevision;
-  if (fishGameId >= 0) return FishingSupplyCode::Busy;
+  if (fishGameId >= 0 || fishingSession.phase == FishingPhase::Active ||
+      fishingSession.phase == FishingPhase::Paused) return FishingSupplyCode::Busy;
   const Place cart = TravelCartPlace();
   if (scene != Scene::Overworld || !IsTravelCartDay(clock.day) ||
       Dist(player, cart.pos) > cart.radius || Query(player, true).kind != InteractKind::TravelCart)
