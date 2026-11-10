@@ -24,7 +24,7 @@ if [[ "${MOC_RUN_UNIFIED_BACKEND:-0}" == 1 ]]; then
   moc_backend_flags=()
   if [[ "${MOC_RUN_PASTURE_BACKEND:-0}" == 1 ]]; then moc_backend_flags+=(--pasture); fi
   exec python3 "$moc_root/godot-rebuild/tools/verify_unified_backend.py" \
-    --engine "$moc_engine" --build "$moc_build" --output "$moc_backend_output" "${moc_backend_flags[@]}"
+    --engine "$moc_engine" --build "$moc_build" --output "$moc_backend_output" ${moc_backend_flags[@]+"${moc_backend_flags[@]}"}
 fi
 # Explicit headless client integration entry; window and package validation remain separate.
 if [[ "${MOC_RUN_UNIFIED_CLIENT:-0}" == 1 ]]; then
@@ -32,7 +32,7 @@ if [[ "${MOC_RUN_UNIFIED_CLIENT:-0}" == 1 ]]; then
   moc_client_flags=()
   if [[ "${MOC_UNIFIED_CLIENT_QUICK:-0}" == 1 ]]; then moc_client_flags+=(--quick); fi
   exec python3 "$moc_root/godot-rebuild/tools/verify_unified_client.py" \
-    --engine "$moc_engine" --build "$moc_build" --output "$moc_client_output" "${moc_client_flags[@]}"
+    --engine "$moc_engine" --build "$moc_build" --output "$moc_client_output" ${moc_client_flags[@]+"${moc_client_flags[@]}"}
 fi
 # A fresh directory prevents old successful logs from being mixed into this run.
 if [[ -n "${MOC_VERIFY_DIR:-}" ]]; then
