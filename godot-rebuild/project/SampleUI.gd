@@ -1457,10 +1457,10 @@ func show_fishing(state: Dictionary) -> void:
 	var frame := _modal_frame("钓鱼", "稳住鱼影，让它留在绿条内", Vector2(150, 50), Vector2(980, 620), _cancel_fishing)
 	_fish_detail = _label("", 18, MUTED)
 	_fish_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_place(_fish_detail, frame, Vector2(35, 103), Vector2(850, 72))
+	_place(_fish_detail, frame, Vector2(35, 103), Vector2(850, 105))
 	_fish_track = Control.new()
 	_fish_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_fish_track, frame, Vector2(55, 192), Vector2(820, 38))
+	_place(_fish_track, frame, Vector2(55, 215), Vector2(820, 38))
 	var background := ColorRect.new()
 	background.color = Color("725943")
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1481,7 +1481,7 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_progress.min_value = 0.0
 	_fish_progress.max_value = 1.0
 	_fish_progress.show_percentage = true
-	_place(_fish_progress, frame, Vector2(55, 249), Vector2(820, 30))
+	_place(_fish_progress, frame, Vector2(55, 260), Vector2(820, 24))
 	_fish_status = _label("", 18, INK)
 	_place(_fish_status, frame, Vector2(55, 290), Vector2(820, 30))
 	_fish_up = _button("按住 → / D", func() -> void: pass)
@@ -1571,6 +1571,9 @@ func update_fishing_state(state: Dictionary) -> void:
 				names.append(hook_name)
 		if not names.is_empty(): parts.append("钓钩：" + "、".join(names))
 	_fish_detail.text = "    ".join(parts)
+	var effect: Variant = state.get("bait_effect_text")
+	if effect is String and not effect.is_empty():
+		_fish_detail.text += ("\n" if not _fish_detail.text.is_empty() else "") + effect
 
 func _fishing_pointer(axis: int) -> void:
 	if _modal != "fishing" or not _progress_guard_kind.is_empty() or _fish_state.get("paused") == true: return
@@ -1677,6 +1680,10 @@ func update_fishing_result(result: Dictionary) -> void:
 		if not lines.is_empty(): _fish_result_text.text += "\n" + "\n".join(lines)
 	if result.get("bait_cost") is int and result.bait_cost >= 0:
 		_fish_result_text.text += "\n鱼饵消耗：%d" % result.bait_cost
+	if next_state.get("bait_effect_text") is String and next_state.get("bait_name") is String and next_state.get("bait_count") is int and next_state.bait_count >= 0:
+		_fish_result_text.text += "\n本杆鱼饵：%s（该格剩余 %d）" % [next_state.bait_name, next_state.bait_count]
+	if next_state.get("prepared_bait_name") is String and next_state.get("prepared_bait_count") is int and next_state.prepared_bait_count >= 0:
+		_fish_result_text.text += "\n下一杆预选：%s（该格 %d）" % [next_state.prepared_bait_name, next_state.prepared_bait_count]
 	if result.get("xp_delta") is int and result.xp_delta >= 0:
 		_fish_result_text.text += "\n钓鱼经验：+%d" % result.xp_delta
 	var done := _button("返回", close_modal)
