@@ -122,6 +122,7 @@ const CraftRecipe kCraft[] = {
     {ItemId::RingMagnet, "磁戒", "铜铁相咬，能牵动小物。", {ItemId::CopperBar, ItemId::IronBar, ItemId::None}, {1, 1, 0}},
     {ItemId::RingGlow, "光戒", "晶矿磨亮后嵌进铜圈。", {ItemId::CrystalOre, ItemId::CopperBar, ItemId::None}, {1, 1, 0}},
     {ItemId::Wood, "整理浮木", "把浮木整理成一根木材。", {ItemId::Driftwood, ItemId::None, ItemId::None}, {1, 0, 0}},
+    {ItemId::Bait, "鱼饵", "把沙虫制成鱼饵。", {ItemId::Sandworm, ItemId::None, ItemId::None}, {1, 0, 0}},
 };
 
 const JournalPage kPages[] = {

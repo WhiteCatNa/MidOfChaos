@@ -18,6 +18,10 @@ func finish() -> void:
 	print("FISHING_MAIN checks=", checks, " failures=", failures, " directory=", directory)
 	quit(1 if failures else 0)
 
+func last_fishing_sound_is(director: Node, key: String) -> bool:
+	var index: int = (int(director._voice_index) - 1 + director._voices.size()) % director._voices.size()
+	return director._voices[index].stream == director._streams.get(key)
+
 func set_fishing_key(code: int, pressed: bool) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
@@ -54,6 +58,10 @@ func run() -> void:
 		return
 	var first: Dictionary = game.bridge.call("fishing_data")
 	var token := int(first.session_id)
+	var director: Node = game._audio_director
+	check(director._fish_session == token and director._fish_cast_played and last_fishing_sound_is(director, "fish_cast_water"), "real new cast plays the correct typed cast sound once")
+	for audio_key: String in ["fish_cast_water", "fish_caught", "fish_escaped", "fish_cancel"]:
+		check(director._streams.get(audio_key) is AudioStream, "candidate fishing sound is mapped: " + audio_key)
 	if OS.get_environment("MOC_FISHING_MAIN_PHASE") == "quit":
 		game.request_exit()
 		check(game.ui.progress_guard_kind() == "quit" and game.bridge.call("fishing_data").paused, "P1 quit guard pauses an active cast")
@@ -93,12 +101,26 @@ func run() -> void:
 			check(game._fish_axis == 1, "releasing one opposing key preserves the other")
 			await set_fishing_key(right_key, false)
 			check(game._fish_axis == 0, "releasing both opposing keys returns neutral")
+	game.ui._fish_down.grab_focus()
+	await process_frame
+	await set_fishing_key(KEY_ENTER, true)
+	check(game._fish_axis == -1, "Enter held on left control reaches Main")
+	await set_fishing_key(KEY_ENTER, false)
+	check(game._fish_axis == 0, "Enter release on left control reaches Main")
+	game.ui._fish_up.grab_focus()
+	await process_frame
+	await set_fishing_key(KEY_KP_ENTER, true)
+	check(game._fish_axis == 1, "keypad Enter held on right control reaches Main")
+	await set_fishing_key(KEY_KP_ENTER, false)
+	check(game._fish_axis == 0, "keypad Enter release on right control reaches Main")
 	check(game.bridge.snapshot().player == player_before, "fishing key events do not move the character")
 	# Pass a real Bridge rejection through the same Main result handler used by
 	# fishing commands, without injecting a fish outcome or changing world state.
 	var before_rejection := JSON.stringify(game.bridge.snapshot())
+	var voice_before_rejection: int = director._voice_index
 	var rejected: Dictionary = game.bridge.call("fishing_step", token, 2, 0.05)
 	game._fish_publish(rejected)
+	check(director._voice_index == voice_before_rejection, "rejected input produces no fishing sound")
 	check(not rejected.get("ok", true) and rejected.get("code") == "invalid_argument", "real invalid axis is rejected")
 	check(game._fish_active and game.ui.modal_kind() == "fishing" and JSON.stringify(game.bridge.snapshot()) == before_rejection, "rejected command preserves current session and world")
 	check(game.ui._fish_error_scroll.visible and game.ui._fish_error_text.text == rejected.get("message"), "full rejection is shown in fishing panel")
@@ -151,7 +173,9 @@ func run() -> void:
 	game._command("load", {})
 	check(game.bridge.call("fishing_data") == saved and game._fish_session == token, "failed Main load retains active session")
 	game.bridge.set_save_path(slot)
+	var voice_before_load: int = director._voice_index
 	game._command("load", {})
+	check(director._voice_index == voice_before_load, "restored cast does not replay new-cast audio")
 	var restored: Dictionary = game.bridge.call("fishing_data")
 	check(restored.active and int(restored.session_id) != token, "successful Main load adopts fresh token")
 	check(game._fish_session == int(restored.session_id) and not restored.paused and game._fish_axis == 0, "recovered cast resumes neutral after guard")
@@ -173,12 +197,15 @@ func run() -> void:
 		fish = game.bridge.call("fishing_data")
 		frames += 1
 	if check(fish.active and fish.can_confirm, "actual tracking reaches early catch threshold"):
-		game.ui.command.emit("fishing_confirm", {"session_id":current})
-		check(not game.bridge.call("fishing_data").active and game.ui.modal_kind() == "fishing_result", "real early catch opens actual result")
+		await tap(KEY_E)
+		check(not game.bridge.call("fishing_data").active and game.ui.modal_kind() == "fishing_result", "real E early catch opens actual result")
+		check(director._fish_session == current and director._fish_terminal_played and last_fishing_sound_is(director, "fish_caught"), "real caught transition emits correct terminal sound after restore")
 		check(not game.ui._fish_result_text.text.is_empty(), "UI displays real catch result and awards")
 		frozen = JSON.stringify(game.bridge.snapshot())
+		var voice_after_catch: int = director._voice_index
 		game.ui.command.emit("fishing_confirm", {"session_id":current})
 		check(JSON.stringify(game.bridge.snapshot()) == frozen, "terminal replay cannot tick or award twice")
+		check(director._voice_index == voice_after_catch, "terminal replay cannot emit a second sound")
 		await tap(KEY_ESCAPE)
 		await tap(KEY_E)
 		if check(game._fish_active and game.ui.modal_kind() == "fishing", "second real cast opens"):
@@ -193,14 +220,26 @@ func run() -> void:
 				auto_fish = game.bridge.call("fishing_data")
 				auto_frames += 1
 			check(not auto_fish.active and auto_fish.code == "caught" and game.ui.modal_kind() == "fishing_result", "actual full progress automatically presents caught result")
+			check(director._fish_session == auto_token and director._fish_terminal_played and last_fishing_sound_is(director, "fish_caught"), "automatic catch emits the correct terminal sound")
 			check(not game.ui._fish_result_text.text.is_empty(), "automatic result displays real outcome")
 			await tap(KEY_ESCAPE)
 			await tap(KEY_E)
 			if check(game._fish_active and game.ui.modal_kind() == "fishing", "third real cast opens"):
-				var next_token: int = int(game._fish_session)
-				game.ui.command.emit("fishing_cancel", {"session_id":next_token})
-				check(not game.bridge.call("fishing_data").active and game.ui.modal_kind() == "fishing_result", "actual cancel shows terminal result")
+				var cancel_token: int = game._fish_session
+				game.ui._fish_cancel.grab_focus()
+				await process_frame
+				await tap(KEY_ENTER)
+				check(not game.bridge.call("fishing_data").active and game.ui.modal_kind() == "fishing_result", "Enter on focused cancel shows actual terminal result")
+				check(director._fish_session == cancel_token and director._fish_terminal_played and last_fishing_sound_is(director, "fish_cancel"), "real cancel emits the correct terminal sound")
 	await tap(KEY_ESCAPE)
+	await tap(KEY_E)
+	if check(game._fish_active and game.ui.modal_kind() == "fishing", "fourth real cast opens for early escape"):
+		var escape_token: int = game._fish_session
+		await tap(KEY_E)
+		var escaped: Dictionary = game.bridge.call("fishing_data")
+		check(not escaped.active and escaped.code == "escaped" and game.ui.modal_kind() == "fishing_result", "actual early E escapes without reaching 55 percent")
+		check(director._fish_session == escape_token and director._fish_terminal_played and last_fishing_sound_is(director, "fish_escaped"), "real escape emits the correct terminal sound despite ok=false")
+		await tap(KEY_ESCAPE)
 	if not game.bridge.has_method("fishing_supply_offers"):
 		check(false, "merged Bridge exposes real merchant offers")
 		await finish()

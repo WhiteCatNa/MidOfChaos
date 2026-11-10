@@ -28,6 +28,7 @@ bool World::FishingSupplyOfferFor(int64_t offerId, FishingSupplyOffer* offer) {
   FishingSupplyOffer found{};
   if (offerId == 0) found = {0, ItemId::HookBarbed, 40};
   else if (offerId == 1) found = {1, ItemId::HookQuality, 80};
+  else if (offerId == 2) found = {2, ItemId::Bait, 6};
   else return false;
   if (offer) *offer = found;
   return true;
@@ -380,11 +381,35 @@ bool CommitFishCatch(World& w, int pick, FishingResolution resolution, std::stri
   const bool barbedHook = staged.CountItem(ItemId::HookBarbed) > 0;
   const uint8_t fishQuality = staged.RollQuality(false, qualityHook, barbedHook ? 2 : 0);
   const ItemId fishItem = FishItem(pick);
-  const bool bait = staged.CountItem(ItemId::Bait) > 0 || staged.CountItem(ItemId::BaitDeluxe) > 0;
-  planned.baitCost = bait ? 1 : 0;
-  if (bait) {
-    if (staged.CountItem(ItemId::BaitDeluxe) > 0) staged.TakeItem(ItemId::BaitDeluxe, 1);
-    else staged.TakeItem(ItemId::Bait, 1);
+  if (resolution == FishingResolution::PlayerEarned) {
+    const ItemId bait = staged.FishingBaitItem();
+    if (bait != ItemId::None) {
+      const auto& session=staged.fishingSession;
+      const bool validSlot=session.baitSlot>=0 && session.baitSlot<int(staged.inv.size()) &&
+          staged.hotbarSel==session.baitSlot;
+      if (!validSlot || staged.inv[size_t(session.baitSlot)].id!=bait ||
+          session.baitSlotItem!=bait || staged.inv[size_t(session.baitSlot)].count!=session.baitSlotCount ||
+          session.baitSlotCount<=0) {
+        w.fishGameId = -1;
+        if (outcome) { outcome->code=FishingCode::ConditionsChanged; outcome->message="选定的鱼饵已改变，已收竿。"; }
+        if (msg) *msg="选定的鱼饵已改变，已收竿。";
+        return false;
+      }
+      // Consume the exact selected stack. A final unit must free that slot
+      // before preflighting the whole reward batch, not an earlier same-kind stack.
+      auto& selected=staged.inv[size_t(session.baitSlot)];
+      if (--selected.count==0) selected=InvSlot{};
+      planned.baitCost = 1;
+    }
+  } else {
+    // Preserve the direct/Auto simulation's original inventory priority and
+    // failure consumption. Only manual sessions choose from the hotbar.
+    const bool bait = staged.CountItem(ItemId::Bait) > 0 || staged.CountItem(ItemId::BaitDeluxe) > 0;
+    planned.baitCost = bait ? 1 : 0;
+    if (bait) {
+      if (staged.CountItem(ItemId::BaitDeluxe) > 0) staged.TakeItem(ItemId::BaitDeluxe, 1);
+      else staged.TakeItem(ItemId::Bait, 1);
+    }
   }
   if (resolution == FishingResolution::AutoSimulated && !w.SimulateFishGame(pick, skill, rod, Mix(w.seed ^ uint64_t(pick) ^ uint64_t(staged.AbsDay())))) {
     staged.AddSkillXp(SkillId::Fishing, 2);
@@ -1377,10 +1402,23 @@ int ActualFishSpot(const World& w) {
   const auto& spot = FishSpots()[size_t(q.index)];
   return spot.scene == w.scene && Dist(w.player, spot.place.pos) <= spot.place.radius ? q.index : -1;
 }
+void LockFishingBait(World& w) {
+  auto& s=w.fishingSession;
+  s.baitKind=w.PreparedFishingBait();s.baitSlot=w.hotbarSel;
+  const auto& slot=w.inv[size_t(w.hotbarSel)];
+  s.baitSlotItem=slot.id;s.baitSlotCount=slot.count;
+}
+bool ValidFishingBaitContext(const World& w) {
+  const auto& s=w.fishingSession;
+  if (s.baitSlot<0 || s.baitSlot>=int(w.inv.size()) || w.hotbarSel!=s.baitSlot) return false;
+  const auto& slot=w.inv[size_t(s.baitSlot)];
+  return slot.id==s.baitSlotItem && slot.count==s.baitSlotCount && s.baitKind==w.PreparedFishingBait();
+}
 bool ValidFishContext(const World& w) {
   const auto& s = w.fishingSession;
   return s.spot == ActualFishSpot(w) && s.scene == w.scene && s.floor == w.mineFloor &&
-      s.mineKind == w.mineKind && Dist(s.actor,w.player) <= .01f && FishMatchesNow(w,w.fishGameId);
+      s.mineKind == w.mineKind && Dist(s.actor,w.player) <= .01f &&
+      ValidFishingBaitContext(w) && FishMatchesNow(w,w.fishGameId);
 }
 FishingResult ChangedFishContext(const World& w) {
   if (w.fishGameId >= 0 && w.fishGameId < FishSpeciesCount() && FishIsLegend(w.fishGameId)) {
@@ -1413,6 +1451,39 @@ float World::FishingBarHalfWidth() const {
       (foodBuff == BuffId::Fishing ? .08f : 0.f);
 }
 bool World::FishingInside() const { return std::fabs(fishPos-fishGameBar) <= FishingBarHalfWidth(); }
+FishingBaitKind World::PreparedFishingBait() const {
+  const ItemId item=HotbarItem();
+  return item==ItemId::Bait ? FishingBaitKind::Standard :
+      item==ItemId::BaitDeluxe ? FishingBaitKind::Deluxe : FishingBaitKind::None;
+}
+FishingBaitKind World::SelectedFishingBait() const {
+  return fishingSession.phase==FishingPhase::Idle ? PreparedFishingBait() : fishingSession.baitKind;
+}
+ItemId World::FishingBaitItem() const {
+  const auto bait=SelectedFishingBait();
+  return bait==FishingBaitKind::Standard ? ItemId::Bait :
+      bait==FishingBaitKind::Deluxe ? ItemId::BaitDeluxe : ItemId::None;
+}
+int World::FishingBaitSlot() const {
+  const int slot=fishingSession.phase==FishingPhase::Idle ? hotbarSel : fishingSession.baitSlot;
+  return slot>=0 && slot<int(inv.size()) ? slot : -1;
+}
+int World::FishingBaitRemaining() const {
+  const int slot=FishingBaitSlot();const ItemId bait=FishingBaitItem();
+  if(slot<0 || bait==ItemId::None || inv[size_t(slot)].id!=bait) return 0;
+  return std::max(0,inv[size_t(slot)].count);
+}
+float World::FishingProgressLossRate() const {
+  const auto bait=SelectedFishingBait();
+  return bait==FishingBaitKind::Standard ? .12f : bait==FishingBaitKind::Deluxe ? .06f : .18f;
+}
+const char* World::FishingBaitEffectText() const {
+  switch(SelectedFishingBait()) {
+    case FishingBaitKind::Standard:return "鱼饵：脱离绿条时进度流失更慢，每秒回退12个百分点；成功起网消耗1份。";
+    case FishingBaitKind::Deluxe:return "精饵：脱离绿条时进度流失更慢，每秒回退6个百分点；成功起网消耗1份。";
+    default:return "无饵也能钓鱼；脱离绿条时每秒回退18个百分点。";
+  }
+}
 FishingResult World::TryBeginFishing(int spotIndex) {
   if (fishingSession.phase == FishingPhase::Active || fishingSession.phase == FishingPhase::Paused || fishGameId >= 0)
     return FishResult(FishingCode::Busy,"先收起这一杆。");
@@ -1422,12 +1493,14 @@ FishingResult World::TryBeginFishing(int spotIndex) {
   const int candidate = PickFishIndex();
   if (candidate < 0) return FishResult(FishingCode::NoFish,"这会儿这片水没有鱼。");
   if (fishingSequence == UINT64_MAX) return FishResult(FishingCode::InvalidArgument,"会话编号已用尽。");
+  if (hotbarSel<0 || hotbarSel>=int(inv.size())) return FishResult(FishingCode::InvalidArgument,"快捷栏位置无效。");
   std::string blocked;
   if (!TrySpendStamina(8.f*ToolStaminaScale(ToolId::Rod),&blocked)) return FishResult(FishingCode::Exhausted,blocked.c_str());
   fishGameId=candidate; fishGameBar=.5f; fishGameProg=0; fishPos=.5f;
   fishingSession={}; fishingSession.phase=FishingPhase::Active; fishingSession.id=++fishingSequence;
   fishingSession.spot=spotIndex; fishingSession.scene=scene; fishingSession.actor=player;
   fishingSession.floor=mineFloor; fishingSession.mineKind=mineKind;
+  LockFishingBait(*this);
   fishingSession.last=FishResult(FishingCode::Active,"鱼咬了。稳住绿条，达到55%可起网，满条自动起网。",true);
   return fishingSession.last;
 }
@@ -1445,7 +1518,7 @@ FishingResult World::StepFishing(uint64_t session, int axis, float dt) {
   const float dart=(rng.F01()-.5f)*2.f*dt*(.22f+.008f*float(difficulty));
   fishPos=std::clamp(fishPos+dart,.05f,.95f);
   fishGameBar=std::clamp(fishGameBar+float(axis)*dt*(1.05f+.08f*float(toolTier[int(ToolId::Rod)])),.05f,.95f);
-  fishGameProg=std::max(0.f,fishGameProg+dt*(FishingInside()?.45f:-.18f));
+  fishGameProg=std::max(0.f,fishGameProg+dt*(FishingInside()?.45f:-FishingProgressLossRate()));
   if (fishGameProg >= 1.f) {
     FishingResult result; CommitFishCatch(*this,fishGameId,FishingResolution::PlayerEarned,nullptr,&result);
     return FinishFish(*this,std::move(result));
@@ -1478,12 +1551,14 @@ FishingResult World::RecoverFishing() {
   const int spot=ActualFishSpot(*this);
   if (spot < 0 || !std::isfinite(fishGameProg) || fishGameProg < 0 || fishGameProg >= 1 ||
       !std::isfinite(fishGameBar) || fishGameBar < 0 || fishGameBar > 1 || !std::isfinite(fishPos) || fishPos < 0 || fishPos > 1 ||
-      !FishMatchesNow(*this,fishGameId) || fishingSequence==UINT64_MAX) {
+      !FishMatchesNow(*this,fishGameId) || fishingSequence==UINT64_MAX ||
+      hotbarSel<0 || hotbarSel>=int(inv.size())) {
     fishingSession={}; fishGameId=-1; return FishResult(FishingCode::RecoveryCancelled,"原来的鱼影已失效，已收竿。",true);
   }
   fishingSession={}; fishingSession.phase=FishingPhase::Paused; fishingSession.id=++fishingSequence;
   fishingSession.spot=spot; fishingSession.scene=scene; fishingSession.actor=player;
   fishingSession.floor=mineFloor; fishingSession.mineKind=mineKind;
+  LockFishingBait(*this);
   fishingSession.last=FishResult(FishingCode::Restored,"已恢复鱼影，准备好后继续。",true);
   return fishingSession.last;
 }

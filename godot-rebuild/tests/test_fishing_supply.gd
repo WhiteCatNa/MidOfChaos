@@ -46,14 +46,16 @@ func natural() -> void:
  print("CART_DEBUG day=",b.snapshot().day," clock=",b.snapshot().clock," player=",b.snapshot().player," query=",b.query_at(b.snapshot().player)," interaction=",cart)
  check(cart.get("kind")=="seeds","original cart entry preserved")
  var offers: Dictionary=cart.get("fishing_supplies",{})
- check(offers.get("ok",false) and offers.get("available",false) and offers.get("revision")==1,"cart exposes supply DTO")
+ check(offers.get("ok",false) and offers.get("available",false) and offers.get("revision")==2,"cart exposes supply DTO")
  var rows: Array=offers.get("offers",[])
- if not check(rows.size()==2,"two offers"):return
+ if not check(rows.size()==3,"three offers"):return
  check(rows[0].get("offer_id")==0 and rows[0].get("price")==40 and rows[0].get("name")=="倒钩","barbed offer")
  check(rows[1].get("offer_id")==1 and rows[1].get("price")==80 and rows[1].get("name")=="精钩","quality offer")
- var bought: Dictionary=b.buy_fishing_supply(0,1)
+ check(rows[2].get("offer_id")==2 and rows[2].get("price")==6 and rows[2].get("name")=="鱼饵","bait offer")
+ rejects(0,1,"stale_revision")
+ var bought: Dictionary=b.buy_fishing_supply(0,2)
  check(bought.get("ok",false) and bought.get("code")=="purchased" and bought.get("spent")==40 and bought.get("added")==1 and b.snapshot().money==46,"first purchase 86 to 46")
- rejects(1,1,"insufficient_funds")
+ rejects(1,2,"insufficient_funds")
  # Ship the existing wood stack; normal overnight settlement provides income.
  var inv: Array=b.snapshot().inventory;var wood:=-1
  for i in range(inv.size()):
@@ -69,7 +71,7 @@ func natural() -> void:
  if not walk(Vector2(180,300)):return
  if not walk(place("cart")):return
  cart=b.interact();check(cart.get("kind")=="seeds","second cart interaction")
- var before_money:=int(b.snapshot().money);bought=b.buy_fishing_supply(1,1)
+ var before_money:=int(b.snapshot().money);bought=b.buy_fishing_supply(1,2)
  check(bought.get("ok",false) and bought.get("spent")==80 and bought.get("added")==1 and int(b.snapshot().money)==before_money-80,"second hook via earned money")
  var seeds: Dictionary=b.seed_cart()
  check(seeds.get("price")==24 and seeds.get("can_buy",false),"legacy seed offer and price")
@@ -78,7 +80,7 @@ func natural() -> void:
  check(bool(b.save_game().get("ok",false)),"normal save")
  check(bool(b.load_game().get("ok",false)),"normal reload")
  var all: Dictionary=b.fishing_supply_offers();rows=all.get("offers",[])
- check(rows.size()==2 and rows[0].owned==1 and rows[1].owned==1,"both purchases survive save/load")
+ check(rows.size()==3 and rows[0].owned==1 and rows[1].owned==1,"both purchases survive save/load")
  print("SUPPLY_NORMAL checks=",checks," failures=",failures," steps=",steps," day=",b.snapshot().day)
 func fixtures() -> void:
  var directory:=OS.get_environment("MOC_SUPPLY_FIXTURES")
@@ -87,20 +89,20 @@ func fixtures() -> void:
   if not check(bool(b.load_game().get("ok",false)),"fixture load %d" % mode):continue
   if mode==0:
    var list: Dictionary=b.fishing_supply_offers()
-   check(list.get("available",false) and list.get("offers",[]).size()==2,"fixture valid offers")
-   rejects(-1,1,"invalid_offer");rejects(9223372036854775807,1,"invalid_offer");rejects(0,9223372036854775807,"stale_revision")
+   check(list.get("available",false) and list.get("offers",[]).size()==3,"fixture valid offers")
+   rejects(-1,2,"invalid_offer");rejects(9223372036854775807,2,"invalid_offer");rejects(0,9223372036854775807,"stale_revision")
   elif mode==1 or mode==5:
    check(not b.fishing_supply_offers().get("available",true),"invalid context unavailable")
-   rejects(0,1,"invalid_context")
-  elif mode==2:rejects(0,1,"insufficient_funds")
-  elif mode==3:rejects(0,1,"inventory_full")
+   rejects(0,2,"invalid_context")
+  elif mode==2:rejects(0,2,"insufficient_funds")
+  elif mode==3:rejects(0,2,"inventory_full")
   elif mode==4:
    var restored: Dictionary=b.fishing_data()
    check(restored.get("active",false) and restored.get("paused",false),"busy fixture restores real paused cast")
    check(not b.fishing_supply_offers().get("available",true),"busy unavailable")
-   rejects(0,1,"busy")
+   rejects(0,2,"busy")
   elif mode==6:
-   var r: Dictionary=b.buy_fishing_supply(0,1)
+   var r: Dictionary=b.buy_fishing_supply(0,2)
    check(r.get("ok",false) and r.get("added")==1,"full bag matching stack succeeds")
  print("SUPPLY_FIXTURE_RESULT checks=",checks," failures=",failures)
 func run() -> void:
