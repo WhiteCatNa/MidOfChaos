@@ -24,7 +24,7 @@ if [[ "${MOC_RUN_UNIFIED_BACKEND:-0}" == 1 ]]; then
   moc_backend_flags=()
   if [[ "${MOC_RUN_PASTURE_BACKEND:-0}" == 1 ]]; then moc_backend_flags+=(--pasture); fi
   exec python3 "$moc_root/godot-rebuild/tools/verify_unified_backend.py" \
-    --engine "$moc_engine" --build "$moc_build" --output "$moc_backend_output" ${moc_backend_flags[@]+"${moc_backend_flags[@]}"}
+    --engine "$moc_engine" --build "$moc_build" --output "$moc_backend_output" "${moc_backend_flags[@]}"
 fi
 # Explicit headless client integration entry; window and package validation remain separate.
 if [[ "${MOC_RUN_UNIFIED_CLIENT:-0}" == 1 ]]; then
