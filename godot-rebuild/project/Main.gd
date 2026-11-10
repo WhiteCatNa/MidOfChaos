@@ -122,7 +122,9 @@ func _setup_audio() -> void:
 	if is_instance_valid(_audio_director): return
 	_load_audio_settings()
 	var streams: Dictionary = {}
-	var resources := {"day":"natural-v2/coastal_guitar_light_v2.wav", "night":"natural-v2/coastal_piano_gentle_v2.wav", "sea":"natural-sea-v1/shore_real_loop.wav", "door":"door.ogg"}
+	var resources := {"day":"natural-v2/coastal_guitar_light_v2.wav", "night":"natural-v2/coastal_piano_gentle_v2.wav", "sea":"natural-sea-v1/shore_real_loop.wav", "door":"door.ogg",
+		"fish_cast_water":"fishing-v1/cast_water.wav", "fish_caught":"fishing-v1/caught.wav",
+		"fish_escaped":"fishing-v1/escaped.wav", "fish_cancel":"fishing-v1/cancel.wav"}
 	for key: String in resources:
 		var path: String = "res://assets/audio/" + str(resources[key])
 		if ResourceLoader.exists(path):
@@ -274,6 +276,17 @@ func _fish_clear_controls() -> void:
 	if ui != null and ui.has_method("release_fishing_controls"):
 		ui.call("release_fishing_controls")
 
+# Audio is driven only by the typed, validated Bridge transition; a restored
+# session does not synthesize a cast and a replay never produces another sound.
+func _fish_audio_transition(result: Dictionary, sound: int, fresh_cast: bool) -> void:
+	if not is_instance_valid(_audio_director) or not _audio_director.has_method("play_fishing_event"): return
+	var fish: Variant = result.get("state")
+	if not fish is Dictionary: return
+	var token := int(result.get("session_id", 0))
+	var epoch := int(result.get("epoch", 0))
+	if token <= 0 or epoch <= 0 or token != int(fish.get("session_id", 0)) or epoch != int(fish.get("epoch", 0)): return
+	_audio_director.call("play_fishing_event", sound, epoch, token, fresh_cast, bool(result.get("replayed", false)))
+
 func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 	var fish: Variant = result.get("state")
 	if not fish is Dictionary: return
@@ -284,6 +297,8 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 		_fish_clear_controls()
 		_fish_session = token
 		_fish_pause_owned = false
+		if not was_active and bool(result.get("ok", false)) and str(result.get("code", "")) == "active" and bool(fish.get("active", false)):
+			_fish_audio_transition(result, AudioSource.FishingSound.CAST_WATER, true)
 	_fish_active = bool(fish.get("active", false))
 	_fish_paused = bool(fish.get("paused", false))
 	if _fish_active:
@@ -296,6 +311,10 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 		elif ui.has_method("update_fishing_state"):
 			ui.call("update_fishing_state", fish)
 	elif was_active and not allow_open:
+		match str(result.get("code", "")):
+			"caught": _fish_audio_transition(result, AudioSource.FishingSound.CAUGHT, false)
+			"escaped": _fish_audio_transition(result, AudioSource.FishingSound.ESCAPED, false)
+			"cancelled": _fish_audio_transition(result, AudioSource.FishingSound.CANCEL, false)
 		_fish_clear_controls()
 		_fish_pause_owned = false
 		if ui.has_method("update_fishing_result"):
