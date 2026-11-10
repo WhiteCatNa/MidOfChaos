@@ -426,6 +426,12 @@ func _process(delta: float) -> void:
 		world_view.update_state(state,delta)
 
 func _refresh() -> void:
+	# Some commands close a modal and refresh immediately (for example load).
+	# Consume that transition here so the next physics step does not re-snapshot.
+	if _was_modal and not ui.is_modal_open():
+		bridge.close_interaction()
+		_was_modal = false
+		_refresh_time = 0.0
 	state = bridge.snapshot()
 	var scene: String = str(state.get("scene_key","overworld"))
 	var location := scene + (":" + str(state.get("mine",{}).get("floor",0)) if scene == "mine" else "")
