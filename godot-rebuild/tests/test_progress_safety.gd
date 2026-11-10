@@ -89,6 +89,7 @@ func scroll_error_to_end(label: String, expected_tail: String) -> void:
 
 func destroy_main() -> void:
  if is_instance_valid(game):
+  game._shutdown_audio()
   game.free()
   game=null
 
@@ -103,6 +104,7 @@ func create_main(path: String) -> bool:
   destroy_main()
   return false
  game.set("save_path_override",path)
+ game.set("audio_settings_path_override",directory.path_join("audio-settings.cfg"))
  root.add_child(game)
  game.set_physics_process(false)
  return check(game.ui.has_method("progress_guard_kind"),"Progress guard UI is integrated")
@@ -309,16 +311,16 @@ func invalid_startup_tests() -> void:
 func process_phase() -> void:
  var slot:=directory.path_join("process-slot.txt")
  if not create_main(slot):
-  finish()
+  await finish()
   return
  if phase=="save_process":
   check(game.ui.progress_guard_kind()=="" and game._session_started,"No-slot process starts without writing")
   if not walk(place("home")):
-   finish()
+   await finish()
    return
   game._apply_result(game.bridge.interact())
   if not walk(place("bed")):
-   finish()
+   await finish()
    return
   game._apply_result(game.bridge.interact())
   await tap(KEY_1)
@@ -360,7 +362,7 @@ func process_phase() -> void:
   check(FileAccess.get_file_as_string(slot)==terminal_file,"Terminal-state repeated commands cannot rewrite slot")
  var result_file:=FileAccess.open(directory.path_join(phase+"-result.json"),FileAccess.WRITE)
  if not check(result_file!=null,"Open process result file"):
-  finish()
+  await finish()
   return
  result_file.store_string(JSON.stringify({"checks":checks,"failures":failures,"pid":OS.get_process_id(),"phase":phase,"steps":steps}))
  result_file.close()
@@ -371,10 +373,10 @@ func native_watch() -> void:
  var slot:=OS.get_environment("MOC_PROGRESS_SLOT")
  if slot.is_empty(): slot=directory.path_join("process-slot.txt")
  if not check(slot.is_absolute_path() and slot.begins_with(directory+"/"),"Native phase slot remains inside dedicated directory"):
-  finish()
+  await finish()
   return
  if not create_main(slot):
-  finish()
+  await finish()
   return
  game.set_physics_process(true)
  if root.has_signal("close_requested"):
@@ -387,7 +389,7 @@ func native_watch() -> void:
   print("PROGRESS_NATIVE_SETUP explicit new-life key through production input")
   await tap(KEY_N)
   if not check(game._session_started,"Native failure setup explicitly enters new life"):
-   finish()
+   await finish()
    return
  print("PROGRESS_NATIVE_READY pid=",OS.get_process_id()," slot=",slot)
  var last_signature: String=""
@@ -421,7 +423,7 @@ func run() -> void:
  if phase.is_empty(): phase="suite"
  if directory.is_empty(): directory=OS.get_cache_dir().path_join("moc-progress-%d-%d" % [OS.get_process_id(),Time.get_ticks_usec()])
  if not check(directory.is_absolute_path(),"Test directory must be absolute"):
-  finish()
+  await finish()
   return
  check(DirAccess.make_dir_recursive_absolute(directory)==OK,"Create independent test directory")
  if phase=="native_wait":
@@ -432,13 +434,17 @@ func run() -> void:
   return
  token_tests()
  if failures:
-  finish()
+  await finish()
   return
  await controller_tests()
  if failures==0: await invalid_startup_tests()
- finish()
+ await finish()
 
 func finish() -> void:
- print("PROGRESS_SAFETY checks=",checks," failures=",failures," phase=",phase," steps=",steps," directory=",directory)
  destroy_main()
+ # The audio mixer needs wall time even after a long initial engine frame.
+ var deadline:=Time.get_ticks_usec()+500_000
+ while Time.get_ticks_usec()<deadline:
+  await process_frame
+ print("PROGRESS_SAFETY checks=",checks," failures=",failures," phase=",phase," steps=",steps," directory=",directory)
  quit(1 if failures else 0)

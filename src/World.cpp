@@ -335,6 +335,7 @@ ItemId RandomSand(Rng& rng, bool bubble, bool shellBed, Season season) {
 }  // namespace
 
 void World::Init(uint64_t worldSeed) {
+  fishingSession = {}; fishingSequence = 0;
   *this = World{};
   seed = worldSeed ? worldSeed : 20260828ull;
   clock = Clock{1, 1, 6 * 60.f};
@@ -2196,13 +2197,14 @@ bool World::CanWalk(Vec2 p) const {
 Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
   Interactable best;
   float bestD2 = 1e12f;
-  for (const auto& spot : FishSpots()) {
+  for (size_t spotIndex = 0; spotIndex < FishSpots().size(); ++spotIndex) {
+    const auto& spot = FishSpots()[spotIndex];
     if (spot.scene != scene) continue;
     const float d = Dist(pos, spot.place.pos);
     const float d2 = d * d;
     if (d <= spot.place.radius && d2 < bestD2) {
       bestD2 = d2;
-      best = {InteractKind::FishSpot, spot.place.pos, spot.place.radius, "钓", spot.place.name, 0};
+      best = {InteractKind::FishSpot, spot.place.pos, spot.place.radius, "钓", spot.place.name, int(spotIndex)};
     }
   }
   auto rectDist2 = [&](float l, float r, float t, float b) -> float {
@@ -3511,6 +3513,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       return "碗又挂上了。";
     }
     case InteractKind::TravelCart: {
+      if (fishGameId >= 0 || fishingSession.phase == FishingPhase::Active ||
+          fishingSession.phase == FishingPhase::Paused) return "先完成或取消这一杆。";
       if (money < kCartSeedPrice) return "货郎摇头：今天这价。";
       const ItemId got = CartSeedOffer();
       if (AddItem(got, 1, AbsDay()) < 1) return "背包满了，货郎先把货收回去。";

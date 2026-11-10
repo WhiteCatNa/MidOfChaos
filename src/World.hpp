@@ -13,6 +13,9 @@ namespace tide {
 constexpr uint64_t kPendingMeteorShard = 1ull << 58;
 
 enum class FestivalClaimCode { Claimed, AlreadyClaimed, InventoryFull, BalanceFull, InvalidContext };
+enum class FishingSupplyCode { Purchased, InvalidOffer, StaleRevision, InvalidContext, Busy, InsufficientFunds, InventoryFull };
+struct FishingSupplyOffer { int id; ItemId item; int price; };
+constexpr int64_t kFishingSupplyRevision = 1;
 
 constexpr int kInvSlots = 24;
 
@@ -316,6 +319,30 @@ struct SleepPreview {
   std::string preparationText;
 };
 
+enum class FishingPhase { Idle, Active, Paused, Terminal };
+enum class FishingCode { Idle, Active, Paused, Restored, Caught, Escaped, Cancelled,
+  NotAtSpot, UnsupportedScene, Busy, Exhausted, NoFish, InvalidArgument,
+  StaleSession, InventoryFull, ConditionsChanged, LegendAlreadyCaught, RecoveryCancelled };
+const char* FishingCodeName(FishingCode code);
+struct FishingAward { ItemId item = ItemId::None; int count = 0; uint8_t quality = 0; int day = 0; };
+struct FishingResult {
+  bool ok = false, replayed = false;
+  FishingCode code = FishingCode::Idle;
+  std::string message;
+  std::vector<FishingAward> awards;
+  int baitCost = 0, xpDelta = 0;
+  bool legendChanged = false;
+};
+struct FishingSession {
+  FishingPhase phase = FishingPhase::Idle;
+  uint64_t id = 0;
+  int spot = -1, floor = 0;
+  Scene scene = Scene::Overworld;
+  MineKind mineKind = MineKind::Town;
+  Vec2 actor{};
+  FishingResult last;
+};
+
 struct World {
   // Time and tide.
   uint64_t seed = 1;
@@ -443,6 +470,8 @@ struct World {
   int secretEvent = 0;
   uint64_t cookLearned = ~0ull;
   uint64_t cookLearnedHi = ~0ull;
+  FishingSession fishingSession{};
+  uint64_t fishingSequence = 0;
   int fishGameId = -1;
   float fishGameBar = 0.35f;
   float fishGameProg = 0;
@@ -485,6 +514,9 @@ struct World {
   Interactable Query(Vec2 pos, bool skipOverworldNpcs = false) const;
   std::string Act(const Interactable& it, std::string* dialogSpeaker);
   FestivalClaimCode TryClaimFestival(Vec2 actor, std::string* message);
+  static bool FishingSupplyOfferFor(int64_t offerId, FishingSupplyOffer* offer);
+  FishingSupplyCode FishingSupplyStatus(int64_t offerId, int64_t revision) const;
+  FishingSupplyCode BuyFishingSupply(int64_t offerId, int64_t revision);
   std::vector<AnimalPresence> AnimalPresences() const;
   bool AnimalPresenceAt(AnimalRef ref, AnimalPresence* out) const;
   std::string ActAnimalAt(AnimalRef ref, Vec2 actor, std::string* dialogSpeaker);
@@ -544,6 +576,15 @@ struct World {
   int GrandpaScore() const;
   bool TryCatchFish(std::string* msg);
   int PickFishIndex() const;
+  FishingResult TryBeginFishing(int spotIndex);
+  FishingResult StepFishing(uint64_t session, int axis, float dt);
+  FishingResult ConfirmFishing(uint64_t session);
+  FishingResult CancelFishing(uint64_t session);
+  FishingResult PauseFishing(uint64_t session);
+  FishingResult ResumeFishing(uint64_t session);
+  FishingResult RecoverFishing();
+  float FishingBarHalfWidth() const;
+  bool FishingInside() const;
   bool SimulateFishGame(int fishIndex, int skill, int rodTier, uint64_t rngSeed) const;
   bool TryResetSkills(std::string* msg);
   bool TryDivorce(std::string* msg);

@@ -127,6 +127,7 @@ func expected_sleep(slot: String, kind: int) -> Dictionary:
 func expect_one_sleep(code: int, kind: int, slot: String) -> void:
 	var expected := expected_sleep(slot, kind)
 	var actual_epoch_before: int = int(state()["husbandry"]["epoch"])
+	var fishing_epoch_before: int = int(state()["fishing"]["epoch"])
 	sleep_commands.clear()
 	await tap(code)
 	check(sleep_commands == [kind], "key emits exactly one correct sleep command " + str(code))
@@ -135,6 +136,9 @@ func expect_one_sleep(code: int, kind: int, slot: String) -> void:
 	check(int(actual["husbandry"]["epoch"]) == actual_epoch_before, "sleep preserves actual Bridge animal epoch")
 	actual["husbandry"].erase("epoch")
 	expected["husbandry"].erase("epoch")
+	check(int(actual["fishing"]["epoch"]) == fishing_epoch_before, "sleep preserves actual Bridge fishing epoch")
+	actual["fishing"].erase("epoch")
+	expected["fishing"].erase("epoch")
 	check(JSON.stringify(actual) == JSON.stringify(expected), "actual wake state matches independent Core execution except instance-local epoch")
 
 func layout_and_capture(label: String = "normal") -> void:
