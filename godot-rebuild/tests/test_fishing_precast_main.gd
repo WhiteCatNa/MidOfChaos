@@ -35,6 +35,12 @@ func run() -> void:
 	await create_game(settings)
 	verify_modal_close_refresh(false)
 	verify_modal_close_refresh(true)
+	game.ui.open_bag()
+	game._physics_process(0.0)
+	game.ui.close_modal()
+	game._refresh_time = 0.02
+	game._refresh()
+	check(not game._was_modal and is_zero_approx(game._refresh_time), "command refresh consumes close transition before next physics step")
 	print("FISHING_PRECAST_MAIN checks=", checks, " failures=", failures, " scope=modal_refresh_only")
 	await destroy_game()
 	quit(1 if failures else 0)
