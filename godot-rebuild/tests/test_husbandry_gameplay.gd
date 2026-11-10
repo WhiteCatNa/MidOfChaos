@@ -23,6 +23,11 @@ func state() -> Dictionary:
 func persistent_snapshot(snapshot: Dictionary) -> String:
  var d: Dictionary={}
  for key in ["day","minute","money","stamina","hp","inventory","shipping_count","husbandry","player","scene_key"]: d[key]=snapshot.get(key)
+ # Epoch identifies a session's animal references and changes on successful load.
+ var herd: Dictionary = d["husbandry"].duplicate(true)
+ herd.erase("epoch")
+ for animal in herd.get("animals", []): animal.erase("epoch")
+ d["husbandry"] = herd
  return JSON.stringify(d)
 func persistent() -> String:
  return persistent_snapshot(state())
