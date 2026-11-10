@@ -136,6 +136,7 @@ func run() -> void:
 	fixture_path = directory.path_join("fixture.txt")
 	game = load("res://Main.tscn").instantiate()
 	game.save_path_override = fixture_path
+	game.audio_settings_path_override = directory.path_join("audio-settings.cfg")
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process(false)
@@ -386,6 +387,9 @@ func run() -> void:
 	check(game.route.is_empty(),"Invalid stale route is discarded or rerouted within a bounded time")
 
 	print("MOVEMENT_TEST_DONE checks=",checks," steps=",steps," failures=",failures," cache=",directory)
+	game._shutdown_audio()
+	var audio_deadline := Time.get_ticks_usec() + 500000
+	while Time.get_ticks_usec() < audio_deadline: await process_frame
 	game.queue_free()
 	await process_frame
 	quit(0 if failures == 0 else 1)
