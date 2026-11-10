@@ -290,10 +290,11 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 		if allow_open and ui.has_method("show_fishing"):
 			_clear_route()
 			ui.call("show_fishing", fish)
+		elif not bool(result.get("ok", true)) and ui.has_method("update_fishing_result"):
+			# The UI keeps active/paused sessions open and presents the full error.
+			ui.call("update_fishing_result", result)
 		elif ui.has_method("update_fishing_state"):
 			ui.call("update_fishing_state", fish)
-		if not bool(result.get("ok", true)) and not str(result.get("message", "")).is_empty():
-			ui.show_message(str(result.message))
 	elif was_active and not allow_open:
 		_fish_clear_controls()
 		_fish_pause_owned = false

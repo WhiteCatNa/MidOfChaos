@@ -30,6 +30,14 @@ func run() -> void:
 	var token := int(first.session_id)
 	check(token > 0 and game._fish_session == token, "Main retains exact Bridge token")
 	check(not first.has("fish_id") and not first.has("fish_name"), "active UI DTO hides catch")
+	# Pass a real Bridge rejection through the same Main result handler used by
+	# fishing commands, without injecting a fish outcome or changing world state.
+	var before_rejection := JSON.stringify(game.bridge.snapshot())
+	var rejected: Dictionary = game.bridge.call("fishing_step", token, 2, 0.05)
+	game._fish_publish(rejected)
+	check(not rejected.get("ok", true) and rejected.get("code") == "invalid_argument", "real invalid axis is rejected")
+	check(game._fish_active and game.ui.modal_kind() == "fishing" and JSON.stringify(game.bridge.snapshot()) == before_rejection, "rejected command preserves current session and world")
+	check(game.ui._fish_error_scroll.visible and game.ui._fish_error_text.text == rejected.get("message"), "full rejection is shown in fishing panel")
 	var clock_before := float(game.bridge.snapshot().minute)
 	game._physics_process(0.1)
 	check(absf(float(game.bridge.snapshot().minute) - clock_before - 0.2) < 0.001, "long frame clamps to one 0.05 Core step")
@@ -153,4 +161,20 @@ func run() -> void:
 				money = int(game.bridge.snapshot().money)
 				game.ui.command.emit("buy_fishing_supply", {"offer_id":id, "revision":revision - 1})
 				check(int(game.bridge.snapshot().money) == money and not game.ui._supply_result_message.is_empty(), "stale revision is rejected with displayed result")
+				await tap(KEY_ESCAPE)
+				# Wait through ordinary world time for a known spring sea window.
+				var sea_ticks := 0
+				while (float(game.bridge.snapshot().minute) < 360.0 or float(game.bridge.snapshot().minute) >= 660.0) and sea_ticks < 12000:
+					game.bridge.tick(0.05)
+					sea_ticks += 1
+				if check(sea_ticks < 12000, "normal time reaches an ocean fishing window") and await walk(Vector2(144, 220)):
+					await tap(KEY_E)
+					if check(game._fish_active and game.ui.modal_kind() == "fishing", "fish again after actual merchant purchase"):
+						var after_purchase: Dictionary = game.bridge.call("fishing_data")
+						var has_bought_hook := false
+						for hook: Dictionary in after_purchase.get("hooks", []):
+							if int(hook.get("item_id", -1)) == int(rows[0].get("item_id", -2)) and int(hook.get("count", 0)) > 0:
+								has_bought_hook = true
+						check(has_bought_hook, "fresh fishing state includes the purchased passive hook")
+						game.ui.command.emit("fishing_cancel", {"session_id":game._fish_session})
 	await finish()
