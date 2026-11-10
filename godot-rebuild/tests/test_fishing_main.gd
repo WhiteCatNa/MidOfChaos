@@ -130,6 +130,8 @@ func run() -> void:
 	game.bridge.set_save_path(slot)
 	game._command("save", {})
 	check(FileAccess.file_exists(slot), "Main saves active cast to isolated slot")
+	check(FileAccess.get_file_as_string(slot).begins_with("CHAOjian 11\n"), "actual active cast is saved in S11 format")
+	var saved_world: Dictionary = game.bridge.snapshot()
 	var saved: Dictionary = game.bridge.call("fishing_data")
 	var bad := directory.path_join("invalid.txt")
 	var file := FileAccess.open(bad, FileAccess.WRITE)
@@ -143,6 +145,11 @@ func run() -> void:
 	var restored: Dictionary = game.bridge.call("fishing_data")
 	check(restored.active and int(restored.session_id) != token, "successful Main load adopts fresh token")
 	check(game._fish_session == int(restored.session_id) and not restored.paused and game._fish_axis == 0, "recovered cast resumes neutral after guard")
+	var loaded_world: Dictionary = game.bridge.snapshot()
+	for key: String in ["minute", "stamina", "money", "inventory", "scene_key"]:
+		check(JSON.stringify(loaded_world.get(key)) == JSON.stringify(saved_world.get(key)), "S11 restore preserves actual " + key)
+	for key: String in ["progress", "fish_center", "bar_center"]:
+		check(is_equal_approx(float(restored.get(key, -1.0)), float(saved.get(key, -2.0))), "S11 restore preserves fishing " + key)
 	game.ui.command.emit("fishing_confirm", {"session_id":token})
 	check(game.bridge.call("fishing_data").active and game._fish_session == int(restored.session_id), "stale old token cannot settle restored cast")
 	var current := int(restored.session_id)
