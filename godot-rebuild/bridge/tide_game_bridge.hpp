@@ -17,6 +17,11 @@ class TideGameBridge : public godot::RefCounted {
   int active_npc_ = -1;
   bool trade_open_ = false;
   int trade_kind_ = -1;
+  int64_t fishing_token_sequence_ = 0, fishing_token_ = 0, fishing_epoch_ = 0;
+  bool fishing_busy() const;
+  godot::Dictionary fishing_response(const tide::FishingResult& value) const;
+  godot::Dictionary fishing_error(tide::FishingCode code, const char* message) const;
+  bool fishing_token_valid(int64_t token) const;
   int64_t animal_epoch_ = 0;
   int selected_animal_area_ = -1;
   int selected_animal_index_ = -1;
@@ -44,6 +49,13 @@ class TideGameBridge : public godot::RefCounted {
   double move_towards(godot::Vector2 target, double delta);
   godot::Dictionary snapshot() const;
   godot::Dictionary interact();
+  godot::Dictionary fishing_data() const;
+  godot::Dictionary fishing_begin(int64_t spot_index);
+  godot::Dictionary fishing_step(int64_t session_id, int64_t axis, double delta);
+  godot::Dictionary fishing_confirm(int64_t session_id);
+  godot::Dictionary fishing_cancel(int64_t session_id);
+  godot::Dictionary fishing_pause(int64_t session_id);
+  godot::Dictionary fishing_resume(int64_t session_id);
   godot::Dictionary husbandry_data() const;
   godot::Dictionary pet_animal(int64_t index);
   godot::Dictionary let_out_animals();
@@ -59,6 +71,8 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary craft(int64_t index);
   godot::Dictionary seed_cart() const;
   godot::Dictionary buy_seed();
+  godot::Dictionary fishing_supply_offers() const;
+  godot::Dictionary buy_fishing_supply(int64_t offer_id, int64_t revision);
   godot::Dictionary elevator_data() const;
   godot::Dictionary take_elevator(int64_t floor);
   godot::Dictionary equip_slot(int64_t slot);

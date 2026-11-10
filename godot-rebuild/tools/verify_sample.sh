@@ -12,6 +12,12 @@ moc_root="$(cd "$(dirname "$0")/../.." && pwd)"
 moc_engine="${GODOT_BIN:?Set GODOT_BIN to the verified Godot 4.7.2 executable}"
 moc_build="${MOC_BUILD_DIR:-$moc_root/build-godot}"
 moc_project="$moc_root/godot-rebuild/project"
+# Isolated fishing module entry; no Main fishing UI or current release-package claim.
+if [[ "${MOC_RUN_FISHING_CORE:-0}" == 1 ]]; then
+  moc_fishing_output="${MOC_VERIFY_DIR:-$(mktemp -d /tmp/moc-fishing-core-XXXXXX)}"
+  exec python3 "$moc_root/godot-rebuild/tools/verify_fishing_core.py" \
+    --engine "$moc_engine" --build "$moc_build" --output "$moc_fishing_output"
+fi
 # Explicit backend entry avoids claiming the later Main/UI freeze was exercised.
 if [[ "${MOC_RUN_UNIFIED_BACKEND:-0}" == 1 ]]; then
   moc_backend_output="${MOC_VERIFY_DIR:-$(mktemp -d /tmp/moc-unified-backend-XXXXXX)}"
@@ -121,6 +127,35 @@ MOC_SOCIAL_PLAYER_FIXTURES="$moc_output/social-player-fixtures" "$moc_engine" --
 MOC_SOCIAL_FIXTURES="$moc_output/social-route-fixtures" "$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_bridge.gd > "$moc_output/social-route.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_social_dialog_ui.gd > "$moc_output/social-dialog.log" 2>&1
 if grep -E 'SCRIPT ERROR|ERROR:|SOCIAL_PLAYER_FAIL|SOCIAL_FAIL|SOCIAL_DIALOG_FAIL' "$moc_output"/social-{player,route,dialog}.log; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/native_npc_batch2_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/npc-batch2-generator"
+"$moc_output/npc-batch2-generator" "$moc_output/npc-batch2-fixtures" > "$moc_output/npc-batch2-fixtures.log" 2>&1
+MOC_SOCIAL_FIXTURES="$moc_output/npc-batch2-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_npc_batch2.gd > "$moc_output/npc-batch2.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_npc_batch2_boat.gd > "$moc_output/npc-batch2-boat.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|SOCIAL_FAIL' "$moc_output"/npc-batch2{,-boat}.log; then exit 1; fi
+for moc_supply_test in test_fishing_supply native_fishing_supply_fixtures; do
+  c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+    -I"$moc_root/src" "$moc_root/tests/${moc_supply_test}.cpp" "$moc_build/libtide_core.a" -o "$moc_output/$moc_supply_test"
+done
+"$moc_output/test_fishing_supply" "$moc_output/supply-native-save.txt" > "$moc_output/supply-native.log" 2>&1
+"$moc_output/native_fishing_supply_fixtures" "$moc_output/supply-fixtures" > "$moc_output/supply-fixtures.log" 2>&1
+MOC_SUPPLY_FIXTURES="$moc_output/supply-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_fishing_supply.gd > "$moc_output/supply-bridge.log" 2>&1
+MOC_SUPPLY_FIXTURES="$moc_output/supply-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_fishing_supply_dto.gd > "$moc_output/supply-dto.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|SUPPLY_FAIL|SUPPLY_BRIDGE_FAIL|SUPPLY_DTO_FAIL' "$moc_output"/supply-{native,fixtures,bridge,dto}.log; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/test_joint_fish_effect.cpp" "$moc_build/libtide_core.a" -o "$moc_output/joint-fish-native"
+"$moc_output/joint-fish-native" > "$moc_output/joint-fish-native.log" 2>&1
+"$moc_engine" --headless --path "$moc_project" --script ../tests/test_joint_fish_supply.gd > "$moc_output/joint-fish-supply.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|JOINT_FAIL|JOINT_NATIVE_FAIL' "$moc_output"/joint-fish-{native,supply}.log; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/native_pasture_reason_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/pasture-reason-generator"
+"$moc_output/pasture-reason-generator" "$moc_output/pasture-reason-fixtures" > "$moc_output/pasture-reason-fixtures.log" 2>&1
+MOC_PASTURE_REASON_FIXTURES="$moc_output/pasture-reason-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_pasture_reason_utf8.gd > "$moc_output/pasture-reason.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|PASTURE_UTF8_FAIL' "$moc_output/pasture-reason.log"; then exit 1; fi
 
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_movement.gd > "$moc_output/movement.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_art_contract.gd > "$moc_output/art.log" 2>&1

@@ -359,7 +359,7 @@ Vec2 NpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, ui
       if (m >= 14 * 60 && m < 17 * 60) return {520, 240};  // 下午田边
       return NpcHome(id);
     case NpcId::Tao:  // 阿桃 木工学徒
-      if (m >= 8 * 60 && m < 17 * 60) return {340, 228};  // 船坞帮工
+      if (m >= 8 * 60 && m < 17 * 60) return {348, 228};  // 船坞帮工
       return NpcHome(id);
     case NpcId::Jun:  // 阿军 卫兵（不可婚）
       if (m >= 8 * 60 && m < 20 * 60) return {200, 300};  // 公所门口守卫

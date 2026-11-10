@@ -7,6 +7,8 @@ actual release template and Developer ID signing for a production distribution.
 """
 import argparse
 import datetime
+import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -14,6 +16,60 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
+
+
+def candidate_project_config(original, user_dir):
+    """Return an export-copy configuration; absent override preserves all bytes."""
+    if user_dir is None:
+        return original, None
+    if (not user_dir or len(user_dir.encode('utf-8')) > 160 or
+            not user_dir[0].isalnum() or
+            any(not (c.isalnum() or c in '._-') for c in user_dir)):
+        raise ValueError('Candidate user directory must be a simple nonempty folder name, without paths or whitespace')
+    text = original.decode('utf-8')
+    sections = list(re.finditer(r'(?m)^\[([^\]\r\n]+)\][ \t]*(?:\r?\n|$)', text))
+    matches = [i for i, section in enumerate(sections) if section[1] == 'application']
+    if len(matches) != 1:
+        raise ValueError('Candidate export requires exactly one [application] section')
+    index = matches[0]
+    start = sections[index].end()
+    end = sections[index + 1].start() if index + 1 < len(sections) else len(text)
+    body = text[start:end]
+    if re.search(r'(?m)^config/(?:use_custom_user_dir|custom_user_dir_name)\.[^=\r\n]+=', body):
+        raise ValueError('Candidate export cannot inherit feature-specific user directory overrides')
+    current = re.findall(r'(?m)^config/custom_user_dir_name[ \t]*=([^\r\n]*)', body)
+    if len(current) > 1:
+        raise ValueError('Duplicate application/config/custom_user_dir_name')
+    previous = json.loads(current[0]) if current else None
+    custom_enabled = re.findall(r'(?m)^config/use_custom_user_dir[ \t]*=([^\r\n]*)', body)
+    project_name = re.findall(r'(?m)^config/name[ \t]*=([^\r\n]*)', body)
+    effective_previous = previous
+    if not effective_previous and custom_enabled == ['true'] and len(project_name) == 1:
+        effective_previous = json.loads(project_name[0])
+    normalize = lambda value: unicodedata.normalize('NFC', value).casefold()
+    if isinstance(effective_previous, str) and normalize(effective_previous) == normalize(user_dir):
+        raise ValueError('Candidate user directory must differ from the source profile')
+    newline = '\r\n' if '\r\n' in body else '\n'
+    for key, value in [('config/use_custom_user_dir', 'true'),
+                       ('config/custom_user_dir_name', json.dumps(user_dir, ensure_ascii=False))]:
+        pattern = re.compile(r'(?m)^' + re.escape(key) + r'[ \t]*=[^\r\n]*(?:\r?\n|$)')
+        if len(pattern.findall(body)) > 1:
+            raise ValueError('Duplicate application/' + key)
+        replacement = key + '=' + value + newline
+        if pattern.search(body):
+            body = pattern.sub(lambda _match: replacement, body, count=1)
+        else:
+            body += ('' if not body or body.endswith(('\n', '\r')) else newline) + replacement
+    effective = (text[:start] + body + text[end:]).encode('utf-8')
+    return effective, {
+        'schema': 1, 'candidate_user_dir': user_dir, 'source_user_dir': previous,
+        'requested_project_keys': ['application/config/use_custom_user_dir',
+                                   'application/config/custom_user_dir_name'],
+        'source_config_sha256': hashlib.sha256(original).hexdigest(),
+        'effective_config_before_import_sha256': hashlib.sha256(effective).hexdigest(),
+        'scope': 'Export-copy profile override only; source and installed player data are not modified',
+    }
 
 LAUNCHER = r'''
 #include <mach-o/dyld.h>
@@ -93,6 +149,12 @@ def build(options):
     output = options.output.resolve()
     if not (project / 'project.godot').is_file():
         raise SystemExit('Input must be a Godot project directory')
+    source_config = (project / 'project.godot').read_bytes()
+    try:
+        effective_config, candidate_profile = candidate_project_config(
+            source_config, getattr(options, 'candidate_user_dir', None))
+    except (ValueError, UnicodeError) as error:
+        raise SystemExit(str(error)) from error
     if output.suffix != '.app':
         raise SystemExit('--output must end in .app')
     if project == output or output.is_relative_to(project):
@@ -106,6 +168,8 @@ def build(options):
         staged = temp / 'project'
         shutil.copytree(project, staged, symlinks=False,
             ignore=shutil.ignore_patterns('.git', '.godot', '._*', '*.pck', '*.zip', '*.app', '*.log', '*.tmp'))
+        if candidate_profile is not None:
+            (staged / 'project.godot').write_bytes(effective_config)
         preset = staged / 'export_presets.cfg'
         if options.preset is None:
             preset.write_text('[preset.0]\nname="Local macOS Sample"\nplatform="macOS"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter="*.inc,*.json,*.txt,*.csv"\nexclude_filter=""\nexport_path=""\nscript_export_mode=2\n[preset.0.options]\nbinary_format/architecture="arm64"\napplication/bundle_identifier="'+options.bundle_id+'"\n')
@@ -123,6 +187,14 @@ def build(options):
         mac = app / 'Contents/MacOS'
         resources = app / 'Contents/Resources'
         mac.mkdir(parents=True); resources.mkdir(parents=True)
+        if candidate_profile is not None:
+            if (project / 'project.godot').read_bytes() != source_config:
+                raise SystemExit('Source project configuration changed during candidate export')
+            candidate_profile['effective_config_after_export_sha256'] = hashlib.sha256(
+                (staged / 'project.godot').read_bytes()).hexdigest()
+            candidate_profile['source_config_unchanged'] = True
+            (resources / 'candidate-profile.json').write_text(
+                json.dumps(candidate_profile, ensure_ascii=False, indent=2) + '\n')
         shutil.copyfile(engine, mac / 'Godot'); os.chmod(mac / 'Godot', 0o755)
         shutil.copyfile(pack, resources / 'game.pck')
         # Native libraries cannot be loaded directly from PCK. Keep their res://
@@ -217,5 +289,7 @@ if __name__ == '__main__':
     parser.add_argument('--bundle-id', default='local.midofchaos.rebuild')
     parser.add_argument('--version', default='20261106.1')
     parser.add_argument('--preset')
+    parser.add_argument('--candidate-user-dir',
+                        help='Isolated candidate profile folder; overrides only the temporary export copy. Omit for normal release behavior.')
     parser.add_argument('--icon', type=Path)
     build(parser.parse_args())
