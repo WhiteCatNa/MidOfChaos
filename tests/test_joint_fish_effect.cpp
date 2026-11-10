@@ -38,9 +38,13 @@ int main() {
     World w; w.Init(1); w.AdvanceTo(600, 4); w.player = TravelCartPlace().pos;
     w.fishGameId = -1; w.fishingSession.phase = phase;
     const World before = w;
-    check(w.BuyFishingSupply(0, 1) == FishingSupplyCode::Busy, "phase-only hook purchase blocked");
+    check(w.BuyFishingSupply(0, kFishingSupplyRevision) == FishingSupplyCode::Busy, "phase-only hook purchase blocked");
     check(w.money == before.money && same_inventory(w, before) && w.clock.minute == before.clock.minute &&
           w.fishingSession.phase == phase, "hook rejection preserves state");
+    std::string craft_message;
+    check(!w.TryCraftIndex(0, &craft_message) && craft_message == "先完成或取消这一杆。" &&
+          same_inventory(w, before) && w.clock.minute == before.clock.minute && w.fishingSession.phase == phase,
+          "Core crafting blocked before mutation");
     const auto cart = TravelCartPlace();
     const auto message = w.Act({InteractKind::TravelCart, cart.pos, cart.radius, "", "", 0}, nullptr);
     check(message == "先完成或取消这一杆。" && w.money == before.money && same_inventory(w, before) &&
