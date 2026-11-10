@@ -75,6 +75,28 @@ var _farm_name: Label
 var _farm_growth: Label
 var _farm_progress: ProgressBar
 var _farm_hint: Label
+var _fish_session: int = -1
+var _fish_keys: Dictionary = {}
+var _fish_pointer_axis := 0
+var _fish_focus_keys: Dictionary = {}
+var _fish_axis := 0
+var _fish_controls: Array[Control] = []
+var _fish_state: Dictionary = {}
+var _fish_track: Control
+var _fish_zone: ColorRect
+var _fish_marker: ColorRect
+var _fish_marker_outline: ColorRect
+var _fish_progress: ProgressBar
+var _fish_detail: Label
+var _fish_status: Label
+var _fish_up: Button
+var _fish_down: Button
+var _fish_confirm: Button
+var _fish_cancel: Button
+var _fish_error_scroll: ScrollContainer
+var _fish_error_text: Label
+var _fish_result_scroll: ScrollContainer
+var _fish_result_text: Label
 var _husbandry_panel: PanelContainer
 var _husbandry_lines: Array[Label] = []
 var _pasture_entry: Button
@@ -93,6 +115,20 @@ var _animal_release: Button
 var _animal_recall: Button
 const ANIMAL_PAGE_SIZE := 6
 var _seed_buy_button: Button
+var _seed_content: Control
+var _supply_content: Control
+var _seed_tab: Button
+var _supply_tab: Button
+var _supply_tab_active := false
+var _supply_data: Dictionary = {}
+var _supply_rows: VBoxContainer
+var _supply_buttons: Dictionary = {}
+var _supply_labels: Dictionary = {}
+var _supply_icons: Dictionary = {}
+var _supply_result_message := ""
+var _supply_reasons: Array[String] = []
+var _supply_message: Label
+var _supply_message_scroll: ScrollContainer
 var _book: Dictionary = {}
 var _book_tab: int = 0
 var _book_page: int = 0
@@ -713,6 +749,7 @@ func progress_guard_kind() -> String:
 	return _progress_guard_kind
 
 func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
+	if _modal == "fishing": release_fishing_controls()
 	if kind not in ["startup", "quit", "overwrite"] or not is_instance_valid(_progress_guard_layer):
 		return
 	var selected_choice := ""
@@ -852,6 +889,7 @@ func close_progress_guard() -> void:
 	_progress_guard_previous_focus = null
 
 func close_modal() -> void:
+	if _modal == "fishing": release_fishing_controls()
 	_modal = ""
 	_dialog = {}
 	_bag_cells.clear()
@@ -1402,6 +1440,250 @@ func update_animal_action(result: Dictionary) -> void:
 		_update_animal_buttons()
 		command.emit("animal_targets", {"offset":0, "limit":ANIMAL_PAGE_SIZE})
 
+# Presentation only: the live session, geometry and outcome come from Core.
+func show_fishing(state: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	var token: Variant = state.get("session_id")
+	if not token is int or token <= 0: return
+	if _modal == "fishing" and token == _fish_session:
+		update_fishing_state(state)
+		return
+	_start_modal("fishing")
+	_fish_session = token
+	_fish_keys.clear()
+	_fish_pointer_axis = 0
+	_fish_focus_keys.clear()
+	_fish_axis = 0
+	var frame := _modal_frame("钓鱼", "稳住鱼影，让它留在绿条内", Vector2(150, 50), Vector2(980, 620), _cancel_fishing)
+	_fish_detail = _label("", 18, MUTED)
+	_fish_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place(_fish_detail, frame, Vector2(35, 103), Vector2(850, 72))
+	_fish_track = Control.new()
+	_fish_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_fish_track, frame, Vector2(55, 192), Vector2(820, 38))
+	var background := ColorRect.new()
+	background.color = Color("725943")
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(background, _fish_track, Vector2.ZERO, _fish_track.size)
+	_fish_zone = ColorRect.new()
+	_fish_zone.color = Color("729752")
+	_fish_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_fish_zone, _fish_track, Vector2.ZERO, Vector2.ZERO)
+	_fish_marker_outline = ColorRect.new()
+	_fish_marker_outline.color = Color("36271b")
+	_fish_marker_outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_fish_marker_outline, _fish_track, Vector2.ZERO, Vector2(12, 38))
+	_fish_marker = ColorRect.new()
+	_fish_marker.color = Color("f4cf69")
+	_fish_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_fish_marker, _fish_track, Vector2.ZERO, Vector2(8, 38))
+	_fish_progress = ProgressBar.new()
+	_fish_progress.min_value = 0.0
+	_fish_progress.max_value = 1.0
+	_fish_progress.show_percentage = true
+	_place(_fish_progress, frame, Vector2(55, 249), Vector2(820, 30))
+	_fish_status = _label("", 18, INK)
+	_place(_fish_status, frame, Vector2(55, 290), Vector2(820, 30))
+	_fish_up = _button("按住 → / D", func() -> void: pass)
+	_fish_down = _button("按住 ← / A", func() -> void: pass)
+	_fish_up.button_down.connect(func() -> void: _fishing_pointer(1))
+	_fish_down.button_down.connect(func() -> void: _fishing_pointer(-1))
+	_fish_up.button_up.connect(func() -> void: _fishing_pointer(0))
+	_fish_down.button_up.connect(func() -> void: _fishing_pointer(0))
+	_fish_up.mouse_exited.connect(func() -> void: _fishing_pointer(0))
+	_fish_down.mouse_exited.connect(func() -> void: _fishing_pointer(0))
+	_place(_fish_down, frame, Vector2(55, 338), Vector2(250, 48))
+	_place(_fish_up, frame, Vector2(320, 338), Vector2(250, 48))
+	_fish_confirm = _button("E / Enter  起网", _confirm_fishing)
+	_fish_cancel = _button("Esc  收竿", _cancel_fishing)
+	_place(_fish_confirm, frame, Vector2(585, 338), Vector2(290, 48))
+	_place(_fish_cancel, frame, Vector2(55, 405), Vector2(820, 48))
+	var help := _label("← / A 向左 · → / D 向右 · 黄线为鱼影\nE 起网 · Enter 操作焦点 · 未达 55% 逃鱼 · 满条自动", 18, MUTED)
+	help.name = "FishingHelp"
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place(help, frame, Vector2(55, 468), Vector2(820, 75))
+	_fish_error_scroll = ScrollContainer.new()
+	_fish_error_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fish_error_scroll.focus_mode = Control.FOCUS_NONE
+	_fish_error_scroll.visible = false
+	_place(_fish_error_scroll, frame, Vector2(55, 548), Vector2(820, 38))
+	_fish_error_text = _label("", 18, RUST)
+	_fish_error_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fish_error_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fish_error_scroll.add_child(_fish_error_text)
+	_fish_controls = [_fish_down, _fish_up, _fish_confirm, _fish_cancel, _fish_error_scroll]
+	update_fishing_state(state)
+	if _fish_confirm.disabled: _fish_cancel.grab_focus()
+	else: _fish_confirm.grab_focus()
+
+func _fish_number(data: Dictionary, name: String) -> Variant:
+	var value: Variant = data.get(name)
+	if (value is float or value is int) and is_finite(float(value)): return float(value)
+	return null
+
+func update_fishing_state(state: Dictionary) -> void:
+	if _modal != "fishing" or state.get("session_id") != _fish_session: return
+	var left: Variant = _fish_number(state, "bar_min")
+	var right: Variant = _fish_number(state, "bar_max")
+	var fish: Variant = _fish_number(state, "fish_center")
+	var progress: Variant = _fish_number(state, "progress")
+	var valid := left != null and right != null and fish != null and progress != null
+	if valid:
+		valid = left >= 0.0 and right <= 1.0 and left <= right and fish >= 0.0 and fish <= 1.0 and progress >= 0.0 and progress <= 1.0
+	_fish_track.visible = valid
+	_fish_progress.visible = valid
+	if valid:
+		var width := _fish_track.size.x
+		_fish_zone.position = Vector2(float(left) * width, 0)
+		_fish_zone.size = Vector2((float(right) - float(left)) * width, _fish_track.size.y)
+		_fish_marker.position = Vector2(clampf(float(fish) * width - 4.0, 0.0, width - 8.0), 0)
+		_fish_marker_outline.position = Vector2(clampf(_fish_marker.position.x - 2.0, 0.0, width - 12.0), 0)
+		_fish_progress.value = float(progress)
+	_fish_state = state.duplicate(true)
+	var paused: bool = state.get("paused") == true
+	var active: bool = state.get("active") == true
+	if paused or not valid or not active: release_fishing_controls()
+	_fish_up.disabled = paused or not valid or not active
+	_fish_down.disabled = paused or not valid or not active
+	_fish_confirm.disabled = paused or not valid or not active
+	_fish_status.text = "钓鱼已暂停" if paused else "钓鱼状态暂不可用" if not valid or not active else "鱼影在绿条内" if state.get("inside") == true else "让鱼影留在绿条内"
+	if active and valid and not paused and state.get("can_confirm") is bool:
+		_fish_status.text += " · 可起网" if state.can_confirm else " · 尚未稳住"
+	var rod: Variant = state.get("rod_name")
+	var bait: Variant = state.get("bait_text")
+	var hooks: Variant = state.get("hooks")
+	var parts: Array[String] = []
+	if rod is String and not rod.is_empty(): parts.append("鱼竿：" + rod)
+	if bait is String and not bait.is_empty():
+		parts.append("鱼饵：" + bait)
+	elif state.get("bait_name") is String and not state.bait_name.is_empty():
+		var bait_line: String = "鱼饵：" + state.bait_name
+		if state.get("bait_count") is int and state.bait_count >= 0: bait_line += " × %d" % state.bait_count
+		parts.append(bait_line)
+	if state.get("bait_policy_label") is String and not state.bait_policy_label.is_empty(): parts.append(state.bait_policy_label)
+	if hooks is Array:
+		var names: Array[String] = []
+		for hook in hooks:
+			if hook is String and not hook.is_empty(): names.append(hook)
+			elif hook is Dictionary and hook.get("name") is String and not hook.name.is_empty():
+				var hook_name: String = hook.name
+				if hook.get("count") is int and hook.count >= 0: hook_name += " × %d" % hook.count
+				names.append(hook_name)
+		if not names.is_empty(): parts.append("钓钩：" + "、".join(names))
+	_fish_detail.text = "    ".join(parts)
+
+func _fishing_pointer(axis: int) -> void:
+	if _modal != "fishing" or not _progress_guard_kind.is_empty() or _fish_state.get("paused") == true: return
+	if axis != 0 and _fish_up.disabled: return
+	_fish_pointer_axis = axis
+	_sync_fishing_hold()
+
+func _sync_fishing_hold() -> void:
+	if _modal != "fishing" or not _progress_guard_kind.is_empty(): return
+	var up := _fish_keys.has(KEY_D) or _fish_keys.has(KEY_RIGHT) or _fish_keys.has(KEY_W) or _fish_keys.has(KEY_UP) or _fish_pointer_axis == 1 or _fish_focus_keys.values().has(1)
+	var down := _fish_keys.has(KEY_A) or _fish_keys.has(KEY_LEFT) or _fish_keys.has(KEY_S) or _fish_keys.has(KEY_DOWN) or _fish_pointer_axis == -1 or _fish_focus_keys.values().has(-1)
+	var next := int(up) - int(down)
+	if next == _fish_axis: return
+	_fish_axis = next
+	if next == 0: command.emit("fishing_release", {"session_id":_fish_session})
+	else: command.emit("fishing_hold", {"session_id":_fish_session, "axis":next})
+
+func release_fishing_controls() -> void:
+	_fish_keys.clear()
+	_fish_pointer_axis = 0
+	_fish_focus_keys.clear()
+	if _fish_axis != 0:
+		_fish_axis = 0
+		if _modal == "fishing": command.emit("fishing_release", {"session_id":_fish_session})
+
+func _confirm_fishing() -> void:
+	if _modal != "fishing" or not _progress_guard_kind.is_empty() or _fish_confirm.disabled: return
+	release_fishing_controls()
+	command.emit("fishing_confirm", {"session_id":_fish_session})
+
+func _cancel_fishing() -> void:
+	if _modal != "fishing" or not _progress_guard_kind.is_empty(): return
+	release_fishing_controls()
+	command.emit("fishing_cancel", {"session_id":_fish_session})
+
+func _handle_fishing_key(event: InputEventKey, key: int) -> bool:
+	if key in [KEY_D, KEY_RIGHT, KEY_W, KEY_UP, KEY_A, KEY_LEFT, KEY_S, KEY_DOWN]:
+		if not event.echo:
+			if event.pressed and not _fish_up.disabled: _fish_keys[key] = true
+			else: _fish_keys.erase(key)
+			_sync_fishing_hold()
+		return true
+	if key in [KEY_ENTER, KEY_KP_ENTER]:
+		if event.echo: return true
+		if not event.pressed:
+			if _fish_focus_keys.has(key):
+				_fish_focus_keys.erase(key)
+				_sync_fishing_hold()
+			return true
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused == _fish_cancel: _cancel_fishing()
+		elif focused == _fish_confirm: _confirm_fishing()
+		elif focused == _fish_up and not _fish_up.disabled:
+			_fish_focus_keys[key] = 1
+			_sync_fishing_hold()
+		elif focused == _fish_down and not _fish_down.disabled:
+			_fish_focus_keys[key] = -1
+			_sync_fishing_hold()
+		return true
+	if not event.pressed or event.echo: return true
+	if key == KEY_TAB: _cycle_focus(_fish_controls, event.shift_pressed)
+	elif key in [KEY_PAGEUP, KEY_PAGEDOWN] and _fish_error_scroll.visible:
+		_fish_error_scroll.scroll_vertical += -48 if key == KEY_PAGEUP else 48
+	elif key == KEY_E: _confirm_fishing()
+	elif key == KEY_ESCAPE: _cancel_fishing()
+	elif key == KEY_Q: command.emit("quit", {})
+	return true
+
+func update_fishing_result(result: Dictionary) -> void:
+	if _modal != "fishing" or result.get("session_id") != _fish_session: return
+	var next_state: Variant = result.get("state")
+	if not next_state is Dictionary or next_state.get("session_id") != _fish_session:
+		if result.get("ok") != true and result.get("message") is String:
+			_fish_error_text.text = result.message
+			_fish_error_scroll.visible = not result.message.is_empty()
+			_fish_error_scroll.focus_mode = Control.FOCUS_ALL if _fish_error_scroll.visible else Control.FOCUS_NONE
+		return
+	if next_state.get("active") == true or next_state.get("paused") == true:
+		update_fishing_state(next_state)
+		if result.get("ok") != true and result.get("message") is String:
+			_fish_error_text.text = result.message
+			_fish_error_scroll.visible = not result.message.is_empty()
+			_fish_error_scroll.focus_mode = Control.FOCUS_ALL if _fish_error_scroll.visible else Control.FOCUS_NONE
+		return
+	if next_state.get("active") != false or next_state.get("paused") != false or next_state.get("phase") != "terminal": return
+	release_fishing_controls()
+	_start_modal("fishing_result")
+	var frame := _modal_frame("收竿", "这次垂钓的结果", Vector2(230, 105), Vector2(820, 510))
+	_fish_result_scroll = ScrollContainer.new()
+	_fish_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fish_result_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_fish_result_scroll, frame, Vector2(28, 112), Vector2(730, 242))
+	_fish_result_text = _label(str(result.get("message", "")), 18, INK)
+	_fish_result_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fish_result_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fish_result_scroll.add_child(_fish_result_text)
+	if result.get("ok") == true and result.get("code") == "caught" and result.get("awards") is Array:
+		var lines: Array[String] = []
+		for award in result.awards:
+			if award is Dictionary and award.get("name") is String and award.get("count") is int:
+				var description: String = award.name
+				if award.get("quality_name") is String and not award.quality_name.is_empty(): description += "（" + award.quality_name + "）"
+				lines.append("%s × %d" % [description, award.count])
+		if not lines.is_empty(): _fish_result_text.text += "\n" + "\n".join(lines)
+	if result.get("bait_cost") is int and result.bait_cost >= 0:
+		_fish_result_text.text += "\n鱼饵消耗：%d" % result.bait_cost
+	if result.get("xp_delta") is int and result.xp_delta >= 0:
+		_fish_result_text.text += "\n钓鱼经验：+%d" % result.xp_delta
+	var done := _button("返回", close_modal)
+	_place(done, frame, Vector2(28, 380), Vector2(730, 48))
+	_fish_controls = [_fish_result_scroll, done]
+	_fish_result_scroll.grab_focus()
+
 func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 	# A progress guard must retain its original sleep panel and focus.
 	if not _progress_guard_kind.is_empty(): return
@@ -1506,11 +1788,13 @@ func handle_key(event: InputEvent) -> bool:
 	if not (event is InputEventKey):
 		return false
 	var key_event := event as InputEventKey
-	if not key_event.pressed or key_event.echo:
-		return is_modal_open()
 	var key := key_event.physical_keycode
 	if key == 0:
 		key = key_event.keycode
+	if _modal == "fishing" and _progress_guard_kind.is_empty():
+		return _handle_fishing_key(key_event, key)
+	if not key_event.pressed or key_event.echo:
+		return is_modal_open()
 	if not _progress_guard_kind.is_empty():
 		if _progress_choice_pending: return true
 		if key == KEY_TAB:
@@ -1528,6 +1812,13 @@ func handle_key(event: InputEvent) -> bool:
 			elif key == KEY_ESCAPE: _emit_progress_choice("cancel")
 		elif _progress_guard_kind == "overwrite":
 			if key == KEY_ESCAPE: _emit_progress_choice("cancel")
+		return true
+	if _modal == "fishing_result":
+		if key == KEY_Q: command.emit("quit", {})
+		elif key == KEY_ESCAPE: close_modal()
+		elif key == KEY_TAB: _cycle_focus(_fish_controls, key_event.shift_pressed)
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]: _fish_result_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		elif key in [KEY_E, KEY_ENTER, KEY_KP_ENTER] and get_viewport().gui_get_focus_owner() is Button: close_modal()
 		return true
 	if _modal == "animals":
 		if key == KEY_ESCAPE: close_modal()
@@ -1614,6 +1905,29 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_ESCAPE:
 			close_modal()
 		return true
+	if _modal == "seeds":
+		if key == KEY_ESCAPE: close_modal()
+		elif key == KEY_1: _select_supply_tab(false)
+		elif key == KEY_2: _select_supply_tab(true)
+		elif key == KEY_TAB:
+			var controls: Array = [_seed_tab, _supply_tab]
+			if _supply_tab_active:
+				for id in _supply_buttons: controls.append(_supply_buttons[id])
+				controls.append(_supply_message_scroll)
+			else: controls.append(_seed_buy_button)
+			_cycle_focus(controls, key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER] and _supply_tab_active:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is Button and not (focused as Button).disabled: focused.pressed.emit()
+		elif key == KEY_E:
+			if not _supply_tab_active and is_instance_valid(_seed_buy_button) and not _seed_buy_button.disabled:
+				command.emit("buy_seed",{})
+			elif _supply_tab_active:
+				var focused := get_viewport().gui_get_focus_owner()
+				if focused is Button and _supply_buttons.values().has(focused) and not (focused as Button).disabled: focused.pressed.emit()
+		elif _supply_tab_active and key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			_supply_message_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		return true
 	if key == KEY_TAB:
 		if _modal == "bag":
 			close_modal()
@@ -1682,10 +1996,6 @@ func handle_key(event: InputEvent) -> bool:
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_trade_scroll):
 			_trade_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
 		return true
-	if _modal == "seeds" and key == KEY_E:
-		if is_instance_valid(_seed_buy_button) and not _seed_buy_button.disabled:
-			command.emit("buy_seed",{})
-		return true
 	if _modal == "machine_plan" and key in [KEY_E,KEY_SPACE,KEY_ENTER]:
 		close_modal()
 		return true
@@ -1751,18 +2061,28 @@ func show_machine_plan(data: Dictionary) -> void:
 func show_seed_cart(data: Dictionary) -> void:
 	_start_modal("seeds")
 	var frame := _modal_frame("货郎的种苗担","每周来一趟，优先补齐你还缺少的当季品种。每份一粒，买前留好竹筐位置。",Vector2(90,52),Vector2(1100,612))
+	_supply_data.clear()
+	_supply_result_message = ""
+	_supply_reasons.clear()
+	_supply_buttons.clear()
+	_supply_labels.clear()
+	_supply_icons.clear()
+	_supply_tab_active = false
+	_seed_content = Control.new()
+	_seed_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_seed_content, frame, Vector2.ZERO, frame.size)
 	var packet := TextureRect.new()
 	packet.texture = _icon(int(data.get("icon",-1)))
 	packet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	packet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_place(packet,frame,Vector2(24,112),Vector2(64,64))
-	_place(_label("这一份 · "+str(data.get("name","")),24),frame,Vector2(108,112),Vector2(600,32))
-	_place(_label("%d 金 / 粒    随身零钱 %d 金" % [data.get("price",24),_state.get("money",0)],12,MUTED),frame,Vector2(108,151),Vector2(600,24))
+	_place(packet,_seed_content,Vector2(24,112),Vector2(64,64))
+	_place(_label("这一份 · "+str(data.get("name","")),24),_seed_content,Vector2(108,112),Vector2(600,32))
+	_place(_label("%d 金 / 粒    随身零钱 %d 金" % [data.get("price",24),_state.get("money",0)],12,MUTED),_seed_content,Vector2(108,151),Vector2(600,24))
 	_seed_buy_button = _button("E  买这一份",func() -> void: command.emit("buy_seed",{}),true)
 	_seed_buy_button.disabled = not bool(data.get("can_buy",false))
-	_place(_seed_buy_button,frame,Vector2(760,118),Vector2(276,48))
-	_place(_label("这一季的菜 · 买到后在 Tab 背包里选为手持，再到菜畦播种。",12,MUTED),frame,Vector2(24,194),Vector2(1012,24))
-	var rows := _book_scroll(frame,Vector2(24,226),Vector2(1012,290))
+	_place(_seed_buy_button,_seed_content,Vector2(760,118),Vector2(276,48))
+	_place(_label("这一季的菜 · 买到后在 Tab 背包里选为手持，再到菜畦播种。",12,MUTED),_seed_content,Vector2(24,194),Vector2(1012,24))
+	var rows := _book_scroll(_seed_content,Vector2(24,226),Vector2(1012,290))
 	for variety: Dictionary in data.get("varieties",[]):
 		var row := HBoxContainer.new()
 		rows.add_child(row)
@@ -1773,6 +2093,107 @@ func show_seed_cart(data: Dictionary) -> void:
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		row.add_child(picture)
 		_book_text(row,"%s  ·  生长 %d 天  ·  竹筐有 %d 粒种苗" % [variety.get("name",""),variety.get("days",0),variety.get("owned",0)],24)
+
+	_supply_content = Control.new()
+	_supply_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_supply_content, frame, Vector2.ZERO, frame.size)
+	_supply_rows = VBoxContainer.new()
+	_supply_rows.add_theme_constant_override("separation", 10)
+	_place(_supply_rows, _supply_content, Vector2(24, 110), Vector2(1012, 235))
+	_place(_label("钓钩随身携带即可被动生效。", 18, MUTED), _supply_content, Vector2(24, 350), Vector2(1012, 30))
+	_supply_message_scroll = ScrollContainer.new()
+	_supply_message_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_supply_message_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_supply_message_scroll, _supply_content, Vector2(24, 395), Vector2(1012, 112))
+	_supply_message = _label("", 18, RUST)
+	_supply_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_supply_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_supply_message_scroll.add_child(_supply_message)
+	_seed_tab = _button("1  种苗", func() -> void: _select_supply_tab(false))
+	_supply_tab = _button("2  渔具", func() -> void: _select_supply_tab(true))
+	_place(_seed_tab, frame, Vector2(24, 542), Vector2(300, 48))
+	_place(_supply_tab, frame, Vector2(340, 542), Vector2(300, 48))
+	_supply_content.visible = false
+
+func _select_supply_tab(active: bool) -> void:
+	if _modal != "seeds" or not _progress_guard_kind.is_empty(): return
+	_supply_tab_active = active
+	_seed_content.visible = not active
+	_supply_content.visible = active
+	(_supply_tab if active else _seed_tab).grab_focus()
+
+func update_fishing_supplies(data: Dictionary) -> void:
+	if _modal != "seeds": return
+	var offers: Variant = data.get("offers")
+	if data.get("ok") != true or not data.get("available") is bool or not offers is Array or not data.get("revision") is int:
+		_supply_data.clear()
+		for button in _supply_buttons.values(): button.disabled = true
+		_supply_reasons.clear()
+		_supply_reasons.append(str(data.get("message", "渔具暂不可用。")))
+		_update_supply_message()
+		return
+	var ids: Array = []
+	for offer in offers:
+		if offer is Dictionary and offer.get("offer_id") is int: ids.append(offer.offer_id)
+	if ids != _supply_buttons.keys():
+		_supply_buttons.clear()
+		_supply_labels.clear()
+		_supply_icons.clear()
+		_clear_children(_supply_rows)
+		for id in ids:
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 12)
+			_supply_rows.add_child(row)
+			var icon := TextureRect.new()
+			icon.custom_minimum_size = Vector2(48, 48)
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			row.add_child(icon)
+			_supply_icons[id] = icon
+			var label := _label("", 18, INK)
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(label)
+			var button := _button("购买一份", func() -> void: _buy_fishing_supply(id))
+			button.custom_minimum_size = Vector2(200, 48)
+			row.add_child(button)
+			_supply_labels[id] = label
+			_supply_buttons[id] = button
+	_supply_data = data.duplicate(true)
+	var previous_focus := get_viewport().gui_get_focus_owner()
+	_supply_reasons.clear()
+	if data.get("available") == false and data.get("message") is String and not data.message.is_empty():
+		_supply_reasons.append(data.message)
+	for offer in offers:
+		if not offer is Dictionary or not offer.get("offer_id") is int or not _supply_buttons.has(offer.offer_id): continue
+		if offer.get("icon") is int: _supply_icons[offer.offer_id].texture = _icon(offer.icon)
+		else: _supply_icons[offer.offer_id].texture = null
+		var valid: bool = offer.get("name") is String and offer.get("price") is int and offer.price >= 0 and offer.get("owned") is int and offer.owned >= 0
+		_supply_labels[offer.offer_id].text = "%s  ·  %d 金  ·  已有 %d" % [offer.name,offer.price,offer.owned] if valid else "渔具信息暂不可用"
+		_supply_buttons[offer.offer_id].disabled = not valid or data.get("available") != true or offer.get("can_buy") != true
+		var reason: Variant = offer.get("reason_message")
+		_supply_buttons[offer.offer_id].tooltip_text = reason if reason is String else ""
+		if _supply_buttons[offer.offer_id].disabled and reason is String and not reason.is_empty():
+			_supply_reasons.append(str(offer.get("name", "渔具")) + "：" + reason)
+	_update_supply_message()
+	if _supply_tab_active and previous_focus is Button and previous_focus in _supply_buttons.values() and (previous_focus as Button).disabled:
+		_supply_tab.grab_focus()
+
+func _update_supply_message() -> void:
+	var lines: Array[String] = []
+	if not _supply_result_message.is_empty(): lines.append(_supply_result_message)
+	lines.append_array(_supply_reasons)
+	var text := "\n".join(lines)
+	if _supply_message.text != text: _supply_message.text = text
+
+func _buy_fishing_supply(id: int) -> void:
+	if _modal != "seeds" or not _supply_tab_active or not _progress_guard_kind.is_empty(): return
+	if not _supply_buttons.has(id) or _supply_buttons[id].disabled or not _supply_data.get("revision") is int: return
+	command.emit("buy_fishing_supply", {"offer_id":id, "revision":_supply_data.revision})
+
+func update_fishing_supply_result(result: Dictionary) -> void:
+	if _modal != "seeds": return
+	_supply_result_message = str(result.get("message", ""))
+	_update_supply_message()
 
 func show_journal(data: Dictionary, portraits: Callable = Callable()) -> void:
 	_start_modal("journal")
