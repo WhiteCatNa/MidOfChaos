@@ -15,7 +15,7 @@ constexpr uint64_t kPendingMeteorShard = 1ull << 58;
 enum class FestivalClaimCode { Claimed, AlreadyClaimed, InventoryFull, BalanceFull, InvalidContext };
 enum class FishingSupplyCode { Purchased, InvalidOffer, StaleRevision, InvalidContext, Busy, InsufficientFunds, InventoryFull };
 struct FishingSupplyOffer { int id; ItemId item; int price; };
-constexpr int64_t kFishingSupplyRevision = 1;
+constexpr int64_t kFishingSupplyRevision = 2;
 
 constexpr int kInvSlots = 24;
 
@@ -320,6 +320,7 @@ struct SleepPreview {
 };
 
 enum class FishingPhase { Idle, Active, Paused, Terminal };
+enum class FishingBaitKind { None, Standard, Deluxe };
 enum class FishingCode { Idle, Active, Paused, Restored, Caught, Escaped, Cancelled,
   NotAtSpot, UnsupportedScene, Busy, Exhausted, NoFish, InvalidArgument,
   StaleSession, InventoryFull, ConditionsChanged, LegendAlreadyCaught, RecoveryCancelled };
@@ -340,6 +341,12 @@ struct FishingSession {
   Scene scene = Scene::Overworld;
   MineKind mineKind = MineKind::Town;
   Vec2 actor{};
+  // Runtime only. The selected hotbar slot and inventory already persist;
+  // RecoverFishing reconstructs these fields without a new save record.
+  FishingBaitKind baitKind = FishingBaitKind::None;
+  int baitSlot = -1;
+  ItemId baitSlotItem = ItemId::None;
+  int baitSlotCount = 0;
   FishingResult last;
 };
 
@@ -583,6 +590,13 @@ struct World {
   FishingResult PauseFishing(uint64_t session);
   FishingResult ResumeFishing(uint64_t session);
   FishingResult RecoverFishing();
+  FishingBaitKind PreparedFishingBait() const;
+  FishingBaitKind SelectedFishingBait() const;
+  ItemId FishingBaitItem() const;
+  int FishingBaitSlot() const;
+  int FishingBaitRemaining() const;
+  float FishingProgressLossRate() const;
+  const char* FishingBaitEffectText() const;
   float FishingBarHalfWidth() const;
   bool FishingInside() const;
   bool SimulateFishGame(int fishIndex, int skill, int rodTier, uint64_t rngSeed) const;

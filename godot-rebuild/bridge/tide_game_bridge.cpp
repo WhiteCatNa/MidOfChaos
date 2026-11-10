@@ -372,10 +372,20 @@ Dictionary TideGameBridge::fishing_data() const {
   static const char* waterNames[]={"海","河","湖","矿洞","水道","荒滩"};
   data["water_name"]=water>=0&&water<6?str(waterNames[water]):String();
   const int rod=world_.toolTier[int(tide::ToolId::Rod)];data["rod_tier"]=rod;data["rod_name"]=str(tide::RodTierDisplay(rod));
-  const auto bait=world_.CountItem(ItemId::BaitDeluxe)>0?ItemId::BaitDeluxe:world_.CountItem(ItemId::Bait)>0?ItemId::Bait:ItemId::None;
+  const auto bait=world_.FishingBaitItem();
   data["bait_id"]=int(bait);data["bait_name"]=bait==ItemId::None?str("无饵"):str(tide::ItemName(bait));
-  data["bait_count"]=bait==ItemId::None?0:world_.CountItem(bait);data["bait_policy"]="deluxe_first_optional";
-  data["bait_policy_label"]=str("自动优先精饵→鱼饵；无饵也可");
+  data["bait_count"]=world_.FishingBaitRemaining();data["bait_policy"]="selected_hotbar_optional";
+  data["bait_policy_label"]=str("从快捷栏选饵；无饵也可");
+  data["bait_kind"]=int(world_.SelectedFishingBait());data["bait_slot"]=world_.FishingBaitSlot();
+  data["bait_loss_per_second"]=world_.FishingProgressLossRate();data["bait_effect_text"]=str(world_.FishingBaitEffectText());
+  const auto prepared=world_.PreparedFishingBait();
+  const auto preparedItem=prepared==tide::FishingBaitKind::Standard?ItemId::Bait:
+      prepared==tide::FishingBaitKind::Deluxe?ItemId::BaitDeluxe:ItemId::None;
+  data["prepared_bait_kind"]=int(prepared);data["prepared_bait_id"]=int(preparedItem);
+  data["prepared_bait_name"]=preparedItem==ItemId::None?str("无饵"):str(tide::ItemName(preparedItem));
+  const int preparedSlot=world_.hotbarSel;
+  data["prepared_bait_count"]=(preparedItem!=ItemId::None && preparedSlot>=0 && preparedSlot<int(world_.inv.size()) &&
+      world_.inv[size_t(preparedSlot)].id==preparedItem)?std::max(0,world_.inv[size_t(preparedSlot)].count):0;
   Array hooks;for(const auto hook:{ItemId::HookQuality,ItemId::HookBarbed}){const int count=world_.CountItem(hook);if(count<=0)continue;
     Dictionary row;row["item_id"]=int(hook);row["name"]=str(tide::ItemName(hook));row["icon"]=item_icon(hook);row["count"]=count;row["passive"]=true;hooks.append(row);}
   data["hooks"]=hooks;data["bar_center"]=world_.fishGameBar;
@@ -1082,7 +1092,7 @@ Dictionary TideGameBridge::fishing_supply_offers() const {
   const bool available=context!=C::Busy && context!=C::InvalidContext;
   data["ok"]=true;data["available"]=available;data["revision"]=tide::kFishingSupplyRevision;
   data["message"]=available?String(""):str(supply_message(context));
-  for(int id=0;id<2;++id){
+  for(int id=0;id<3;++id){
     tide::FishingSupplyOffer offer{};tide::World::FishingSupplyOfferFor(id,&offer);
     C status=available?world_.FishingSupplyStatus(id,tide::kFishingSupplyRevision):context;
     Dictionary row;row["offer_id"]=id;row["item_id"]=int(offer.item);row["name"]=str(tide::ItemName(offer.item));
