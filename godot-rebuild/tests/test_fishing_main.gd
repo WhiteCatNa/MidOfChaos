@@ -1,5 +1,23 @@
 extends "test_audio_main.gd"
 ## Real Main/UI/public Bridge. No Core or world-state injection. Headless input only.
+# Drain audio against monotonic wall time; a long first frame must not consume
+# an engine timer and leave streams alive during process exit.
+func destroy_game() -> void:
+	if is_instance_valid(game):
+		var director: Node = game._audio_director
+		root.remove_child(game)
+		check(director._closed, "Main exit_tree shuts down audio")
+		game.free()
+		game = null
+		var deadline := Time.get_ticks_usec() + 500_000
+		while Time.get_ticks_usec() < deadline:
+			await process_frame
+
+func finish() -> void:
+	await destroy_game()
+	print("FISHING_MAIN checks=", checks, " failures=", failures, " directory=", directory)
+	quit(1 if failures else 0)
+
 func set_fishing_key(code: int, pressed: bool) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
@@ -36,6 +54,14 @@ func run() -> void:
 		return
 	var first: Dictionary = game.bridge.call("fishing_data")
 	var token := int(first.session_id)
+	if OS.get_environment("MOC_FISHING_MAIN_PHASE") == "quit":
+		game.request_exit()
+		check(game.ui.progress_guard_kind() == "quit" and game.bridge.call("fishing_data").paused, "P1 quit guard pauses an active cast")
+		game._progress_choice("discard_exit")
+		check(game._quitting and game._audio_director._closed, "actual discard exit closes audio while terminating")
+		print("FISHING_MAIN_QUIT checks=", checks, " failures=", failures)
+		if failures: quit(1)
+		return
 	check(token > 0 and game._fish_session == token, "Main retains exact Bridge token")
 	check(not first.has("fish_id") and not first.has("fish_name"), "active UI DTO hides catch")
 	var player_before: Vector2 = game.bridge.snapshot().player
