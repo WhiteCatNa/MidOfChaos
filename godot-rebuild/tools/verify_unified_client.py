@@ -85,6 +85,14 @@ def main():
             godot(name, 'test_audio_main', check_marker('AUDIO_MAIN_QUIT' if phase == 'quit' else 'AUDIO_MAIN'),
                   {'MOC_AUDIO_MAIN_PHASE': phase, 'MOC_AUDIO_MAIN_DIR': str(directory)})
         godot('audio-early', 'test_audio_early_quit', check_marker('AUDIO_EARLY_QUIT'), {'MOC_AUDIO_EXIT_DIR': str(out / 'audio-early')})
+        # Actual Main/Bridge/UI fishing paths run in separate processes and slots.
+        # A missing API, nonzero exit, missing marker or diagnostic is a failure.
+        for phase in ('suite', 'quit'):
+            name = 'fishing-' + phase
+            godot(name, 'test_fishing_main', check_marker('FISHING_MAIN_QUIT' if phase == 'quit' else 'FISHING_MAIN'),
+                  {'MOC_FISHING_MAIN_PHASE': phase, 'MOC_FISHING_MAIN_DIR': str(out / name)})
+        godot('fishing-notice', 'test_fishing_notice', check_marker('FISHING_NOTICE'),
+              {'MOC_FISH_NOTICE_DIR': str(out / 'fishing-notice')})
         for name, script, marker in [('audio-ui', 'test_audio_ui', r'AUDIO_UI: [1-9][0-9]* checks, 0 failures'),
                                     ('sale-ui', 'test_sale_ui', check_marker('SALE_UI_FIXTURE')),
                                     ('social-ui', 'test_social_player_ui', check_marker('SOCIAL_PLAYER_UI')),
