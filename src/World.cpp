@@ -1336,6 +1336,11 @@ int World::BundlesDone() const {
 }
 
 bool World::TryCraftIndex(int recipeIndex, std::string* msg) {
+  if (fishGameId >= 0 || fishingSession.phase == FishingPhase::Active ||
+      fishingSession.phase == FishingPhase::Paused) {
+    if (msg) *msg = "先完成或取消这一杆。";
+    return false;
+  }
   int n = 0;
   const CraftRecipe* rs = CraftRecipes(&n);
   if (recipeIndex < 0 || recipeIndex >= n) {
