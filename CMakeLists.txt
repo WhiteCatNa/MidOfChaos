@@ -164,3 +164,4 @@ add_executable(gen_social_route tests/native_social_route_fixtures.cpp ${SIM_SOU
 target_include_directories(gen_social_route PRIVATE src)
 add_sim_test(test_pasture pasture tests/test_pasture.cpp)
 add_sim_test(test_fishing_session fishing_session tests/test_fishing_session.cpp)
+add_sim_test(test_fishing_bait fishing_bait tests/test_fishing_bait.cpp)
