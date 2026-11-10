@@ -205,6 +205,7 @@ func run() -> void:
 	DirAccess.make_dir_recursive_absolute(directory)
 	game = load("res://Main.tscn").instantiate()
 	game.save_path_override = directory.path_join("farming-save-%d-%d.txt" % [OS.get_process_id(),Time.get_ticks_usec()])
+	game.audio_settings_path_override = directory.path_join("audio-settings.cfg")
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.bridge.set_save_path(game.save_path_override)
@@ -357,6 +358,9 @@ func finish() -> void:
 	if is_instance_valid(monitor):
 		monitor.stop()
 		monitor.queue_free()
+	game._shutdown_audio()
+	var audio_deadline := Time.get_ticks_usec() + 500000
+	while Time.get_ticks_usec() < audio_deadline: await process_frame
 	game.queue_free()
 	game = null
 	await process_frame
