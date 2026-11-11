@@ -125,6 +125,17 @@ bool SavedSlot(int id, int count, int day, int quality) {
          SavedRange(quality, 0, kQualityTiers - 1);
 }
 
+bool IsMuseumSpecimen(ItemId item) {
+  return IsArtifact(item) || IsMineral(item) || item==ItemId::Starfish || item==ItemId::RareSpecimen;
+}
+bool ValidMuseumCollection(const World& w) {
+  if (!SavedRange(w.museumN,0,kMuseumSlots)) return false;
+  for (int i=0;i<w.museumN;++i)
+    if (!IsMuseumSpecimen(w.museum[i]) ||
+        std::find(w.museum.begin(),w.museum.begin()+i,w.museum[i])!=w.museum.begin()+i) return false;
+  return true;
+}
+
 bool ValidSavedWorld(const World& w) {
   const auto finiteRange = [](float v, float low, float high) {
     return std::isfinite(v) && v >= low && v <= high;
@@ -177,7 +188,7 @@ bool ValidSavedWorld(const World& w) {
   for (ItemId id : w.rings) if (!SavedItem(int(id))) return false;
   if (!SavedItem(int(w.shoes)) || !SavedItem(int(w.weaponEq)) ||
       !tiles(w.farm) || !tiles(w.ghFarm) || !tiles(w.islandFarm)) return false;
-  for (int i = 0; i < w.museumN; ++i) if (!SavedItem(int(w.museum[i]))) return false;
+  if (!ValidMuseumCollection(w)) return false;
   for (const auto& p : w.plots)
     if (!SavedPosition(p.pos) || !finiteRange(p.growth, 0, 1) || !date(p.plantDay) ||
         !date(p.lastTendDay) || p.dirtyDays < 0 || p.dirtyDays == std::numeric_limits<int>::max())
@@ -1385,6 +1396,24 @@ bool World::TrySmelt(std::string* msg) {
   if (CountItem(ItemId::IronOre) >= 4) return smelt(ItemId::IronOre, 4, ItemId::IronBar);
   if (CountItem(ItemId::CopperOre) >= 3) return smelt(ItemId::CopperOre, 3, ItemId::CopperBar);
   if (CountItem(ItemId::Geode) >= 1) {
+    const auto opened=OpenGeode();
+    if (msg) *msg=opened.message;
+    return opened.code==GeodeOpenCode::Opened;
+  }
+  if (msg) *msg = "炉子是冷的。矿和潮石都能炼。";
+  return false;
+}
+
+const char* GeodeOpenCodeName(GeodeOpenCode code) {
+  switch(code) {
+    case GeodeOpenCode::Opened:return "opened";
+    case GeodeOpenCode::NotOwned:return "not_owned";
+    case GeodeOpenCode::InventoryFull:return "inventory_full";
+  }
+  return "invalid_argument";
+}
+GeodeOpenResult World::OpenGeode() {
+  if (CountItem(ItemId::Geode)<1) return {GeodeOpenCode::NotOwned,ItemId::None,"背包里没有潮石。"};
     Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(forageCount)));
     ItemId got = ItemId::None;
     const int start = rng.Int(0, kMineralN - 1);
@@ -1409,15 +1438,10 @@ bool World::TrySmelt(std::string* msg) {
     TakeItem(ItemId::Geode, 1);
     if (AddItem(got, 1, AbsDay()) < 1) {
       inv = before;
-      if (msg) *msg = "背包满了，先腾个位置。";
-      return false;
+      return {GeodeOpenCode::InventoryFull,ItemId::None,"背包满了，先腾个位置。"};
     }
     AddSkillXp(SkillId::Mining, 6);
-    if (msg) *msg = std::string("潮石里是") + ItemName(got) + "。";
-    return true;
-  }
-  if (msg) *msg = "炉子是冷的。矿和潮石都能炼。";
-  return false;
+    return {GeodeOpenCode::Opened,got,std::string("潮石里是") + ItemName(got) + "。"};
 }
 
 bool World::TryUpgradeTool(ToolId id, std::string* msg) {
@@ -1503,83 +1527,111 @@ bool World::TryDonateBundle(std::string* msg) {
   return false;
 }
 
-bool World::TryDonateMuseum(std::string* msg, int cabinet) {
-  auto museumItem = [](ItemId item) {
-    return IsArtifact(item) || IsMineral(item) || item == ItemId::Starfish ||
-           item == ItemId::RareSpecimen;
-  };
-  auto matchesCabinet = [&](ItemId item) {
-    if (cabinet == 0)
-      return IsArtifact(item) || item == ItemId::Starfish || item == ItemId::RareSpecimen;
-    if (cabinet == 1) return IsMineral(item);
-    return museumItem(item);
-  };
-  ItemId id = HotbarItem();
-  // The museum action is a hand-in, not a hotbar-only action.  If the selected
-  // slot is empty or holds a non-specimen, use the first valid specimen in the
-  // bag so keyboard automation and a full hotbar remain usable.
-  if (!matchesCabinet(id)) {
-    id = ItemId::None;
-    for (const auto& slot : inv) {
-      if (slot.count > 0 && matchesCabinet(slot.id)) {
-        id = slot.id;
-        break;
+namespace {
+static bool StacksWith(const InvSlot& s, ItemId id, int day, uint8_t quality) {
+  return s.id == id && s.quality == quality && (s.day == day || !IsSeafood(id));
+}
+
+bool MatchesMuseumCabinet(ItemId item,int cabinet) {
+  if (cabinet==0) return IsArtifact(item) || item==ItemId::Starfish || item==ItemId::RareSpecimen;
+  if (cabinet==1) return IsMineral(item);
+  return IsMuseumSpecimen(item);
+}
+struct MuseumDonationPlan {
+  MuseumDonationPreview preview;
+  std::array<InvSlot,kInvSlots> inventory{};
+};
+MuseumDonationPlan PlanMuseumDonation(const World& w,int cabinet,ItemId item,bool legacy=false) {
+  MuseumDonationPlan plan;auto& p=plan.preview;p.cabinet=cabinet;p.item=item;
+  p.totalBefore=w.museumN;p.artifactsBefore=w.MuseumArtifactCount();p.mineralsBefore=w.MuseumMineralCount();
+  if (!legacy && cabinet!=0 && cabinet!=1) {p.code=MuseumDonationCode::InvalidCabinet;return plan;}
+  if (!IsMuseumSpecimen(item)) {p.code=MuseumDonationCode::InvalidItem;return plan;}
+  if (!MatchesMuseumCabinet(item,cabinet)) {p.code=MuseumDonationCode::WrongCabinet;return plan;}
+  for (int i=0;i<kInvSlots;++i)if(w.inv[i].id==item && w.inv[i].count>0) {
+    p.consumeSlot=i;p.consumeCountBefore=w.inv[i].count;p.consumeQuality=w.inv[i].quality;p.consumeDay=w.inv[i].day;break;
+  }
+  if (p.consumeSlot<0) {p.code=MuseumDonationCode::NotOwned;return plan;}
+  if (std::find(w.museum.begin(),w.museum.begin()+w.museumN,item)!=w.museum.begin()+w.museumN) {
+    p.code=MuseumDonationCode::AlreadyDonated;return plan;
+  }
+  if (w.museumN>=kMuseumSlots) {p.code=MuseumDonationCode::CabinetFull;return plan;}
+  switch(w.museumN+1) {
+    case 5:p.rewardItem=ItemId::SeedGreens;p.rewardCount=8;break;
+    case 10:p.rewardItem=ItemId::Fertilizer;p.rewardCount=2;break;
+    case 20:p.rewardItem=ItemId::SeedAncient;p.rewardCount=1;break;
+    case 40:p.rewardItem=ItemId::SprinklerFine;p.rewardCount=1;break;
+    case 80:p.rewardItem=ItemId::GoldenClockKit;p.rewardCount=1;break;
+  }
+  // Copy only inventory. Preserve TakeItem's first-ID debit and zero-slot clearing.
+  plan.inventory=w.inv;
+  for (int i=0;i<=p.consumeSlot;++i)if(plan.inventory[i].id==item) {
+    auto& slot=plan.inventory[i];if(i==p.consumeSlot)--slot.count;
+    if(slot.count<=0)slot=InvSlot{};
+  }
+  if (p.rewardItem!=ItemId::None) {
+    bool placed=false;
+    for(auto& slot:plan.inventory)if(StacksWith(slot,p.rewardItem,w.AbsDay(),0)) {
+      if(slot.count<0 || p.rewardCount>std::numeric_limits<int>::max()-slot.count) {
+        p.code=MuseumDonationCode::RewardInventoryFull;return plan;
       }
+      slot.count+=p.rewardCount;placed=true;break;
     }
-  }
-  if (id == ItemId::None) {
-    if (msg) {
-      if (cabinet == 0) *msg = "文物柜要文物标本。";
-      else if (cabinet == 1) *msg = "矿物柜要矿物标本。";
-      else *msg = "手里要有标本。";
+    if(!placed)for(auto& slot:plan.inventory)if(slot.id==ItemId::None || slot.count<=0) {
+      slot={p.rewardItem,p.rewardCount,w.AbsDay(),0};placed=true;break;
     }
-    return false;
+    if(!placed) {p.code=MuseumDonationCode::RewardInventoryFull;return plan;}
   }
-  // Only museum-worthy specimens may occupy a cabinet slot.  Starfish and rare
-  // specimens are the two legacy shore finds that are not in the generated
-  // artifact/mineral ranges but are still valid donations in this game.
-  if (!museumItem(id)) {
-    if (msg) *msg = "这件不是博物馆收的标本。";
-    return false;
+  p.code=MuseumDonationCode::Ready;return plan;
+}
+const char* MuseumDonationFailure(MuseumDonationCode code,int cabinet) {
+  switch(code) {
+    case MuseumDonationCode::InvalidCabinet:return "柜子编号无效。";
+    case MuseumDonationCode::WrongCabinet:return cabinet==0?"文物柜要文物标本。":"矿物柜要矿物标本。";
+    case MuseumDonationCode::NotOwned:return "标本不在背包里。";
+    case MuseumDonationCode::AlreadyDonated:return "这件已经在柜子里了。";
+    case MuseumDonationCode::CabinetFull:return "柜子满了。";
+    case MuseumDonationCode::RewardInventoryFull:return "先腾出位置领取博物馆奖励。";
+    default:return "这件不是博物馆收的标本。";
   }
-  for (int i = 0; i < museumN; ++i) {
-    if (museum[i] == id) {
-      if (msg) *msg = "这件已经在柜子里了。";
-      return false;
-    }
-  }
-  if (museumN >= kMuseumSlots) {
-    if (msg) *msg = "柜子满了。";
-    return false;
-  }
-  ItemId reward = ItemId::None;
-  int rewardN = 0;
-  const int nextN = museumN + 1;
-  if (nextN == 5) reward = ItemId::SeedGreens, rewardN = 8;
-  if (nextN == 10) reward = ItemId::Fertilizer, rewardN = 2;
-  if (nextN == 20) reward = ItemId::SeedAncient, rewardN = 1;
-  if (nextN == 40) reward = ItemId::SprinklerFine, rewardN = 1;
-  if (nextN == 80) reward = ItemId::GoldenClockKit, rewardN = 1;
-  const auto before = inv;
-  if (!TakeItem(id, 1)) {
-    if (msg) *msg = "标本不在背包里。";
-    return false;
-  }
-  if (reward != ItemId::None && AddItem(reward, rewardN, AbsDay()) < rewardN) {
-    inv = before;
-    if (msg) *msg = "先腾出位置领取博物馆奖励。";
-    return false;
-  }
-  museum[museumN++] = id;
-  AddSkillXp(SkillId::Foraging, 8);
-  CheckSeasonAchievements();
-  if (msg) {
+}
+MuseumDonationResult CommitMuseumDonation(World& w,const MuseumDonationPlan& plan) {
+  MuseumDonationResult r;r.preview=plan.preview;r.code=plan.preview.code;
+  if(r.code==MuseumDonationCode::Ready) {
+    w.inv=plan.inventory;w.museum[w.museumN++]=plan.preview.item;
+    w.AddSkillXp(SkillId::Foraging,8);w.CheckSeasonAchievements();
+    r.code=MuseumDonationCode::Donated;r.consumedCount=1;r.xpDelta=8;
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "小林收下了%s。文物柜 %d/%d  矿物柜 %d/%d", ItemName(id),
-                  MuseumArtifactCount(), kArtifactN, MuseumMineralCount(), kMineralN);
-    *msg = buf;
+    std::snprintf(buf,sizeof(buf),"小林收下了%s。文物柜 %d/%d  矿物柜 %d/%d",ItemName(plan.preview.item),
+        w.MuseumArtifactCount(),kArtifactN,w.MuseumMineralCount(),kMineralN);
+    r.message=buf;
+  } else r.message=MuseumDonationFailure(r.code,plan.preview.cabinet);
+  r.totalAfter=w.museumN;r.artifactsAfter=w.MuseumArtifactCount();r.mineralsAfter=w.MuseumMineralCount();return r;
+}
+}
+const char* MuseumDonationCodeName(MuseumDonationCode code) {
+  static const char* names[]={"ready","donated","invalid_cabinet","invalid_item","wrong_cabinet","not_owned",
+    "already_donated","cabinet_full","reward_inventory_full"};
+  const int n=int(code);return n>=0 && n<int(sizeof(names)/sizeof(*names))?names[n]:"invalid_argument";
+}
+MuseumDonationPreview World::PreviewMuseumDonation(int cabinet,ItemId item) const {
+  return PlanMuseumDonation(*this,cabinet,item).preview;
+}
+MuseumDonationResult World::DonateMuseum(int cabinet,ItemId item) {
+  return CommitMuseumDonation(*this,PlanMuseumDonation(*this,cabinet,item));
+}
+bool World::TryDonateMuseum(std::string* msg,int cabinet) {
+  ItemId id=HotbarItem();
+  if(!MatchesMuseumCabinet(id,cabinet)) {
+    id=ItemId::None;
+    for(const auto& slot:inv)if(slot.count>0 && MatchesMuseumCabinet(slot.id,cabinet)) {id=slot.id;break;}
   }
-  return true;
+  if(id==ItemId::None) {
+    if(msg)*msg=cabinet==0?"文物柜要文物标本。":cabinet==1?"矿物柜要矿物标本。":"手里要有标本。";
+    return false;
+  }
+  const auto r=CommitMuseumDonation(*this,PlanMuseumDonation(*this,cabinet,id,true));
+  if(msg)*msg=r.message;
+  return r.code==MuseumDonationCode::Donated;
 }
 
 bool World::FarmReady(const FarmTile& tile) const {
@@ -2011,10 +2063,6 @@ int World::CountItem(ItemId id) const {
 
 // Only seafood ages (ItemFreshnessDays); everything else stacks across days so
 // eggs and dishes made on different days do not each eat a bag slot.
-static bool StacksWith(const InvSlot& s, ItemId id, int day, uint8_t quality) {
-  return s.id == id && s.quality == quality && (s.day == day || !IsSeafood(id));
-}
-
 bool World::CanAddItem(ItemId id, int n, int day, uint8_t quality) const {
   const int raw = static_cast<int>(id);
   if (raw <= static_cast<int>(ItemId::None) || raw >= static_cast<int>(ItemId::COUNT) || n <= 0)
@@ -4066,7 +4114,7 @@ void World::CheckSeasonAchievements() {
 bool World::Save(const std::string& path) const {
   // Reject inconsistent S11 state before reserving a temporary or touching an
   // existing record. Dynamic relationship eligibility is deliberately excluded.
-  if (!SavedClock(clock) || !ValidSave11State(*this)) return false;
+  if (!SavedClock(clock) || !ValidSave11State(*this) || !ValidMuseumCollection(*this)) return false;
   std::ostringstream f;
   f << std::setprecision(9);
   // S11 is one combined schema: explicit sap deadlines and delivered content.
@@ -4595,7 +4643,8 @@ bool World::LoadInPlace(const std::string& path) {
     } else if (k == "museum") {
       int id = 0;
       in >> id;
-      if (!in || !SavedItem(id) || museumN >= kMuseumSlots) return false;
+      if (!in || !SavedItem(id) || !IsMuseumSpecimen(static_cast<ItemId>(id)) || museumN >= kMuseumSlots ||
+          std::find(museum.begin(),museum.begin()+museumN,static_cast<ItemId>(id))!=museum.begin()+museumN) return false;
       museum[museumN++] = static_cast<ItemId>(id);
     } else if (k == "coop") {
       int i = 0, kind = 0, fed = 0, prod = 0;

@@ -163,6 +163,15 @@ MOC_BAIT_BRIDGE_FIXTURES="$moc_output/bait-bridge-fixtures" "$moc_engine" --head
   --script ../tests/test_fishing_precast_dto.gd > "$moc_output/precast-dto.log" 2>&1
 if grep -E 'SCRIPT ERROR|ERROR:|PRECAST_DTO_FAIL' "$moc_output/precast-dto.log"; then exit 1; fi
 c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/native_museum_bridge_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/museum-fixture-generator"
+"$moc_output/museum-fixture-generator" "$moc_output/museum-fixtures" > "$moc_output/museum-fixtures.log" 2>&1
+MOC_MUSEUM_FIXTURES="$moc_output/museum-fixtures" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_museum_bridge.gd > "$moc_output/museum-bridge.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|MUSEUM_BRIDGE_FAIL' "$moc_output/museum-bridge.log"; then exit 1; fi
+MOC_MUSEUM_NATURAL_DIR="$moc_output/museum-natural" "$moc_engine" --headless --path "$moc_project" \
+  --script ../tests/test_museum_natural_route.gd > "$moc_output/museum-natural.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|MUSEUM_NATURAL_FAIL' "$moc_output/museum-natural.log"; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
   -I"$moc_root/src" "$moc_root/tests/test_bait_craft.cpp" "$moc_build/libtide_core.a" -o "$moc_output/bait-craft"
 "$moc_output/bait-craft" > "$moc_output/bait-craft.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_bait_supply.gd > "$moc_output/bait-supply.log" 2>&1
