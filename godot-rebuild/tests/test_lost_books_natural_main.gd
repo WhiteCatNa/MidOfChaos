@@ -7,6 +7,8 @@ var events: Array = []
 
 func finish() -> void:
 	var snapshot: Dictionary = game.bridge.snapshot()
+	if game._session_started and not game._quitting and not slot.is_empty(): game._command("save", {})
+	print("LOST_BOOKS_FAILURE_CHECKPOINT saved=", FileAccess.file_exists(slot), " path=", slot)
 	print("LOST_BOOKS_NATURAL_FAIL checks=", checks, " failures=", failures, " route_steps=", route_steps, " cast_count=", cast_count, " hp=", snapshot.hp, " stamina=", snapshot.stamina, " day=", snapshot.day, " minute=", snapshot.minute)
 	await destroy_game()
 	quit(1)
@@ -16,11 +18,26 @@ func safe_to_spend(cost: float) -> bool:
 	return float(snapshot.hp) > 30.0 and float(snapshot.stamina) - cost >= 20.0
 
 func cast_until_artifact() -> bool:
+	var start: Dictionary = game.bridge.snapshot()
+	var start_day := int(start.day)
+	var wait_steps := 0
+	var query: Dictionary = game.bridge.query_at(start.player)
+	if not check(query.get("pos", Vector2(-999,-999)) == Vector2(144,220), "actual fish target before waiting"): return false
+	while float(game.bridge.snapshot().minute) < 370.0 and wait_steps < 200:
+		game._physics_process(0.05)
+		wait_steps += 1
+	var after_wait: Dictionary = game.bridge.snapshot()
+	query = game.bridge.query_at(after_wait.player)
+	print("BOOK_ROUTE_WAIT day=", start_day, " start=", start.minute, " end=", after_wait.minute, " steps=", wait_steps, " query=", JSON.stringify(query))
+	if not check(int(after_wait.day) == start_day and float(after_wait.minute) >= 370.0 and query.get("pos", Vector2(-999,-999)) == Vector2(144,220), "same-day actual fish target after normal waiting"): return false
 	for attempt in range(8 - day_casts):
 		if owned_artifact() >= 0: return true
 		if cast_count >= 56 or not safe_to_spend(8.0): return false
 		await tap(KEY_E)
-		if not check(game._fish_active, "normal cast starts"): return false
+		if not game._fish_active:
+			print("BOOK_ROUTE_CAST_REJECT query=", JSON.stringify(game.bridge.query_at(game.bridge.snapshot().player)), " fish_state=", JSON.stringify(game.bridge.fishing_data()), " notice=", game.ui._notice_text.text)
+			check(false, "normal cast starts")
+			return false
 		cast_count += 1; day_casts += 1
 		var fish: Dictionary = game.bridge.fishing_data()
 		var token: int = fish.session_id
@@ -123,9 +140,6 @@ func run() -> void:
 		return
 	if not check(int(game.bridge.snapshot().seed) == 20261106, "normal new game seed"): await finish(); return
 	if not await walk(Vector2(144,220)): await finish(); return
-	for i in range(100):
-		if float(game.bridge.snapshot().minute) >= 370.0: break
-		game._physics_process(0.05)
 	if not await cast_until_artifact(): check(false, "first normal artifact not obtained within daily budget"); await finish(); return
 	if not await donate_artifact(owned_artifact()): await finish(); return
 	if not await leave_museum(): await finish(); return
