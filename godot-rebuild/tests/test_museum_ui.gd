@@ -12,13 +12,19 @@ func key(ui: CanvasLayer, code: Key, shift := false) -> bool:
  return ui.handle_key(e)
 func fixture() -> Dictionary:
  var entries := []
- for index in range(53): entries.append({"item_id":100+index,"name":"合成标本 %02d" % (index+1),"description":"描述原文完整阅读。".repeat(80)+"末尾标记", "owned_count":2,"donated":false})
+ for index in range(53): entries.append({"item_id":100+index,"name":"合成标本 %02d" % (index+1),"description":"描述原文完整阅读。".repeat(80)+"末尾标记", "owned_count":0,"donated":false})
+ entries[30].owned_count=3
+ entries[30].name="海岸稀有古物编号三十一"
+ entries[49].owned_count=2
+ entries[10].erase("owned_count")
  entries.append({"item_id":900,"name":"旧海边标本甲","description":"旧海边标本。","owned_count":0,"donated":false})
  entries.append({"item_id":901,"name":"旧海边标本乙","description":"旧海边标本。","owned_count":0,"donated":true})
  return {"ok":true,"cabinet":0,"cabinet_name":"文物柜","revision":11,"artifact_count":4,"artifact_total":53,"mineral_count":2,"mineral_total":53,"total_count":8,"milestones":[{"threshold":5,"reached":true},{"threshold":10,"reached":false},{"threshold":20,"reached":false},{"threshold":40,"reached":false},{"threshold":80,"reached":false}],"entries":entries,"selected":{}}
 func run() -> void:
  var font := FontFile.new()
- if font.load_dynamic_font(OS.get_environment("MOC_MUSEUM_FONT"))!=OK: printerr("MUSEUM_UI_FAIL: font");quit(2);return
+ var font_path:=OS.get_environment("MOC_MUSEUM_FONT")
+ if font_path.is_empty(): font_path=ProjectSettings.globalize_path("res://assets/fonts/FusionPixel-12px-Proportional-zh-Hans.otf")
+ if font.load_dynamic_font(font_path)!=OK: printerr("MUSEUM_UI_FAIL: font");quit(2);return
  var viewport:=SubViewport.new(); viewport.size=Vector2i(1280,720);root.add_child(viewport)
  var ui=UI.new();viewport.add_child(ui);ui.build_ui(font,Callable())
  var commands:Array=[]
@@ -30,24 +36,31 @@ func run() -> void:
   check(ui.modal_kind()=="museum" and ui._museum_donate.disabled and commands.is_empty(),"open only reads " + str(size))
   check("文物 4 / 53" in ui._museum_counts.text and "矿物 2 / 53" in ui._museum_counts.text and "总捐数 8" in ui._museum_counts.text,"separate authoritative counts " + str(size))
   check("5 已达" in ui._museum_rewards.text and "80 未达" in ui._museum_rewards.text and "可领取" not in ui._museum_rewards.text,"milestone threshold not claim reward " + str(size))
-  check(ui._museum_list.item_count==55 and ui._museum_list.get_item_text(52)=="合成标本 53" and "旧海边标本乙" in ui._museum_list.get_item_text(54),"53 kinds and legacy rows exist " + str(size))
+  check(ui._museum_list.item_count==55 and ui._museum_list.get_item_metadata(0)==130 and ui._museum_list.get_item_metadata(1)==149 and ui._museum_list.get_item_metadata(2)==100 and ui._museum_list.get_item_metadata(54)==901,"all rows and stable priority " + str(size))
+  var unknown_index:=-1
+  for row in range(ui._museum_list.item_count):
+   if ui._museum_list.get_item_metadata(row)==110: unknown_index=row
+  check(unknown_index>=0 and "持有未知" in ui._museum_list.get_item_text(unknown_index),"unknown count is not zero " + str(size))
+  var first_text:String=ui._museum_list.get_item_text(0)
+  var row_font:Font=ui._museum_list.get_theme_font("font")
+  check("持有 3" in first_text and "海岸稀有古物编号三十一" in first_text and ui._museum_list.get_theme_font_size("font_size")==18 and row_font.get_string_size(first_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x <= 340.0,"late owned long name and count fit with icon space " + str(size))
   check(ui._museum_details.get_theme_font_size("font_size")==24,"actual description font 24 " + str(size))
   check(ui._museum_list.get_global_rect().end.x <= ui._museum_details_scroll.get_global_rect().position.x and ui._museum_status_scroll.get_global_rect().end.y <= ui._museum_close.get_global_rect().position.y,"controls do not overlap " + str(size))
   key(ui,KEY_DOWN)
-  check(commands.size()==1 and commands[0][0]=="museum_select" and commands[0][1].item_id==100 and ui._museum_donate.disabled,"selection requests read-only preview " + str(size))
-  var selected:Dictionary={"item_id":100,"can_donate":true,"reason_message":"", "consume_slot":3,"consume_count_before":2,"consume_quality":2,"consume_quality_name":"金星"}
+  check(commands.size()==1 and commands[0][0]=="museum_select" and commands[0][1].item_id==130 and ui._museum_donate.disabled,"selection requests read-only preview " + str(size))
+  var selected:Dictionary={"item_id":130,"can_donate":true,"reason_message":"", "consume_slot":3,"consume_count_before":2,"consume_quality":2,"consume_quality_name":"金星"}
   data.selected=selected;ui.update_museum(data)
   await process_frame;await process_frame
-  check("背包第 4 格 · 金星 · 1 份" in ui._museum_details.text and not ui._museum_donate.disabled,"authoritative first stack preview " + str(size))
+  check("背包第 4 格 · 金星 · 1 份" in ui._museum_details.text and "随身持有：3 份" in ui._museum_details.text and not ui._museum_donate.disabled,"authoritative count and first stack preview " + str(size))
   for i in range(160): ui._museum_details_scroll.scroll_vertical+=64
   await process_frame
   var bar:VScrollBar=ui._museum_details_scroll.get_v_scroll_bar()
   check(bar.value>0 and is_equal_approx(bar.value,bar.max_value-bar.page) and "末尾标记" in ui._museum_details.text and ui._museum_details.get_global_rect().end.y <= ui._museum_details_scroll.get_global_rect().end.y+1,"full description scrolls to end " + str(size))
   ui._museum_donate.pressed.emit();ui._museum_donate.pressed.emit()
-  check(commands.size()==2 and commands[1][0]=="museum_donate" and commands[1][1].item_id==100 and commands[1][1].revision==11 and ui._museum_donate.disabled,"one explicit donate and unchanged revision " + str(size))
+  check(commands.size()==2 and commands[1][0]=="museum_donate" and commands[1][1].item_id==130 and commands[1][1].revision==11 and ui._museum_donate.disabled,"one explicit donate and unchanged revision " + str(size))
   var reason:="模拟失败的完整原因。".repeat(30)+"原因末尾标记"
   ui.update_museum(data,reason);await process_frame;await process_frame
-  check(ui._museum_selected_id==100 and not ui._museum_donate.disabled and ui._museum_status.text==reason,"failure preserves selection and reason " + str(size))
+  check(ui._museum_selected_id==130 and not ui._museum_donate.disabled and ui._museum_status.text==reason,"failure preserves selection and reason " + str(size))
   ui._museum_status_scroll.grab_focus()
   for i in range(160): key(ui,KEY_PAGEDOWN)
   await process_frame
@@ -59,10 +72,17 @@ func run() -> void:
   ui._museum_donate.pressed.emit()
   check(commands.back()[0]=="museum_donate" and commands.back()[1].revision==12,"updated revision passed unchanged " + str(size))
   ui.update_museum(data)
-  data.selected.can_donate=false;data.selected.reason_message="这一种已经收藏。";data.entries[0].donated=true
-  ui.update_museum(data);check(ui._museum_donate.disabled and "已收藏" in ui._museum_details.text and "这一种已经收藏。" in ui._museum_details.text,"already donated reason " + str(size))
+  data.selected.can_donate=false;data.selected.reason_message="这一种已经收藏。";data.entries[30].donated=true
+  var before_update:=commands.size()
+  ui.update_museum(data);await process_frame;await process_frame
+  var retained:PackedInt32Array=ui._museum_list.get_selected_items()
+  check(ui._museum_donate.disabled and "已收藏" in ui._museum_details.text and "这一种已经收藏。" in ui._museum_details.text,"already donated reason " + str(size))
+  check(retained.size()==1 and ui._museum_list.get_item_metadata(retained[0])==130 and ui._museum_selected_id==130 and commands.size()==before_update,"reorder retains same item without commands " + str(size))
+  var retained_rect:Rect2=ui._museum_list.get_item_rect(retained[0])
+  var retained_scroll:float=ui._museum_list.get_v_scroll_bar().value
+  check(retained_rect.position.y>=retained_scroll and retained_rect.end.y<=retained_scroll+ui._museum_list.size.y,"reordered selection remains visible " + str(size))
   ui._museum_list.grab_focus()
-  for i in range(54): key(ui,KEY_DOWN)
+  for i in range(55): key(ui,KEY_DOWN)
   await process_frame;await process_frame
   var listbar:VScrollBar=ui._museum_list.get_v_scroll_bar()
   check(ui._museum_list.get_selected_items()[0]==54 and listbar.value>0 and is_equal_approx(listbar.value,listbar.max_value-listbar.page),"keyboard reaches visible final row " + str(size))

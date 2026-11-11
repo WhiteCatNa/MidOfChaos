@@ -1377,7 +1377,7 @@ func open_museum(data: Dictionary) -> void:
 	_museum_list = ItemList.new()
 	_museum_list.name = "MuseumItems"
 	_museum_list.focus_mode = Control.FOCUS_ALL
-	_museum_list.add_theme_font_size_override("font_size", 24)
+	_museum_list.add_theme_font_size_override("font_size", 18)
 	_museum_list.item_selected.connect(_select_museum_item)
 	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 332))
 	_museum_details_scroll = ScrollContainer.new()
@@ -1450,13 +1450,22 @@ func update_museum(data: Dictionary, message: String = "") -> void:
 	var old_scroll := _museum_list.get_v_scroll_bar().value
 	_museum_list.clear()
 	var current: Dictionary = {}
+	var owned_uncollected: Array = []
+	var remaining: Array = []
 	for entry in data.get("entries", []):
 		if not entry is Dictionary or not entry.get("item_id") is int or not entry.get("name") is String: continue
+		if entry.get("owned_count") is int and entry.owned_count > 0 and entry.get("donated") is bool and not entry.donated:
+			owned_uncollected.append(entry)
+		else:
+			remaining.append(entry)
+	for entry in owned_uncollected + remaining:
 		var index := _museum_list.item_count
 		var icon: Texture2D = _icon(entry.icon) if entry.get("icon") is int else null
-		_museum_list.add_item(entry.name + (" · 已藏" if entry.get("donated") == true else ""), icon)
+		var owned: Variant = entry.get("owned_count")
+		var owned_text := "持有 %d" % owned if owned is int and owned >= 0 else "持有未知"
+		_museum_list.add_item(owned_text + " · " + entry.name + (" · 已藏" if entry.get("donated") == true else ""), icon)
 		_museum_list.set_item_metadata(index, entry.item_id)
-		_museum_list.set_item_tooltip(index, entry.name)
+		_museum_list.set_item_tooltip(index, owned_text + " · " + entry.name)
 		if entry.item_id == _museum_selected_id:
 			current = entry
 			_museum_list.select(index)
@@ -1470,7 +1479,10 @@ func update_museum(data: Dictionary, message: String = "") -> void:
 	_museum_donate.disabled = not can_donate
 	_museum_details.text = "请选择一种标本。" if current.is_empty() else str(current.get("name", "")) + "\n" + str(current.get("description", ""))
 	if not current.is_empty():
-		_museum_details.text += "\n" + ("已收藏" if current.get("donated") == true else "尚未收藏")
+		var owned: Variant = current.get("owned_count")
+		_museum_details.text += "\n" + ("随身持有：%d 份" % owned if owned is int and owned >= 0 else "持有数量暂不可用")
+		var donated: Variant = current.get("donated")
+		_museum_details.text += "\n" + ("已收藏" if donated == true else "尚未收藏" if donated == false else "收藏状态暂不可用")
 		if selected_matches:
 			if selected.get("consume_slot") is int and selected.consume_slot >= 0:
 				_museum_details.text += "\n将扣：背包第 %d 格 · %s · 1 份" % [selected.consume_slot + 1, str(selected.get("consume_quality_name", "品质未知"))]
