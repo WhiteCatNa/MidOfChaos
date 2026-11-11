@@ -197,6 +197,8 @@ func _load_regions() -> void:
 		_regions["%s:%s:%s" % [file, match_result.get_string(2), match_result.get_string(3)]] = Rect2i(left, top, right - left, bottom - top)
 
 func item(id: int) -> Texture2D:
+	if id >= 161 and id <= 213:
+		return _native(load("res://assets/art/museum-category-v1/artifact-category.png") as Texture2D, 24)
 	if id == 152:
 		return _native(load("res://assets/art/fishing-tackle-v1/barbed.png") as Texture2D, 24)
 	if id == 153:
