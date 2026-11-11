@@ -362,6 +362,10 @@ func seed_packet(crop_id: int) -> Texture2D:
 	return texture
 
 func building(key: String) -> Texture2D:
+	if key == "museum":
+		return _native(load("res://assets/art/museum-smith-v1/museum.png") as Texture2D, 88)
+	if key == "smith":
+		return _native(load("res://assets/art/museum-smith-v1/smith.png") as Texture2D, 88)
 	var rebuilt: Dictionary = {"home":0, "shop":1, "saloon":2}
 	if rebuilt.has(key):
 		return _farm_piece(_environment(), 3, 2, int(rebuilt[key]), 0, 110 if key == "saloon" else 88)
@@ -379,6 +383,16 @@ func furniture(id: int) -> Texture2D:
 		return null
 	var entry: Array = definitions[id]
 	return _native(piece(str(entry[0]), 4, 2, int(entry[1]), int(entry[2])), 30)
+
+func museum_case(cabinet: int) -> Texture2D:
+	if cabinet == 0:
+		return _native(load("res://assets/art/museum-smith-v1/artifact-case.png") as Texture2D, 46)
+	if cabinet == 1:
+		return _native(load("res://assets/art/museum-smith-v1/mineral-case.png") as Texture2D, 46)
+	return null
+
+func anvil() -> Texture2D:
+	return _native(load("res://assets/art/museum-smith-v1/anvil.png") as Texture2D, 30)
 
 func workbench() -> Texture2D:
 	return _farm_piece("furniture.png", 4, 3, 2, 2, 30)
