@@ -33,6 +33,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--quick', action='store_true', help='skip social fixture and long normal routes; partial suite only')
+    selection.add_argument('--museum-icons-only', action='store_true', help='run only Museum category icon checks; partial suite only')
     selection.add_argument('--museum-only', action='store_true', help='run only Museum/Smith integration checks; partial suite only')
     selection.add_argument('--precast-only', action='store_true', help='run only the two fishing precast Main regressions; partial suite only')
     args = parser.parse_args()
@@ -45,7 +46,7 @@ def main():
     before = snapshot(engine)
     (out / 'candidate-before.json').write_text(json.dumps(before, indent=2) + '\n')
     report = {'scope': 'headless synthetic input, actual Main/Bridge; excludes OS window and packaged PCK',
-              'engine': str(engine), 'build': str(build), 'mode': 'museum_partial' if args.museum_only else 'precast_partial' if args.precast_only else 'quick_partial' if args.quick else 'full', 'tests': [], 'status': 'running'}
+              'engine': str(engine), 'build': str(build), 'mode': 'museum_icons_partial' if args.museum_icons_only else 'museum_partial' if args.museum_only else 'precast_partial' if args.precast_only else 'quick_partial' if args.quick else 'full', 'tests': [], 'status': 'running'}
     def invoke(name, command, env=None, marker=None):
         merged = os.environ.copy()
         merged.update(env or {})
@@ -82,7 +83,7 @@ def main():
               {'MOC_PRECAST_MAIN_DIR': str(out / 'fishing-precast-modal')})
         godot('fishing-precast-live', 'test_fishing_precast_live_main', check_marker('PRECAST_LIVE_MAIN'),
               {'MOC_PRECAST_MAIN_DIR': str(out / 'fishing-precast-live'), 'MOC_PRECAST_FIXTURE': str(fixture)})
-    def run_museum(include_natural):
+    def run_museum(include_natural, icons_only=False):
         # The test fixtures and real DTO are generated in this output directory
         # from this candidate's Core archive and matching Bridge, never from a
         # teammate's mutable cache or from a player's save.
@@ -94,6 +95,11 @@ def main():
         fixtures = out / 'museum-fixtures'
         invoke('museum-fixture-generate', [str(gen), str(fixtures)], marker=r'MUSEUM_FIXTURES count=6 save_load_valid=1')
         report['museum_fixture_sha256'] = {str(p.relative_to(fixtures)): sha(p) for p in sorted(fixtures.rglob('*')) if p.is_file()}
+        godot('museum-artifact-icon', 'test_museum_artifact_icon', check_marker('ARTIFACT_ICON'))
+        godot('museum-icons-main', 'test_museum_icons_main', check_marker('MUSEUM_ICONS_MAIN'),
+              {'MOC_MUSEUM_ICONS_DIR': str(out / 'museum-icons-main'), 'MOC_MUSEUM_FIXTURES': str(fixtures)})
+        if icons_only:
+            return
         dto = out / 'museum-dto'
         dto.mkdir(parents=True, exist_ok=False)
         godot('museum-bridge-dto', 'test_museum_bridge', check_marker('MUSEUM_BRIDGE'),
@@ -113,6 +119,8 @@ def main():
     try:
         if args.precast_only:
             run_precast()
+        elif args.museum_icons_only:
+            run_museum(False, icons_only=True)
         elif args.museum_only:
             run_museum(True)
         else:
@@ -167,7 +175,7 @@ def main():
         report['error'] = str(exc)
     finally:
         (out / 'verification-result.json').write_text(json.dumps(report, indent=2) + '\n')
-    prefix = 'UNIFIED_CLIENT_MUSEUM_' if args.museum_only else 'UNIFIED_CLIENT_PRECAST_' if args.precast_only else 'UNIFIED_CLIENT_QUICK_' if args.quick else 'UNIFIED_CLIENT_'
+    prefix = 'UNIFIED_CLIENT_MUSEUM_ICONS_' if args.museum_icons_only else 'UNIFIED_CLIENT_MUSEUM_' if args.museum_only else 'UNIFIED_CLIENT_PRECAST_' if args.precast_only else 'UNIFIED_CLIENT_QUICK_' if args.quick else 'UNIFIED_CLIENT_'
     print(prefix + report['status'].upper(), out)
     return 0 if report['status'] == 'passed' else 1
 
