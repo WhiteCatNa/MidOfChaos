@@ -161,6 +161,8 @@ int SeasonalCropCount();
 const char* AnimalName(AnimalKind k);
 const char* AchievementName(int id);
 const char* LostBookTitle(int i);
+const char* LostBookReadingTitle(int i);
+const char* LostBookReadingText(int i);
 const char* SecretNoteHint(int i);
 const char* FurnitureName(int i);
 const char* FarmLayoutName(FarmLayout l);
