@@ -1,6 +1,25 @@
 extends "test_fishing_main.gd"
 ## Normal new-game route using actual Main, UI and matched Bridge. No fixtures
 ## or engine-state injection; item donation with owned specimens is separate.
+var supported_icons := 0
+var absent_icons := 0
+
+func verify_icons() -> void:
+	var rows: Array = game.ui._museum_data.get("entries", [])
+	var list: ItemList = game.ui._museum_list
+	for row: Dictionary in rows:
+		var expected: Texture2D = game.world_view.icon(int(row.get("icon", -1)))
+		var shown: Texture2D = null
+		for i in range(list.item_count):
+			if int(list.get_item_metadata(i)) == int(row.get("item_id", -1)):
+				shown = list.get_item_icon(i)
+				break
+		if expected == null:
+			absent_icons += 1
+			check(shown == null, "entry without mapped art remains iconless")
+		else:
+			supported_icons += 1
+			check(shown != null, "real Art icon provider reaches matching list entry")
 
 func approach(target: Vector2) -> bool:
 	var player: Vector2 = game.bridge.snapshot().player
@@ -50,6 +69,7 @@ func run() -> void:
 		await tap(KEY_E)
 		if not check(game.ui.modal_kind() == "museum" and game.ui._museum_data.get("cabinet", -1) == entry[1], "actual case opens matching cabinet"):
 			await finish(); return
+		verify_icons()
 		check(fingerprint() == before, "opening case does not mutate world")
 		if check(game.ui._museum_list.item_count > 0, "cabinet lists entries"):
 			game.ui._select_museum_item(0)
@@ -57,6 +77,7 @@ func run() -> void:
 			check(not game.ui._museum_data.get("selected", {}).is_empty(), "actual selection obtains authoritative preview")
 		await tap(KEY_ESCAPE)
 		check(not game.ui.is_modal_open() and not game.bridge.museum_data(-1).get("ok", true), "closing cabinet invalidates context")
+	print("MUSEUM_CLIENT_ICONS mapped=", supported_icons, " unmapped=", absent_icons)
 	if not await approach(Vector2(80,88)): await finish(); return
 	serial = game._audio_door_serial
 	await tap(KEY_E)
