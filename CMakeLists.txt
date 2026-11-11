@@ -169,3 +169,4 @@ add_sim_test(test_fishing_prepared fishing_prepared tests/test_fishing_prepared.
 add_sim_test(test_museum_save museum_save tests/test_museum_save.cpp)
 add_sim_test(test_museum_donation museum_donation tests/test_museum_donation.cpp)
 add_sim_test(test_museum_geode museum_geode tests/test_museum_geode.cpp)
+add_sim_test(test_museum_building_bases museum_building_bases tests/test_museum_building_bases.cpp)
