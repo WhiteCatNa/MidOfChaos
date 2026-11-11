@@ -33,6 +33,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--quick', action='store_true', help='skip social fixture and long normal routes; partial suite only')
+    selection.add_argument('--museum-only', action='store_true', help='run only Museum/Smith integration checks; partial suite only')
     selection.add_argument('--precast-only', action='store_true', help='run only the two fishing precast Main regressions; partial suite only')
     args = parser.parse_args()
     engine, build, out = args.engine.resolve(), args.build.resolve(), args.output.resolve()
@@ -44,7 +45,7 @@ def main():
     before = snapshot(engine)
     (out / 'candidate-before.json').write_text(json.dumps(before, indent=2) + '\n')
     report = {'scope': 'headless synthetic input, actual Main/Bridge; excludes OS window and packaged PCK',
-              'engine': str(engine), 'build': str(build), 'mode': 'precast_partial' if args.precast_only else 'quick_partial' if args.quick else 'full', 'tests': [], 'status': 'running'}
+              'engine': str(engine), 'build': str(build), 'mode': 'museum_partial' if args.museum_only else 'precast_partial' if args.precast_only else 'quick_partial' if args.quick else 'full', 'tests': [], 'status': 'running'}
     def invoke(name, command, env=None, marker=None):
         merged = os.environ.copy()
         merged.update(env or {})
@@ -81,9 +82,38 @@ def main():
               {'MOC_PRECAST_MAIN_DIR': str(out / 'fishing-precast-modal')})
         godot('fishing-precast-live', 'test_fishing_precast_live_main', check_marker('PRECAST_LIVE_MAIN'),
               {'MOC_PRECAST_MAIN_DIR': str(out / 'fishing-precast-live'), 'MOC_PRECAST_FIXTURE': str(fixture)})
+    def run_museum(include_natural):
+        # The test fixtures and real DTO are generated in this output directory
+        # from this candidate's Core archive and matching Bridge, never from a
+        # teammate's mutable cache or from a player's save.
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+        gen = out / 'museum-fixture-generator'
+        invoke('museum-fixture-build', ['c++', '-std=c++17', '-O0', '-g', '-arch', 'arm64', '-isysroot', sdk,
+               '-I' + str(ROOT / 'src'), str(ROOT / 'tests/native_museum_bridge_fixtures.cpp'),
+               str(build / 'libtide_core.a'), '-o', str(gen)])
+        fixtures = out / 'museum-fixtures'
+        invoke('museum-fixture-generate', [str(gen), str(fixtures)], marker=r'MUSEUM_FIXTURES count=6 save_load_valid=1')
+        report['museum_fixture_sha256'] = {str(p.relative_to(fixtures)): sha(p) for p in sorted(fixtures.rglob('*')) if p.is_file()}
+        dto = out / 'museum-dto'
+        godot('museum-bridge-dto', 'test_museum_bridge', check_marker('MUSEUM_BRIDGE'),
+              {'MOC_MUSEUM_FIXTURES': str(fixtures), 'MOC_MUSEUM_DTO_OUT': str(dto)})
+        report['museum_dto_sha256'] = {str(p.relative_to(dto)): sha(p) for p in sorted(dto.rglob('*')) if p.is_file()}
+        godot('museum-art', 'test_museum_art', check_marker('MUSEUM_ART'))
+        godot('museum-ui', 'test_museum_ui', check_marker('MUSEUM_UI'))
+        godot('museum-real-dto-ui', 'test_museum_real_dto', check_marker('MUSEUM_REAL_DTO'),
+              {'MOC_MUSEUM_DTO_DIR': str(dto)})
+        godot('museum-main', 'test_museum_client_main', check_marker('MUSEUM_CLIENT_MAIN'),
+              {'MOC_MUSEUM_MAIN_DIR': str(out / 'museum-main')})
+        if include_natural:
+            godot('museum-natural-main', 'test_museum_natural_main', check_marker('MUSEUM_NATURAL_MAIN'),
+                  {'MOC_MUSEUM_NATURAL_MAIN_DIR': str(out / 'museum-natural-main')})
+        else:
+            report.setdefault('not_run', []).append('museum-natural-main')
     try:
         if args.precast_only:
             run_precast()
+        elif args.museum_only:
+            run_museum(True)
         else:
             if not args.quick:
                 sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
@@ -115,6 +145,7 @@ def main():
             godot('fishing-notice', 'test_fishing_notice', check_marker('FISHING_NOTICE'),
                   {'MOC_FISH_NOTICE_DIR': str(out / 'fishing-notice')})
             run_precast()
+            run_museum(not args.quick)
             for name, script, marker in [('audio-ui', 'test_audio_ui', r'AUDIO_UI: [1-9][0-9]* checks, 0 failures'),
                                         ('sale-ui', 'test_sale_ui', check_marker('SALE_UI_FIXTURE')),
                                         ('social-ui', 'test_social_player_ui', check_marker('SOCIAL_PLAYER_UI')),
@@ -135,7 +166,7 @@ def main():
         report['error'] = str(exc)
     finally:
         (out / 'verification-result.json').write_text(json.dumps(report, indent=2) + '\n')
-    prefix = 'UNIFIED_CLIENT_PRECAST_' if args.precast_only else 'UNIFIED_CLIENT_QUICK_' if args.quick else 'UNIFIED_CLIENT_'
+    prefix = 'UNIFIED_CLIENT_MUSEUM_' if args.museum_only else 'UNIFIED_CLIENT_PRECAST_' if args.precast_only else 'UNIFIED_CLIENT_QUICK_' if args.quick else 'UNIFIED_CLIENT_'
     print(prefix + report['status'].upper(), out)
     return 0 if report['status'] == 'passed' else 1
 
