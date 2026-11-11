@@ -212,6 +212,10 @@ func _draw_outdoors() -> void:
 			var p: Vector2 = _snap_point(feet+Vector2(float(i%2)-2,float(i*2)+1))
 			draw_rect(Rect2(p,Vector2(4,1.5)),Color("bfa56e"))
 			draw_rect(Rect2(p,Vector2(4,0.5)),Color("ecd294"))
+	for entry: Array in [["museum", 0.5], ["smith", 51.5 / 95.0]]:
+		var feet: Variant = _optional_place(entry[0])
+		if feet is Vector2:
+			_add_object(_art.building(entry[0]), feet, 64.0, 44.0, entry[1], true)
 	for key: String in ["coop","barn"]:
 		var building := _art.livestock_building(key)
 		var texture := building.get("texture") as Texture2D
@@ -428,6 +432,15 @@ func _draw_room(scene: String) -> void:
 			_rug(Rect2(x-13,52,26,25))
 			_furniture(2,Vector2(x,60),20,14)
 			_furniture(6,Vector2(x,76),10,12)
+	elif scene=="museum":
+		for entry: Array in [["museum_artifact", 0], ["museum_mineral", 1]]:
+			var feet: Variant = _optional_place(entry[0])
+			if feet is Vector2:
+				_add_object(_art.call("museum_case", entry[1]), feet, 32.0, 23.0, 0.5, true)
+	elif scene=="smith":
+		var feet: Variant = _optional_place("anvil")
+		if feet is Vector2:
+			_add_object(_art.call("anvil"), feet, 32.0, 23.0, 0.5, true)
 	else:
 		_furniture(5,Vector2(80,48),36,23)
 		_furniture(4,Vector2(31,42),19,24)
@@ -585,6 +598,12 @@ func _place(key: String, fallback: Vector2) -> Vector2:
 	for place: Dictionary in _state.get("places",[]):
 		if str(place.get("key",""))==key: return place.get("pos",fallback)
 	return fallback
+
+func _optional_place(key: String) -> Variant:
+	for place: Dictionary in _state.get("places", []):
+		if str(place.get("key", "")) == key and place.get("pos") is Vector2:
+			return place.pos
+	return null
 
 func _draw_evening(scene: String) -> void:
 	var minute: float = float(_state.get("minute",720.0))
