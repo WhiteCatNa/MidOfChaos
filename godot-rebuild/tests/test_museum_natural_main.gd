@@ -104,6 +104,10 @@ func run() -> void:
 	await tap(KEY_E)
 	if not check(game.ui.modal_kind() == "museum" and donate_owned(artifact_id), "natural artifact donation"): await finish(); return
 	await tap(KEY_ESCAPE)
+	game._command("save", {})
+	if not check(FileAccess.file_exists(slot), "normal Main saves donated collection"): await finish(); return
+	game._command("load", {})
+	if not check(game.state.scene_key == "museum" and int(game.state.museum.artifact_count) == 1 and not game.bridge.museum_data(-1).get("ok", true), "normal Main reload keeps donation and closes old cabinet context"): await finish(); return
 	if not await approach(Vector2(80,88)): await finish(); return
 	await tap(KEY_E)
 	if not await approach(place("mine")): await finish(); return
