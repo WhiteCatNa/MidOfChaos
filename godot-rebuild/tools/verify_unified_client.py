@@ -95,6 +95,7 @@ def main():
         invoke('museum-fixture-generate', [str(gen), str(fixtures)], marker=r'MUSEUM_FIXTURES count=6 save_load_valid=1')
         report['museum_fixture_sha256'] = {str(p.relative_to(fixtures)): sha(p) for p in sorted(fixtures.rglob('*')) if p.is_file()}
         dto = out / 'museum-dto'
+        dto.mkdir(parents=True, exist_ok=False)
         godot('museum-bridge-dto', 'test_museum_bridge', check_marker('MUSEUM_BRIDGE'),
               {'MOC_MUSEUM_FIXTURES': str(fixtures), 'MOC_MUSEUM_DTO_OUT': str(dto)})
         report['museum_dto_sha256'] = {str(p.relative_to(dto)): sha(p) for p in sorted(dto.rglob('*')) if p.is_file()}
