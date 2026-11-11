@@ -145,7 +145,7 @@ func _refresh_audio_context() -> void:
 	var context := {"music":"", "ambience":""}
 	if scene == "overworld":
 		context = {"music":"night" if minute < 300.0 or minute >= 1200.0 else "day", "ambience":"sea"}
-	elif scene in ["home", "shop", "saloon", "coop", "barn"]:
+	elif scene in ["home", "shop", "saloon", "coop", "barn", "museum", "smith"]:
 		context = {"music":"night", "ambience":""}
 	# The existing mine has no accepted music/ambience resource yet: silence.
 	if context != _audio_last_context and _audio_director.update_context(context):
@@ -512,6 +512,8 @@ func _apply_result(result: Dictionary) -> void:
 	if not message.is_empty():
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
 	match str(result.get("kind","")):
+		"museum": _museum_page(result.get("data", {}), str(result.get("message", "")), true)
+		"geode": _geode_page(result.get("data", {}), str(result.get("message", "")), true)
 		"dialog": ui.show_dialog(result)
 		"sleep": _show_sleep_previews()
 		"trade": ui.show_trade()
@@ -529,6 +531,28 @@ func _apply_result(result: Dictionary) -> void:
 		"elevator": ui.show_elevator(bridge.elevator_data())
 		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
 
+func _museum_page(value: Variant, message: String, opening: bool = false) -> void:
+	if not value is Dictionary or not bool(value.get("ok", false)):
+		ui.close_modal()
+		bridge.close_interaction()
+		_refresh()
+		var reason := str(value.get("message", message)) if value is Dictionary else message
+		if not reason.is_empty(): ui.show_message(reason)
+		return
+	if opening: ui.call("open_museum", value)
+	else: ui.call("update_museum", value, message)
+
+func _geode_page(value: Variant, message: String, opening: bool = false) -> void:
+	if not value is Dictionary or not bool(value.get("ok", false)):
+		ui.close_modal()
+		bridge.close_interaction()
+		_refresh()
+		var reason := str(value.get("message", message)) if value is Dictionary else message
+		if not reason.is_empty(): ui.show_message(reason)
+		return
+	if opening: ui.call("open_geode", value)
+	else: ui.call("update_geode", value, message)
+
 func _show_sleep_previews() -> void:
 	# Read only on opening, never from the per-frame snapshot refresh.
 	_sleep_previews = [bridge.sleep_preview(0), bridge.sleep_preview(1)]
@@ -545,6 +569,25 @@ func _command(action: String,payload: Dictionary) -> void:
 	if not _session_started or not _progress_kind.is_empty(): return
 	var result: Dictionary = {}
 	match action:
+		"museum_select":
+			_museum_page(bridge.call("museum_data", int(payload.get("item_id", -1))), "")
+			return
+		"museum_donate":
+			result = bridge.call("museum_donate", int(payload.get("item_id", -1)), int(payload.get("revision", -1)))
+			_refresh()
+			_museum_page(result.get("data", {}), str(result.get("message", "")))
+			return
+		"open_geode":
+			result = bridge.call("open_geode")
+			_refresh()
+			_geode_page(result.get("data", {}), str(result.get("message", "")))
+			return
+		"museum_close", "geode_close":
+			if action == "museum_close": bridge.call("museum_close")
+			else: bridge.close_interaction()
+			ui.close_modal()
+			_refresh()
+			return
 		"audio_settings":
 			_show_audio_settings()
 			return
