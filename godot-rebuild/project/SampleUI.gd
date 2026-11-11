@@ -74,6 +74,27 @@ var _trade_result: Dictionary = {}
 var _trade_context_kind := -1
 var _trade_fish_button: Button
 var _trade_goods_button: Button
+var _museum_list: ItemList
+var _museum_details_scroll: ScrollContainer
+var _museum_details: Label
+var _museum_status_scroll: ScrollContainer
+var _museum_status: Label
+var _museum_counts: Label
+var _museum_rewards: Label
+var _museum_donate: Button
+var _museum_close: Button
+var _museum_controls: Array[Control] = []
+var _museum_data: Dictionary = {}
+var _museum_selected_id := -1
+var _museum_pending := false
+var _geode_info: Label
+var _geode_result_scroll: ScrollContainer
+var _geode_result: Label
+var _geode_open: Button
+var _geode_close: Button
+var _geode_controls: Array[Control] = []
+var _geode_data: Dictionary = {}
+var _geode_pending := false
 var _farm_panel: PanelContainer
 var _farm_name: Label
 var _farm_growth: Label
@@ -1342,6 +1363,218 @@ func _cycle_focus(controls: Array, backwards: bool = false) -> void:
 	if index < 0: index = 0 if backwards else -1
 	enabled[posmod(index + (-1 if backwards else 1), enabled.size())].grab_focus()
 
+func open_museum(data: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("museum")
+	_museum_data.clear()
+	_museum_selected_id = -1
+	_museum_pending = false
+	var frame := _modal_frame("标本屋", "选择标本，了解收藏与捐赠", Vector2(90, 40), Vector2(1100, 640), _close_museum)
+	_museum_counts = _label("正在读取收藏资料…", 18, INK)
+	_place(_museum_counts, frame, Vector2(24, 103), Vector2(1010, 30))
+	_museum_rewards = _label("", 12, MUTED)
+	_place(_museum_rewards, frame, Vector2(24, 137), Vector2(1010, 20))
+	_museum_list = ItemList.new()
+	_museum_list.name = "MuseumItems"
+	_museum_list.focus_mode = Control.FOCUS_ALL
+	_museum_list.add_theme_font_size_override("font_size", 24)
+	_museum_list.item_selected.connect(_select_museum_item)
+	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 332))
+	_museum_details_scroll = ScrollContainer.new()
+	_museum_details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_museum_details_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_museum_details_scroll, frame, Vector2(420, 165), Vector2(620, 332))
+	_museum_details = _label("", 18, INK)
+	_museum_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_museum_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_museum_details_scroll.add_child(_museum_details)
+	_museum_status_scroll = ScrollContainer.new()
+	_museum_status_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_museum_status_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_museum_status_scroll, frame, Vector2(24, 505), Vector2(1016, 44))
+	_museum_status = _label("", 18, RUST)
+	_museum_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_museum_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_museum_status_scroll.add_child(_museum_status)
+	_museum_donate = _button("捐赠一份", _donate_museum, true)
+	_museum_donate.disabled = true
+	_place(_museum_donate, frame, Vector2(24, 558), Vector2(480, 48))
+	_museum_close = _button("返回", _close_museum)
+	_place(_museum_close, frame, Vector2(520, 558), Vector2(520, 48))
+	_museum_controls = [_museum_list, _museum_details_scroll, _museum_status_scroll, _museum_donate, _museum_close]
+	update_museum(data)
+	if _modal != "museum": return
+	_museum_list.grab_focus()
+
+func _close_museum() -> void:
+	if _modal != "museum": return
+	command.emit("museum_close", {})
+	if _modal == "museum": close_modal()
+
+func _select_museum_item(index: int) -> void:
+	if _modal != "museum" or not _progress_guard_kind.is_empty() or _museum_pending or index < 0 or index >= _museum_list.item_count: return
+	var item_id: Variant = _museum_list.get_item_metadata(index)
+	if not item_id is int: return
+	if item_id != _museum_selected_id: _museum_details_scroll.scroll_vertical = 0
+	_museum_selected_id = item_id
+	_museum_donate.disabled = true
+	_museum_details.text = "正在读取捐赠预览…"
+	_museum_status.text = ""
+	command.emit("museum_select", {"item_id": item_id})
+
+func _donate_museum() -> void:
+	if _modal != "museum" or not _progress_guard_kind.is_empty() or _museum_pending or _museum_donate.disabled: return
+	var selected: Variant = _museum_data.get("selected")
+	var revision: Variant = _museum_data.get("revision")
+	if not selected is Dictionary or selected.get("item_id") != _museum_selected_id or selected.get("can_donate") != true or not revision is int: return
+	_museum_pending = true
+	_museum_donate.disabled = true
+	command.emit("museum_donate", {"item_id": _museum_selected_id, "revision": revision})
+
+func update_museum(data: Dictionary, message: String = "") -> void:
+	if _modal != "museum": return
+	if data.get("ok") != true:
+		var error := message if not message.is_empty() else str(data.get("message", "标本屋暂不可用。"))
+		_close_museum()
+		show_message(error)
+		return
+	_museum_pending = false
+	_museum_data = data.duplicate(true)
+	_museum_counts.text = "%s    文物 %s / %s    矿物 %s / %s    总捐数 %s" % [str(data.get("cabinet_name", "标本柜")), str(data.get("artifact_count", "—")), str(data.get("artifact_total", "—")), str(data.get("mineral_count", "—")), str(data.get("mineral_total", "—")), str(data.get("total_count", "—"))]
+	var milestones: Array[String] = []
+	for milestone in data.get("milestones", []):
+		if milestone is Dictionary and milestone.get("threshold") is int and milestone.get("reached") is bool:
+			milestones.append("%d %s" % [milestone.threshold, "已达" if milestone.reached else "未达"])
+	_museum_rewards.text = "奖励节点：" + "  ·  ".join(milestones) if not milestones.is_empty() else ""
+	var focused := get_viewport().gui_get_focus_owner()
+	var old_scroll := _museum_list.get_v_scroll_bar().value
+	_museum_list.clear()
+	var current: Dictionary = {}
+	for entry in data.get("entries", []):
+		if not entry is Dictionary or not entry.get("item_id") is int or not entry.get("name") is String: continue
+		var index := _museum_list.item_count
+		var icon: Texture2D = _icon(entry.icon) if entry.get("icon") is int else null
+		_museum_list.add_item(entry.name + (" · 已藏" if entry.get("donated") == true else ""), icon)
+		_museum_list.set_item_metadata(index, entry.item_id)
+		_museum_list.set_item_tooltip(index, entry.name)
+		if entry.item_id == _museum_selected_id:
+			current = entry
+			_museum_list.select(index)
+	_museum_list.get_v_scroll_bar().value = old_scroll
+	if not current.is_empty(): _museum_list.call_deferred("ensure_current_is_visible")
+	var selected: Variant = data.get("selected")
+	var selected_matches: bool = selected is Dictionary and selected.get("item_id") == _museum_selected_id and not current.is_empty()
+	var can_donate := false
+	if selected_matches:
+		can_donate = selected.get("can_donate") == true and selected.get("consume_slot") is int and selected.consume_slot >= 0 and selected.get("consume_count_before") is int and selected.consume_count_before > 0 and selected.get("consume_quality_name") is String and not selected.consume_quality_name.is_empty() and data.get("revision") is int
+	_museum_donate.disabled = not can_donate
+	_museum_details.text = "请选择一种标本。" if current.is_empty() else str(current.get("name", "")) + "\n" + str(current.get("description", ""))
+	if not current.is_empty():
+		_museum_details.text += "\n" + ("已收藏" if current.get("donated") == true else "尚未收藏")
+		if selected_matches:
+			if selected.get("consume_slot") is int and selected.consume_slot >= 0:
+				_museum_details.text += "\n将扣：背包第 %d 格 · %s · 1 份" % [selected.consume_slot + 1, str(selected.get("consume_quality_name", "品质未知"))]
+			if selected.get("reason_message") is String and not selected.reason_message.is_empty():
+				_museum_details.text += "\n" + selected.reason_message
+			elif selected.get("can_donate") == true and not can_donate:
+				_museum_details.text += "\n捐赠信息暂不可用。"
+	_museum_status.text = message
+	if focused == _museum_donate and _museum_donate.disabled: _museum_list.grab_focus()
+
+func _handle_museum_key(key_event: InputEventKey, key: int) -> bool:
+	if key == KEY_ESCAPE:
+		_close_museum()
+	elif key == KEY_TAB:
+		_cycle_focus(_museum_controls, key_event.shift_pressed)
+	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused is Button and _museum_controls.has(focused) and not (focused as Button).disabled:
+			focused.pressed.emit()
+	elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused == _museum_list and _museum_list.item_count > 0:
+			var selection := _museum_list.get_selected_items()
+			var index := 0
+			if not selection.is_empty():
+				var step := 8 if key in [KEY_PAGEUP, KEY_PAGEDOWN] else 1
+				index = clampi(int(selection[0]) + (-step if key in [KEY_UP, KEY_PAGEUP] else step), 0, _museum_list.item_count - 1)
+			_museum_list.select(index)
+			_museum_list.ensure_current_is_visible()
+			_museum_list.item_selected.emit(index)
+		elif focused == _museum_details_scroll:
+			_museum_details_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+		elif focused == _museum_status_scroll:
+			_museum_status_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+	return true
+
+func open_geode(data: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("geode")
+	_geode_data.clear()
+	_geode_pending = false
+	var frame := _modal_frame("打开潮石", "在铁砧处打开一块潮石", Vector2(190, 100), Vector2(900, 520), _close_geode)
+	_geode_info = _label("正在读取潮石资料…", 18, INK)
+	_place(_geode_info, frame, Vector2(24, 112), Vector2(810, 36))
+	_geode_result_scroll = ScrollContainer.new()
+	_geode_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_geode_result_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_geode_result_scroll, frame, Vector2(24, 165), Vector2(810, 220))
+	_geode_result = _label("", 18, INK)
+	_geode_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_geode_result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_geode_result_scroll.add_child(_geode_result)
+	_geode_open = _button("开一块潮石", _open_one_geode, true)
+	_geode_open.disabled = true
+	_place(_geode_open, frame, Vector2(24, 420), Vector2(390, 48))
+	_geode_close = _button("返回", _close_geode)
+	_place(_geode_close, frame, Vector2(430, 420), Vector2(404, 48))
+	_geode_controls = [_geode_result_scroll, _geode_open, _geode_close]
+	update_geode(data)
+	if _modal != "geode": return
+	_geode_result_scroll.grab_focus()
+
+func _close_geode() -> void:
+	if _modal != "geode": return
+	command.emit("geode_close", {})
+	if _modal == "geode": close_modal()
+
+func _open_one_geode() -> void:
+	if _modal != "geode" or not _progress_guard_kind.is_empty() or _geode_pending or _geode_open.disabled: return
+	_geode_pending = true
+	_geode_open.disabled = true
+	command.emit("open_geode", {})
+
+func update_geode(data: Dictionary, message: String = "") -> void:
+	if _modal != "geode": return
+	if data.get("ok") != true:
+		var error := message if not message.is_empty() else str(data.get("message", "铁砧暂不可用。"))
+		_close_geode()
+		show_message(error)
+		return
+	_geode_pending = false
+	_geode_data = data.duplicate(true)
+	_geode_info.text = "潮石：%s 块    每次消耗：%s 块" % [str(data.get("geode_count", "—")), str(data.get("cost_count", "—"))]
+	_geode_open.disabled = data.get("can_open") != true or not data.get("geode_count") is int or data.geode_count < 1 or not data.get("cost_count") is int or data.cost_count != 1
+	var lines: Array[String] = []
+	if not message.is_empty(): lines.append(message)
+	if data.get("description") is String and not data.description.is_empty(): lines.append(data.description)
+	if data.get("reason_message") is String and not data.reason_message.is_empty(): lines.append(data.reason_message)
+	_geode_result.text = "\n".join(lines)
+	if get_viewport().gui_get_focus_owner() == _geode_open and _geode_open.disabled: _geode_result_scroll.grab_focus()
+
+func _handle_geode_key(key_event: InputEventKey, key: int) -> bool:
+	if key == KEY_ESCAPE:
+		_close_geode()
+	elif key == KEY_TAB:
+		_cycle_focus(_geode_controls, key_event.shift_pressed)
+	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused is Button and _geode_controls.has(focused) and not (focused as Button).disabled:
+			focused.pressed.emit()
+	elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and get_viewport().gui_get_focus_owner() == _geode_result_scroll:
+		_geode_result_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+	return true
+
 # Main forwards real Bridge results; no animal references are inferred from grouped HUD rows.
 func _open_animals() -> void:
 	if not _progress_guard_kind.is_empty() or not _modal.is_empty(): return
@@ -1865,6 +2098,10 @@ func handle_key(event: InputEvent) -> bool:
 		elif _progress_guard_kind == "overwrite":
 			if key == KEY_ESCAPE: _emit_progress_choice("cancel")
 		return true
+	if _modal == "museum":
+		return _handle_museum_key(key_event, key)
+	if _modal == "geode":
+		return _handle_geode_key(key_event, key)
 	if _modal == "fishing_result":
 		if key == KEY_Q: command.emit("quit", {})
 		elif key == KEY_ESCAPE: close_modal()
