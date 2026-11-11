@@ -823,7 +823,7 @@ Dictionary TideGameBridge::museum_donate(int64_t item_id,int64_t revision) {
   using C=tide::MuseumDonationCode;
   auto reject=[&](const char* code,const char* message,bool refresh){
     Dictionary d=museum_error(code,message);d["kind"]="museum_result";
-    d["data"]=refresh?museum_data(museum_selected_item_):museum_error(code,message);return d;
+    d["data"]=refresh?museum_data(museum_selected_item_):museum_error(code,message);d["new_books"]=Array();return d;
   };
   if(fishing_busy())return reject("busy","先完成或取消这一杆。",false);
   if(museum_cabinet_<0)return reject("not_open","请先打开标本柜。",false);
@@ -832,6 +832,7 @@ Dictionary TideGameBridge::museum_donate(int64_t item_id,int64_t revision) {
     return reject("stale","标本柜内容或选择已变化，请重新查看。",true);
   if(item_id<=int(ItemId::None) || item_id>=int(ItemId::COUNT))
     return reject("invalid_item","这件不是可捐赠的标本。",true);
+  const auto books_before=world_.lostBooks;
   const auto outcome=world_.DonateMuseum(museum_cabinet_,static_cast<ItemId>(item_id));
   Dictionary d;d["kind"]="museum_result";d["ok"]=outcome.code==C::Donated;d["code"]=str(tide::MuseumDonationCodeName(outcome.code));d["message"]=str(outcome.message);
   d["item_id"]=item_id;d["consumed_count"]=outcome.consumedCount;d["xp_delta"]=outcome.xpDelta;
@@ -840,7 +841,11 @@ Dictionary TideGameBridge::museum_donate(int64_t item_id,int64_t revision) {
   d["consume_day"]=outcome.preview.consumeDay;
   d["total_after"]=outcome.totalAfter;d["artifact_count_after"]=outcome.artifactsAfter;d["mineral_count_after"]=outcome.mineralsAfter;
   d["reward_item_id"]=int(outcome.preview.rewardItem);d["reward_count"]=outcome.preview.rewardCount;
-  d["data"]=museum_data(item_id);return d;
+  Array new_books;
+  if(outcome.code==C::Donated)for(size_t i=0;i<world_.lostBooks.size();++i){
+    if(!books_before[i]&&world_.lostBooks[i]){Dictionary page;page["book_id"]=int(i);page["content_key"]=String("lost_book:")+String::num_int64(i);page["title"]=str(tide::LostBookReadingTitle(int(i)));new_books.append(page);}
+  }
+  d["new_books"]=new_books;d["data"]=museum_data(item_id);return d;
 }
 Dictionary TideGameBridge::geode_data() const {
   if(fishing_busy())return museum_error("busy","先完成或取消这一杆。");
@@ -1314,17 +1319,17 @@ Array TideGameBridge::quest_list() const {
 }
 Dictionary TideGameBridge::journal_data() const {
   Dictionary book;Array pages,people;
-  Dictionary letter;letter["title"]=str("外婆的信");letter["body"]=str(tide::IntroLetter());letter["unlocked"]=true;pages.append(letter);
+  Dictionary letter;letter["content_key"]="letter:intro";letter["title"]=str("外婆的信");letter["body"]=str(tide::IntroLetter());letter["unlocked"]=true;pages.append(letter);
   int count=0;const auto* source=tide::JournalPages(&count);int unlocked=0;
   for(int i=0;i<count;++i){
     const bool open=source[i].startUnlocked||tide::HasFlag(world_.flags,source[i].unlock);
-    Dictionary page;page["title"]=open?str(source[i].title):str("尚未翻到的一页");
+    Dictionary page;page["content_key"]=String("journal:")+String::num_int64(i);page["title"]=open?str(source[i].title):str("尚未翻到的一页");
     page["body"]=open?str(source[i].body):str("有些话，要在潮水和乡邻之间慢慢听懂。去赶一次海、认识一位乡邻，手账就会展开新的一页。");
     page["unlocked"]=open;pages.append(page);if(open)++unlocked;
   }
   for(int i=0;i<tide::kMineStoryCount;++i){
     const bool open=(world_.mineStorySeen&(1u<<i))!=0;
-    Dictionary page;page["kind"]="mine_story";page["story_id"]=i;
+    Dictionary page;page["kind"]="mine_story";page["story_id"]=i;page["content_key"]=String("mine_story:")+String::num_int64(i);
     page["title"]=str(open?tide::MineStoryTitle(i):"尚未翻到的一页");
     page["body"]=str(open?tide::MineStoryText(i):"沿着潮窟的灯火走，新的见闻会留在这里。");
     page["unlocked"]=open;pages.append(page);if(open)++unlocked;
@@ -1350,7 +1355,16 @@ Dictionary TideGameBridge::journal_data() const {
   archive["original_npc"]=int(world_.legacyHeartArchiveNpc);archive["text"]=str(world_.legacyHeartArchiveText);
   book["legacy_heart_archive"]=archive;
   const bool archivePage=world_.hasLegacyHeartArchive&&!world_.legacyHeartArchiveText.empty();
-  if(archivePage){Dictionary page;page["kind"]="legacy_heart_archive";page["title"]=str("旧记录");page["body"]=str(world_.legacyHeartArchiveText);page["unlocked"]=true;pages.append(page);++unlocked;}
+  if(archivePage){Dictionary page;page["kind"]="legacy_heart_archive";page["content_key"]="legacy_heart_archive";page["title"]=str("旧记录");page["body"]=str(world_.legacyHeartArchiveText);page["unlocked"]=true;pages.append(page);++unlocked;}
+  int collection_unlocked=0;
+  for(size_t i=0;i<world_.lostBooks.size();++i){
+    const bool open=world_.lostBooks[i]!=0;Dictionary page;
+    page["kind"]="lost_book";page["book_id"]=int(i);page["content_key"]=String("lost_book:")+String::num_int64(i);page["unlocked"]=open;
+    page["title"]=open?str(tide::LostBookReadingTitle(int(i))):str("尚未发现的书页 ")+String::num_int64(i+1);
+    page["body"]=open?str(tide::LostBookReadingText(int(i))):str("每捐赠五件标本可发现一页。");
+    if(open)++collection_unlocked;pages.append(page);
+  }
+  book["collection_unlocked"]=collection_unlocked;book["collection_total"]=int(world_.lostBooks.size());
   book["pages"]=pages;book["unlocked"]=unlocked;book["total"]=count+tide::kMineStoryCount+(archivePage?1:0);book["people"]=people;
   book["quests"]=quest_list();book["story_stage"]=world_.storyStage;
   const char* chapters[]={"回村的问候","留一颗海星","矿石与潮声","把日子交给潮水"};
