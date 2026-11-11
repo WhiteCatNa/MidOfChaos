@@ -531,7 +531,7 @@ func _apply_result(result: Dictionary) -> void:
 		"elevator": ui.show_elevator(bridge.elevator_data())
 		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
 
-func _museum_page(value: Variant, message: String, opening: bool = false) -> void:
+func _museum_page(value: Variant, message: String, opening: bool = false, new_books: Array = []) -> void:
 	if not value is Dictionary or not bool(value.get("ok", false)):
 		ui.close_modal()
 		bridge.close_interaction()
@@ -540,7 +540,7 @@ func _museum_page(value: Variant, message: String, opening: bool = false) -> voi
 		if not reason.is_empty(): ui.show_message(reason)
 		return
 	if opening: ui.call("open_museum", value)
-	else: ui.call("update_museum", value, message)
+	else: ui.call("update_museum", value, message, new_books)
 
 func _geode_page(value: Variant, message: String, opening: bool = false) -> void:
 	if not value is Dictionary or not bool(value.get("ok", false)):
@@ -575,7 +575,17 @@ func _command(action: String,payload: Dictionary) -> void:
 		"museum_donate":
 			result = bridge.call("museum_donate", int(payload.get("item_id", -1)), int(payload.get("revision", -1)))
 			_refresh()
-			_museum_page(result.get("data", {}), str(result.get("message", "")))
+			var new_books: Variant = result.get("new_books", [])
+			if not bool(result.get("ok", false)) or not new_books is Array: new_books = []
+			_museum_page(result.get("data", {}), str(result.get("message", "")), false, new_books)
+			return
+		"journal_read":
+			var key: Variant = payload.get("content_key")
+			if ui.modal_kind() != "museum" or not key is String or key.is_empty(): return
+			bridge.call("museum_close")
+			ui.close_modal()
+			_refresh()
+			ui.call("show_journal", bridge.journal_data(), world_view.portrait, key)
 			return
 		"open_geode":
 			result = bridge.call("open_geode")
