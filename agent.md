@@ -41,7 +41,40 @@
 
 **当前工程与基线：** 唯一持续开发副本 `/Users/jiangzhiwei/Developer/MidOfChaos-Godot`；工具链 `/Users/jiangzhiwei/Developer/MidOfChaos-toolchain`。2026-11-07接手核查时，HEAD为 `7feb1d6`（已合并农场与指引），工作分支为 `codex/mine-story-20261107`，有三方未提交的矿洞改动。`/Volumes/SU700/MidOfChaos` 与 Documents 旧副本保留，不向其中同步本轮开发改动。接手时已交付App版本为 `20261107.2`；本轮矿洞的验收与交付以§15.13为准。
 
-### 2026-11-11 下班收口与暂停（最高优先，覆盖下方所有推进许可）
+### 2026-11-11 标本屋正式版已安装：当前交付状态与收口锁
+
+本节为当前状态；下方恢复/下班/历史分工均保留证据，不把过去的未完成阶段当当前阻塞。正式App版本 **20261111.2** 已安装并核验；本片并非完整游戏完成。当前main唯一执行最终docs-only记录/PR16收口与根安全fast-forward，其他生产仍冻结；QA已释放窗口，无新运行任务。总调度完整Goal继续，架构卡此前工具paused不冒已工具恢复或complete。
+
+- **安装实物：** `/Users/jiangzhiwei/Applications/潮间带·海风新章.app` 与同名ZIP；bundle `local.midofchaos.rebuild`、build `20261111.2`、正式profile `MidOfChaos-Godot-sample`。架构现场读Info.plist/实算已装PCK `7f221e6c4bda07e259c6344d62b5396b5fd69c3d340a66e3c96f217ecb1ec02c`；ZIP `3003e3bf62bb2c5bd80f91c083db502b8b9b790c4f08eed934fb7c8f28fcf183`。原.9备份与moved originals在 `/Users/jiangzhiwei/Applications/潮间带备份/20261111-标本屋升级前-20261111-155624`，不删除。真实sample槽与音频配置前后均不存在，不声称加载过真实玩家档。
+- **源码与正式等价：** 生产固定release4187/371输入/raw库af821，最终Git只允许文档后继。候选.1 PCK054f与正式.2全169 entries对比，仅project.binary的custom_user_dir_name及本轮Main.scn root node_ids[0]不同；675bytes scene只499..502、完整bundled其余字段及75记录3894bytes UID cache全同，project19字段其余18编码全同。正式8项必要stage（resource96、合同55、类别114、UI81/DTO66实际字体、font/Mainquit17、payload/structure）均exit0无诊断/输入保护稳定，原比较器55/5红保留，不以改golden过关。
+- **实际体验证据：** .1正常获得文物170、潮石后开矿物222、两柜捐赠与Main保存退出writer251/0、独立OS continue恢复逐槽库存品质及两ID donated并正常离馆reader27/0；QA27原图全逐张所测通过，三尺寸两柜末项滚到底。QA报告体验树`.cache/museum-player-acceptance-20261111/review.md` SHA `5c71cc23fde01e6ce8c63cdcf7fdb9a0b4eac357e12f06334929789dadf34757`，manifest `26fb1dcd72d4cbde555fc45e6d8254d6d55e89d73da2130ee8eeb2b489717815`，架构实核64引用无差；自有QA归档commit a3c3c3f，不整树合生产。真实短描述无溢出不冒长描述滚动；捐后无第二份而not_owned不冒仍有第二份already_donated；类别图/编号不冒53独立造型/命名，程序输入不冒原生或真人。
+- **安装后启动核验：** 根`.cache/museum-delivery-prep-20261111/install-result.json`是安装当时startup pending快照；后续`installed-launcher-smoke/verified.json`明确实际Intertidal启动bundled Main、隔离槽/audio override，4/0、exit0、509ms真实时间drain/streams cleared、签名0与包稳定。使用headless/Dummy，不冒设备声音/真人窗口。安装全Appinventory及ZIP与正式导出相同。
+- **Git尚待最后精确收口：** 架构提供本文件固定副本/hash给main纳最终docs-only提交；PR16转ready/expectedhead合并与远端main核验以main最后回执为准，本冻结时不预写已合并。根main原03a858及其他证据暂保，main只有在最新冻结agent已保存并纳入目标提交、根agent仍逐字匹配冻结hash且无其他tracked修改时，才可用保副本后的定点还原agent→ff-only更新，禁止reset/clean/批量stage；原未跟踪资料逐项保留核对，根raw af库需恢复匹配。收口后后续生产分支以最终merged基线新分配，不延旧owner树污染正式源码。
+- **下一片仍未接入：** 总负责人已审定21页收藏书页v2方向，world在自有cache做最后两处语义修订后冻结；全部21页需真实正文与原lostBooks发现→阅读→存读闭环，沿现每5件馆藏发现1页，不改books9/旧五篇剧情手账。预计复用手账，以kind/book_id/content_key稳定投影与选择、locked不泄正文，并纳AllContentStrings及实际PCK字体字形/长文到底验收。这里只记录后续方向，当前不授生产/ABI/窗口、不混音乐或25纸条/106独立图鉴，待本片Git收口后架构分文件与分支。
+
+### 2026-11-11 恢复开发：Museum候选包与实际验收（本轮恢复过程记录）
+
+用户已在总调度恢复完整Goal并明确要求继续；本次恢复撤销下方11月11日下班停止。架构按当前任务继续执行，不重建Goal；本聊天Goal工具仍显示paused，不冒已由工具恢复或完整目标已完成。唯一计划仍本文件，根agent架构单写，其他旧快照服从本节。
+
+- **现场身份与冻结：** 架构复核根main03a858、只有本agent既有修改；发布树`museum-release-v1-20261111` / `codex/museum-release-v1-20261111` HEAD4187f42dd3f87d947fc50a920f87cdba3db73bc2且tracked clean，匹配库af8214281e35390acecac3b7754caa524d02db24f336e033a31788ac56fcf45c。git ls-remote证远端检查点4187/main03；PR16仍开发检查点，未合main。已验来源与范围见下方记录，不重Core/独立84/31/无关矩阵。实际进程只读未见Godot/Intertidal，main/QA均处准备阶段，无当前图形持有人。
+- **main唯一导包与包内前检授权已生效：** 就现发布树4187冻结生产/资源/工具输入清单，更新candidate-plan的final_source_commit与manifest，不再使用旧c8c/null。允许本树隔离headless import/export唯一候选`20261111.1`，名称`潮间带·标本屋验收候选`，bundle `local.midofchaos.museum-candidate-20261111-1`，完整profile `MidOfChaos-Godot-candidate-museum-20261111-1`，输出根`.cache/museum-delivery-prep-20261111/build-museum-20261111.1`；输出若已有先核身份不得覆盖。禁止根构建/换branch/第二ABI，使用已核af库；保护正式.9/真实槽/音频，候选隔离不安装。
+- **实际PCK最小门槛：** 固定App/PCK/ZIP/签名后，从实际包完成资源/配置profile/payload/必要退出，Museum五接口Art合同及类别图精确161..213/旧像素，UI合成81与记录DTO66使用实际PCK FontFile.data提取并核字体，无source字体回退；实际Main159且mapped108/unmapped0；实际正常路线marker126并最终cleanup127。图标direct441已验、新注册icons-only未运行的历史边界保留，包内通过不冒该源入口整套已跑。所有stage严格exit/marker/JSON/诊断/源包起止hash，第一实质失败保红交owner窄修，不压警告或重长矩阵。无完整P1/旧v3矩阵重跑要求；若新失败显示相关风险再定向补。
+- **QA阶段与唯一窗口：** QA现在可在原体验树准备/保存包内runner、正常路线与真实Main保存退出/新OS进程读回流程及隔离槽、有限health/stamina预算；固定候选到位后可先headless parse/check-only。当前不启动图形。main上述实际包受影响门槛全部clean且源/PCK/库身份固定，并向架构/QA交最小verified索引后，QA自动获得下一唯一前台窗口，无需逐小项重复批准；QA启动前复核无其他game/window owner，冲突或门槛未齐不得启动。只对该固定候选做1280完整正常链一次、代表受影响布局三尺寸/列表末项，结束立即释放并逐原图审；非OS真人。原124/126正常步骤复用但新包实际重放，不用fixture冒普通获得。
+- **QA执行预算与停止：** 正常种子20261106、公开等到minute370后捕获任一现代artifact；按固定真实路径12次敲岩可得Geo只是已证轨迹，非保证每次掉落。已有Geo即停采集，耗体动作后保≥20，拿到材料体力恰20可继续不耗体的安全步行/开石/捐赠，生命危险/关键字段缺失立即停。主窗口总600秒、单阶段120秒、新OS进程恢复出门另180秒；最终runner需给实际step/时间上限，不用headless7秒冒窗口时长。首次异常记录并释放窗口后回报，不盲刷或修改概率。
+- **生产锁与后续边界：** Main/UI/Core/Bridge/Art维持冻结；发现实际包缺陷才给原owner独立窄后继，main不私修他人模块。client仅协助既有脚本/图标stage适配，不启动新玩法或长链。实际候选和QA通过后再安排正式profile比较、交付与PR16收口；本节不授权提前安装/merge，完整§6目标仍未完成。
+
+- **恢复后的脚本与内容准备补充：** 架构已实读QA双进程runner，要求汇总显式纳入marker failures=0、最终reason写入阶段结果、继承脚本绑定已验commit预期hash及正式.9/槽/音频三文件保护；只改QA自有harness，生产仍冻。main独立音乐试听不得混入本候选或争用QA唯一窗口。world已交收藏内容只读审查：53+53仍编号通述，21书页只有发现标记无逐页正文，25纸条模板非完整谜题，旧五篇剧情手账与21标记无逐项对应。获授仅自有`.cache/collection-content-review-20261111`准备21页原创可读正文/编号映射提案，先前三页与全目录供审；全部标拟稿未接入，沿旧发现规则、不造新奖励或硬对应旧手账，不动生产/不build。下一片须真实发现→阅读→存读闭环，不以展示flag或“内容待整理”当完整阅读玩法；具体生产职责待本候选收口裁定。
+
+- **实际候选已导出、前检仍在进行：** main报告且PM独立核验`.1` identity/版本/bundle/四载荷/ZIP CRC/严格签名通过，PCK `054f3947cf46c411ce1498f91e1cbe82edbd11eb4992654bbbdd7ec6b1835183`，ZIP `eea012845964617aa173f0429c7cc69a1a87f7b091b5121b2ca2eb36e258a928`，源4187/371输入与af库保持。resource-abi已过，Museum Art合同原55检查5失败保留；架构实读原观察和冻结f1009参考，五项尺寸/RGBA逐值全相等，已授main仅修cache比较器的JSON浮点/整数Dictionary相等边界，同包单stage复验，不改golden/生产/重导，绿前不预报通过。QA runner5dbd/scriptb3bd与依赖manifest1fcea481已静态核收，四继承源均核对169提交内容；QA报告实际PCK headless check-only exit0无诊断，仅解析，窗口尚未开始。
+
+- **候选八项前检已过，QA唯一窗口现已生效：** 架构逐读8个verified/result、实算原stage.log hash并核markers：resource96/0、合同v2 55/0、类别114/0、UI81/0与DTO66/0（实际PCK字体2de5）、Main159/0且mapped108/unmapped0、图标441/0、自然marker126/0并最终cleanup127/0；全部exit0无诊断、同054f PCK、源包及保护文件稳定。identity SHA `fb6d74ae527401bb043958f9126a51c46f828f77e8a600e8c357a51fdd2db494`，路径根`.cache/museum-delivery-prep-20261111/build-museum-20261111.1/package-identity.json`；证据相邻`actual-pck-20261111.1`。原合同55/5与原比较器保留，修仅22fb cache比较器，包未改。QA自动窗口门槛已实满足，立即核无冲突后接唯一前台执行1fcea manifest；main仅收索引不再开game。此刻仍未声称QA运行/可读性/OS存读通过，更未安装/merge。
+
+- **正式交付连续授权（以QA图审通过为执行条件）：** 总负责人已据用户既有继续迭代/测试后合并上传与更新正式版授权确定发布顺序。QA明确27原图所测通过且无新缺陷后，main自动获得唯一正式导包/必要窗口并连续执行，无需再问用户：固定4187生产/371输入/af，正式20261111.2、`潮间带·海风新章`、bundle`local.midofchaos.rebuild`、原`MidOfChaos-Godot-sample` profile；用既有工具在新输出隔离导出，候选.1保留。完整PCK entry路径/内容及有效配置精确比较，仅允许实际证明的profile差异；若Main.scn生成nodeID不同，必须对本轮两包逐字+解码完整bundled字段证明唯一非语义差异，不沿旧offset/整scene/UID白名单，任何意外资源变化停对应gate。比较成立后只跑正式资源96/合同55/类别114/UI81+DTO66实际字体与必要Main退出，不重已验自然链/Core/27图矩阵。
+- **安装、Git与窗口限制：** 正式前检通过后新建时间戳备份并核.9 App/ZIP/真实槽音频存在性与hash，沿原staging/完整inventory/签名/rename回滚结构安装正式App+ZIP；安装后独占短launcher窗口，用明确隔离测试槽与音频override，校正式默认路径与实际installed身份/启动退出，绝不触碰真实档。失败保红/原包/备份，交原owner窄修。通过后只纳最终发布记录及架构提供的最新固定agent副本为docs-only后继，精确push/PR16ready/检查CI与scope/期望head merge/远端SHA核验，根仅安全fast-forward并匹配af库；根agent单写与原未跟踪证据继续保护，必须先收架构最新固定副本及hash并确认根未再变化，不自行丢弃根agent修改。新书页/音乐不纳此片，不冒原生输入/真人体验或完整游戏目标完成。
+
+- **QA实际窗口与27原图已核收，正式连续授权条件满足：** 同054f候选writer PID92721 251/0、96.78秒，Main保存退出；独立reader PID92931 27/0、17.29秒，真实continue校artifact170/矿物222已藏与逐槽库存品质后正常离馆；两个exit0无诊断，槽SHA `200569fbfc5429103bcb05c1bedbbb3af1348dd5d40ec74970b0abb23c9e1413` 读后不变，包/测试依赖/正式三保护稳定，窗口已释放。QA明确27原图全逐张通过所测目标，三尺寸门提示/开石/两柜预览结果与末项可见，文物第14格普通/矿物第16格普通匹配DTO。文物柜末项稀有标本ID14滚动1271=1595−324，矿物柜末项矿物53 ID246滚动1213=1537−324；实际短描述无溢出，未证明长描述滚动。自然捐后已无第二份，已藏+按钮禁用但拒因为not_owned，不冒持第二份already_donated分支（后者保独立fixture范围）。程序输入非OS原生/真人；编号/类别图非独立命名53图。main现立即获唯一正式导包/必要短窗口连续执行，不等QA报告排版或用户再确认，最终发布成功仍待后续实际证据。
+
+### 2026-11-11 下班收口历史（已被上方本次恢复覆盖）
 
 用户在项目总负责人会话最新指令为“我要下班了，push到github”。立即停止新增迭代、测试、构建、导包、图形窗口与安装；已在运行的有限任务只收当前结果并退出。仅允许保存自有源码/测试/证据、必要身份核验、提交与GitHub备份。恢复开发须等用户后续明确恢复，完整§6目标未完成。
 
