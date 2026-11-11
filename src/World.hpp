@@ -183,7 +183,7 @@ struct BuildingBase {
   float left = 0, right = 0, top = 0, bottom = 0;
 };
 
-std::array<BuildingBase, 5> SharedBuildingBases();
+std::array<BuildingBase, 7> SharedBuildingBases();
 bool SharedBuildingContains(Vec2 at, float margin = 0.f);
 
 struct FarmTile {

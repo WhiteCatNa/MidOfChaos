@@ -172,6 +172,12 @@ MOC_MUSEUM_NATURAL_DIR="$moc_output/museum-natural" "$moc_engine" --headless --p
   --script ../tests/test_museum_natural_route.gd > "$moc_output/museum-natural.log" 2>&1
 if grep -E 'SCRIPT ERROR|ERROR:|MUSEUM_NATURAL_FAIL' "$moc_output/museum-natural.log"; then exit 1; fi
 c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
+  -I"$moc_root/src" "$moc_root/tests/native_museum_geometry_fixtures.cpp" "$moc_build/libtide_core.a" -o "$moc_output/museum-geometry-generator"
+"$moc_output/museum-geometry-generator" "$moc_output/museum-geometry-fixtures" > "$moc_output/museum-geometry-fixtures.log" 2>&1
+MOC_MUSEUM_GEOMETRY_FIXTURES="$moc_output/museum-geometry-fixtures" MOC_MUSEUM_GEOMETRY_DIR="$moc_output/museum-geometry-runtime" \
+  "$moc_engine" --headless --audio-driver Dummy --path "$moc_project" --script ../tests/test_museum_geometry.gd > "$moc_output/museum-geometry.log" 2>&1
+if grep -E 'SCRIPT ERROR|ERROR:|WARNING:|MUSEUM_GEOMETRY_FAIL' "$moc_output/museum-geometry.log"; then exit 1; fi
+c++ -std=c++17 -O0 -g -arch arm64 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" \
   -I"$moc_root/src" "$moc_root/tests/test_bait_craft.cpp" "$moc_build/libtide_core.a" -o "$moc_output/bait-craft"
 "$moc_output/bait-craft" > "$moc_output/bait-craft.log" 2>&1
 "$moc_engine" --headless --path "$moc_project" --script ../tests/test_bait_supply.gd > "$moc_output/bait-supply.log" 2>&1

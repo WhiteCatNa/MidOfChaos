@@ -70,7 +70,21 @@ func run() -> void:
  if not check(data.get("selected",{}).get("can_donate",false),"natural artifact eligible"):quit(1);return
  var before:=item_count(found);var donated: Dictionary=b.museum_donate(found,int(data.revision))
  check(donated.get("code")=="donated" and item_count(found)==before-1 and b.snapshot().museum.artifact_count==1,"natural artifact donated")
- check(b.save_game().get("ok",false) and b.load_game().get("ok",false),"save and load")
- check(b.snapshot().museum.artifact_count==1 and item_count(found)==before-1,"donation persisted")
+ check(b.save_game().get("ok",false),"save donation in museum")
+ var reopened: Object=ClassDB.instantiate("TideGameBridge")
+ reopened.new_game(1);reopened.set_save_path(directory.path_join("slot.txt"))
+ check(reopened.load_game().get("ok",false),"fresh Bridge reloads saved museum")
+ var remaining:=0
+ for row: Dictionary in reopened.snapshot().inventory:
+  if int(row.get("id"))==found:remaining+=int(row.get("count"))
+ check(reopened.snapshot().scene_key=="museum" and reopened.snapshot().museum.artifact_count==1 and remaining==before-1,"donation persists in fresh Bridge")
+ var exit_path: Array=reopened.path_to(Vector2(80,88))
+ if not check(not exit_path.is_empty(),"fresh Bridge can plan exit"):quit(1);return
+ for p: Vector2 in exit_path:
+  for i in range(400):
+   if Vector2(reopened.snapshot().player).distance_to(p)<.6:break
+   reopened.move_towards(p,.025)
+ var left: Dictionary=reopened.interact()
+ check(left.get("ok",false) and reopened.snapshot().scene_key=="overworld","fresh Bridge exits museum safely")
  print("MUSEUM_NATURAL checks=",checks," failures=",failures," steps=",steps)
  quit(1 if failures else 0)

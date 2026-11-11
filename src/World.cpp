@@ -2126,12 +2126,14 @@ int World::TakeAnyGift(ItemId preferred) {
   return 0;
 }
 
-std::array<BuildingBase, 5> SharedBuildingBases() {
+std::array<BuildingBase, 7> SharedBuildingBases() {
   return {{{HomeRect().pos, -15, 15, -12, -3},
            {ShopRect().pos, -15, 15, -12, -3},
            {SaloonRect().pos, -15, 15, -12, -3},
            {CoopRect().pos, -11.5f, 12.5f, -12, -3},
-           {BarnRect().pos, -12, 12, -11, -3}}};
+           {BarnRect().pos, -12, 12, -11, -3},
+           {MuseumRect().pos, -19, 19, -12, -3},
+           {SmithRect().pos, -24.5f, 18.5f, -12, -3}}};
 }
 
 bool SharedBuildingContains(Vec2 at, float margin) {

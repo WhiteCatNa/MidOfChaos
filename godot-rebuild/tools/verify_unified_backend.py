@@ -36,7 +36,15 @@ def museum_checks():
  natural=run('museum-natural',[engine,'--headless','--path',r/'godot-rebuild/project','--script',r/'godot-rebuild/tests/test_museum_natural_route.gd'])
  natural_marker=re.search(r'^MUSEUM_NATURAL checks=(\d+) failures=0',natural,re.M)
  if not natural_marker or int(natural_marker[1])<=0:raise RuntimeError('Missing natural route success marker')
- artifacts={str(x.relative_to(out)):hashlib.sha256(x.read_bytes()).hexdigest() for folder in [fixtures,dto,out/'museum-natural'] for x in sorted(folder.rglob('*')) if x.is_file()}
+ geom=out/'museum-geometry-fixtures'; geom_exe=out/'gen-museum-geometry'
+ run('compile-museum-geometry',['c++','-std=c++17','-O0','-g','-I'+str(r/'src'),r/'tests/native_museum_geometry_fixtures.cpp',build/'libtide_core.a','-o',geom_exe])
+ geometry_gen=run('generate-museum-geometry',[geom_exe,geom])
+ if not re.search(r'^MUSEUM_GEOMETRY_FIXTURES count=6 save_load_valid=1$',geometry_gen,re.M):raise RuntimeError('Missing geometry fixture marker')
+ env['MOC_MUSEUM_GEOMETRY_FIXTURES']=str(geom);env['MOC_MUSEUM_GEOMETRY_DIR']=str(out/'museum-geometry-runtime')
+ geometry=run('museum-geometry',[engine,'--headless','--audio-driver','Dummy','--path',r/'godot-rebuild/project','--script',r/'godot-rebuild/tests/test_museum_geometry.gd'])
+ gm=re.search(r'^MUSEUM_GEOMETRY checks=(\d+) failures=0$',geometry,re.M)
+ if not gm or int(gm[1])<=0:raise RuntimeError('Missing geometry success marker')
+ artifacts={str(x.relative_to(out)):hashlib.sha256(x.read_bytes()).hexdigest() for folder in [fixtures,dto,out/'museum-natural',geom] for x in sorted(folder.rglob('*')) if x.is_file()}
  expected=['museum-ready.json','museum-donated.json','museum-already-donated.json','museum-not-owned.json','museum-wrong-cabinet.json','museum-reward-full.json','museum-stale.json','museum-context-closed.json','geode-preview.json','geode-opened.json','geode-not_owned.json','geode-inventory_full.json','mineral-ready.json']
  if any(not (dto/name).is_file() for name in expected):raise RuntimeError('Missing required actual DTO sample')
  (out/'museum-artifacts.json').write_text(json.dumps(artifacts,ensure_ascii=False,indent=2)+'\n')
@@ -69,6 +77,6 @@ try:
  museum_checks()
  completed=True
 finally:
- after=hashes();(out/'result.json').write_text(json.dumps({'mode':'museum_partial' if a.museum_only else 'unified_backend', 'ok':completed and before==after, 'results':results,'before':before,'after':after,'stable':before==after,'scope':'Museum affected public Bridge and same-build Core-generated fixtures only; Main/UI, native windows, App/PCK and human play are not covered.' if a.museum_only else 'Unified backend only; public Bridge plus explicit Core-generated fixtures. Main/UI integration, native windows, App/PCK and human playtest are not covered.'},ensure_ascii=False,indent=2)+'\n')
+ after=hashes();(out/'result.json').write_text(json.dumps({'mode':'museum_partial' if a.museum_only else 'unified_backend', 'ok':completed and before==after, 'results':results,'before':before,'after':after,'stable':before==after,'scope':'Museum affected public Bridge and same-build Core-generated fixtures, plus focused Main synthetic-direction geometry; other Main/UI, native windows, App/PCK and human play are not covered.' if a.museum_only else 'Unified backend only; public Bridge plus explicit Core-generated fixtures. Main/UI integration, native windows, App/PCK and human playtest are not covered.'},ensure_ascii=False,indent=2)+'\n')
 if before!=after:raise SystemExit('Inputs drifted')
 print('MUSEUM_PARTIAL_VERIFIED' if a.museum_only else 'UNIFIED_BACKEND_VERIFIED',out)
