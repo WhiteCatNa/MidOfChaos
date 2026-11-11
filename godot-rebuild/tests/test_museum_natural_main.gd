@@ -6,6 +6,7 @@ const ARTIFACT_LAST := 193
 const GEODE := 46
 var route_steps := 0
 var cast_steps := 0
+var started_usec := 0
 
 func item_count(id: int) -> int:
 	var total := 0
@@ -42,7 +43,7 @@ func walk(goal: Vector2) -> bool:
 
 func finish() -> void:
 	var state: Dictionary = game.bridge.snapshot()
-	print("MUSEUM_NATURAL_MAIN checks=", checks, " failures=", failures, " seed=20261106 route_steps=", route_steps, " cast_steps=", cast_steps, " hp=", state.hp, " stamina=", state.stamina, " day=", state.day, " minute=", state.minute, " scope=normal_new_game_headless")
+	print("MUSEUM_NATURAL_MAIN checks=", checks, " failures=", failures, " seed=20261106 route_steps=", route_steps, " cast_steps=", cast_steps, " hp=", state.hp, " stamina=", state.stamina, " day=", state.day, " minute=", state.minute, " wall_seconds=", float(Time.get_ticks_usec() - started_usec) / 1000000.0, " scope=normal_new_game_headless")
 	await destroy_game()
 	quit(1 if failures else 0)
 
@@ -67,8 +68,14 @@ func run() -> void:
 	slot = directory.path_join("game.txt")
 	settings = directory.path_join("audio.cfg")
 	await create_game(settings)
+	started_usec = Time.get_ticks_usec()
 	if not check(int(game.bridge.snapshot().seed) == 20261106, "actual new game seed"): await finish(); return
 	if not await walk(Vector2(144,220)): await finish(); return
+	# Match the separately recorded public-Bridge route by waiting normally.
+	for i in range(100):
+		if float(game.bridge.snapshot().minute) >= 370.0: break
+		game._physics_process(0.05)
+	if not check(int(game.bridge.snapshot().minute) == 370, "normal waiting reaches observed fishing time"): await finish(); return
 	for attempt in range(8):
 		if owned_artifact() >= 0: break
 		if float(game.bridge.snapshot().stamina) < 16.0: break
@@ -86,6 +93,8 @@ func run() -> void:
 		print("NATURAL_CAST attempt=", attempt + 1, " code=", fish.code, " artifact_id=", owned_artifact(), " stamina=", game.bridge.snapshot().stamina, " cast_steps=", cast_steps)
 		if not check(not fish.active and fish.code == "caught", "actual natural catch"): await finish(); return
 		await tap(KEY_ESCAPE)
+		if owned_artifact() < 0:
+			for i in range(6): game._physics_process(0.05)
 	var artifact_id := owned_artifact()
 	if not check(artifact_id >= 0, "bounded natural fishing obtains an artifact"): await finish(); return
 	if not await approach(place("museum")): await finish(); return
@@ -121,9 +130,9 @@ func run() -> void:
 	if not await approach(place("anvil")): await finish(); return
 	await tap(KEY_E)
 	if not check(game.ui.modal_kind() == "geode" and not game.ui._geode_open.disabled, "actual geode page permits open"): await finish(); return
-	var before := game.bridge.snapshot()
+	var before: Dictionary = game.bridge.snapshot()
 	game.ui._geode_open.pressed.emit()
-	var after := game.bridge.snapshot()
+	var after: Dictionary = game.bridge.snapshot()
 	check(item_count(GEODE) == 0, "actual open consumes a geode")
 	var received := -1
 	for row: Dictionary in after.inventory:
