@@ -2,7 +2,7 @@
 
 后续所有 agent **先读本文件再动手**。不要另起一份计划、不要缩小目标、不要把星露谷原文系统硬搬成英文名。本文件同时是：完整玩法需求、现状对照、六路并行分工、共享基建锁、验收标准。
 
-更新日期：2026-11-10。当前持续开发副本为 `~/Developer/MidOfChaos-Godot`，工具链位于相邻的 `MidOfChaos-toolchain`；Documents旧副本保留作迁移备份，不能继续在两处同时改代码。以仓库当前工作树为准，不以聊天记忆为准。动手前再扫一遍「进度板」和「文件所有权」。
+更新日期：2026-11-11。当前持续开发副本为 `~/Developer/MidOfChaos-Godot`，工具链位于相邻的 `MidOfChaos-toolchain`；Documents旧副本保留作迁移备份，不能继续在两处同时改代码。以仓库当前工作树为准，不以聊天记忆为准。动手前再扫一遍「进度板」和「文件所有权」。
 2026-09-01：游戏开发工程师收口 B 光戒世界效果、E 博物馆分柜/成就列表、S8 守门核对。
 
 ---
@@ -41,7 +41,84 @@
 
 **当前工程与基线：** 唯一持续开发副本 `/Users/jiangzhiwei/Developer/MidOfChaos-Godot`；工具链 `/Users/jiangzhiwei/Developer/MidOfChaos-toolchain`。2026-11-07接手核查时，HEAD为 `7feb1d6`（已合并农场与指引），工作分支为 `codex/mine-story-20261107`，有三方未提交的矿洞改动。`/Volumes/SU700/MidOfChaos` 与 Documents 旧副本保留，不向其中同步本轮开发改动。接手时已交付App版本为 `20261107.2`；本轮矿洞的验收与交付以§15.13为准。
 
-### 当前执行与文件锁（2026-11-10 恢复开发，覆盖下方历史暂停/排期）
+### 2026-11-11 下班收口与暂停（最高优先，覆盖下方所有推进许可）
+
+用户在项目总负责人会话最新指令为“我要下班了，push到github”。立即停止新增迭代、测试、构建、导包、图形窗口与安装；已在运行的有限任务只收当前结果并退出。仅允许保存自有源码/测试/证据、必要身份核验、提交与GitHub备份。恢复开发须等用户后续明确恢复，完整§6目标未完成。
+
+- **唯一GitHub集成者main：** `museum-release-v1-20261111` / `codex/museum-release-v1-20261111` 形成开发检查点并push，可建draft PR；不合入main、不更新安装、不同步根生产。架构唯一提供本agent固定副本，main核hash后纳入，其他owner不改根agent、不重复集成push。根现main03a858及原未跟踪证据全部保留，禁止reset/clean/批量stage。
+- **已核收源码：** Core941/几何5c0、最终backend9c22+af821库、UIa9da、client169及Art1a+类别483。main当前已静态接收至ac83a7b（c8c并集+483）；最终checkpoint SHA与远端精确匹配以main收尾回执/PR为准，本文不预写上传成功。
+- **已验范围：** Core存档46/0、save11 864/0；捐赠898/开石116保其明确旧snapshot复用；新基座Debug/Release各126/0。后端正式partial41/0、freshBridge正常文物31/0、几何574/0；UI81/0+最终记录DTO66/0；client正式partial Main159/0、正常文物/潮石/开石/两柜捐赠126/0（同Main实例保存重载）；独立后端G2–G4 84/0、Main G1 31/0。原红与各自范围/源库绑定保留，不冒整游戏无bug或包/真人验收。
+- **类别图收尾：** 483只给显示161..213的53条文物共用类别标签，源码/ctex-only小资源包各114/0已核，原55及双钩像素保持；不是53独特造型。停工时client后继eaf9ba53f3e02354e5033d443d91b9aa4f4ebd07已本地提交，架构实读原日志`MUSEUM_ICONS_MAIN checks=441 failures=0`与108行/53共享图hash标记；仅接收既有有限执行结果/固定输入交接并push，不再新跑。是否纳入最终检查点由main精确核职责增量与回执记录。
+- **尚未完成、不得推进：** 20261111.1只有静态候选身份/包适配准备，未导完整App/PCK、未开实际包图形窗口、未做保存退出后新OS进程继续/出门、未安装或正式发布。安装版仍20261110.9。所有本轮包内UI/Main/图标stage都只是准备，原最小资源PCK不等于完整候选。QA正常路线和保护预算仅准备，53独立造型/完整图鉴以及其他§6功能仍未完成。
+- **备份与后续恢复点：** 各owner仅推被分配的自有codex分支并用ls-remote核精确SHA；旧测试树f84/ea1只备份自有测试，不整体合游戏。QA/音频及其他未验证WIP按各自分支单列，不混本片。原失败日志、cache、原图、真实存档与未跟踪资料保留。恢复时先读最终开发检查点/冻结manifest，再从实际候选包前检与QA未完项接续，不重复已验无关矩阵。
+- **Goal状态：** 本架构聊天Goal工具当前已为paused，保持暂停；各会话完成必要下班备份后暂停自身Goal，不标complete。
+
+### 11月11日开发过程摘要（以下推进许可已被上方下班停止覆盖）
+
+#### 停工前执行摘要（2026-11-11；保留来源与依赖，非继续授权）
+
+以下为下班前的执行快照，现已暂停；原接口、失败和验证证据保留，不代表继续工作许可。当前只按上方下班收口执行。
+
+- **基线与边界：** 根main03a858、已安装20261110.9为上一交付。根agent架构唯一写，各owner只写已分配工作树；完整游戏目标继续。本轮无图形窗口/完整包/安装授权。
+- **Core/planner现在可执行：** 941b1da已冻结核收，原save红已修，不再等待Core批准。几何后继5c0f346d88661e2f578a4508dc9d7219453f1073（父941）已核收：4源/19输入/54证据hash匹配、clean、Debug/Release各126/0，256动物输出旧新相同；SharedBuildingBases从5到7，旧五项不变；Museum(-19,+19,-12,-3)、Smith(-24.5,+18.5,-12,-3)相对原门点。planner源码已冻结交world消费，不再等批准；Native CanWalk/Path不变，无新迁移。
+- **后端/world已最终核收：** 9c22ba64760672457cd8143b38592ed635f3438e（be630领域+5c0几何）/库af8214281e35390acecac3b7754caa524d02db24f336e033a31788ac56fcf45c / Core archive8a11b8900c54b490ae3f649f1e1238fe18445945fde0e9b2346c08a8a56bb63c固定，`.cache/museum-final-frozen/manifest.json` SHA217e2f4c7cb5f7a90b55fd12f3ee320cda87ae50b2ff35a9a7d07416144e5723。架构实核349源码disk/commit、28引用hash、clean；正式museum_partial各stage exit0/诊断空，领域41/0、正常现代文物→捐赠→馆内保存freshBridge重开出门31/0、几何574/0。同body旧库702/12红保留，采样点数随安全路线变化，非削断言。新库已消除前置几何等待，world保持源码/库/13DTO冻结；be630/4d3与旧28仅历史前置层。内部直接步出未单验、普通矿物正常获得链未验明确保留，不冒全客户端/实窗/PCK。
+- **UI/client/art现在可执行：** UI最终a9da8d3baaae21bbd6b3e25d622aa7528bd8b524已核收（完整9967→5dcf→a0f8→a9da），handoff SHA5351f0c3dafdcce5115919293b09ee88744185e46cdfd797680527c98834d98c；架构核3源码disk/commit、3日志、9c22最终13DTO及clean，合成81/0/记录DTO66/0。已交client消费最终测试；孤立UI无icon provider，不冒图标呈现，联合Main/Art与实际包另验。client现已明确获最终Core/Bridge/匹配库+UIa0f8/Art1a联合Main/WorldView与正式partial入口运行，负责普通潮石获得→Smith开石→矿物捐赠及QA有界路线，不可fixture冒正常获取。Art1a3643b资源冻结保持；scale/anchor若变须重核基座。
+- **独立/体验/发布当前权限：** tester后端G2–G4已核收84/0、110公共移动步、exit0 clean/stable，verification SHAa4c955bc4d07f57fbad024901a283b26a71ab015ffb42cd2111af88d1ecc78dc；架构核42引用+3日志及349源码前后/私归档清单一致，限fixture起点的容量revision/真实变化freshBridge存读坏档/开石失败不误升级。G1已核收31/0两组、exit0 clean/stable，verification SHAeba0bcdb26fdcc815ae59b3adfd3564dc8857eda2091cd77508208f3f1b9bbbb；架构核40引用/log、363源/私归档与365运行清单起止同，实际Main首堆品质/数量、明确ID按钮提交、总N含legacy与分柜计数及缺货不fallback。固定169+Art1a，图标排除，后继纯Art精确差分可复用，不重31/84/正常链。QA备固定实际包路线，尚无窗口；正常链末体力20已获潮石后可继续不耗体的安全步行/开石/捐赠，停止继续耗体采集与健康危险立即停止分开，禁止全局<=20误截链；已有材料即停采集，各阶段按client冻结轨迹留Main退出/新OS进程恢复出门预算。main发布树c8c7faf7d080f87dc6ef5ec3d64057fc39bf8206已静态整合后端9c22+Art1a+UIa9da+client169及匹配af库，架构核HEAD/clean；main记366组合输入一致，未运行/import。G1已过，待类别图后继与client图标定向冻结后首次候选；main可静态准备20261111.1/profile candidate-museum-20261111-1/独立输出，不整文件覆盖、不提前导包；待客户端联合、必要独立与前检后另授唯一候选导包/图形。当前无人持有图形前台。
+
+- **client联合候选已核收：** 169bf229036097c0e1da2af123cf677a60ce9338/handoff SHAfa2f4e6a8a25907fe003894f0cf4bca67dc210b7c623d2609ee873f9e4daf60b，架构核8绑定disk/git、8日志、6fixture、13DTO与363起止快照一致。正式museum_partial Main159/0、正常全链126/0；seed20261106正常等minute370后首杆artifact170，矿洞1层7岩+2层5岩得Geo1→Smith矿物222→矿柜捐献，1162walk/134cast步、末HP100/stamina20、08:12，headless墙钟7.14秒。Main保存重载为同实例，实际包新OS进程恢复仍QA后续。当前108图标55有/53空单列，类别图修后只受影响重验。
+- **文物类别图后继已核收：** 新art树4833436f94e16ed43c62fcbb6360e53d9bb03a4d/父1a，manifest SHA5322db42ef2bd172334eb957869b46a02849a9a866643f00d519f529bde8192f。架构亲看contact并核5源disk/commit、ctex7f8a/PCKdfcde及clean，源码与ctex-only最小包各114/0。Art.item仅161..213两行精确类别fallback，旧55映射/双钩像素及范围外null保持；实际图27×24（高24保比例），RGBA8 SHA48c32caa271db7dfa910237437ba26fdcfc48a9c613f14509b6be7bc877ce937。53共享类别标签不冒个体造型，独立造型/完整命名图鉴仍全Goal待办。client现授精确消费后只验108实际UI条目/53类别/旧55pixel/边界与必要退出、正式本模块注册，不重正常126/Core/ABI/独立84/31；main可静态接收并准备新资源PCK专项。待client最小冻结即安排首次.1候选，当前尚无完整包/图形授权。
+
+#### 11月11日过程快照与详细合同（按形成时序保留，旧等待不再生效）
+
+**当前已交付基线与恢复：** 用户已在总调度及主程序会话显式恢复完整Goal并要求继续；2026-11-10下班停止撤销。架构现场核根main `03a8582624aa82c3c7ba9af9bf7098dc157871ee`、tracked clean，PR15合并/已装20261110.9及6c1ac7 PCK为上一轮已交付成果；旧Git短冻已结束，下面f5/pending/旧窗口锁均是历史。完整§6继续，不能局部完成冒完整Goal；不重建或擅改其他会话Goal状态。根agent仍架构唯一写，根生产不直接改，不运行根/旧库或重验已交付v3。
+
+**本轮优先：收集与标本屋完整可玩闭环。** 产品负责人已明确从钓鱼宝箱文物编号接到真实收集用途：迁移现有Core文物53/矿物53分柜、捐献/阶梯奖励/存读语义与普通获得/可达交互；不能仅重命名文物30，不凭空造新Museum场景，不缩减其他§6范围。未合npc-town-batch2及其他WIP保留，不混入本片或整体覆盖。
+
+**当前只读分工与预留锁：** main只读Godot场景可达/query/interact/UI/Main/WorldView缺口与正常获得路线；planner只读Core捐献、扣库存、拒绝/奖励幂等、计数与save规则；world只读既有名称/描述/来源/真实用途与图标。三方先交实际文件函数与最小建议，生产写锁待架构定唯一契约后立即下发，其他角色不默认继承旧v3生产锁。main可建预留 `museum-release-v1-20261111` / `codex/museum-release-v1-20261111`、base03a858仅clean树/静态cache，不build/import/export。当前无图形前台持有人、无人获授窗口。作者冻结→独立受影响验证→唯一候选实际包验收→正式交付，范围对应，不重无关矩阵。
+
+**博物馆生产单写锁（11月11日，覆盖前述只读阶段）：** 全部新树base `03a858`、分支`codex/`同名；先核status，不切共享根。planner独占`museum-core-v1-20261111`的World.hpp/World.cpp博物馆typed纯预览/事务与museum存档合法性、必要WorldPlay计数、自有Native测试/CMake本模块。world独占`museum-backend-v1-20261111`的Bridge hpp/cpp/Museum场景支持/方法与DTO、自有测试/注册及最终完整freshABI，Core只消费planner冻结。UI独占`museum-ui-v1-20261111` SampleUI博物馆面板/自有UI测试；client独占`museum-client-v1-20261111` Main博物馆路由+WorldView本馆渲染/自有Main测试，Art/资源不改。美术预留`museum-art-v1-20261111` Art.gd映射/必要原创资源/import/来源与专项，现先实据定资产规格不生产。main最终`museum-release-v1-20261111`仅独立消费各冻源。UI/client可先无接口假定的结构/缓存准备，精确DTO由world快速交架构定版；运行新ABI必须等匹配fresh库，无任何图形或完整包授权。根agent仍架构单写，其他原角色不继承旧锁。
+
+**Core接口合同已定：** enum MuseumDonationCode包含Ready/Donated/InvalidCabinet/InvalidItem/WrongCabinet/NotOwned/AlreadyDonated/CabinetFull/RewardInventoryFull；public `PreviewMuseumDonation(int cabinet,ItemId item) const` 与 `DonateMuseum(int cabinet,ItemId item)`，新cabinet仅0/1。Preview含code/cabinet/item、consume_slot/consume_count_before/consume_quality/consume_day、reward_item/reward_count、total_before/artifacts_before/minerals_before；Result含code/实际preview事实/total_after/artifacts_after/minerals_after/xp_delta（成功8失败0）。按明确ItemId捐一种，实际扣inv首同ID堆1份，UI显示实际槽/品质，不伪装指定堆捐赠；旧TryDonateMuseum的hotbar/首匹配fallback、cabinet all与原中文保留，共享内部inv staging与commit而不临时改hotbar/全局TakeItem。总奖依museumN（含Starfish/RareSpecimen），53+53计数另列；5/10/20/40/80捐入当次给奖，不显示历史阈值可再领。仅当前候选复制必要inv数组模拟奖励，不复制World或为106条每帧模拟。Bridge绑定菜单临时revision/完整库存与museum指纹，提交重比变化拒stale；上下文、位置、柜与busy现场核，new/load/close失效，无新save/globaltoken。
+
+**读档不变量验证与修补获授：** planner静态发现museum记录只做全物品范围校验，重复ID/Clam可能被接纳（当前未实测）。先合法S11仅改museum记录复现，再增标本白名单（53+53及两旧标本）与唯一性校验；异常档明确拒绝且保原World，不静默删重/迁移/补奖、不改格式。合法历史收藏兼容，原失败证据保留。用户实际自然文物30获得链可复用旧QA种子/步骤但新并集须重新正常实跑；全106/阈值边界fixture另列，不冒正常获得全收藏。
+
+**正常矿物获得链窄扩（PM产品已确认）：** Core已有TrySmelt Geode分支但Godot未接，因此仅开矿物柜不算完整正常可玩。planner同树授把旧Geode分支抽共享typed `OpenGeode()`，GeodeOpenCode Opened/NotOwned/InventoryFull、result code/item/message；新显式开一块只耗Geode1，保seed/AbsDay/forageCount局部RNG、未持有未捐矿物优先、53齐后原矿料fallback、MiningXP6与失败库存回滚。旧TrySmelt仍保Crystal5/Gold5/Iron4/Copper3矿锭优先后共享开石，不改旧行为。world扩已有Smith场景/key/name/load/door/exit/铁砧data/typed调用，当前Scene/Query/距离/busy校验；绝不调用Act(SmithAnvil)的失败后升级fallback。UI最小明确开一块/消耗1/可能类别/取消，查询与打开不生成随机结果；client加Smith渲染与typed路由。整锻造/工具升级/NPC后续保留，不任意地点开石。InteriorAnvil以Core当前(80,48)投影为准，不采用简报误写坐标。
+
+**美术实际生产获授：** `museum-art-v1-20261111`唯一Art.gd/新资源/import/来源/资源测试；building('museum') native高88、门脚底x0.5，两柜museum_case(0/1) native高约46（非法null），形状分别器皿/矿晶不只靠颜色、不假装已捐内容。保旧映射，只另补必要building('smith')/anvil()复用或同风格素材，不做106种新图；WorldView由client按Bridge实际坐标/manifest尺寸消费，不重写Core碰撞。允许自树headless import专项、无图形/完整包。
+
+**读档旧源红已实测：** planner原03a858完整合法S11仅替museum行，重复ID与Clam均Load accepted=1；原test_museum_save 36检查8失败含拒绝前活World/覆盖保存保护，cache museum-core-audit-20261111/save-before-fix.log及red-fixtures保留。先前静态推导现已有最小复现，修后须同测转绿及正常旧档兼容，不报未运行成果。
+
+**Bridge/UI/Main协议v1已冻结可并行实现：** 架构实读world `museum-backend-v1-20261111/.cache/museum-content-audit-20261111/bridge-contract-proposed.md`批准其字段，补充如下（文件草案名不代表等待批准）：interact在柜返回kind museum/cabinet/data，`museum_data(selected_item_id:int64)`（-1未选）、`museum_donate(item_id,revision)`、`museum_close()`；铁砧interact仅开kind geode/data，`geode_data()`/`open_geode()`。donate/open结果kind固定museum_result/geode_result、ok/code/message/data；成功/普通拒绝/stale均给权威页面，context失效data.ok=false须关模态按现notice报因。museum data字段cabinet/cabinet_name/revision/artifact_count/artifact_total53/mineral_count/mineral_total53/total_count/milestones/entries/selected；entries每柜53及文物柜额外两legacy，item_id/category/name/description/icon/owned_count/donated；selected仅该项Core预览、consume_slot/count_before/quality/day及新增consume_quality_name、奖励item/name/count、code/can_donate/reason_message。milestone reached只表示进度非可重复领奖。revision同时绑定柜/selectedID/完整库存与馆藏，A预览不可交B；close/new/load失效，溢出failclosed。geode须本次明确打开的临时上下文，关闭后同位置旧open也not_open。
+
+UI方法固定open_museum(data)/update_museum(data,message="")/open_geode(data)/update_geode(data,message="")；command固定museum_select {item_id}（Main只读query/update）、museum_donate {item_id,revision}、museum_close {}、open_geode {}、geode_close {}。槽0基仅显示+1，token原样回传；普通失败保有效选择，关闭沿既有close_interaction并幂等，不加每帧106列表查询。UI按固定协议可直接实现，无需等功能结果；真实DTO/ABI验收另计。client Main室内音景列表同时加museum/smith复用原室内曲/空ambience，不改Director/新试听曲目。
+
+**独立与体验准备已分派：** tester仅准备删重关键组（stale/首堆/奖励容量/坏档拒绝与合法跨新Bridge恢复/OpenGeode不误升级），完整作者冻结后才独立运行；QA仅备自然钓鱼文物30+矿洞潮石/Smith开石→两柜捐献→保存新进程恢复/正常出门与三尺寸可读性路线。两者当前无窗口/无新ABI运行；图形待固定候选与前检后架构授唯一窗口。普通获得与106/阈值fixture分开，所有源/ABI/包身份固定，不复跑无关v3矩阵。
+
+**QA正常路线准备已核收（尚未运行）：** 架构实读体验树 `.cache/museum-player-acceptance-prep-20261111/route-plan.md`（SHA256 12c0f38085be7587d887f9d883c052d280c8b30062c29ae7cd96ace944424354）。自然文物/潮石→开石→两柜捐赠→实际Main保存退出→新OS进程继续读回/出门；实际末项可见及滚动值/原图，真实短文不冒长文滚到底，夹具另列。执行前需client冻结联合源公开交互证明最短正常获取路线并给seed/步骤/有界次数步数墙钟与健康体力条件，QA固定实包重放，不在唯一窗口盲刷。功能全链1280一次、仅代表受影响布局三尺寸，不把全部动作重复乘3；当前仍无新ABI/窗口授权。
+
+**美术候选资源层初核（尚未冻结）：** 架构已亲看art树museum-review/contact.png，并实读新增Art14行/实际接口preview和23/0日志：Museum86×88、Smith95×88、文物柜36×46/矿物柜34×46、铁砧29×30，两空柜类别牌形状不同、不冒已捐物。Smith门非严格居中，原owner须量实际native门槛中心/框/anchor并写manifest；client使用现WorldView._add_object第五anchor参数锚到真实Core门点，不改Core坐标、不加位置算法。固定五接口RGBA8像素/宽高JSON交main包适配，当前口述候选hash不能代替最终commit/manifest/最小PCK，真实场景三尺寸仍未验。
+
+**独立验证分批准备：** tester已准备最多4组，最终按作者冻结覆盖删重；G2库存其他槽交换使首同ID堆/奖励容量变化后旧revision拒绝，G3同坏档拒绝+真实变化后freshBridge存读，G4显式开石及失败不能落Act升级，可在完整Core/Bridge冻结与freshABI匹配并获架构放行后先做后端组，不必等美术。G1真实UI/Main首槽品质/总N接线另等联合固定，分别标scope，不用后端绿替UI并集。当前只准备，Core save报告仍4红未冻，不放ABI/功能运行；完整作者提交后再按实际证据解锁。
+
+**Art已最终冻结核收：** `1a3643b3c68e8c926d53e99ef48a41712765e80b`/parent03，架构实读manifest SHA201baef63346f78fdcefcb1efc449ae0e455e4b7ed05646b26e81adfe032fad4，实核13 tracked源hash/clean与原Art去新增14行逐字保持，已亲看contact。source23/0、ctex-only无raw PNG最小PCK23/0（72b9548df8348a7f57db1320b80130c5905e9b6102668fbf2ffcb3f4db009cba）仅资源层。texture-reference.json SHA f1009f461998f4dcf03512fce8848880a7f4695b05de75714aa4aa74f3ff40fc可固定复制给main包适配；client获精确消费13文件。Museum门槛底行[32,87,22,1]/中心43/86=.5，Smith[41,87,21,1]/中心51.5/95=.5421052631578948，底88；仅门槛单行非整门框，使用已有anchor绘制对齐Core，无坐标改动。实际场景/窗口/可达性仍未验。
+
+**Core Debug3实读通过但冻结前范围回归被架构拦下：** 已读debug-test-3原日志save36/0、donation898/0、geode116/0；Save仅加专用ValidMuseumCollection范围合约符合。架构实读diff发现LoadInPlace删除原SavedItem(id)，直接cast到ItemId:uint16_t再判specimen，65542/-65530可能截成Starfish6；静态路径已明确，已授planner当前修版完整S11正负越界样本留红，再恢复cast前原始范围校验+现specimen/去重同测转绿，原Debug3及中间红保留。不取此在研源构交付ABI，Release和固定commit仍待最终回执。
+
+**发布树仅美术增量已接收（静态）：** main museum-release-v1-20261111现HEAD83d73b083abdfa3d2d25a674fbb643de4cfdcfe9，架构现场核tracked clean/13文件增量并实读stage spec，固定received/art-1a3643b manifest/ref与copy_input/dependency已绑定；脚本8f13ab29保持，运行状态明确等最终Core/Bridge及联合源冻结。没有复制新ABI/运行/import/完整包或安装；不因本接收解除Core原始整数cast前范围回归阻塞。
+
+**收藏列表可用性窄修已授UI原owner：** PM指出owned_count未展示，架构实读当前update_museum确认。museum-ui-v1原锁追加列表/详情权威持有数，合法正owned_count且donated明确false的条目稳定置前、其他保持原顺序全量可查；按item_id保持选中与metadata/原revision，捐后重排不能沿旧行号串ID。不据持有推可捐，仍依Core selected preview完整字段，不新增自动选择/query/donate；缺数量明确不可用不伪0。追加后段ID有货首屏可见/同组稳定/53与55全列表末项/刷新重排不串ID与命令不增定向UI验证；候选9967非最终冻，后继连真实DTO再冻结。Main接口不变无需排序补偿。
+
+**正式验证入口新增单写锁：** planner原CMake三Native museum_save/donation/geode注册；world唯一verify_sample.sh与verify_unified_backend.py本模块，client唯一verify_unified_client.py纳本模块UI/真实DTO/Art/Main与正常路线（UI/art供脚本env/markers不并写工具）。默认正式入口必须实际纳入新增项，museum-only同实现标museum_partial；quick跳长路线需not_run明确，不称full。fixture/真实DTO只用最终同Core archive/冻结头/匹配Bridge在隔离output生成并hash，不依赖作者可变cache/玩家档；严格退出/marker/诊断。可分纯工具后继、不拖生产冻结或为工具重导，不重无关全矩阵。实际PCK字体保包内资源绑定。
+
+**Core最终冻结已核收，world完整freshABI已放行（覆盖前述阻塞）：** 941b1da080160e959bca897df776845700599ccc/单父03，handoff SHAfe304be114e18e5ec0e4c9a886bbea7ec46706dabd86bb55e303d3962abe2611。架构实核6源/24 Native输入/116证据hash、tracked clean，实读范围回归46/4→Debug与Release46/0、Release save11 864/0，确认Load SavedItem在所有ItemId cast前。原duplicate/Clam36/8与截断新红保留；正常S11/legacy8全108允许种类兼容。此前完整Release5/5 donation898/geode116/catalog等保其明确snapshot；最终仅Load原始range条件及save新增断言变，按影响重跑save/save11，不称最终整套重跑。world现获精确消费6文件并全fresh Core+Bridge、定向实际Bridge及正式partial入口运行，before/after源/hash及archive/library绑定；不得用旧451/旧对象，无图形/完整包。固定实际DTO先交UI，后端冻结后tester另授G2–G4，真实Main/UI联合仍后续。
+
+**真实获得与UI后继状态：** 普通获得链验收为53现代文物中实际取得任一ID并记录/捐献，旧文物30仅历史路线线索；不能以普通鱼/矿物/legacy代替，也不为固定30盲刷或造物。UI后继5dcf618e（父9967）仅SampleUI/专项，作者报合成81/0、持有前置/全条目/按ID保选择；尚待同fresh库真实DTO，不作为最终冻或实际三尺寸可读性通过。world先交同库身份/源指纹/实际DTO供展示并行，正常路线交client整理有界步骤。
+
+**新建筑共享阻挡缺口进入本片门槛：** main只读发现、架构实读backend World.cpp SharedBuildingBases确仅旧五项，新Museum/Smith尚无该共享基座阻挡；运行穿透尚待world现fresh库合法ground/公开移动红复现，不以正常E进屋替代实体移动验证。world只复现/保存当前ABI与DTO，不抢Core写；art与client只读量冻结贴图、实际scale/anchor对应地面实体基座相对门点bounds，不用整屋顶包围盒、不改门点；planner为唯一Core owner准备941后继及相关测试，确定bounds经架构裁定再最小加两项，保旧五项和Native CanWalk语义，不加GDScript第二碰撞。须核门前可达、斜切/寻路、旧档内部脱出与同表动物reserve影响；最终生产冻结/独立/路线需匹配后继freshABI，现41专项报告不冒最终碰撞验收。当前仍无图形/完整包授权。
+
+**两新基座最小后继已裁定获授：** 架构实读art building-footprint-proposal及client WorldView SHA9b43b4187db4811e8eade0c50a3943a14ae44ce2f806786a6459b60017b4c88e的_add_object/_paint_object/_snap。当前max64×44、native高88均scale0.5；Museum相对原门点bounds=(-19,+19,-12,-3)，Smith=(-24.5,+18.5,-12,-3)。Smith首报[-25,+18]错误已由art更正，架构独立核绝对472−25.75=446.25按半格round至446.5，再加alpha[2,88)×0.5；不得对负偏移先snap。横界来自贴图基座，纵深[-12,-3]是沿旧建筑约定，不冒实测深度/可达性。planner现在获941原树后继仅共享表/声明5→7与自有定向测试，旧五项逐值/顺序保持、原门点不改；world收到冻结增量即可精确消费fresh全Core+Bridge并验键盘/斜切/path/门前/内部步出/旧档恢复。已有can_traverse/load安全点逻辑读同表，无需第二碰撞或迁移。原41/normal28保前置源库范围，不冒后继执行；最终独立与实包仅绑定几何后继fresh库，后继须重放受影响正常IsArtifact获得/行走进出馆/屋内保存freshBridge恢复与几何负面探针，不硬编码文物1或30，不重无关领域矩阵；client若改scale/anchor须重核几何。
+
+### 2026-11-10 交付与排期历史（以下均服从11月11日当前锁）
 
 **最新正式交付（2026-11-10）：起钓前提示版20261110.9已实际安装并受控启动通过；GitHub发布正在收口。** App `/Users/jiangzhiwei/Applications/潮间带·海风新章.app` 及同名ZIP；生产源c8ea2a254050131bdd2dfaae9d8ee5ed02997d6f，PCK6c1ac73f6935b3a5ed2c6c0861338da0c59defb96fc474ac4b7a2a01760bb9f0，ZIP10d7d6f0a4e0517b7627e2def9da1453884625cd0ba9bc918e814e51837a8b10。架构实核安装Info.plist/PCK/ZIP，实读installed-launcher-smoke/verified.json：实际Intertidal→包内Main 4/0、exit0、严格签名0、真实512.941ms清理/streams空/director关/包不变；headless/Dummy私有override，非OS/真人/设备听感。正式slot/audio前后均不存在，未读写玩家档；install-result启动pending仅安装阶段历史，由本smoke回执取代。
 
