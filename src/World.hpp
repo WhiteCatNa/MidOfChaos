@@ -350,6 +350,35 @@ struct FishingSession {
   FishingResult last;
 };
 
+// Per-command facts only; these types add no persistent World fields.
+enum class MuseumDonationCode { Ready, Donated, InvalidCabinet, InvalidItem, WrongCabinet,
+  NotOwned, AlreadyDonated, CabinetFull, RewardInventoryFull };
+const char* MuseumDonationCodeName(MuseumDonationCode code);
+struct MuseumDonationPreview {
+  MuseumDonationCode code = MuseumDonationCode::InvalidItem;
+  int cabinet = -1;
+  ItemId item = ItemId::None;
+  int consumeSlot = -1, consumeCountBefore = 0;
+  uint8_t consumeQuality = 0;
+  int consumeDay = 0;
+  ItemId rewardItem = ItemId::None;
+  int rewardCount = 0;
+  int totalBefore = 0, artifactsBefore = 0, mineralsBefore = 0;
+};
+struct MuseumDonationResult {
+  MuseumDonationCode code = MuseumDonationCode::InvalidItem;
+  MuseumDonationPreview preview;
+  int consumedCount = 0, totalAfter = 0, artifactsAfter = 0, mineralsAfter = 0, xpDelta = 0;
+  std::string message;
+};
+enum class GeodeOpenCode { Opened, NotOwned, InventoryFull };
+const char* GeodeOpenCodeName(GeodeOpenCode code);
+struct GeodeOpenResult {
+  GeodeOpenCode code = GeodeOpenCode::NotOwned;
+  ItemId item = ItemId::None;
+  std::string message;
+};
+
 struct World {
   // Time and tide.
   uint64_t seed = 1;
@@ -574,6 +603,9 @@ struct World {
   ItemId CartSeedOffer() const;
   bool TryDonateBundle(std::string* msg);
   bool TryDonateMuseum(std::string* msg, int cabinet = -1);
+  MuseumDonationPreview PreviewMuseumDonation(int cabinet, ItemId item) const;
+  MuseumDonationResult DonateMuseum(int cabinet, ItemId item);
+  GeodeOpenResult OpenGeode();
   int BundlesDone() const;
   FarmTile* FarmAt(int index, bool greenhouse);
   const FarmTile* FarmAt(int index, bool greenhouse) const;
