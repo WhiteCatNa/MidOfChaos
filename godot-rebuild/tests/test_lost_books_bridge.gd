@@ -42,7 +42,7 @@ func run() -> void:
  load_path(base)
  var before_state := JSON.stringify(b.snapshot())
  var locked: Dictionary = b.journal_data()
- var old_count := locked.pages.size()-21
+ var old_count: int = locked.pages.size()-21
  check(old_count > 0 and locked.get("collection_total")==21 and locked.get("collection_unlocked")==0,"locked collection count")
  var keys := {}
  for p in locked.pages:
