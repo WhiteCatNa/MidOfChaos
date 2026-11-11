@@ -1478,6 +1478,8 @@ func update_museum(data: Dictionary, message: String = "") -> void:
 		can_donate = selected.get("can_donate") == true and selected.get("consume_slot") is int and selected.consume_slot >= 0 and selected.get("consume_count_before") is int and selected.consume_count_before > 0 and selected.get("consume_quality_name") is String and not selected.consume_quality_name.is_empty() and data.get("revision") is int
 	_museum_donate.disabled = not can_donate
 	_museum_details.text = "请选择一种标本。" if current.is_empty() else str(current.get("name", "")) + "\n" + str(current.get("description", ""))
+	if current.is_empty() and selected is Dictionary and selected.get("item_id") == _museum_selected_id and selected.get("reason_message") is String and not selected.reason_message.is_empty():
+		_museum_details.text = selected.reason_message
 	if not current.is_empty():
 		var owned: Variant = current.get("owned_count")
 		_museum_details.text += "\n" + ("随身持有：%d 份" % owned if owned is int and owned >= 0 else "持有数量暂不可用")
