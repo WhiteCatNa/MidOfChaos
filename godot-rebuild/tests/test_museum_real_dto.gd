@@ -85,7 +85,8 @@ func run() -> void:
   ui._close_museum()
   var preview:Dictionary=data["geode-preview"]
   ui.open_geode(preview.data)
-  check(not ui._geode_open.disabled and not str(data["geode-opened"].item_name) in ui._geode_result.text,"preview does not reveal actual outcome " + str(size))
+  check(not preview.data.has("item_id") and not preview.data.has("item_name") and not preview.data.has("icon"),"preview DTO has no selected random result " + str(size))
+  check(not ui._geode_open.disabled and not str(data["geode-opened"].message) in ui._geode_result.text,"preview does not reveal actual outcome " + str(size))
   var result:Dictionary=data["geode-opened"]
   ui.update_geode(result.data,result.message)
   check(not result.item_name.is_empty() and result.item_name in result.message and result.message in ui._geode_result.text,"actual geode result from Core message " + str(size))
