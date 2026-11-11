@@ -119,7 +119,20 @@ def main():
             report.setdefault('not_run', []).append('museum-natural-main')
     def run_lost_books():
         # Fixture scope is explicit: it covers Main routing, not natural acquisition.
+        godot('lost-books-ui', 'test_lost_books_ui', check_marker('LOST_BOOKS_UI'))
         sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+        dto_gen = out / 'lost-books-dto-fixture-generator'
+        invoke('lost-books-dto-fixture-build', ['c++', '-std=c++17', '-O0', '-g', '-arch', 'arm64', '-isysroot', sdk,
+               '-I' + str(ROOT / 'src'), str(ROOT / 'tests/native_museum_bridge_fixtures.cpp'),
+               str(build / 'libtide_core.a'), '-o', str(dto_gen)])
+        dto_dir = out / 'lost-books-dto'
+        invoke('lost-books-dto-fixture-generate', [str(dto_gen), str(dto_dir)], marker=r'MUSEUM_FIXTURES count=6 save_load_valid=1')
+        godot('lost-books-bridge', 'test_lost_books_bridge', check_marker('LOST_BOOKS'),
+              {'MOC_LOST_BOOKS_DIR': str(dto_dir)})
+        dto_names = ['locked.json', 'all-books.json', 'fifth-donation.json']
+        report['lost_books_dto_sha256'] = {name: sha(dto_dir / name) for name in dto_names}
+        godot('lost-books-real-dto-ui', 'test_lost_books_real_dto', check_marker('LOST_BOOKS_REAL_DTO'),
+              {'MOC_LOST_BOOKS_DIR': str(dto_dir)})
         gen = out / 'lost-books-client-fixture-generator'
         invoke('lost-books-fixture-build', ['c++', '-std=c++17', '-O0', '-g', '-arch', 'arm64', '-isysroot', sdk,
                '-I' + str(ROOT / 'src'), str(ROOT / 'tests/native_lost_books_client_fixture.cpp'),
