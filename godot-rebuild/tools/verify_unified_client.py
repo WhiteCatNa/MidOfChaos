@@ -120,6 +120,7 @@ def main():
     def run_lost_books():
         # Fixture scope is explicit: it covers Main routing, not natural acquisition.
         godot('lost-books-ui', 'test_lost_books_ui', check_marker('LOST_BOOKS_UI'))
+        godot('museum-status-ui', 'test_museum_status_layout', check_marker('MUSEUM_STATUS'))
         sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
         dto_gen = out / 'lost-books-dto-fixture-generator'
         invoke('lost-books-dto-fixture-build', ['c++', '-std=c++17', '-O0', '-g', '-arch', 'arm64', '-isysroot', sdk,
