@@ -83,6 +83,8 @@ var _museum_counts: Label
 var _museum_rewards: Label
 var _museum_donate: Button
 var _museum_close: Button
+var _museum_read: Button
+var _museum_new_book_key := ""
 var _museum_controls: Array[Control] = []
 var _museum_data: Dictionary = {}
 var _museum_selected_id := -1
@@ -159,6 +161,9 @@ var _book_tab: int = 0
 var _book_page: int = 0
 var _book_frame: Control
 var _book_body: Control
+var _book_selected_key := ""
+var _book_list_scroll: ScrollContainer
+var _book_read_scroll: ScrollContainer
 var _portraits: Callable
 var _box_cache: Dictionary = {}
 var _battle_panel: PanelContainer
@@ -1379,11 +1384,11 @@ func open_museum(data: Dictionary) -> void:
 	_museum_list.focus_mode = Control.FOCUS_ALL
 	_museum_list.add_theme_font_size_override("font_size", 18)
 	_museum_list.item_selected.connect(_select_museum_item)
-	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 332))
+	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 272))
 	_museum_details_scroll = ScrollContainer.new()
 	_museum_details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_museum_details_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_museum_details_scroll, frame, Vector2(420, 165), Vector2(620, 332))
+	_place(_museum_details_scroll, frame, Vector2(420, 165), Vector2(620, 272))
 	_museum_details = _label("", 18, INK)
 	_museum_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_museum_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1391,7 +1396,7 @@ func open_museum(data: Dictionary) -> void:
 	_museum_status_scroll = ScrollContainer.new()
 	_museum_status_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_museum_status_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_museum_status_scroll, frame, Vector2(24, 505), Vector2(1016, 44))
+	_place(_museum_status_scroll, frame, Vector2(24, 445), Vector2(1016, 104))
 	_museum_status = _label("", 18, RUST)
 	_museum_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_museum_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1401,7 +1406,11 @@ func open_museum(data: Dictionary) -> void:
 	_place(_museum_donate, frame, Vector2(24, 558), Vector2(480, 48))
 	_museum_close = _button("返回", _close_museum)
 	_place(_museum_close, frame, Vector2(520, 558), Vector2(520, 48))
-	_museum_controls = [_museum_list, _museum_details_scroll, _museum_status_scroll, _museum_donate, _museum_close]
+	_museum_read = _button("阅读新书页", _read_museum_book)
+	_place(_museum_read, frame, Vector2(366, 558), Vector2(310, 48))
+	_museum_read.visible = false
+	_museum_read.focus_mode = Control.FOCUS_NONE
+	_museum_controls = [_museum_list, _museum_details_scroll, _museum_status_scroll, _museum_donate, _museum_read, _museum_close]
 	update_museum(data)
 	if _modal != "museum": return
 	_museum_list.grab_focus()
@@ -1431,7 +1440,11 @@ func _donate_museum() -> void:
 	_museum_donate.disabled = true
 	command.emit("museum_donate", {"item_id": _museum_selected_id, "revision": revision})
 
-func update_museum(data: Dictionary, message: String = "") -> void:
+func _read_museum_book() -> void:
+	if _modal != "museum" or not _progress_guard_kind.is_empty() or _museum_new_book_key.is_empty(): return
+	command.emit("journal_read", {"content_key": _museum_new_book_key})
+
+func update_museum(data: Dictionary, message: String = "", new_books: Array = []) -> void:
 	if _modal != "museum": return
 	if data.get("ok") != true:
 		var error := message if not message.is_empty() else str(data.get("message", "标本屋暂不可用。"))
@@ -1439,6 +1452,16 @@ func update_museum(data: Dictionary, message: String = "") -> void:
 		show_message(error)
 		return
 	_museum_pending = false
+	_museum_new_book_key = ""
+	var new_titles: Array[String] = []
+	for book in new_books:
+		if book is Dictionary and book.get("book_id") is int and book.book_id >= 0 and book.book_id < 21 and book.get("content_key") == "lost_book:%d" % book.book_id and book.get("title") is String and not book.title.is_empty():
+			if _museum_new_book_key.is_empty(): _museum_new_book_key = book.content_key
+			new_titles.append(book.title)
+	_museum_read.visible = not _museum_new_book_key.is_empty()
+	if _museum_read.visible: _museum_read.text = "阅读新发现（%d）" % new_titles.size()
+	_museum_read.focus_mode = Control.FOCUS_ALL if _museum_read.visible else Control.FOCUS_NONE
+	_place_museum_footer(_museum_read.visible)
 	_museum_data = data.duplicate(true)
 	_museum_counts.text = "%s    文物 %s / %s    矿物 %s / %s    总捐数 %s" % [str(data.get("cabinet_name", "标本柜")), str(data.get("artifact_count", "—")), str(data.get("artifact_total", "—")), str(data.get("mineral_count", "—")), str(data.get("mineral_total", "—")), str(data.get("total_count", "—"))]
 	var milestones: Array[String] = []
@@ -1492,8 +1515,18 @@ func update_museum(data: Dictionary, message: String = "") -> void:
 				_museum_details.text += "\n" + selected.reason_message
 			elif selected.get("can_donate") == true and not can_donate:
 				_museum_details.text += "\n捐赠信息暂不可用。"
+	var previous_status := _museum_status.text
 	_museum_status.text = message
+	if not new_titles.is_empty():
+		_museum_status.text += ("\n" if not _museum_status.text.is_empty() else "") + "新发现：" + "、".join(new_titles)
+	if _museum_status.text != previous_status: _museum_status_scroll.scroll_vertical = 0
 	if focused == _museum_donate and _museum_donate.disabled: _museum_list.grab_focus()
+
+func _place_museum_footer(has_new_book: bool) -> void:
+	_museum_donate.position.x = 24
+	_museum_donate.size.x = 326 if has_new_book else 480
+	_museum_close.position.x = 692 if has_new_book else 520
+	_museum_close.size.x = 348 if has_new_book else 520
 
 func _handle_museum_key(key_event: InputEventKey, key: int) -> bool:
 	if key == KEY_ESCAPE:
@@ -2231,6 +2264,9 @@ func handle_key(event: InputEvent) -> bool:
 		elif _supply_tab_active and key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 			_supply_message_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
 		return true
+	if _modal == "journal" and _book_tab == 0 and key in [KEY_TAB, KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+		_handle_book_reading_key(key_event, key)
+		return true
 	if key == KEY_TAB:
 		if _modal == "bag":
 			close_modal()
@@ -2498,28 +2534,71 @@ func update_fishing_supply_result(result: Dictionary) -> void:
 	_supply_result_message = str(result.get("message", ""))
 	_update_supply_message()
 
-func show_journal(data: Dictionary, portraits: Callable = Callable()) -> void:
+func show_journal(data: Dictionary, portraits: Callable = Callable(), initial_key: String = "") -> void:
+	if not _progress_guard_kind.is_empty(): return
 	_start_modal("journal")
 	_book = data
 	_portraits = portraits
-	_book_page = clampi(_book_page,0,maxi(0,data.get("pages",[]).size()-1))
-	_book_frame = _modal_frame("外婆的手账","已展开 %d / %d 页  ·  %s" % [int(data.get("unlocked",0)),int(data.get("total",0)),str(data.get("chapter",""))],Vector2(90,52),Vector2(1100,612))
+	var pages: Array = data.get("pages", [])
+	var previous := _book_find_key(pages, _book_selected_key, false)
+	if previous >= 0: _book_page = previous
+	_book_page = clampi(_book_page,0,maxi(0,pages.size()-1))
+	var target := _book_find_key(pages, initial_key, true)
+	if target >= 0:
+		_book_page = target
+		_book_tab = 0
+	if not pages.is_empty() and pages[_book_page] is Dictionary:
+		_book_selected_key = str(pages[_book_page].get("content_key", ""))
+	var subtitle := "剧情 %d / %d 页" % [int(data.get("unlocked",0)), int(data.get("total",0))]
+	if data.get("collection_unlocked") is int and data.get("collection_total") is int:
+		subtitle += "  ·  收藏书页 %d / %d" % [data.collection_unlocked, data.collection_total]
+	if data.get("chapter") is String and not data.chapter.is_empty(): subtitle += "  ·  " + data.chapter
+	_book_frame = _modal_frame("外婆的手账",subtitle,Vector2(90,52),Vector2(1100,612))
 	for index: int in range(3):
 		var button := _button(["1  手账与信","2  乡邻的故事","3  委托进展"][index],func() -> void: _select_book_tab(index))
 		_place(button,_book_frame,Vector2(20+index*344,104),Vector2(330,48))
 	_book_body = Control.new()
 	_place(_book_body,_book_frame,Vector2(20,166),Vector2(1036,354))
-	var help := _label("1 / 2 / 3 切换栏目   左右键翻页   J / Esc 合上手账",12,MUTED)
+	var help := _label("1 / 2 / 3 切换栏目  ·  ↑↓ 选页  ·  Tab 切换阅读  ·  PgUp / PgDn 滚动  ·  J / Esc 返回",12,MUTED)
 	_place(help,_book_frame,Vector2(20,550),Vector2(1016,24))
 	_render_book()
+	if _book_tab == 0 and is_instance_valid(_book_list_scroll): _book_list_scroll.grab_focus()
+
+func _book_find_key(pages: Array, key: String, unlocked_only: bool) -> int:
+	if key.is_empty(): return -1
+	for index in range(pages.size()):
+		var page: Variant = pages[index]
+		if page is Dictionary and page.get("content_key") == key and (not unlocked_only or page.get("unlocked") == true): return index
+	return -1
+
+func _locked_lost_book_title(page: Dictionary) -> String:
+	var id: Variant = page.get("book_id")
+	return "未发现的书页 · %d" % (id + 1) if id is int and id >= 0 and id < 21 else "未发现的书页"
+
+func _handle_book_reading_key(event: InputEventKey, key: int) -> void:
+	if key == KEY_TAB:
+		_cycle_focus([_book_list_scroll, _book_read_scroll], event.shift_pressed)
+		return
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused == _book_read_scroll:
+		_book_read_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+	elif focused == _book_list_scroll:
+		if key in [KEY_PAGEUP, KEY_PAGEDOWN]:
+			_book_list_scroll.scroll_vertical += -160 if key == KEY_PAGEUP else 160
+		else:
+			_select_book_page(_book_page + (-1 if key == KEY_UP else 1))
 
 func _select_book_tab(index: int) -> void:
 	_book_tab = clampi(index,0,2)
 	_render_book()
+	if _book_tab == 0 and is_instance_valid(_book_list_scroll): _book_list_scroll.grab_focus()
 
 func _select_book_page(index: int) -> void:
 	_book_page = clampi(index,0,maxi(0,_book.get("pages",[]).size()-1))
+	var pages: Array = _book.get("pages", [])
+	if not pages.is_empty() and pages[_book_page] is Dictionary: _book_selected_key = str(pages[_book_page].get("content_key", ""))
 	_render_book()
+	if is_instance_valid(_book_list_scroll): _book_list_scroll.grab_focus()
 
 func _book_scroll(parent: Control, position: Vector2, dimensions: Vector2) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
@@ -2542,12 +2621,20 @@ func _render_book() -> void:
 	if _modal != "journal" or not is_instance_valid(_book_body):
 		return
 	_clear_children(_book_body)
+	_book_list_scroll = null
+	_book_read_scroll = null
 	if _book_tab == 0:
 		var pages: Array = _book.get("pages",[])
 		var list := _book_scroll(_book_body,Vector2.ZERO,Vector2(238,354))
+		_book_list_scroll = list.get_parent() as ScrollContainer
+		_book_list_scroll.focus_mode = Control.FOCUS_ALL
 		for index: int in range(pages.size()):
 			var page: Dictionary = pages[index]
-			var title: String = str(page.get("title","")) if bool(page.get("unlocked",false)) else "未展开的页"
+			var title: String
+			if page.get("kind") == "lost_book":
+				title = str(page.get("title", "")) if page.get("unlocked") == true else _locked_lost_book_title(page)
+			else:
+				title = str(page.get("title", "")) if bool(page.get("unlocked", false)) else "未展开的页"
 			var button := _button(title,func() -> void: _select_book_page(index),index == _book_page)
 			list.add_child(button)
 			if index == _book_page:
@@ -2556,14 +2643,20 @@ func _render_book() -> void:
 		_book_body.add_child(paper)
 		var scroll := ScrollContainer.new()
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.focus_mode = Control.FOCUS_ALL
+		_book_read_scroll = scroll
 		paper.add_child(scroll)
 		var rows := VBoxContainer.new()
 		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(rows)
-		if not pages.is_empty():
+		if not pages.is_empty() and pages[_book_page] is Dictionary:
 			var selected: Dictionary = pages[_book_page]
-			_book_text(rows,str(selected.get("title","")),36)
-			_book_text(rows,str(selected.get("body","")))
+			if selected.get("kind") != "lost_book" or selected.get("unlocked") == true:
+				_book_text(rows,str(selected.get("title","")),36)
+				_book_text(rows,str(selected.get("body","")))
+			else:
+				_book_text(rows,_locked_lost_book_title(selected),36)
+				_book_text(rows,"这页尚未发现。每累计 5 件馆藏可发现一页。")
 	elif _book_tab == 1:
 		var rows := _book_scroll(_book_body,Vector2.ZERO,Vector2(1036,354))
 		var people: Array = _book.get("people",[])

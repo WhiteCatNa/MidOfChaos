@@ -2,8 +2,8 @@
 """Verify the unified backend only. Frontend/native-window/package gates are separate."""
 import argparse,hashlib,json,os,re,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--engine',type=Path,required=True);p.add_argument('--build',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--pasture',action='store_true');p.add_argument('--museum-only',action='store_true');a=p.parse_args()
-if a.pasture and a.museum_only:raise SystemExit('--pasture and --museum-only are mutually exclusive')
+p=argparse.ArgumentParser();p.add_argument('--engine',type=Path,required=True);p.add_argument('--build',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--pasture',action='store_true');p.add_argument('--museum-only',action='store_true');p.add_argument('--lost-books-only',action='store_true');a=p.parse_args()
+if sum([a.pasture,a.museum_only,a.lost_books_only])>1:raise SystemExit('--pasture, --museum-only and --lost-books-only are mutually exclusive')
 r=Path(__file__).resolve().parents[2];out=a.output.resolve();build=a.build.resolve();engine=a.engine.resolve()
 if not (build/'CMakeCache.txt').is_file() or f'CMAKE_HOME_DIRECTORY:INTERNAL={r / "godot-rebuild"}' not in (build/'CMakeCache.txt').read_text():raise SystemExit('Build directory must be configured for this exact source tree')
 if out.exists() and any(out.iterdir()):raise SystemExit('Output directory must be empty')
@@ -48,8 +48,21 @@ def museum_checks():
  expected=['museum-ready.json','museum-donated.json','museum-already-donated.json','museum-not-owned.json','museum-wrong-cabinet.json','museum-reward-full.json','museum-stale.json','museum-context-closed.json','geode-preview.json','geode-opened.json','geode-not_owned.json','geode-inventory_full.json','mineral-ready.json']
  if any(not (dto/name).is_file() for name in expected):raise RuntimeError('Missing required actual DTO sample')
  (out/'museum-artifacts.json').write_text(json.dumps(artifacts,ensure_ascii=False,indent=2)+'\n')
+def lost_books_checks():
+ exe=out/'gen-lost-books'; fixtures=out/'lost-books'
+ run('compile-lost-books',['c++','-std=c++17','-O0','-g','-I'+str(r/'src'),r/'tests/native_museum_bridge_fixtures.cpp',build/'libtide_core.a','-o',exe])
+ generated=run('generate-lost-books',[exe,fixtures])
+ if not re.search(r'^MUSEUM_FIXTURES count=6 save_load_valid=1$',generated,re.M):raise RuntimeError('Missing lost books fixture marker')
+ env['MOC_LOST_BOOKS_DIR']=str(fixtures)
+ tested=run('lost-books-bridge',[engine,'--headless','--path',r/'godot-rebuild/project','--script',r/'godot-rebuild/tests/test_lost_books_bridge.gd'])
+ marker=re.search(r'^LOST_BOOKS checks=(\d+) failures=0$',tested,re.M)
+ if not marker or int(marker[1])<=0:raise RuntimeError('Missing lost books success marker')
+ artifacts={str(x.relative_to(out)):hashlib.sha256(x.read_bytes()).hexdigest() for x in sorted(fixtures.rglob('*')) if x.is_file()}
+ if any(not (fixtures/name).is_file() for name in ['locked.json','all-books.json','fifth-donation.json']):raise RuntimeError('Missing actual lost book DTO')
+ (out/'lost-books-artifacts.json').write_text(json.dumps(artifacts,ensure_ascii=False,indent=2)+'\n')
+
 try:
- if not a.museum_only:
+ if not a.museum_only and not a.lost_books_only:
   for name,source,args in [
   ('s11','tests/tools/gen_save11_fixtures.cpp',[out/'s11-fixtures',r/'tests/fixtures/save11']),
   ('sale','tests/test_sale_feedback.cpp',[out/'sale-fixtures']),
@@ -74,9 +87,10 @@ try:
    env['MOC_PROGRESS_PHASE']=phase;env['MOC_PROGRESS_DIR']=str(out/'progress-processes');run('progress-'+phase,[engine,'--headless','--path',r/'godot-rebuild/project','--script',r/'godot-rebuild/tests/test_progress_safety.gd'])
  else:
   run('import',[engine,'--headless','--path',r/'godot-rebuild/project','--editor','--import','--quit'])
- museum_checks()
+ if not a.lost_books_only:museum_checks()
+ if not a.museum_only:lost_books_checks()
  completed=True
 finally:
- after=hashes();(out/'result.json').write_text(json.dumps({'mode':'museum_partial' if a.museum_only else 'unified_backend', 'ok':completed and before==after, 'results':results,'before':before,'after':after,'stable':before==after,'scope':'Museum affected public Bridge and same-build Core-generated fixtures, plus focused Main synthetic-direction geometry; other Main/UI, native windows, App/PCK and human play are not covered.' if a.museum_only else 'Unified backend only; public Bridge plus explicit Core-generated fixtures. Main/UI integration, native windows, App/PCK and human playtest are not covered.'},ensure_ascii=False,indent=2)+'\n')
+ after=hashes();(out/'result.json').write_text(json.dumps({'mode':'museum_partial' if a.museum_only else ('lost_books_partial' if a.lost_books_only else 'unified_backend'), 'ok':completed and before==after, 'results':results,'before':before,'after':after,'stable':before==after,'scope':'Lost books Bridge with Core-generated fixture and modified save copies; excludes Main/UI, native windows, package and human play.' if a.lost_books_only else 'Museum affected public Bridge and same-build Core-generated fixtures, plus focused Main synthetic-direction geometry; other Main/UI, native windows, App/PCK and human play are not covered.' if a.museum_only else 'Unified backend only; public Bridge plus explicit Core-generated fixtures. Main/UI integration, native windows, App/PCK and human playtest are not covered.'},ensure_ascii=False,indent=2)+'\n')
 if before!=after:raise SystemExit('Inputs drifted')
-print('MUSEUM_PARTIAL_VERIFIED' if a.museum_only else 'UNIFIED_BACKEND_VERIFIED',out)
+print('MUSEUM_PARTIAL_VERIFIED' if a.museum_only else ('LOST_BOOKS_PARTIAL_VERIFIED' if a.lost_books_only else 'UNIFIED_BACKEND_VERIFIED'),out)

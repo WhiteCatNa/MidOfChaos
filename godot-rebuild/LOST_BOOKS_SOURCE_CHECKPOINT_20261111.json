@@ -1,0 +1,63 @@
+{
+  "base": "e8ecc8faadf4ab57c4781f254e8c0e54928dcbe9",
+  "production_commit": "5ba1e478feeabed8cde5d46490e13cc878c60113",
+  "changed_sources_sha256": {
+    "CMakeLists.txt": "39cb24fac57475f5913cdefcb0cbe4868c5885a1e6717bf7f1d2e4ebd7510158",
+    "src/Content.cpp": "1a880ca08ccc7d8ae12823c5163271971abab809188855033a23e74d047f0fa7",
+    "src/Content.hpp": "85002b6fae0abfc52ef19e5973df994b3d89aafcb99546f2a02a594f3d849eb0",
+    "tests/test_lost_book_reading.cpp": "79d4743f8f434d523b15caf4c83f9310de662d0f22ec7d95beac79784db02f70",
+    "godot-rebuild/bridge/tide_game_bridge.cpp": "a057c59eb0009f18394dc6ab82e1f744fc2cbd2b9db5ce815689efb15e21cad8",
+    "godot-rebuild/tests/test_lost_books_bridge.gd": "965afe4610e45d914cb32f047b19f1a0ca58da0d8cfad26c1bb7e8a1f22c825a",
+    "godot-rebuild/tools/verify_unified_backend.py": "fb89dde7ac781642aea5559f850fe1952c708ac98be53c3896cdc4358ece1e76",
+    "godot-rebuild/project/SampleUI.gd": "ce1fd03d2df3cf0a440db94ec6f2355394932ccd15497146e8c4c603f5e11e57",
+    "godot-rebuild/tests/test_lost_books_real_dto.gd": "2da5b6e93a4c10e415ab3a8ddc88f545b5bb62115eb59403e2a554a263ce7f2d",
+    "godot-rebuild/tests/test_lost_books_ui.gd": "d03e61687ac2e46ac27999cfb32ec20df672a7401e4ba35b3915ed06512afa64",
+    "godot-rebuild/project/Main.gd": "852476ac0aac2b3f7931bcc580984390f78d0bb31244b98cd317945ebc27cb57",
+    "godot-rebuild/tests/test_lost_books_client_main.gd": "aab8c8e9dedeeb43b236ce11087d44c107ee974b8575eb037ea3bc73ece5912c",
+    "godot-rebuild/tests/test_lost_books_natural_main.gd": "dd1a6321f67955d4b6357696208915ceba8eebe84a546e646394992281f2a200",
+    "godot-rebuild/tools/verify_unified_client.py": "0bb2298168589362fc36d7354cb8523b501c2aef289c6d9c10826d1ea690a40e",
+    "tests/native_lost_books_client_fixture.cpp": "e52a9e34162a7c8a7b4c37bfe54cbdd14851f51bc98bb382ba015ebf1068b80e"
+  },
+  "owners": [
+    {
+      "owner": "lost-books-core-v1-20261111",
+      "commit": "e6ec5f0d6eba8b85bbe1418f72e910a761bc7e95",
+      "source_bindings": 4
+    },
+    {
+      "owner": "lost-books-backend-v1-20261111",
+      "commit": "3bf9676a71633a7a25430a6cd7d43a98cce2511e",
+      "source_bindings": 7
+    },
+    {
+      "owner": "lost-books-ui-v1-20261111",
+      "commit": "4fc44e4a2850eb48a54f055143f7ee33689ad8b9",
+      "source_bindings": 3
+    }
+  ],
+  "native_raw_sha256": "2d509df5da6525aa24cac429d78eb824cd691e77d834c971be777a96d5d1ea43",
+  "core_archive_sha256": "bb6165477764177cc2d6c5180ebbaa536168ff9578f097d966470a49fa6ff18a",
+  "owner_handoffs": [
+    {
+      "owner": "lost-books-core-v1-20261111",
+      "path": ".cache/lost-books-core-20261111/handoff.json",
+      "sha256": "48040bcc1e1fae1837bb263113510a7bc1cc01eaea27599fe44acf68d2deb08f"
+    },
+    {
+      "owner": "lost-books-backend-v1-20261111",
+      "path": ".cache/lost-books-backend-evidence-20261111/handoff.json",
+      "sha256": "62606fb52d6976a49f73087d0009414920b1a6a2a2a91e83efd3d3dfb71ba816"
+    },
+    {
+      "owner": "lost-books-ui-v1-20261111",
+      "path": ".cache/lost-books-ui-results/handoff-final.json",
+      "sha256": "f3accb33e222fd151fe94ff62361e5aafafeb3fbce48bf65751351c7b5807da9"
+    },
+    {
+      "owner": "lost-books-client-v1-20261111",
+      "path": ".cache/lost-books-client-v1/natural-attempt2/handoff.json",
+      "sha256": "d773d05df3aafd45d0e317bcc22f5da32c226e8b3194c78a168cf8a1e144fe3e"
+    }
+  ],
+  "scope": "Source checkpoint and frozen owner evidence identities only; no exported candidate, package runtime, graphical acceptance, installation or main merge."
+}

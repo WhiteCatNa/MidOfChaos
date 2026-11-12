@@ -33,6 +33,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--quick', action='store_true', help='skip social fixture and long normal routes; partial suite only')
+    selection.add_argument('--lost-books-only', action='store_true', help='run only controlled lost-book Main routing; partial suite only')
     selection.add_argument('--museum-icons-only', action='store_true', help='run only Museum category icon checks; partial suite only')
     selection.add_argument('--museum-only', action='store_true', help='run only Museum/Smith integration checks; partial suite only')
     selection.add_argument('--precast-only', action='store_true', help='run only the two fishing precast Main regressions; partial suite only')
@@ -46,7 +47,7 @@ def main():
     before = snapshot(engine)
     (out / 'candidate-before.json').write_text(json.dumps(before, indent=2) + '\n')
     report = {'scope': 'headless synthetic input, actual Main/Bridge; excludes OS window and packaged PCK',
-              'engine': str(engine), 'build': str(build), 'mode': 'museum_icons_partial' if args.museum_icons_only else 'museum_partial' if args.museum_only else 'precast_partial' if args.precast_only else 'quick_partial' if args.quick else 'full', 'tests': [], 'status': 'running'}
+              'engine': str(engine), 'build': str(build), 'mode': 'lost_books_fixture_partial' if args.lost_books_only else 'museum_icons_partial' if args.museum_icons_only else 'museum_partial' if args.museum_only else 'precast_partial' if args.precast_only else 'quick_partial' if args.quick else 'full', 'tests': [], 'status': 'running'}
     def invoke(name, command, env=None, marker=None):
         merged = os.environ.copy()
         merged.update(env or {})
@@ -116,8 +117,39 @@ def main():
                   {'MOC_MUSEUM_NATURAL_MAIN_DIR': str(out / 'museum-natural-main')})
         else:
             report.setdefault('not_run', []).append('museum-natural-main')
+    def run_lost_books():
+        # Fixture scope is explicit: it covers Main routing, not natural acquisition.
+        godot('lost-books-ui', 'test_lost_books_ui', check_marker('LOST_BOOKS_UI'))
+        godot('museum-status-ui', 'test_museum_status_layout', check_marker('MUSEUM_STATUS'))
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+        dto_gen = out / 'lost-books-dto-fixture-generator'
+        invoke('lost-books-dto-fixture-build', ['c++', '-std=c++17', '-O0', '-g', '-arch', 'arm64', '-isysroot', sdk,
+               '-I' + str(ROOT / 'src'), str(ROOT / 'tests/native_museum_bridge_fixtures.cpp'),
+               str(build / 'libtide_core.a'), '-o', str(dto_gen)])
+        dto_dir = out / 'lost-books-dto'
+        invoke('lost-books-dto-fixture-generate', [str(dto_gen), str(dto_dir)], marker=r'MUSEUM_FIXTURES count=6 save_load_valid=1')
+        godot('lost-books-bridge', 'test_lost_books_bridge', check_marker('LOST_BOOKS'),
+              {'MOC_LOST_BOOKS_DIR': str(dto_dir)})
+        dto_names = ['locked.json', 'all-books.json', 'fifth-donation.json']
+        report['lost_books_dto_sha256'] = {name: sha(dto_dir / name) for name in dto_names}
+        godot('lost-books-real-dto-ui', 'test_lost_books_real_dto', check_marker('LOST_BOOKS_REAL_DTO'),
+              {'MOC_LOST_BOOKS_DIR': str(dto_dir)})
+        gen = out / 'lost-books-client-fixture-generator'
+        invoke('lost-books-fixture-build', ['c++', '-std=c++17', '-O0', '-g', '-arch', 'arm64', '-isysroot', sdk,
+               '-I' + str(ROOT / 'src'), str(ROOT / 'tests/native_lost_books_client_fixture.cpp'),
+               str(build / 'libtide_core.a'), '-o', str(gen)])
+        fixtures = out / 'lost-books-fixtures'
+        invoke('lost-books-fixture-generate', [str(gen), str(fixtures)], marker=r'LOST_BOOKS_CLIENT_FIXTURE count=1 save_load_valid=1')
+        fixture = fixtures / 'lost-books-four-donations.txt'
+        report['lost_books_fixture_sha256'] = sha(fixture)
+        godot('lost-books-client-main', 'test_lost_books_client_main', check_marker('LOST_BOOKS_CLIENT_MAIN'),
+              {'MOC_LOST_BOOKS_CLIENT_DIR': str(out / 'lost-books-client-main'),
+               'MOC_LOST_BOOKS_CLIENT_FIXTURE': str(fixture)})
+        report.setdefault('not_run', []).append('lost-books-natural-five-collection-route')
     try:
-        if args.precast_only:
+        if args.lost_books_only:
+            run_lost_books()
+        elif args.precast_only:
             run_precast()
         elif args.museum_icons_only:
             run_museum(False, icons_only=True)
@@ -155,6 +187,7 @@ def main():
                   {'MOC_FISH_NOTICE_DIR': str(out / 'fishing-notice')})
             run_precast()
             run_museum(not args.quick)
+            run_lost_books()
             for name, script, marker in [('audio-ui', 'test_audio_ui', r'AUDIO_UI: [1-9][0-9]* checks, 0 failures'),
                                         ('sale-ui', 'test_sale_ui', check_marker('SALE_UI_FIXTURE')),
                                         ('social-ui', 'test_social_player_ui', check_marker('SOCIAL_PLAYER_UI')),
@@ -175,7 +208,7 @@ def main():
         report['error'] = str(exc)
     finally:
         (out / 'verification-result.json').write_text(json.dumps(report, indent=2) + '\n')
-    prefix = 'UNIFIED_CLIENT_MUSEUM_ICONS_' if args.museum_icons_only else 'UNIFIED_CLIENT_MUSEUM_' if args.museum_only else 'UNIFIED_CLIENT_PRECAST_' if args.precast_only else 'UNIFIED_CLIENT_QUICK_' if args.quick else 'UNIFIED_CLIENT_'
+    prefix = 'UNIFIED_CLIENT_LOST_BOOKS_' if args.lost_books_only else 'UNIFIED_CLIENT_MUSEUM_ICONS_' if args.museum_icons_only else 'UNIFIED_CLIENT_MUSEUM_' if args.museum_only else 'UNIFIED_CLIENT_PRECAST_' if args.precast_only else 'UNIFIED_CLIENT_QUICK_' if args.quick else 'UNIFIED_CLIENT_'
     print(prefix + report['status'].upper(), out)
     return 0 if report['status'] == 'passed' else 1
 
