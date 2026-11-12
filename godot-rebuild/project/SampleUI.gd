@@ -1384,11 +1384,11 @@ func open_museum(data: Dictionary) -> void:
 	_museum_list.focus_mode = Control.FOCUS_ALL
 	_museum_list.add_theme_font_size_override("font_size", 18)
 	_museum_list.item_selected.connect(_select_museum_item)
-	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 332))
+	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 272))
 	_museum_details_scroll = ScrollContainer.new()
 	_museum_details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_museum_details_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_museum_details_scroll, frame, Vector2(420, 165), Vector2(620, 332))
+	_place(_museum_details_scroll, frame, Vector2(420, 165), Vector2(620, 272))
 	_museum_details = _label("", 18, INK)
 	_museum_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_museum_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1396,7 +1396,7 @@ func open_museum(data: Dictionary) -> void:
 	_museum_status_scroll = ScrollContainer.new()
 	_museum_status_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_museum_status_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_museum_status_scroll, frame, Vector2(24, 505), Vector2(1016, 44))
+	_place(_museum_status_scroll, frame, Vector2(24, 445), Vector2(1016, 104))
 	_museum_status = _label("", 18, RUST)
 	_museum_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_museum_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
