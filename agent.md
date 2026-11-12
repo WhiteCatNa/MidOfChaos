@@ -2,7 +2,7 @@
 
 后续所有 agent **先读本文件再动手**。不要另起一份计划、不要缩小目标、不要把星露谷原文系统硬搬成英文名。本文件同时是：完整玩法需求、现状对照、六路并行分工、共享基建锁、验收标准。
 
-更新日期：2026-11-11。当前持续开发副本为 `~/Developer/MidOfChaos-Godot`，工具链位于相邻的 `MidOfChaos-toolchain`；Documents旧副本保留作迁移备份，不能继续在两处同时改代码。以仓库当前工作树为准，不以聊天记忆为准。动手前再扫一遍「进度板」和「文件所有权」。
+更新日期：2026-11-12。当前持续开发副本为 `~/Developer/MidOfChaos-Godot`，工具链位于相邻的 `MidOfChaos-toolchain`；Documents旧副本保留作迁移备份，不能继续在两处同时改代码。以仓库当前工作树为准，不以聊天记忆为准。动手前再扫一遍「进度板」和「文件所有权」。
 2026-09-01：游戏开发工程师收口 B 光戒世界效果、E 博物馆分柜/成就列表、S8 守门核对。
 
 ---
@@ -41,9 +41,64 @@
 
 **当前工程与基线：** 唯一持续开发副本 `/Users/jiangzhiwei/Developer/MidOfChaos-Godot`；工具链 `/Users/jiangzhiwei/Developer/MidOfChaos-toolchain`。2026-11-07接手核查时，HEAD为 `7feb1d6`（已合并农场与指引），工作分支为 `codex/mine-story-20261107`，有三方未提交的矿洞改动。`/Volumes/SU700/MidOfChaos` 与 Documents 旧副本保留，不向其中同步本轮开发改动。接手时已交付App版本为 `20261107.2`；本轮矿洞的验收与交付以§15.13为准。
 
+### 2026-11-12 收藏书页正式12.4已安装：Git最终收口锁
+
+**本节为当前最高优先级。** 21收藏书页本片正式App已安装并通过实际launcher隔离核验；完整§6游戏目标继续，非全部游戏完成。下方恢复、失败及候选记录保留精确过程，过去的未通过状态不再当当前阻塞。main当前唯一执行最终docs-only/PR18合并与根安全同步；QA窗口已释放，其他生产冻结，world25纸条仍仅cache只读提案，音乐/106独立图鉴不纳本片。
+
+- **已安装实物：** `/Users/jiangzhiwei/Applications/潮间带·海风新章.app`及同名ZIP，正式build20261112.4、bundle local.midofchaos.rebuild、profile MidOfChaos-Godot-sample。架构现场读版本/实算PCK c051fa9346d1332982c87d915d418de3d7a5c801839041b631f68f2b351495ee；ZIP1a15f4711d0db8ce6a78004eb3961c863bc0fc0f309da91c137b784655097e9e。旧11.2 App/ZIP校验备份及原件moved保存在 `/Users/jiangzhiwei/Applications/潮间带备份/20261112-收藏阅读升级前-094607`，不删除。真实sample槽/audio前后均不存在，未写真实玩家文件。
+- **安装与启动证据：** 根cache `lost-books-delivery-prep-20261112/install-result.json`为全App inventory/ZIP/签名匹配且startup_pending的历史快照，后继 `installed-launcher-smoke/verified.json`已明确actual installed Intertidal→bundled Main私有save/audio override 4/0 exit0，512.85ms真实drain/director_closed/streams_cleared、包/ZIP/签名与玩家存在hash稳定。headless/Dummy，不冒设备声音/OS原生或真人试玩；进程已结束释放。
+- **固定源码与正式等价：** release f865f7ea21400ab260e6b7ee60fc5aa7f3da3516/379输入/raw2d509，UI c09只3几何修裁切，单行verify_unified_client注册status测试（源入口未因此冒全跑）。候选12.3→正式12.4完整169资源仅profile与本轮解析root nodeID4bytes不同；675bytes scene完整其余字段、75 UID记录3894bytes及project其余18编码一致。8项正式resource96/status27/Museum81/UI60/DTO30/退出17/payload/structure全部exit0零失败/无诊断/输入保护稳定，架构核原结果/loghash；启动器完整非签名前缀同候选。原12.1/12.3与各自证据保留。
+- **已验范围：** 源Core/Backend/UI/Main与独立测试按下方固定证据；实际12.1自然真实五件170/222/171/186/172、显式首书、保存退出328/0，新OS32/0恢复逐槽库存/5ID/正文并离馆，slot82ce读后同。首次第6杆未知失败原红保留，后继诊断成功不倒推原因。12.1合法全书fixture75/9图证明21正文/锁页/末页/选择；真实最长正文未溢出，不冒真实滚动。12.1第五捐第二行裁切经UI窄修，12.3真实slot/侧写派生显示58/0/9图，三尺寸完整两行、缩高列表详情末项可达、显式首书/context关闭；QA逐图通过，架构/PM代表原图独立核，无新缺陷。重验非新一次自然捐赠，程序输入非真人。
+- **Git收口尚待实回执：** PR18当前开发检查点，main纳架构最新固定本文件与发布记录为docs-only后继，精确push、按最终范围改PR标题正文、检查CI/diff/expected head后合并并核远端main，不能提前声称已合。根当前main e8ecc8f仅本agent修改；main可在本agent已按固定hash入目标提交且现场根仍逐字相同、无其他tracked修改时，先保副本，再仅定点restore agent.md→ff-only根到核实远端main；禁止reset/clean/批量stage，原未跟踪文件逐hash保留。根ignored raw库可从本次冻结来源安全复制匹配2d509并核hash，不向历史副本同步。若根出现额外修改或不可ff，立即停同步，不覆盖他人工作。最终agent冻结交付后架构暂停写根，等main释放再恢复唯一写。
+- **下一阶段边界：** 25纸条只读规格/少量原创提案由world在已分配cache给总调度审，具体生产所有权须本片Git完成后以merged新基线另排；不沿旧author树开新生产，不改奖励/概率/存档，不批量生成106图。完整Goal继续，不以本次发布标全部完成；历史paused卡不阻塞已获用户授权的工作。
+
+### 2026-11-12 恢复迭代：书页实际包、体验验收与正式交付
+
+**本节为当前最高优先级。** 用户已明确“继续迭代”，撤销下方昨晚下班停止；完整§6目标继续。根agent由架构唯一写，生产作者冻结，main唯一集成/导包，QA唯一实际体验窗口；不因Goal卡历史paused等待用户重复确认、不新建/冒完成Goal。25纸条、106独立图鉴和音乐不混本片。
+
+- **恢复现场核验：** 根main/e8ecc8faadf4ab57c4781f254e8c0e54928dcbe9，仅agent既有修改；release树 `lost-books-release-v1-20261111` / `codex/lost-books-release-v1-20261111` 为6ae329252a7940de6f5623c805114b571d38b4c0、tracked clean，现场ls-remote两分支同SHA。15源码绑定全部保持，raw库2d509df5da6525aa24cac429d78eb824cd691e77d834c971be777a96d5d1ea43。正式App现场仍20261111.2/PCK7f221e6c4bda07e259c6344d62b5396b5fd69c3d340a66e3c96f217ecb1ec02c，现场无Godot/Intertidal进程，无图形持有人。昨晚源码/测试证据按下方精确层级复用，不重Core281/后端203/独立307/源自然287+7或无关整矩阵。
+- **main当前立即可执行：** 在既有release树冻结全部源/工具/导出输入，消费既有匹配2d509库与bb616 archive，不造第二ABI、不切共享根。唯一headless import/export独立候选设20261112.1、候选profile `MidOfChaos-Godot-candidate-lost-books-20261112-1`，候选名/标识/输出隔离；昨日.3仅预留未导出，作废。沿既有工具完成实际PCK资源ABI、21正文与审定投影逐字、包内FontFile.data提取/字形、UI60/真实DTO30、必要Main20/退出及包签名身份/源包起止稳定。未变Museum/Art用精确输入差分复用，旧JSON数字比较器用已修版；不能沿旧Main.scn偏移白名单或以source字体回退。初实错保红交对应owner窄修，禁止main私改其他模块。当前无main图形许可。
+- **QA当前立即可执行：** 只在自身体验树制作本片实际包脚本/runner/继承依赖清单，沿client5ba自然route-for-qa.md与UI真实DTO夹具，允许必要headless parse/check-only；不提前开窗口。固定实际PCK身份、所有必需前检exit0/明确完成marker零失败/无诊断、源包/保护清单稳定，并向架构/QA交最小证据索引且现场无冲突时，QA自动获得下一唯一图形窗口，无需逐项再问用户。main在QA占窗时停止游戏运行。
+- **QA范围与预算：** 1280真实新档第五捐保结果→显式首书→Main保存退出→独立OS继续校完整库存/五馆藏/正文→合书正常离馆；960/1280/1920代表布局、21全书/最长正文到底/书20列表末项/稳定选择与锁页无泄露可另合法fixture，分开标范围。图形writer总600秒，reader180秒；seed20261106最多7游戏日/56杆且每日8，30岩/开石、80采集、单杆4000物理步、继承更紧16000移动步/单路径点400不放宽，每日起杆公共时间等待>=370。HP<=30停止危险采集，耗体后保>=20；关键字段缺失/首次实际错误/预算到即停保现场释放窗口，不改时间/随机/物品/馆藏或换seed盲刷。脚本输入与真人验收分别记；结束逐原图审，不能仅截图存在报可读。
+- **正式连续授权（有条件）：** QA实际包主链及原图所测范围明确通过、窗口释放且无未决缺陷后，main自动获得唯一正式20261112.2导包/必要短窗口权限，保原名称/正式profile/bundle。逐条比较本轮候选与正式PCK资源及有效配置，只接受实际证明的profile/非语义生成差异；若scene/UID变化须完整解码证明，不套旧偏移。正式只跑受影响资源/字体UI/必要Main退出，不重自然整链。前检绿后备份并核现正式.2 App/ZIP、真实槽/audio存在性hash，沿staging/inventory/signature/原子替换与回滚结构安装；隔离槽/audio核实际installed launcher身份/退出，不触真实档。
+- **下一片只读准备单写：** world/backend可在自有 `lost-books-backend-v1-20261111/.cache/secret-notes-planning-20261112/` 只写盘点/提案；只读现Core25纸条规则、原文本、发现条件、地图线索、行动与兑现接口/存档，定位已有闭环和缺口，先给少量原创文本/线索方案交总调度产品审。不得改生产/奖励/概率/存档、不运行构建或游戏、不抢窗口、不把提案当已实现；106独立图鉴不批量生成。其他owner不写该cache，world不得动书页冻结源/库。
+- **Git收口：** 正式交付成立后main接收架构最新固定agent副本，纳发布证据docs-only后继、精确push并建/更新本片PR，检查diff/CI/expected head后合并、核远端main。根仅在agent已保存入目标且现场仍匹配、无其他tracked修改、原未跟踪证据保留时安全ff-only，恢复匹配2d509库；不得reset/clean/批量stage/覆盖旧证据。以上是连续执行门槛，尚未声称候选已产、QA通过、安装或合并完成。
+
+**2026-11-12 候选前检已核收，QA窗口生效：** 实际候选20261112.1 identity SHA cc037dc773e80d974166202453db9ca3038b68512e6606856fcf0c43b5a0573f，PCK d5621325acf8ef19710935d40e0cbf2d377e65e54e76e5b70118e928900dfc2f，ZIP6e0e2b66e07bba43494e5910f8b5918a7be1e2d8fcbefebe53da73339b3a3954；根cache lost-books-delivery-prep-20261112/candidate-20261112.1-verified-index.json。架构实核378当前源码绑定/4包hash、6项原stage结果/日志hash与markers：resource96、UI60、真实DTO30、实际21原文66+字形布局127、Main20、正常退出17，均exit0/无诊断/源包保护稳定；actual FontFile.data2de5无source字体回退。PM独立复核ZIP CRC/严格签名与18 load commands，仅3签名尺寸元数据规范化后3741856前缀逐字一致raw2d509/signeddad061。main已释放game，仅静态准备正式，QA现在独占下一窗口按固定依赖执行。
+
+**QA脚本窄修许可：** 原manifest7c486126准备稿的“最长真实正文必须溢出”和resize后旧bar位置预设可能假红，架构已要求如未启动先按每尺寸实际布局测量：溢出则正常PageDown到底，不溢出则验证全文及末行可见并明确无真实滚动覆盖，保可见性/逐字断言；每尺寸重等布局并记录metrics，writer scope更正window_program_input。新manifest固定后可直接一次有限执行，无需再问；若已启动不得中途改依赖，保原run/初错现场不盲重跑自然。长synthetic合同与真实正文适配分开报告，不改生产来制造滚动。
+
+**QA自然实际首错已停止，正式门槛尚未满足：** manifest7c4861的实际窗口writer PID10843在day1累计第6杆actual cast caught断言失败，原196/1、route2277/HP100体60，runner首错terminate exit-15/49.01秒，非正常exit。前三捐170/222/171与前5杆/12岩同源成功路线；失败前未打印fish.code/active，不能归因产品/逃鱼/焦点。无自然存档，reader与fixture均未运行；原证据体验树.cache/lost-books-player-acceptance-20261112/actual保留，包/依赖/正式保护稳定，窗口已释放。client原owner只读对照harness/物理推进和缺失诊断，不改生产/不运行；自然重试未授权。main仅静态准备，不提前正式export/install。
+
+**独立fixture推进许可：** QA可在新独立cache复制并窄修真实overflow/resize前提，固定新manifest、同d562包身份及正式保护后，仅fixture一次180秒窗口，保21逐字、锁页、末页、选择与真实末行断言，按实际是否溢出报告；fixture-only runner不依赖不存在的自然slot、不触原run或自然目录。初错停保现场，不能顺带重跑自然。提交新manifest/命令即按此执行，不等重复许可；后续自然方案由架构依据client证据定。
+
+**自然首错只读诊断与一次诊断重试：** client原owner核继承create_game已set_physics_process(false)，窗口脚本未重开自动physics，因此无源码依据称双推进。Main失焦/保护会pause，4000步无yield可能耗尽但原日志无fish状态，仍属假设而非根因。QA合法fixture新manifestc59696d6已独立执行，PID11779/75检查0失败/exit0无诊断，9原图待逐张审，不冒自然首书闭环。允许QA完成图审释放后一次自然attempt2，只新cache复制加每杆判定前完整DTO/实际循环步数/焦点/保护/physics开关/时间库存馆藏诊断，保原判定和步进；同d562/seed/600秒及原动作预算，新空槽，writer绿才reader180，已绿fixture不重跑。固定manifest/关键diff先交即可执行；不强写焦点/跳过未知状态、不改概率/存档/生产，初错停保现场，不自动第三跑。
+
+**独立fixture原图已核收：** 同d562/新manifestc59696d6，合法all-books窗口75/0 exit0无诊断，QA逐9原图审通过；review fa3b35d3e33cf35f1de3931adc090ed89c64c8995d614102ffec8c287a6753d9、图/侧写manifest f374053c86a659b4067713631eba6bed09609e8fae2971821a67d52f89c8d310，体验树.cache/lost-books-fixture-only-20261112。架构亲看960最长正文、1920书20末页、1280锁页三代表原图，末行/标题可见无缺字裁切；21逐字/锁页与key保持通过。最长书2三尺寸bar均value0/max337/page337，全文可见但无溢出，不称真实滚动；列表末项2958=3312-354。窗口释放，正式仍等自然attempt2/新OS；fixture不重跑。PM另允许诊断后继仅实际失焦时请求真实窗口恢复并<=5秒等待实际focus事件，计入600预算，不强写Main焦点/禁pause/未知失败继续；若已固定仅诊断版可保持。
+
+**自然attempt2运行通过，但第五捐状态文字裁切阻止发布：** 新manifest54e1ce20/natural8874/runner e79，仅诊断与scope差分架构已实读，未改步进/断言/焦点。实际d562 writer PID12796 328/0 exit0/100.89秒、独立reader PID13026 32/0 exit0/13.12秒，真实5件→显式首书→Main存退出→新OS逐柜5ID/逐槽库存/审定首书→合书正常离馆；slot82ce读前后同、包/依赖/正式保护稳定，窗释放。首红原因仍未知，不能由后继绿倒推。QA已逐11原图，首书/恢复/离馆可见，但第五捐三尺寸状态全文“小林收下了文物32。文物柜 4/53 矿物柜 1/53\n新发现：等潮的时候”第二行下半被裁。架构亲看1280原图确认，实际产品缺陷，不报全图绿，正式export/install/merge门槛尚未满足。
+
+**UI窄后继唯一写锁：** 原UI owner在 `lost-books-ui-v1-20261111` 基于4fc，只可修改SampleUI.gd museum捐赠结果状态区及自己针对性测试，使完整实际结果/发现文字可见，保阅读入口/列表/捐赠语义，不以删短文字掩盖、不扩重构。允许自树纯UI headless定向布局与相关本模块回归，禁止Main/ABI/图形/包/根agent写；其他生产继续冻结。固定commit/hash及前后证据后main独家消费新候选，实际包仅针对受影响状态显示/阅读入口与必要关联回归重新验证，原自然完整链保旧UI范围，不自动重整条自然。QA原红图/11图/运行保留，新窗口另排。main当前只静态正式准备，Draft PR18 head6ae，不能ready/merge。
+
+**自然与裁切缺陷交接已固定：** 体验树.cache/lost-books-natural-diagnostic-run-20261112/review.md SHA90433a03393ce3d8ba2ae073cf008bb3672f54224b476956a2f6ba72b7dff8d5，evidence-manifest SHA00edd7c63f38446782881c61e7328eee873f9e733fd0e7b782b1e370f995579e，架构核全部32引用hash匹配；defect-handoff SHA8582f29ef651669474ea59ba5b1e1865671a11dde24a35458740e584656481a4绑定三尺寸原图/完整两行状态与双进程结果。自然attempt2每杆134步caught，仅首杆末OS focus false/Main true，不解释attempt1未知失败。原图审明确未通过第五捐结果，不以328+32自动绿替代；等待UI窄后继与仅受影响实际包显示复验。
+
+**UI裁切窄修几何裁决：** 允许同一museum面板列表/详情高度各减少60px为状态区让位，状态y445/h104（底549），保footer y558、既有字号/全文/阅读命令；不要求旧列表高度不变。须核真实两行默认完整、已有三行与超长状态可读/可滚、列表末项/详情末行可达及Tab焦点/入口/底栏不遮挡，固定前后bounds和内容证据。此为关联几何窄修，不扩合同或生产模块，不重无关矩阵。
+
+**UI状态窄修已核收，新候选唯一导包放行：** UI c09ae467c11882645bd92c7615e7de6d0350cd76父4fc，tracked clean，handoff c3655df13404fe2c80d1e9752d9fd441e38f027290337123f13f303fd0ddafec。架构核2源disk/git/5日志hash与原marker，生产仅3处几何，SampleUI cbbd2eeef640020248f68ba3447333722e01a8b878536dd012fc5d291a1fd29e；真实两行修前21/3（67px内容对44区）、修后27/0（104区），关联Museum81/书页UI60/真实DTO30均0。新增test_museum_status_layout.gd含三行、超长到底、焦点/显式入口；非图形/PCK，原红保留。
+
+main现在唯一消费c09两文件并固定新组合；可在自有集成工具verify_unified_client注册该窄测试供持续验证，不改其他生产。保持2d509库，不造ABI；新候选20261112.3/profile MidOfChaos-Godot-candidate-lost-books-20261112-3，旧12.1 d562原样保留，正式预留改20261112.4（原12.2未导出方案作废）。新包前检资源身份/签名/源包差分、实际包字体绑定status27、关联Museum81/书页UI60/DTO30、Main20/必要退出；21正文/Art/音乐/ABI等仅在逐输入/PCK资源证明不变后复用，不重源自然/全书fixture全矩阵。任何意外差异停对应gate。
+
+QA现准备仅受影响短窗：使用已真实取得5件的slot82ce及原第五捐实际DTO/完整message派生显示输入，明确不是重新正常获得；三尺寸两行默认完整、列表末项/详情可达、显式阅读进入首书与必要关闭关联，原自然328+32/fixture75保对应旧UI证据，原图不改。新固定包前检全绿且无冲突即自动QA唯一窗口，单进程180秒首错停；main不抢窗。修后图审全绿才按前述连续正式流程发布12.4，正式门槛尚未预满足。
+
+**修后12.3前检已核收，QA短窗已生效：** 源f865f7ea21400ab260e6b7ee60fc5aa7f3da3516（c09精确消费后单行持续测试注册），379输入；identity00960b2428a4319c474fe0a82adf4a186a025e854e633a6773cc8f9c40ca2d66，PCK15b6035d006e15fc8fd3cb540b133914b989327a049fbc8f3c61e885762bf61e，ZIP1ca14bd4d2df1616c9d357675abc80809063a6713ca2e56a97e3347b0cc8477d。根cache candidate-20261112.3-verified-index.json绑定九项；架构实核379当前源/四包hash及九result/verified/原loghash和marker，资源96/status27/Museum81/UI60/DTO30/Main20/退出17/payload169/structure均exit0零失败无诊断且源包/正式保护稳定。差分8468d49d证明169资源只SampleUI.gdc、profile及本轮解析nodeID字段不同，其余Native/字体/Core正文/Art/音乐保持；旧6ae按Git对象+raw库核，不篡旧identity。main已释放全部运行，QA按固定准备manifest5e6fee1ea8ef65ec77036b94ae7f0e2493404830005f9c63bbedf849a1eccf50获得唯一180秒受影响短窗；尚未声称修后图审通过或正式安装，只有QA图审全绿且窗释放后才启动12.4正式连续流程。
+
+**12.3修后实际短窗已核收，12.4正式连续授权条件满足：** 同15b6035d/manifest5e6fee，QA PID15797正常exit0、134.41秒/58检查0失败，无诊断且包/依赖/正式保护稳定、窗口释放。QA逐9原图审全部所测通过；架构亲看960结果两行完整/阅读按钮可见并核原summary/log，review fe867183cdda59a9e517c83b9c67d4e453df29a562d3ff6943aec4e8a572e306、evidence-manifest91106448af4bb5f3e8e3ae55c5f09e0a0e747809bdacf88b7414208eab43c3b5，引用逐hash核对。三尺寸原message完整，末项ID14可达1331=1595-264、详情末行可见、显式首书并关闭馆藏context。输入为真实slot82ce/第五捐侧写d273派生显示，非新捐赠；真实短详情无溢出，不称长滚动。原12.1红图与自然328+32、fixture75各自范围保留，裁切实缺陷已在新包纠正。
+
+main现在立即获唯一正式20261112.4导包/必要短窗口，按上方既定精确候选正式payload+配置比较、受影响前检、备份现正式11.2及玩家文件保护、staging安装/隔离launcher核验、PR18与根安全ff收口连续执行。无需等待报告排版或额外用户确认，不重自然/全书矩阵。当前正式仍11.2，安装/合并成功须后续真实回执；根agent仍架构唯一写，最终main需收最新固定副本。
+
 ### 2026-11-11 最新下班收口：书页源码备份，候选尚未导出
 
-**本节为当前最高优先级，覆盖下方所有继续开发、导包和窗口许可。** 用户最新指令“我要下班了，push到github”。立即停止新增开发、构建/import/export、测试与图形窗口；仅保存现有成果和证据、必要身份核验、提交及GitHub备份。已运行的有限进程安全结束保现场；恢复须等用户明确继续。完整游戏目标未完成，各角色收口后暂停，不标complete。
+**本节为昨晚停工历史，已由上方2026-11-12恢复覆盖。** 当时用户指令“我要下班了，push到github”。立即停止新增开发、构建/import/export、测试与图形窗口；仅保存现有成果和证据、必要身份核验、提交及GitHub备份。已运行的有限进程安全结束保现场；恢复须等用户明确继续。完整游戏目标未完成，各角色收口后暂停，不标complete。
 
 - **main唯一集成与推送：** `lost-books-release-v1-20261111` / `codex/lost-books-release-v1-20261111`，从e8独立建立且精确ff client `5ba1e478feeabed8cde5d46490e13cc878c60113`，15项源码/测试改动与各owner冻结逐文件一致，raw库2d509匹配。main只纳本架构固定agent副本与必要接续记录为docs-only后继，精确push开发分支并核远端SHA；不merge main、不更新安装、不快进共享根生产。最终push成功与SHA以实际回执为准，本文不预报。
 - **已完成源码与测试：** 21页审定原文0c03/Core e6/后端3bf/UI4fc/Main5ba并集成立；Native Debug/Release各281/0（含2导出断言）、后端203/0、UI60/0/真实DTO30/0、Main20/0、独立后端307/0各保既有精确来源/层级。正常seed20261106五件170/222/171/186/172，第5件显式首书阅读与Main保存退出287/0；独立新OS继续读回完整库存/五馆藏/首书正文7/0，两个原执行exit0，slot82ce读前后相同。正常日志未直接dump完整new_books；reader未正常离馆，不能冒已验。原attempt1跨日过早起杆失败156/1保留，第二次仅harness公共等待窄修，生产无改。
