@@ -1,4 +1,5 @@
 #include "World.hpp"
+#include "LayoutMigration.hpp"
 #include "Catalog.hpp"
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
 namespace tide {
@@ -60,6 +62,28 @@ constexpr uint64_t CropSeenMask() {
 }
 static_assert((kPendingMeteorShard & (CropSeenMask() | CoreRecipeSeenMask())) == 0,
               "pending meteor reward must not overlap collection milestones");
+
+GeometryRect Habitat(LayoutId layout,const char* id){
+  for(const auto& r:Geometry(layout).resourceRegions)if(r.id==id)return r.bounds;
+  throw std::logic_error("Missing resource habitat");
+}
+Vec2 ResourceFoot(LayoutId layout,const char* id,Vec2 point){
+  if(layout==LayoutId::Legacy)return point;
+  const auto& g=Geometry(layout);
+  auto clear=[&](Vec2 p){
+    for(const auto& surface:g.walkSurfaces)if(GeometryContains(surface.polygon,p))return false;
+    return !GeometryBuildingContains(layout,p);
+  };
+  if(clear(point))return point;
+  const auto r=Habitat(layout,id);
+  // No RNG draws, phase tests or state reset: keep the habitat and move only
+  // the foot sideways off an authored structure. Actual catalogues have room.
+  for(int n=1;n<=160;++n)for(int sign:{-1,1}){
+    Vec2 p{point.x+float(sign*n)*4.f,point.y};
+    if(p.x>=r.left&&p.x<=r.right&&clear(p))return p;
+  }
+  throw std::logic_error("Resource habitat has no structure-free position");
+}
 
 Vec2 SpecialNpcPosition(Scene scene, NpcId id) {
   if (scene == Scene::Island) {
@@ -123,6 +147,20 @@ bool SavedSlot(int id, int count, int day, int quality) {
   return SavedItem(id) && count >= 0 && (count == 0 || id != int(ItemId::None)) &&
          day >= 0 && day <= std::numeric_limits<int>::max() / kMinutesPerDay &&
          SavedRange(quality, 0, kQualityTiers - 1);
+}
+
+ActionCommitFact ActionContext(const World& w, InteractKind kind, int index, Vec2 target) {
+  ActionCommitFact fact;
+  fact.targetKind = kind; fact.targetIndex = index;
+  fact.originScene = w.scene; fact.originMineKind = w.mineKind;
+  fact.actor = w.player; fact.target = target;
+  fact.floorBefore = fact.floorAfter = w.mineFloor;
+  return fact;
+}
+void RecordAction(ActionCommitFact* out, const ActionCommitFact& origin, ActionCommitKind kind,
+                  int floorAfter, ItemId item = ItemId::None, NpcId npc = NpcId::COUNT) {
+  if (!out) return;
+  *out = origin; out->kind = kind; out->floorAfter = floorAfter; out->item = item; out->npc = npc;
 }
 
 bool IsMuseumSpecimen(ItemId item) {
@@ -345,16 +383,22 @@ ItemId RandomSand(Rng& rng, bool bubble, bool shellBed, Season season) {
 
 }  // namespace
 
-void World::Init(uint64_t worldSeed) {
+void World::Init(uint64_t worldSeed) { InitForLayout(worldSeed,kCurrentLayoutId); }
+
+void World::InitForLayout(uint64_t worldSeed, LayoutId layout) {
+  Geometry(layout);
   fishingSession = {}; fishingSequence = 0;
   *this = World{};
+  layoutId=layout;
+  if(layoutId==LayoutId::Coastal)coopPos=Geometry(layoutId).playerSpawn+Vec2{8,0};
+  if(layoutId==LayoutId::Coastal)overworldPos=Geometry(layoutId).playerSpawn;
   seed = worldSeed ? worldSeed : 20260828ull;
   clock = Clock{1, 1, 6 * 60.f};
   forecast = ForecastForDay(seed, clock.year, clock.day);
   tide = ComputeTide(clock, forecast.weather);
   lastPhase = tide.phase;
   if (tide.phase == TidePhase::High || tide.height > 0.55f) SetFlag(flags, Flag::FirstHighTide);
-  player = {160, 236};
+  player = Geometry(layoutId).playerSpawn;
   money = 86;
   ecology = 0.72f;
   SetFlag(flags, Flag::ShopOpened);
@@ -385,7 +429,7 @@ void World::Init(uint64_t worldSeed) {
   InitAnimals();
   fruitTrees.clear();
   for (int i = 0; i < kFruitTreeN; ++i) {
-    FruitTree t{FruitTreePos(i), 3, true, false, false,
+    FruitTree t{FruitTreePos(i, layoutId), 3, true, false, false,
                 (i % 3 == 0) ? ItemId::MapleSyrup : (i % 3 == 1) ? ItemId::OakResin : ItemId::PineTar};
     t.sapReadyAbsDay = AbsDay();  // One prefilled starting bowl, not a reusable fallback.
     fruitTrees.push_back(t);
@@ -394,13 +438,16 @@ void World::Init(uint64_t worldSeed) {
   chests.push_back(Chest{InteriorChest().pos, Scene::Home, {}});
   RefreshQuests();
 
-  const Vec2 clam0{196, 120};
+  const auto clamRegion=Habitat(layoutId,"clam_beds");
+  const Vec2 clam0{clamRegion.left,clamRegion.top};
   for (int i = 0; i < 6; ++i)
     plots.push_back(Plot{PlotKind::ClamBed, {clam0.x + (i % 3) * 16, clam0.y + (i / 3) * 16}, false});
-  const Vec2 oy{268, 112};
+  const auto oysterRegion=Habitat(layoutId,"oyster_racks");
+  const Vec2 oy{oysterRegion.left,oysterRegion.top};
   for (int i = 0; i < 4; ++i)
     plots.push_back(Plot{PlotKind::OysterRack, {oy.x + i * 16, oy.y}, false});
-  const Vec2 sw{268, 144};
+  const auto seaweedRegion=Habitat(layoutId,"seaweed_ropes");
+  const Vec2 sw{seaweedRegion.left,seaweedRegion.top};
   for (int i = 0; i < 4; ++i)
     plots.push_back(Plot{PlotKind::SeaweedRope, {sw.x + i * 16, sw.y}, false});
   plots.push_back(Plot{PlotKind::CrabCage, {88, 76}, false});
@@ -411,13 +458,14 @@ void World::Init(uint64_t worldSeed) {
     Rock r;
     r.pos = {24.f + rng.F01() * 120.f, 108.f + rng.F01() * 52.f};
     r.hide = RandomHide(rng, ecology, false);
+    r.pos=ResourceFoot(layoutId,"rocks",r.pos);
     rocks.push_back(r);
   }
 
   for (int i = 0; i < (int)NpcId::COUNT; ++i) {
     Npc n;
     n.id = static_cast<NpcId>(i);
-    n.pos = NpcHome(n.id);
+    n.pos = NpcHome(n.id, layoutId);
     npcs.push_back(n);
   }
   UpdateNpcs();
@@ -855,7 +903,8 @@ void World::SpawnDrift() {
   const int n = rng.Int(2, 5);
   for (int i = 0; i < n; ++i) {
     DriftBit d;
-    d.pos = {24.f + rng.F01() * 580.f, 172.f + rng.F01() * 12.f};
+    const auto region=Habitat(layoutId,"drift_low");
+    d.pos=ResourceFoot(layoutId,"drift_low",{region.left+rng.F01()*(region.right-region.left),region.top+rng.F01()*(region.bottom-region.top)});
     const float r = rng.F01();
     if (r < 0.45f) d.item = ItemId::Driftwood;
     else if (r < 0.62f) d.item = ItemId::Bottle;
@@ -874,7 +923,7 @@ void World::SpawnDrift() {
   }
   if (birdDaysLeft < 0 && !HasFlag(flags, Flag::SavedBird) && rng.Chance(0.06f)) {
     DriftBit d;
-    d.pos = {280.f + rng.F01() * 80.f, 176.f};
+    d.pos = ResourceFoot(layoutId,"drift_low",{280.f + rng.F01() * 80.f, 176.f});
     d.item = ItemId::InjuredBird;
     d.taken = false;
     drift.push_back(d);
@@ -882,7 +931,7 @@ void World::SpawnDrift() {
   // A separate washed-up strand replenishes rope seed after starter seaweed
   // is cooked or donated, without reducing the existing driftwood supply.
   if (rng.Chance(0.4f))
-    drift.push_back(DriftBit{{40.f + rng.F01() * 540.f, 176.f}, ItemId::Seaweed, false});
+    drift.push_back(DriftBit{ResourceFoot(layoutId,"drift_low",{40.f + rng.F01() * 540.f, 176.f}), ItemId::Seaweed, false});
   Discover("潮水退下去，沙滩上多了些东西。");
 }
 
@@ -893,7 +942,7 @@ void World::SpawnHighDrift() {
   const float y0 = std::max(WaterlineY() + 4.f, kDikeTop + 6.f);
   for (int i = 0; i < n; ++i) {
     DriftBit d;
-    d.pos = {40.f + rng.F01() * 540.f, std::min(kVillageTop - 4.f, y0 + rng.F01() * 8.f)};
+    d.pos = ResourceFoot(layoutId,"drift_high",{40.f + rng.F01() * 540.f, std::min(Geometry(layoutId).villageTop - 4.f, y0 + rng.F01() * 8.f)});
     const float r = rng.F01();
     if (r < 0.55f) d.item = ItemId::Driftwood;
     else if (r < 0.82f) d.item = ItemId::Bottle;
@@ -1316,18 +1365,18 @@ void World::KnockOut() {
 }
 
 Vec2 World::ExitPosFor(Scene was) const {
-  Place p = HomeRect();
-  if (was == Scene::Shop) p = ShopRect();
-  else if (was == Scene::Mine) p = MineEntrance();
-  else if (was == Scene::Coop) p = CoopRect();
-  else if (was == Scene::Barn) p = BarnRect();
-  else if (was == Scene::Smith) p = SmithRect();
-  else if (was == Scene::Carpenter) p = CarpenterRect();
-  else if (was == Scene::Saloon) p = SaloonRect();
-  else if (was == Scene::Hall) p = HallRect();
-  else if (was == Scene::Museum) p = MuseumRect();
-  else if (was == Scene::Greenhouse) p = GreenhouseRect();
-  else if (was == Scene::Hutch) p = HutchRect();
+  Place p = HomeRect(layoutId);
+  if (was == Scene::Shop) p = ShopRect(layoutId);
+  else if (was == Scene::Mine) p = MineEntrance(layoutId);
+  else if (was == Scene::Coop) p = CoopRect(layoutId);
+  else if (was == Scene::Barn) p = BarnRect(layoutId);
+  else if (was == Scene::Smith) p = SmithRect(layoutId);
+  else if (was == Scene::Carpenter) p = CarpenterRect(layoutId);
+  else if (was == Scene::Saloon) p = SaloonRect(layoutId);
+  else if (was == Scene::Hall) p = HallRect(layoutId);
+  else if (was == Scene::Museum) p = MuseumRect(layoutId);
+  else if (was == Scene::Greenhouse) p = GreenhouseRect(layoutId);
+  else if (was == Scene::Hutch) p = HutchRect(layoutId);
   else if (was == Scene::Skull || was == Scene::Desert) p = PlayPlace(InteractKind::SkullDoor);
   else if (was == Scene::Volcano) p = PlayPlace(InteractKind::VolcanoDoor);
   else if (was == Scene::Island) p = PlayPlace(InteractKind::IslandWarp);
@@ -1336,7 +1385,10 @@ Vec2 World::ExitPosFor(Scene was) const {
   else if (was == Scene::Joja) p = PlayPlace(InteractKind::JojaDoor);
   else if (was == Scene::Sewer) p = PlayPlace(InteractKind::SewerStatue);
   else if (was == Scene::Quarry) p = PlayPlace(InteractKind::QuarryRock);
-  return {p.pos.x, p.pos.y + p.radius + 6.f};
+  Vec2 normal{0,1};
+  for(const auto& station:Geometry(layoutId).landmarks)
+    if(station.pos.x==p.pos.x&&station.pos.y==p.pos.y&&station.radius==p.radius){normal=station.exitNormal;break;}
+  return p.pos+normal*(p.radius+6.f);
 }
 
 int World::BundlesDone() const {
@@ -1680,7 +1732,14 @@ ItemId World::CartSeedOffer() const {
   return season == Season::Summer ? ItemId::SeedMelon : ItemId::Bait;
 }
 
-std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
+std::string World::ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* commit) {
+  if (commit) *commit = {};
+  auto origin = ActionContext(*this, InteractKind::Farm, -1, {});
+  origin.cropBefore = t.crop;
+  auto record = [&](ActionCommitKind kind, ItemId item = ItemId::None) {
+    RecordAction(commit, origin, kind, mineFloor, item);
+    if (commit) commit->cropAfter = t.crop;
+  };
   auto tool = [&](float cost, ToolId id) -> std::string {
     std::string blocked;
     if (!TrySpendStamina(cost * ToolStaminaScale(id), &blocked)) return blocked;
@@ -1730,6 +1789,7 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
     flags2 |= SeasonCropSeenBit(pick);
     AddSkillXp(SkillId::Farming, 2);
     CheckSeasonAchievements();
+    record(ActionCommitKind::CropPlanted, CropSeedOf(pick));
     return std::string("种下了") + CropName(pick) + "。";
   }
   if (FarmReady(t)) {
@@ -1756,6 +1816,7 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
     t.quality = q;
     flags2 |= SeasonCropSeenBit(harvestedCrop);
     CheckSeasonAchievements();
+    record(ActionCommitKind::CropHarvested, harvest);
     return std::string("收上来了：") + name + "。";
   }
   if (!t.watered) {
@@ -1763,6 +1824,7 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse) {
     if (!e.empty()) return e;
     t.watered = true;
     AddSkillXp(SkillId::Farming, 1);
+    record(ActionCommitKind::CropWatered);
     return "浇过了。";
   }
   return "还在长。明天再看。";
@@ -1994,20 +2056,22 @@ void World::UpdateNpcs() {
       if (scene == Scene::Shop)
         n.pos = {36.f + float((int)n.id % 6) * 14.f, 56.f};
       else
-        n.pos = {148.f + float((int)n.id % 4) * 8.f, 220.f};
+        n.pos = layoutId==LayoutId::Legacy ? Vec2{148.f + float((int)n.id % 4) * 8.f, 220.f} :
+          Vec2{ShopRect(layoutId).pos.x-12.f+float((int)n.id%4)*8.f,ShopRect(layoutId).pos.y+4.f};
       continue;
     }
-    n.pos = NpcPlaceAt(n.id, clock, forecast, low, flags);
+    n.pos = NpcPlaceAt(n.id, clock, forecast, low, flags, layoutId);
     const Vec2 special = SpecialNpcPosition(scene, n.id);
     if (special.x >= 0.f) n.pos = special;
     if (fest && m >= 16 * 60 && m < 22 * 60 && NpcInTown(n.id, GetSeason(clock.day))) {
-      n.pos = {150.f + float((int)n.id % 8) * 12.f, 188.f + float((int)n.id / 8) * 10.f};
+      n.pos = layoutId==LayoutId::Legacy ? Vec2{150.f + float((int)n.id % 8) * 12.f, 188.f + float((int)n.id / 8) * 10.f} :
+          Vec2{FestivalStallPlace(layoutId).pos.x-42.f+float((int)n.id%8)*12.f,194.f+float((int)n.id/8)*10.f};
     }
     if ((HasFlag(flags, Flag::Married) || spouseId != NpcId::COUNT) && n.id == spouseId) {
       if (scene == Scene::Home && (m >= 18 * 60 || m < 9 * 60))
         n.pos = {100.f, 56.f};
       else if (m >= 18 * 60 || m < 9 * 60)
-        n.pos = {80.f, 248.f};
+        n.pos = layoutId==LayoutId::Legacy ? Vec2{80.f,248.f} : Vec2{HomeRect(layoutId).pos.x+8.f,HomeRect(layoutId).pos.y+8.f};
     }
   }
 }
@@ -2126,23 +2190,18 @@ int World::TakeAnyGift(ItemId preferred) {
   return 0;
 }
 
-std::array<BuildingBase, 7> SharedBuildingBases() {
-  return {{{HomeRect().pos, -15, 15, -12, -3},
-           {ShopRect().pos, -15, 15, -12, -3},
-           {SaloonRect().pos, -15, 15, -12, -3},
-           {CoopRect().pos, -11.5f, 12.5f, -12, -3},
-           {BarnRect().pos, -12, 12, -11, -3},
-           {MuseumRect().pos, -19, 19, -12, -3},
-           {SmithRect().pos, -24.5f, 18.5f, -12, -3}}};
+std::array<BuildingBase, 7> SharedBuildingBases(LayoutId layoutId) {
+  return {{{HomeRect(layoutId).pos, -15, 15, -12, -3},
+           {ShopRect(layoutId).pos, -15, 15, -12, -3},
+           {SaloonRect(layoutId).pos, -15, 15, -12, -3},
+           {CoopRect(layoutId).pos, -11.5f, 12.5f, -12, -3},
+           {BarnRect(layoutId).pos, -12, 12, -11, -3},
+           {MuseumRect(layoutId).pos, -19, 19, -12, -3},
+           {SmithRect(layoutId).pos, -24.5f, 18.5f, -12, -3}}};
 }
 
-bool SharedBuildingContains(Vec2 at, float margin) {
-  for (const auto& base : SharedBuildingBases()) {
-    if (at.x > base.pos.x + base.left - margin && at.x < base.pos.x + base.right + margin &&
-        at.y > base.pos.y + base.top - margin && at.y < base.pos.y + base.bottom + margin)
-      return true;
-  }
-  return false;
+bool SharedBuildingContains(Vec2 at, float margin, LayoutId layoutId) {
+  return GeometryBuildingContains(layoutId,at,margin);
 }
 
 std::vector<AnimalPresence> World::AnimalPresences() const {
@@ -2168,16 +2227,25 @@ std::vector<AnimalPresence> World::AnimalPresences() const {
   };
   for (int y = 0; y < rows; ++y) for (int x = 0; x < cols; ++x) {
     const Vec2 at{x0 + spacing * float(x), ys[size_t(y)]};
-    if (SharedBuildingContains(at, 4.f)) blocked[size_t(y * cols + x)] = true;
+    if (SharedBuildingContains(at, 4.f, layoutId)) blocked[size_t(y * cols + x)] = true;
+    if(layoutId==LayoutId::Coastal){
+      const auto yard=Habitat(layoutId,"production");
+      if(at.x<yard.left||at.x>yard.right||at.y<yard.top||at.y>yard.bottom||
+          !GeometryWalkable(layoutId,Scene::Overworld,at,Weather::Clear,false,Geometry(layoutId).dikeTop+4.f,seed))
+        blocked[size_t(y*cols+x)]=true;
+    }
+
   }
-  for (const Place& p : {HomeRect(), ShopRect(), SaloonRect(), CoopRect(), BarnRect(),
-                         SmithRect(), CarpenterRect(), HallRect(), MuseumRect(), GreenhouseRect(),
-                         MineEntrance(), QuestBoardPlace(), ShippingBinPlace(), BoatDock()})
+  for (const Place& p : {HomeRect(layoutId), ShopRect(layoutId), SaloonRect(layoutId), CoopRect(layoutId), BarnRect(layoutId),
+                         SmithRect(layoutId), CarpenterRect(layoutId), HallRect(layoutId), MuseumRect(layoutId), GreenhouseRect(layoutId),
+                         MineEntrance(layoutId), QuestBoardPlace(layoutId), ShippingBinPlace(layoutId), BoatDock(layoutId)})
     reserve(p.pos, p.radius + 6.f);
-  for (const auto& p : FishSpots()) if (p.scene == Scene::Overworld) reserve(p.place.pos, p.place.radius);
+  if(layoutId==LayoutId::Coastal)reserve(FishPondPlace(layoutId).pos,FishPondPlace(layoutId).radius+6.f);
+  for (const auto& p : FishSpots(layoutId)) if (p.scene == Scene::Overworld) reserve(p.place.pos, p.place.radius);
   // PlayPlace is scene-dependent, so use an otherwise empty overworld for its
   // fixed landmark definitions. Dynamic NPCs do not make animals jump slots.
   World landmarks;
+  landmarks.layoutId=layoutId;
   landmarks.scene = Scene::Overworld;
   for (int k = int(InteractKind::Hive); k < int(InteractKind::COUNT); ++k) {
     const Place p = landmarks.PlayPlace(static_cast<InteractKind>(k));
@@ -2231,29 +2299,22 @@ bool World::AnimalPresenceAt(AnimalRef ref, AnimalPresence* out) const {
 }
 
 float World::WaterlineY() const {
-  return kDeepTop + tide.height * (kDikeTop - kDeepTop + 4.f);
+  const auto& g=Geometry(layoutId);
+  return g.deepTop + tide.height * (g.dikeTop - g.deepTop + 4.f);
 }
 
 bool World::CanWalk(Vec2 p) const {
-  if (scene != Scene::Overworld) {
-    return p.x >= 16.f && p.x <= kRoomW - 16.f && p.y >= 24.f && p.y <= kRoomH - 16.f;
-  }
-  if (p.x < 12 || p.x > kWorldW - 12 || p.y < 24 || p.y > kWorldH - 12) return false;
-  if (forecast.weather == Weather::Typhoon && p.y < kDikeTop) return false;
-  const float wl = WaterlineAtX(WaterlineY(), p.x, seed);
-  if (p.y < wl) {
-    if (inBoat && p.y > kDeepTop - 8) return true;
-    return false;
-  }
-  if (p.y < kFlatsTop && !inBoat) return false;
-  return true;
+  return GeometryWalkable(layoutId,scene,p,forecast.weather,inBoat,WaterlineY(),seed);
+}
+bool World::CanTraverse(Vec2 from, Vec2 to) const {
+  return GeometryCanTraverse(layoutId,scene,from,to,forecast.weather,inBoat,WaterlineY(),seed);
 }
 
 Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
   Interactable best;
   float bestD2 = 1e12f;
-  for (size_t spotIndex = 0; spotIndex < FishSpots().size(); ++spotIndex) {
-    const auto& spot = FishSpots()[spotIndex];
+  for (size_t spotIndex = 0; spotIndex < FishSpots(layoutId).size(); ++spotIndex) {
+    const auto& spot = FishSpots(layoutId)[spotIndex];
     if (spot.scene != scene) continue;
     const float d = Dist(pos, spot.place.pos);
     const float d2 = d * d;
@@ -2634,14 +2695,14 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
       bestD2=d2; best.kind=InteractKind::Bubble; best.pos=pp; best.radius=r; best.verb="挖"; best.title="气泡"; best.index=i;
     }
     if (HasFlag(flags, Flag::PoToldShellBed)) {
-      Place s = ShellBed(); Vec2 pp = s.pos; float r = s.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::ShellBed, pp, r, "挖", "贝壳床", 0}; }
+      Place s = ShellBed(layoutId); Vec2 pp = s.pos; float r = s.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::ShellBed, pp, r, "挖", "贝壳床", 0}; }
     }
   }
   {
     float wlY = WaterlineY();
     for (int i = 0; i < (int)drift.size(); ++i) {
       if (drift[i].taken) continue;
-      if (drift[i].pos.y < wlY) continue;
+      if (drift[i].pos.y < (layoutId==LayoutId::Legacy?wlY:GeometryWaterline(layoutId,wlY,drift[i].pos.x,seed))) continue;
       Vec2 pp = drift[i].pos;
       float r = PickupRadius(); float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue;
       bestD2=d2; best.kind=InteractKind::Drift; best.pos=pp; best.radius=r; best.verb="拾起"; best.title=ItemName(drift[i].item); best.index=i;
@@ -2649,67 +2710,67 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
   }
   {
     {
-      Place p = DikeSit(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::SitDike, pp, r, "看海", "堤坝", 0}; }
+      Place p = DikeSit(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::SitDike, pp, r, "看海", "堤坝", 0}; }
     }
     {
-      Place p = HomeRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorHome, pp, r, "进屋", "外婆的小屋", 0}; }
+      Place p = HomeRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorHome, pp, r, "进屋", "外婆的小屋", 0}; }
     }
     {
-      Place p = ShopRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorShop, pp, r, "进屋", "渔具铺", 0}; }
+      Place p = ShopRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorShop, pp, r, "进屋", "渔具铺", 0}; }
     }
     {
-      Place p = MineEntrance(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorMine, pp, r, "进去", "潮窟", 0}; }
+      Place p = MineEntrance(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorMine, pp, r, "进去", "潮窟", 0}; }
     }
     {
-      Place p = CoopRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorCoop, pp, r, "进去", "鸡舍", 0}; }
+      Place p = CoopRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorCoop, pp, r, "进去", "鸡舍", 0}; }
     }
     {
-      Place p = BarnRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorBarn, pp, r, "进去", "牲口棚", 0}; }
+      Place p = BarnRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorBarn, pp, r, "进去", "牲口棚", 0}; }
     }
     {
-      Place p = SmithRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorSmith, pp, r, "进屋", "铁匠铺", 0}; }
+      Place p = SmithRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorSmith, pp, r, "进屋", "铁匠铺", 0}; }
     }
     {
-      Place p = CarpenterRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorCarpenter, pp, r, "进屋", "木工棚", 0}; }
+      Place p = CarpenterRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorCarpenter, pp, r, "进屋", "木工棚", 0}; }
     }
     {
-      Place p = SaloonRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorSaloon, pp, r, "进屋", "阿珍的餐厅", 0}; }
+      Place p = SaloonRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorSaloon, pp, r, "进屋", "阿珍的餐厅", 0}; }
     }
     {
-      Place p = HallRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorHall, pp, r, "进屋", "公所", 0}; }
+      Place p = HallRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorHall, pp, r, "进屋", "公所", 0}; }
     }
     {
-      Place p = MuseumRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorMuseum, pp, r, "进屋", "标本屋", 0}; }
+      Place p = MuseumRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorMuseum, pp, r, "进屋", "标本屋", 0}; }
     }
     if (HasFlag(flags, Flag::HasGreenhouse)) {
-      Place p = GreenhouseRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorGreenhouse, pp, r, "进去", "暖棚", 0}; }
+      Place p = GreenhouseRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorGreenhouse, pp, r, "进去", "暖棚", 0}; }
     }
     if (HasFlag(flags, Flag::HasHutch)) {
-      Place p = HutchRect(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorHutch, pp, r, "进去", "潮沫棚", 0}; }
+      Place p = HutchRect(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::DoorHutch, pp, r, "进去", "潮沫棚", 0}; }
     }
     {
-      Place p = StrangePlantSpot(); Vec2 pp = p.pos; float r = 10; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::StrangePlant, pp, r, "种下", "花畦", 0}; }
+      Place p = StrangePlantSpot(layoutId); Vec2 pp = p.pos; float r = 10; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::StrangePlant, pp, r, "种下", "花畦", 0}; }
     }
     {
-      Place p = QuestBoardPlace(); Vec2 pp = p.pos; float r = 14; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::QuestBoard, pp, r, "看看", "告示板", 0}; }
+      Place p = QuestBoardPlace(layoutId); Vec2 pp = p.pos; float r = 14; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::QuestBoard, pp, r, "看看", "告示板", 0}; }
     }
     {
-      Place p = ShippingBinPlace(); Vec2 pp = p.pos; float r = 12; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::ShippingBin, pp, r, "存入", "出货箱", 0}; }
+      Place p = ShippingBinPlace(layoutId); Vec2 pp = p.pos; float r = 12; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::ShippingBin, pp, r, "存入", "出货箱", 0}; }
     }
     {
-      Place p = FishPondPlace(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::FishPond, pp, r, "看", "鱼塘", 0}; }
+      Place p = FishPondPlace(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::FishPond, pp, r, "看", "鱼塘", 0}; }
     }
     if (IsFestivalDay(clock.day) && static_cast<int>(clock.minute) >= 16 * 60) {
-      Place p = FestivalStallPlace(); Vec2 pp = p.pos; float r = 14; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::FestivalStall, pp, r, "看看", FestivalName(clock.day), 0}; }
+      Place p = FestivalStallPlace(layoutId); Vec2 pp = p.pos; float r = 14; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::FestivalStall, pp, r, "看看", FestivalName(clock.day), 0}; }
     }
     if (IsTravelCartDay(clock.day)) {
-      Place p = TravelCartPlace(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::TravelCart, pp, r, "看看", "货郎担", 0}; }
+      Place p = TravelCartPlace(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::TravelCart, pp, r, "看看", "货郎担", 0}; }
     }
     if (HasFlag(flags, Flag::HasHorse)) {
-      Place p = HorsePlace(); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Horse, pp, r, "摸摸", "骡", 0}; }
+      Place p = HorsePlace(layoutId); Vec2 pp = p.pos; float r = p.radius; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Horse, pp, r, "摸摸", "骡", 0}; }
     }
     if (HasFlag(flags, Flag::HasScarecrow) || scarecrowOnFarm) {
-      Place p = ScarecrowPlace(); Vec2 pp = p.pos; float r = 10; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Scarecrow, pp, r, "看看", "草人", 0}; }
+      Place p = ScarecrowPlace(layoutId); Vec2 pp = p.pos; float r = 10; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Scarecrow, pp, r, "看看", "草人", 0}; }
     }
     for (int i = 0; i < (int)fruitTrees.size(); ++i) {
       Vec2 pp = fruitTrees[i].pos; float r = 10; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue; bestD2=d2; best={InteractKind::FruitTree, pp, r, "收", "果树", i};
@@ -2723,16 +2784,16 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
     }
   }
   {
-    float l = kFarmOriginX + kTile * 0.5f;
-    float rr = kFarmOriginX + (kFarmCols - 1) * kTile + kTile * 0.5f;
-    float t = kFarmOriginY + kTile * 0.5f;
-    float b = kFarmOriginY + (kFarmRows - 1) * kTile + kTile * 0.5f;
+    float l = Geometry(layoutId).farmOrigin.x + kTile * 0.5f;
+    float rr = Geometry(layoutId).farmOrigin.x + (kFarmCols - 1) * kTile + kTile * 0.5f;
+    float t = Geometry(layoutId).farmOrigin.y + kTile * 0.5f;
+    float b = Geometry(layoutId).farmOrigin.y + (kFarmRows - 1) * kTile + kTile * 0.5f;
     float rd2 = rectDist2(l, rr, t, b);
     if (rd2 <= 36.f && rd2 < bestD2) {
       for (int i = 0; i < (int)farm.size(); ++i) {
         const int col = i % kFarmCols;
         const int row = i / kFarmCols;
-        Vec2 pp = FarmCellPos(col, row);
+        Vec2 pp = FarmCellPos(col, row, layoutId);
         float r = 6; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 > r*r || d2 >= bestD2) continue;
         const auto& tt = farm[i];
         const char* verb = FarmVerb(tt);
@@ -2745,15 +2806,15 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
     }
   }
     if (hasBoat) {
-    Vec2 pp = inBoat ? player : BoatDock().pos;
-    float r = inBoat ? 14.f : BoatDock().radius;
+    Vec2 pp = inBoat ? player : BoatDock(layoutId).pos;
+    float r = inBoat ? 14.f : BoatDock(layoutId).radius;
     float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Boat, pp, r, inBoat ? "下船" : "上船", "小船", 0}; }
   }
   if (tide.flatsWalkable && !inBoat && best.kind == InteractKind::None && pos.y >= kFlatsTop && pos.y < kBeachTop) {
     Vec2 pp = pos; float r = 8; float d2 = 0; if (d2 < bestD2) { bestD2=d2; best={InteractKind::Sand, pp, r, "挖", "沙地", 0}; }
   }
   if (birdDaysLeft > 0) {
-    Vec2 pp = {148, 228}; float r = 12; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Bird, pp, r, "看看", "养着的海鸟", 0}; }
+    Vec2 pp = FindLandmark(layoutId,"bird")->pos; float r = 12; float dx = pos.x - pp.x; float dy = pos.y - pp.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Bird, pp, r, "看看", "养着的海鸟", 0}; }
   }
   auto interactionOfMachine = [](MachineKind kind) {
     switch (kind) {
@@ -2885,7 +2946,7 @@ bool World::TryGift(NpcId id, std::vector<Line>* lines) {
 }
 
 FestivalClaimCode World::TryClaimFestival(Vec2 actor, std::string* message) {
-  const Place stall = FestivalStallPlace();
+  const Place stall = FestivalStallPlace(layoutId);
   const bool realActor = Dist(actor, player) < 0.001f || (coopOn && Dist(actor, coopPos) < 0.001f);
   if (!realActor || scene != Scene::Overworld || !IsFestivalDay(clock.day) ||
       int(clock.minute) < 16 * 60 || Dist(actor, stall.pos) > stall.radius) {
@@ -2966,7 +3027,12 @@ std::string World::ActAnimalAt(AnimalRef ref, Vec2 actor, std::string* dialogSpe
   return "喂过了。明天再来。";
 }
 
-std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
+std::string World::Act(const Interactable& it, std::string* dialogSpeaker, ActionCommitFact* commit) {
+  if (commit) *commit = {};
+  const auto origin = ActionContext(*this, it.kind, it.index, it.pos);
+  auto record = [&](ActionCommitKind kind, ItemId item = ItemId::None, NpcId npc = NpcId::COUNT) {
+    RecordAction(commit, origin, kind, mineFloor, item, npc);
+  };
   auto tool = [&](float cost) -> std::string {
     std::string blocked;
     if (!TrySpendStamina(cost, &blocked)) return blocked;
@@ -2976,6 +3042,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
   switch (it.kind) {
     case InteractKind::Npc: {
       Npc& n = npcs[it.index];
+      const Vec2 npcPosition = n.pos;
       n.met = true;
       if (n.id == NpcId::Chen) SetFlag(flags, Flag::MetChen);
       if (n.id == NpcId::Zhen) SetFlag(flags, Flag::MetZhen);
@@ -2992,6 +3059,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       if (dialogSpeaker) *dialogSpeaker = NpcName(n.id);
       UnlockJournalFromFlags();
       CheckSeasonAchievements();
+      record(ActionCommitKind::NpcTalked, ItemId::None, n.id);
+      if (commit) commit->target = npcPosition;
       return "talk";
     }
     case InteractKind::Plot: {
@@ -3116,6 +3185,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       r.replaced = true;
       r.looted = true;
       ecology = std::min(1.f, ecology + 0.01f);
+      record(ActionCommitKind::RockReplaced);
+      if (commit) commit->target = r.pos;
       return "石头回家了。";
     }
     case InteractKind::Bubble: {
@@ -3123,7 +3194,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       Bubble& b = bubbles[it.index];
       if (b.dug) return "已经挖过了。";
       Rng rng(Mix(seed ^ AbsDay() ^ it.index * 3));
-      const bool shell = Dist(b.pos, ShellBed().pos) < 20;
+      const bool shell = Dist(b.pos, ShellBed(layoutId).pos) < 20;
       const ItemId got = RandomSand(rng, true, shell, GetSeason(clock.day));
       const bool seedBonus = got == ItemId::FlowerClam && rng.Chance(0.3f);
       // Stage the complete reward before charging effort. A one-slot bag must
@@ -3141,6 +3212,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
         return e;
       }
       b.dug = true;
+      record(ActionCommitKind::BubbleDug, got);
+      if (commit) commit->target = b.pos;
       if (got == ItemId::None) return "只有一口气。";
       forageCount++;
       SetFlag(flags, Flag::FirstForage);
@@ -3162,6 +3235,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       forageCount++;
       SetFlag(flags, Flag::FirstForage);
       AddSkillXp(SkillId::Foraging, 5);
+      record(ActionCommitKind::ShellBedGathered, got);
       return std::string("贝壳床给了你") + ItemName(got) + "。少挖一点。";
     }
     case InteractKind::Sand: {
@@ -3174,6 +3248,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       const std::string e = tool(7);
       if (!e.empty()) return e;
       sandDigsToday++;
+      record(ActionCommitKind::SandDug, got);
       if (got == ItemId::None) return "沙是松的，底下没有。";
       AddItem(got, 1, AbsDay());
       forageCount++;
@@ -3192,6 +3267,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       if (!story && !CanAddItem(d.item, 1, AbsDay()))
         return "背包满了，收成还留在原处。";
       d.taken = true;
+      record(ActionCommitKind::DriftPicked, d.item);
+      if (commit) commit->target = d.pos;
       if (d.item == ItemId::InjuredBird) {
         birdDaysLeft = 3;
         Discover("一只翅膀湿透的海鸟。先安置在后仓。");
@@ -3223,19 +3300,27 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       SetFlag(flags, Flag::PlantedStrangeSeed);
       strangePlantGrown = true;
       return "种下去了。谁也不认识这植物。";
-    case InteractKind::Boat:
+    case InteractKind::Boat: {
       if (!hasBoat) return "还没有船。";
-      if (inBoat) {
-        inBoat = false;
-        if (!CanWalk(player)) player = BoatDock().pos;
-        return "船拴回堤边。";
+      if (layoutId==LayoutId::Legacy) {
+        if (inBoat) {inBoat=false;if(!CanWalk(player))player=BoatDock(layoutId).pos;return "船拴回堤边。";}
+        inBoat=true;return "船离岸了。";
       }
-      inBoat = true;
-      return "船离岸了。";
+      const auto& g=Geometry(layoutId);
+      if(inBoat){
+        Vec2 landing=player;
+        if(!GeometryWalkable(layoutId,scene,landing,forecast.weather,false,WaterlineY(),seed))landing=g.dockLand;
+        if(!GeometryWalkable(layoutId,scene,landing,forecast.weather,false,WaterlineY(),seed))return "现在不能下船。";
+        player=landing;inBoat=false;return "船拴回堤边。";
+      }
+      if(!GeometryWalkable(layoutId,scene,g.dockWater,forecast.weather,true,WaterlineY(),seed))return "现在不能出海。";
+      player=g.dockWater;inBoat=true;return "船离岸了。";
+    }
     case InteractKind::Bird:
       return "它在后仓养着伤。水碗是满的。";
     case InteractKind::SitDike:
       sitting = !sitting;
+      if (sitting) record(ActionCommitKind::SatDown);
       return sitting ? "海在眼前。时间走得慢一些。" : "站起来。";
     case InteractKind::Bed:
       sitting = false;
@@ -3249,6 +3334,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
         return msg;
       }
       if (it.index == 1) {
+        record(ActionCommitKind::TelevisionViewed);
         if (luckToday > 0) return "电视说明日运势偏顺。";
         if (luckToday < 0) return "电视说明日潮气不顺。";
         return "电视说明日平常。";
@@ -3316,7 +3402,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
     }
     case InteractKind::FestivalStall: {
       std::string message;
-      const Vec2 actor = Dist(player, FestivalStallPlace().pos) <= FestivalStallPlace().radius
+      const Vec2 actor = Dist(player, FestivalStallPlace(layoutId).pos) <= FestivalStallPlace(layoutId).radius
                              ? player : (coopOn ? coopPos : player);
       TryClaimFestival(actor, &message);
       return message;
@@ -3334,7 +3420,11 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
         SetFlag(flags, Flag::HasScarecrow);
         return "草人扎上了。乌鸦会绕开。";
       }
-      return ActFarmTile(*t, island || scene == Scene::Greenhouse);
+      const std::string message = ActFarmTile(*t, island || scene == Scene::Greenhouse, commit);
+      if (commit && commit->kind != ActionCommitKind::None) {
+        commit->targetIndex = it.index; commit->target = it.pos;
+      }
+      return message;
     }
     case InteractKind::MineRock: {
       if (it.index < 0 || it.index >= (int)mineRocks.size()) return "";
@@ -3352,6 +3442,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       AddItem(r.drop, drops, AbsDay());
       if (r.drop == ItemId::CopperOre && storyStage == 2) MineStory(7);
       AddSkillXp(SkillId::Mining, 6);
+      record(ActionCommitKind::MineRockBroken, r.drop);
+      if (commit) commit->target = r.pos;
       return std::string("敲下来：") + ItemName(r.drop) + "。";
     }
     case InteractKind::MineLadder: {
@@ -3364,6 +3456,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       mineFloor = std::min(cap, mineFloor + step);
       GenerateMineFloor();
       player = InteriorSpawn(scene);
+      if (mineFloor > origin.floorBefore) record(ActionCommitKind::MineDescended);
       return mineFloor > kMineTownFloors ? "更深了。风从底下来。" : "又下一层。";
     }
     case InteractKind::MineMob: {
@@ -3581,6 +3674,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker) {
       if (lastPetDay == AbsDay()) return "它已经腻了。";
       lastPetDay = AbsDay();
       petHearts = ClampInt(petHearts + 1, 0, kHeartMax);
+      record(ActionCommitKind::CatPetted);
       return "喉咙里响。";
     case InteractKind::Horse:
       return "骡还在。骑上会快一点。";
@@ -4116,12 +4210,13 @@ void World::CheckSeasonAchievements() {
 bool World::Save(const std::string& path) const {
   // Reject inconsistent S11 state before reserving a temporary or touching an
   // existing record. Dynamic relationship eligibility is deliberately excluded.
-  if (!SavedClock(clock) || !ValidSave11State(*this) || !ValidMuseumCollection(*this)) return false;
+  if (!KnownLayoutId(int(layoutId)) || !SavedClock(clock) || !ValidSave11State(*this) || !ValidMuseumCollection(*this)) return false;
   std::ostringstream f;
   f << std::setprecision(9);
   // S11 is one combined schema: explicit sap deadlines and delivered content.
   // Old formats are migrated only after their original grammar validates.
-  f << "CHAOjian 11\n";
+  f << "CHAOjian 12\n";
+  f << "layout_id " << int(layoutId) << "\n";
   f << "seed " << seed << "\n";
   f << "year " << clock.year << " day " << clock.day << " minute " << clock.minute << "\n";
   f << "player " << player.x << " " << player.y << " fatigue " << fatigue << " boat " << hasBoat
@@ -4339,14 +4434,20 @@ bool World::Save(const std::string& path) const {
   return f.good() && WriteSaveAtomically(path, f.str());
 }
 
-bool World::Load(const std::string& path) {
+bool World::Load(const std::string& path, LayoutLoadReport* report) {
+  LayoutLoadReport local;
+  if(!report)report=&local;
+  *report=LayoutLoadReport{};
   World loaded;
-  if (!loaded.LoadInPlace(path)) return false;
+  if (!loaded.LoadInPlace(path,report)) return false;
   *this = std::move(loaded);
   return true;
 }
 
-bool World::LoadInPlace(const std::string& path) {
+bool World::LoadInPlace(const std::string& path, LayoutLoadReport* report) {
+  LayoutLoadReport local;
+  if(!report)report=&local;
+  *report=LayoutLoadReport{};
   std::ifstream f(path);
   if (!f) return false;
   std::stringstream buf;
@@ -4358,21 +4459,40 @@ bool World::LoadInPlace(const std::string& path) {
   std::string tag;
   int ver = 0;
   head >> tag >> ver;
-  if (!head || tag != "CHAOjian" || ver < 1 || ver > 11) return false;
-
-  uint64_t loadedSeed = 1;
-  {
-    std::istringstream scan(data);
-    std::string k;
-    while (scan >> k) {
-      if (k == "seed") {
-        scan >> loadedSeed;
-        break;
+  if (!head || tag != "CHAOjian" || ver < 1) return false;
+  report->sourceVersion=ver;
+  if(ver>12){report->code=LayoutLoadCode::UnsupportedVersion;return false;}
+  LayoutId sourceLayout=LayoutId::Legacy;
+  bool hasLayout=false;
+  uint64_t loadedSeed=1;
+  bool quoted=false,escaped=false;
+  { // Track quoted records across line breaks; story text is never metadata.
+    std::istringstream scan(data);std::string line;
+    while(std::getline(scan,line)){
+      if(!quoted){
+        std::istringstream row(line);std::string key;row>>key;
+        if(key=="layout_id"){
+          int raw=0;std::string extra;
+          if(ver!=12||hasLayout||!(row>>raw)||(row>>extra))return false;
+          if(!KnownLayoutId(raw)){report->code=LayoutLoadCode::UnknownLayout;return false;}
+          hasLayout=true;sourceLayout=static_cast<LayoutId>(raw);
+        } else if(key=="seed"){
+          if(!(row>>loadedSeed))return false;
+        }
       }
+      for(char ch:line){
+        if(escaped){escaped=false;continue;}
+        if(quoted&&ch=='\\'){escaped=true;continue;}
+        if(ch=='"')quoted=!quoted;
+      }
+      // std::quoted escapes only the following byte, including a newline.
+      escaped=false;
     }
   }
+  if(ver==12&&!hasLayout)return false;
+  report->sourceLayout=sourceLayout;
 
-  Init(loadedSeed);
+  InitForLayout(loadedSeed,sourceLayout);
   for (auto& s : inv) s = InvSlot{};
   money = 0;
   flags = 0;
@@ -4418,9 +4538,14 @@ bool World::LoadInPlace(const std::string& path) {
   std::vector<bool> seenChestRecords9;
   std::array<bool, static_cast<size_t>(NpcId::COUNT)> sawNpcPos9{};
   std::string k;
+  bool parsedLayout=false;
   while (in >> k) {
     if (ver >= 9 && sawEnd9) return false;
-    if (ver >= 11 && k == "tree_sap11") {
+    if(k=="layout_id"){
+      int raw=0;in>>raw;
+      if(ver!=12||parsedLayout||!in||raw!=int(sourceLayout)||!FinishSave11Record(in))return false;
+      parsedLayout=true;
+    } else if (ver >= 11 && k == "tree_sap11") {
       int index = -1, ready = -2;
       in >> index >> ready;
       if (!in || !sawCollections9 || index < 0 || index >= int(fruitTrees.size()) ||
@@ -5167,6 +5292,8 @@ bool World::LoadInPlace(const std::string& path) {
   const bool completeNpcPositions =
       std::all_of(sawNpcPos9.begin(), sawNpcPos9.end(), [](bool seen) { return seen; });
   if (!completeNpcPositions) UpdateNpcs();
+  if(ver==12&&!parsedLayout)return false;
+  if(!MigrateWorldLayout(*this,sourceLayout,kCurrentLayoutId,report))return false;
   return true;
 }
 

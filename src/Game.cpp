@@ -517,10 +517,10 @@ void Game::HandlePlay(float dt) {
       speed *= 1.35f;
     speed *= world_.MoveSpeedMultiplier();
     Vec2 np = world_.player + v.Norm() * speed * dt;
-    if (world_.CanWalk(np)) world_.player = np;
+    if (world_.CanTraverse(world_.player,np)) world_.player = np;
     else {
-      if (world_.CanWalk({np.x, world_.player.y})) world_.player.x = np.x;
-      if (world_.CanWalk({world_.player.x, np.y})) world_.player.y = np.y;
+      if (world_.CanTraverse(world_.player,{np.x, world_.player.y})) world_.player.x = np.x;
+      if (world_.CanTraverse(world_.player,{world_.player.x, np.y})) world_.player.y = np.y;
     }
     world_.facing = std::atan2(v.y, v.x);
   } else if (route_.empty()) {
@@ -548,10 +548,10 @@ void Game::HandlePlay(float dt) {
       if (HasFlag(world_.flags, Flag::HasHorse) && world_.scene == Scene::Overworld) speed *= 1.35f;
       speed *= world_.MoveSpeedMultiplier();
       Vec2 np = world_.coopPos + v2.Norm() * speed * dt;
-      if (world_.CanWalk(np)) world_.coopPos = np;
+      if (world_.CanTraverse(world_.coopPos,np)) world_.coopPos = np;
       else {
-        if (world_.CanWalk({np.x, world_.coopPos.y})) world_.coopPos.x = np.x;
-        if (world_.CanWalk({world_.coopPos.x, np.y})) world_.coopPos.y = np.y;
+        if (world_.CanTraverse(world_.coopPos,{np.x, world_.coopPos.y})) world_.coopPos.x = np.x;
+        if (world_.CanTraverse(world_.coopPos,{world_.coopPos.x, np.y})) world_.coopPos.y = np.y;
       }
       world_.coopFacing = std::atan2(v2.y, v2.x);
     }
@@ -864,7 +864,7 @@ void Game::DrawHud() {
             if (!reached || previewCol < 0 || previewCol >= kFarmCols || previewRow < 0 ||
                 previewRow >= kFarmRows)
               continue;
-            const Vec2 worldPos = FarmCellPos(previewCol, previewRow);
+            const Vec2 worldPos = FarmCellPos(previewCol, previewRow, world_.layoutId);
             const Vector2 screen = GetWorldToScreen2D({worldPos.x, worldPos.y}, cam);
             const float size = float(kTile) * cam.zoom;
             const Rectangle box = {std::floor(screen.x - size * 0.5f),
@@ -1280,7 +1280,7 @@ int Game::DumpShots() {
     if (capture(s.name)) ++ok;
   }
 
-  world_.PoseForShot(12 * 60.f, Weather::Clear, FarmCellPos(2, 2));
+  world_.PoseForShot(12 * 60.f, Weather::Clear, FarmCellPos(2, 2, world_.layoutId));
   world_.stamina = 28.f;
   world_.farm[0].tilled = true;
   world_.farm[1].tilled = true;
@@ -1310,7 +1310,7 @@ int Game::DumpShots() {
   world_.farm[previewIndex].sprinkler = false;
   world_.inv[0] = {ItemId::SprinklerBest, 1, world_.AbsDay()};
   world_.hotbarSel = 0;
-  world_.player = FarmCellPos(4, 4);
+  world_.player = FarmCellPos(4, 4, world_.layoutId);
   for (int i = 0; i < 3; ++i) {
     BeginDrawing();
     ClearBackground(Color{0, 0, 0, 255});
@@ -1339,7 +1339,7 @@ int Game::DumpShots() {
 
   panel_ = Panel::Quest;
   questSel_ = 0;
-  world_.PoseForShot(10 * 60.f, Weather::Clear, QuestBoardPlace().pos);
+  world_.PoseForShot(10 * 60.f, Weather::Clear, QuestBoardPlace(world_.layoutId).pos);
   for (int i = 0; i < 3; ++i) {
     BeginDrawing();
     ClearBackground(Color{0, 0, 0, 255});
@@ -1382,7 +1382,7 @@ int Game::DumpShots() {
   }
   if (capture("hotbar")) ++ok;
 
-  world_.PoseForShot(12 * 60.f, Weather::Clear, ShippingBinPlace().pos);
+  world_.PoseForShot(12 * 60.f, Weather::Clear, ShippingBinPlace(world_.layoutId).pos);
   world_.inv[0] = {ItemId::Clam, 4, world_.AbsDay()};
   world_.hotbarSel = 0;
   for (int i = 0; i < 3; ++i) {
@@ -1398,7 +1398,7 @@ int Game::DumpShots() {
   if (capture("shipping")) ++ok;
 
   world_.clock.day = 71;
-  world_.PoseForShot(18 * 60.f + 20.f, Weather::Clear, FestivalStallPlace().pos);
+  world_.PoseForShot(18 * 60.f + 20.f, Weather::Clear, FestivalStallPlace(world_.layoutId).pos);
   for (int i = 0; i < 3; ++i) {
     BeginDrawing();
     ClearBackground(Color{0, 0, 0, 255});
@@ -1527,7 +1527,7 @@ int Game::DumpShots() {
   if (capture("bundles")) ++ok;
 
   world_.ExitInterior();
-  world_.PoseForShot(10 * 60.f, Weather::Clear, FishSpotPlace().pos);
+  world_.PoseForShot(10 * 60.f, Weather::Clear, FishSpotPlace(world_.layoutId).pos);
   world_.fishGameId = 0;
   world_.fishGameBar = 0.44f;
   world_.fishPos = 0.53f;
@@ -1865,10 +1865,10 @@ void Game::FollowRoute(float dt) {
   speed *= world_.MoveSpeedMultiplier();
   const Vec2 dir = (t - world_.player).Norm();
   Vec2 np = world_.player + dir * speed * dt;
-  if (world_.CanWalk(np)) world_.player = np;
+  if (world_.CanTraverse(world_.player,np)) world_.player = np;
   else {
-    if (world_.CanWalk({np.x, world_.player.y})) world_.player.x = np.x;
-    else if (world_.CanWalk({world_.player.x, np.y})) world_.player.y = np.y;
+    if (world_.CanTraverse(world_.player,{np.x, world_.player.y})) world_.player.x = np.x;
+    else if (world_.CanTraverse(world_.player,{world_.player.x, np.y})) world_.player.y = np.y;
     else {
       routeI_++;
       return;

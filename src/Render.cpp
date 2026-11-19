@@ -498,6 +498,7 @@ constexpr int kCacheRows = int(kWorldH / kTile);
 
 struct TerrainCache {
   uint64_t seed = 0;
+  LayoutId layout=LayoutId::Legacy;
   bool valid = false;
   int ids[kCacheRows][kCacheCols];
   int dikeDy[kCacheCols];
@@ -517,15 +518,16 @@ float SegmentDistance(Vec2 p, Vec2 a, Vec2 b) {
   return std::hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
 }
 
-void BuildVillageGround(uint64_t seed) {
+void BuildVillageGround(uint64_t seed, LayoutId layout) {
+  const auto& geometry=Geometry(layout);
   if (s_villageGround.id) UnloadTexture(s_villageGround);
   const int width = int(kWorldW) * 2;
   const int height = int(kWorldH - kFlatsTop) * 2;
   Image image = GenImageColor(width, height, BLANK);
   auto* pixels = static_cast<Color*>(image.data);
-  const Vec2 doors[] = {HomeRect().pos, ShopRect().pos, SaloonRect().pos,
-                       BoatyardRect().pos, LabRect().pos, {536,236}, BarnRect().pos,
-                       HallRect().pos, {232,300}, {360,300}, MineEntrance().pos};
+  const Vec2 doors[] = {HomeRect(layout).pos, ShopRect(layout).pos, SaloonRect(layout).pos,
+                       BoatyardRect(layout).pos, LabRect(layout).pos, {536,236}, BarnRect(layout).pos,
+                       HallRect(layout).pos, {232,300}, {360,300}, MineEntrance(layout).pos};
   struct Trail { Vec2 a,b,c; };
   std::vector<Trail> trails;
   for (int i=0;i<int(sizeof(doors)/sizeof(doors[0]));++i) {
@@ -558,9 +560,16 @@ void BuildVillageGround(uint64_t seed) {
           const float dist=std::min(SegmentDistance({wx,wy},trail.a,trail.b),SegmentDistance({wx,wy},trail.b,trail.c));
           road=std::max(road,std::clamp((3.5f+(edge-.5f)*2.f-dist)*.35f,0.f,1.f)*.8f);
         }
+        if(layout==LayoutId::Coastal){
+          road=0;
+          for(const auto& path:geometry.roads)for(size_t i=1;i<path.points.size();++i){
+            const float d=SegmentDistance({wx,wy},path.points[i-1],path.points[i]);
+            road=std::max(road,std::clamp((path.width*.5f+(edge-.5f)*2.f-d)*.35f,0.f,1.f));
+          }
+        }
         // Soft, worn garden soil remains legible before cultivation, without a rectangular slab.
-        const float fx=(wx-(kFarmOriginX+kFarmCols*kTile*.5f))/(kFarmCols*kTile*.58f);
-        const float fy=(wy-(kFarmOriginY+kFarmRows*kTile*.5f))/(kFarmRows*kTile*.62f);
+        const float fx=(wx-(geometry.farmOrigin.x+kFarmCols*kTile*.5f))/(kFarmCols*kTile*.58f);
+        const float fy=(wy-(geometry.farmOrigin.y+kFarmRows*kTile*.5f))/(kFarmRows*kTile*.62f);
         const float garden=std::clamp((1.f-fx*fx-fy*fy+(patch-.5f)*.5f)*.6f,0.f,.55f);
         color=MixC(color,C(150,139,101),garden);
         color=MixC(color,MixC(C(163,145,106),C(190,173,129),patch),road*.86f);
@@ -582,11 +591,12 @@ void BuildVillageGround(uint64_t seed) {
   UnloadImage(image);
 }
 
-inline void BuildTerrainCache(TerrainCache& c, uint64_t seed) {
-  if (c.valid && c.seed == seed) return;
+inline void BuildTerrainCache(TerrainCache& c, uint64_t seed, LayoutId layout) {
+  if (c.valid && c.seed == seed && c.layout==layout) return;
+  c.layout=layout;
   c.seed = seed;
   c.valid = true;
-  BuildVillageGround(seed);
+  BuildVillageGround(seed,layout);
   float pathYcol[kCacheCols];
   float pathWcol[kCacheCols];
   for (int col = 0; col < kCacheCols; ++col) {
@@ -1028,7 +1038,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   };
 
   auto drawFishing = [&]() {
-    for (const auto& spot : FishSpots()) {
+    for (const auto& spot : FishSpots(w.layoutId)) {
       if (spot.scene != w.scene) continue;
       const Vec2 p = spot.place.pos;
       if (spot.water != FishSpotKind::Ocean) {
@@ -1114,7 +1124,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
     else if (d == 0) dirRow = 2;  // east
     else if (d == 3) dirRow = 3;  // north
     if (w.hasBoat && !w.inBoat && !interior)
-      DrawProp(props, 9, BoatDock().pos.x - 10, BoatDock().pos.y - 4, 16, 8, tint);
+      DrawProp(props, 9, BoatDock(w.layoutId).pos.x - 10, BoatDock(w.layoutId).pos.y - 4, 16, 8, tint);
     if (w.inBoat && !interior)
       DrawProp(props, 9, std::floor(w.player.x) - 10, std::floor(w.player.y) - 4, 16, 8, tint);
     actorAt(walkFrame, dirRow, w.player, tint);
@@ -1340,7 +1350,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   };
 
   if (artOk) {
-    BuildTerrainCache(s_terrainCache, seed);
+    BuildTerrainCache(s_terrainCache, seed, w.layoutId);
     const float left = cam.target.x - float(kViewW) * 0.5f;
     const float right = cam.target.x + float(kViewW) * 0.5f;
     const float top = cam.target.y - float(kViewH) * 0.5f;
@@ -1448,11 +1458,11 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
       const float x=18.f+float(h%6000)/10.f;
       const float y=216.f+float((h>>16)%1250)/10.f;
       if (nearHouse(int(x),int(y)) || std::fabs(y-StreetY(x))<10.f) continue;
-      if (x<kFarmOriginX+kFarmCols*kTile+9 && x>kFarmOriginX-9 &&
-          y>kFarmOriginY-9 && y<kFarmOriginY+kFarmRows*kTile+9) continue;
+      if (x<Geometry(w.layoutId).farmOrigin.x+kFarmCols*kTile+9 && x>Geometry(w.layoutId).farmOrigin.x-9 &&
+          y>Geometry(w.layoutId).farmOrigin.y-9 && y<Geometry(w.layoutId).farmOrigin.y+kFarmRows*kTile+9) continue;
       bool busy=false;
-      for(const auto& spot:FishSpots()) if(spot.scene==Scene::Overworld && Dist({x,y},spot.place.pos)<45) busy=true;
-      for(const auto p:{MineEntrance().pos,HallRect().pos,Vec2{232,300},Vec2{360,300},Vec2{600,280}})
+      for(const auto& spot:FishSpots(w.layoutId)) if(spot.scene==Scene::Overworld && Dist({x,y},spot.place.pos)<45) busy=true;
+      for(const auto p:{MineEntrance(w.layoutId).pos,HallRect(w.layoutId).pos,Vec2{232,300},Vec2{360,300},Vec2{600,280}})
         if(Dist({x,y},p)<24) busy=true;
       if(busy || ValueNoise(x*.035f,y*.035f,seed^311ull)<.52f) continue;
       const int id=(h%7==0)?2:0;
@@ -1472,8 +1482,8 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
       DrawCoastal(s_coastalPlants[1],{x,y-size,size*.7f,size},TintMaterial(C(190,208,165),tint));
     }
 
-    const Place coastalPlaces[] = {ShopRect(), HomeRect(), SaloonRect(), BoatyardRect(),
-                                    LabRect(), {"渔舍", {536, 236}, 16}, {"灯塔", {24, 120}, 12}};
+    const Place coastalPlaces[] = {ShopRect(w.layoutId), HomeRect(w.layoutId), SaloonRect(w.layoutId), BoatyardRect(w.layoutId),
+                                    LabRect(w.layoutId), {"渔舍", {536, 236}, 16}, {"灯塔", {24, 120}, 12}};
     for (int i = 0; i < 7; ++i) {
       const Vec2 door = coastalPlaces[i].pos;
       if (!s_coastalBuildings[i].texture.id) {
@@ -1553,24 +1563,24 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
         DrawCoastal(s_coastalPlants[plant.id], box, light);
       });
     }
-    landmarkAt(MineEntrance().pos, 4, "潮窟");
+    landmarkAt(MineEntrance(w.layoutId).pos, 4, "潮窟");
     if (s_worldObjectsOk) {
-      worldObjectAt(s_worldObjects, WOCoop, CoopRect().pos.x, CoopRect().pos.y + 4, 24, 24, tint);
-      worldObjectAt(s_worldObjects, WOBarn, BarnRect().pos.x, BarnRect().pos.y + 4, 24, 24, tint);
-      worldObjectAt(s_worldObjects, WOSmithy, SmithRect().pos.x, SmithRect().pos.y + 4, 24, 24,
+      worldObjectAt(s_worldObjects, WOCoop, CoopRect(w.layoutId).pos.x, CoopRect(w.layoutId).pos.y + 4, 24, 24, tint);
+      worldObjectAt(s_worldObjects, WOBarn, BarnRect(w.layoutId).pos.x, BarnRect(w.layoutId).pos.y + 4, 24, 24, tint);
+      worldObjectAt(s_worldObjects, WOSmithy, SmithRect(w.layoutId).pos.x, SmithRect(w.layoutId).pos.y + 4, 24, 24,
                       tint);
     }
-    landmarkAt(HallRect().pos, 0, "公所");
-    landmarkAt(CarpenterRect().pos, 9, "木工棚");
-    landmarkAt(MuseumRect().pos, 10, "标本屋");
+    landmarkAt(HallRect(w.layoutId).pos, 0, "公所");
+    landmarkAt(CarpenterRect(w.layoutId).pos, 9, "木工棚");
+    landmarkAt(MuseumRect(w.layoutId).pos, 10, "标本屋");
     if (s_worldObjectsOk) {
       if (HasFlag(w.flags, Flag::HasGreenhouse))
-        worldObjectAt(s_worldObjects, WOGreenhouse, GreenhouseRect().pos.x,
-                        GreenhouseRect().pos.y + 4, 24, 24, tint);
+        worldObjectAt(s_worldObjects, WOGreenhouse, GreenhouseRect(w.layoutId).pos.x,
+                        GreenhouseRect(w.layoutId).pos.y + 4, 24, 24, tint);
       if (HasFlag(w.flags, Flag::HasHutch))
-        worldObjectAt(s_worldObjects, WOHutch, HutchRect().pos.x, HutchRect().pos.y + 4, 24, 24,
+        worldObjectAt(s_worldObjects, WOHutch, HutchRect(w.layoutId).pos.x, HutchRect(w.layoutId).pos.y + 4, 24, 24,
                         tint);
-      worldObjectAt(s_worldObjects, WOFishPond, FishPondPlace().pos.x + 14, FishPondPlace().pos.y + 3,
+      worldObjectAt(s_worldObjects, WOFishPond, FishPondPlace(w.layoutId).pos.x + 14, FishPondPlace(w.layoutId).pos.y + 3,
                       18, 14, tint);
     }
     drawFishing();
@@ -1589,14 +1599,14 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
       for (const auto& t : w.fruitTrees)
         worldObjectAt(s_worldObjects, WOFruitTree, t.pos.x, t.pos.y + 3, 18, 20, tint);
       if (HasFlag(w.flags, Flag::HasScarecrow) || w.scarecrowOnFarm)
-        worldObjectAt(s_worldObjects, WOScarecrow, ScarecrowPlace().pos.x,
-                        ScarecrowPlace().pos.y + 3, 16, 18, tint);
+        worldObjectAt(s_worldObjects, WOScarecrow, ScarecrowPlace(w.layoutId).pos.x,
+                        ScarecrowPlace(w.layoutId).pos.y + 3, 16, 18, tint);
       if (HasFlag(w.flags, Flag::HasHorse))
-        worldObjectAt(s_worldObjects, WOHorse, HorsePlace().pos.x, HorsePlace().pos.y + 4, 18,
+        worldObjectAt(s_worldObjects, WOHorse, HorsePlace(w.layoutId).pos.x, HorsePlace(w.layoutId).pos.y + 4, 18,
                         16, tint);
       if (IsTravelCartDay(w.clock.day))
-        worldObjectAt(s_worldObjects, WOTravelCart, TravelCartPlace().pos.x,
-                        TravelCartPlace().pos.y + 4, 22, 18, tint);
+        worldObjectAt(s_worldObjects, WOTravelCart, TravelCartPlace(w.layoutId).pos.x,
+                        TravelCartPlace(w.layoutId).pos.y + 4, 22, 18, tint);
       for (const auto& machine : w.machines) {
         worldObjectAt(s_worldObjects, WOMachineFirst + int(machine.kind), machine.pos.x,
                         machine.pos.y + 4, 14, 16, tint);
@@ -1608,12 +1618,12 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
         }
       }
     }
-    DrawProp(props, 25, QuestBoardPlace().pos.x - 6, QuestBoardPlace().pos.y - 12, 12, 12, tint);
-    DrawProp(props, 13, ShippingBinPlace().pos.x - 6, ShippingBinPlace().pos.y - 8, 12, 12, tint);
+    DrawProp(props, 25, QuestBoardPlace(w.layoutId).pos.x - 6, QuestBoardPlace(w.layoutId).pos.y - 12, 12, 12, tint);
+    DrawProp(props, 13, ShippingBinPlace(w.layoutId).pos.x - 6, ShippingBinPlace(w.layoutId).pos.y - 8, 12, 12, tint);
     if (IsFestivalDay(w.clock.day)) {
       for (int i = 0; i < 9; ++i)
         DrawProp(props, 11, 140.f + i * 18.f, 176.f + float(i % 3) * 4.f, 8, 12, WHITE);
-      DrawProp(props, 27, FestivalStallPlace().pos.x - 8, FestivalStallPlace().pos.y - 16, 16, 16, WHITE);
+      DrawProp(props, 27, FestivalStallPlace(w.layoutId).pos.x - 8, FestivalStallPlace(w.layoutId).pos.y - 16, 16, 16, WHITE);
     }
   } else {
     Fill(0, int(kFlatsTop), int(kWorldW), int(kWorldH), C(72, 124, 68));
@@ -1622,7 +1632,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   for (int i = 0; i < (int)w.farm.size(); ++i) {
     const int col = i % kFarmCols;
     const int row = i / kFarmCols;
-    const Vec2 p = FarmCellPos(col, row);
+    const Vec2 p = FarmCellPos(col, row, w.layoutId);
     const auto& t = w.farm[i];
     if (artOk) {
       drawPlot(t, p);
@@ -1634,7 +1644,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   }
 
   if (w.strangePlantGrown && artOk) {
-    const auto sp = StrangePlantSpot();
+    const auto sp = StrangePlantSpot(w.layoutId);
     DrawProp(props, 12, sp.pos.x - 4, sp.pos.y - 12, 8, 8, tint);
   }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Sim.hpp"
+#include "Geometry.hpp"
 
 #include <array>
 #include <string>
@@ -57,8 +58,8 @@ struct FishSpotDef {
 };
 
 // Interaction, simulation, rendering and automation share these landmarks.
-const std::vector<FishSpotDef>& FishSpots();
-FishSpotKind FishWaterAt(Scene scene, Vec2 pos);
+const std::vector<FishSpotDef>& FishSpots(LayoutId layout = kCurrentLayoutId);
+FishSpotKind FishWaterAt(Scene scene, Vec2 pos, LayoutId layout = kCurrentLayoutId);
 
 const ItemInfo& GetItem(ItemId id);
 const char* ItemName(ItemId id);
@@ -70,8 +71,8 @@ const JournalPage* JournalPages(int* count);
 
 const char* NpcName(NpcId id);
 const char* NpcRole(NpcId id);
-Vec2 NpcHome(NpcId id);
-Vec2 NpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, uint64_t flags);
+Vec2 NpcHome(NpcId id, LayoutId layout = kCurrentLayoutId);
+Vec2 NpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, uint64_t flags, LayoutId layout = kCurrentLayoutId);
 bool NpcInTown(NpcId id, Season season);
 
 struct Line {
@@ -84,36 +85,36 @@ std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int 
 ItemId PreferredGift(NpcId id);
 int GiftRelationBoost(NpcId id, ItemId gift);
 
-Place ShopRect();
-Place HomeRect();
-Place RestaurantRect();
-Place BoatyardRect();
-Place LabRect();
-Place DikeSit();
-Place ShellBed();
-Place StovePlace();
-Place BedPlace();
-Place JournalPlace();
-Place StrangePlantSpot();
-Place QuestBoardPlace();
-Place ShippingBinPlace();
-Place FestivalStallPlace();
-Place BoatDock();
-Place MineEntrance();
-Place CoopRect();
-Place BarnRect();
-Place SmithRect();
-Place CarpenterRect();
-Place SaloonRect();
-Place HallRect();
-Place MuseumRect();
-Place GreenhouseRect();
-Place FishSpotPlace();
-Place FishPondPlace();
-Place TravelCartPlace();
-Place HorsePlace();
-Place ScarecrowPlace();
-Place HutchRect();
+Place ShopRect(LayoutId layout = kCurrentLayoutId);
+Place HomeRect(LayoutId layout = kCurrentLayoutId);
+Place RestaurantRect(LayoutId layout = kCurrentLayoutId);
+Place BoatyardRect(LayoutId layout = kCurrentLayoutId);
+Place LabRect(LayoutId layout = kCurrentLayoutId);
+Place DikeSit(LayoutId layout = kCurrentLayoutId);
+Place ShellBed(LayoutId layout = kCurrentLayoutId);
+Place StovePlace(LayoutId layout = kCurrentLayoutId);
+Place BedPlace(LayoutId layout = kCurrentLayoutId);
+Place JournalPlace(LayoutId layout = kCurrentLayoutId);
+Place StrangePlantSpot(LayoutId layout = kCurrentLayoutId);
+Place QuestBoardPlace(LayoutId layout = kCurrentLayoutId);
+Place ShippingBinPlace(LayoutId layout = kCurrentLayoutId);
+Place FestivalStallPlace(LayoutId layout = kCurrentLayoutId);
+Place BoatDock(LayoutId layout = kCurrentLayoutId);
+Place MineEntrance(LayoutId layout = kCurrentLayoutId);
+Place CoopRect(LayoutId layout = kCurrentLayoutId);
+Place BarnRect(LayoutId layout = kCurrentLayoutId);
+Place SmithRect(LayoutId layout = kCurrentLayoutId);
+Place CarpenterRect(LayoutId layout = kCurrentLayoutId);
+Place SaloonRect(LayoutId layout = kCurrentLayoutId);
+Place HallRect(LayoutId layout = kCurrentLayoutId);
+Place MuseumRect(LayoutId layout = kCurrentLayoutId);
+Place GreenhouseRect(LayoutId layout = kCurrentLayoutId);
+Place FishSpotPlace(LayoutId layout = kCurrentLayoutId);
+Place FishPondPlace(LayoutId layout = kCurrentLayoutId);
+Place TravelCartPlace(LayoutId layout = kCurrentLayoutId);
+Place HorsePlace(LayoutId layout = kCurrentLayoutId);
+Place ScarecrowPlace(LayoutId layout = kCurrentLayoutId);
+Place HutchRect(LayoutId layout = kCurrentLayoutId);
 Place InteriorBed();
 Place InteriorStove();
 Place InteriorJournal();
@@ -135,12 +136,12 @@ Place InteriorCellarDoor();
 Place InteriorHutchPen();
 Place InteriorCask(int i);
 Vec2 InteriorSpawn(Scene s);
-Vec2 FarmCellPos(int col, int row);
+Vec2 FarmCellPos(int col, int row, LayoutId layout = kCurrentLayoutId);
 Vec2 GhCellPos(int col, int row);
 // Island plots: 4x3 in the lower-left of the island room, clear of the NPCs,
 // the fire-reef door, the walnut bush and the exit.
 Vec2 IslandFarmCellPos(int i);
-Vec2 FruitTreePos(int i);
+Vec2 FruitTreePos(int i, LayoutId layout = kCurrentLayoutId);
 int HeartsOf(int relation);
 Season CropSeasonOf(CropId c);
 ItemId CropSeedOf(CropId c);
@@ -164,6 +165,9 @@ const char* LostBookTitle(int i);
 const char* LostBookReadingTitle(int i);
 const char* LostBookReadingText(int i);
 const char* SecretNoteHint(int i);
+const char* SecretNoteReadingTitle(int i);
+const char* SecretNoteReadingText(int i);
+const char* SecretNoteReadingObservation(int i);
 const char* FurnitureName(int i);
 const char* FarmLayoutName(FarmLayout l);
 FishSpotKind FishSpotOfPlace(int place);

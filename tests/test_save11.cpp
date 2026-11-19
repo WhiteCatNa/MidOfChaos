@@ -3,7 +3,18 @@
 using namespace save11_test;
 int main(){
  World source;source.Init(110011);const auto valid=Bytes(source);
- CHECK(valid.rfind("CHAOjian 11\n",0)==0);auto loaded=Roundtrip(source);CHECK(Bytes(source)==Bytes(loaded));
+ CHECK(valid.rfind("CHAOjian 12\nlayout_id 2\n",0)==0);auto loaded=Roundtrip(source);CHECK(Bytes(source)==Bytes(loaded));
+ // S11 itself remains supported: use a genuine Legacy instance and retain all
+ // S11 content rows while removing only the newer layout/version envelope.
+ World legacySource;legacySource.InitForLayout(110011,LayoutId::Legacy);
+ auto legacy11=Bytes(legacySource);CHECK(legacy11.rfind("CHAOjian 12\nlayout_id 1\n",0)==0);
+ legacy11=Replace(legacy11,"layout_id ","");legacy11=Replace(legacy11,"CHAOjian ","CHAOjian 11\n");
+ CHECK(legacy11.rfind("CHAOjian 11\n",0)==0&&legacy11.find("\nlayout_id ")==std::string::npos);
+ auto legacyPath=tide_test::SavePath("s11_explicit_legacy");Write(legacyPath,legacy11);
+ LayoutLoadReport legacyReport;World legacyLoaded;CHECK(legacyLoaded.Load(legacyPath,&legacyReport));
+ CHECK(legacyReport.sourceVersion==11&&legacyReport.code==LayoutLoadCode::Migrated&&legacyLoaded.layoutId==LayoutId::Coastal);
+ CHECK(legacyLoaded.seed==legacySource.seed&&legacyLoaded.fruitTrees[0].sapReadyAbsDay==legacySource.fruitTrees[0].sapReadyAbsDay);
+ CHECK(Bytes(Roundtrip(legacyLoaded))==Bytes(legacyLoaded));std::remove(legacyPath.c_str());
  std::vector<std::string> required={"pending_heart11 ","legacy_heart_archive11 "};
  for(int i=0;i<int(source.fruitTrees.size());++i)required.push_back("tree_sap11 "+std::to_string(i)+" ");
  for(auto id:kDedicatedHeartNpcs)required.push_back("heart_content11 "+std::to_string(int(id))+" ");
@@ -15,7 +26,7 @@ int main(){
  Reject(Replace(valid,"tree9 0 ","tree9 0 20 20 3 2 0 0 1\n"));
  Reject(Replace(valid,"tree9 0 ","tree9 0 20 20 3 1 -1 0 1\n"));
  Reject(Replace(valid,"tree9 0 ","tree9 0 20 20 3 1 0 2 1\n"));
- Reject(Replace(valid,"CHAOjian ","CHAOjian 12\n"));Reject(valid+"future11 1\n");Reject(Replace(valid,"end9",""));
+ Reject(Replace(valid,"CHAOjian ","CHAOjian 13\n"));Reject(valid+"future11 1\n");Reject(Replace(valid,"end9",""));
  Reject(Replace(valid,"end9","unknown11 1\nend9\n"));
  auto next=Replace(valid,"tree_sap11 0 ","tree_sap11 0 1\n");CHECK(LoadText(loaded,next));
  source.fruitTrees[0].tapped=false;source.fruitTrees[0].sapReadyAbsDay=-1;CHECK(LoadText(loaded,Bytes(source)));

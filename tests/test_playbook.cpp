@@ -459,8 +459,9 @@ int main() {
       w.clock.day = L.day;
       w.clock.minute = L.minute;
       w.forecast.weather = L.weather;
-      w.player = L.pos;
       w.scene = L.sc;
+      bool placed=false;for(const auto& spot:FishSpots(w.layoutId))if(spot.water==FishLocation(L.idx)){w.scene=spot.scene;w.player=spot.place.pos;placed=true;break;}
+      CHECK(placed);
       ClearInv(w);
       w.AddItem(ItemId::BaitDeluxe, 4, w.AbsDay());
       std::string msg;
@@ -1422,7 +1423,7 @@ int main() {
     CHECK(Dist(route.player, route.PlayPlace(InteractKind::IslandWarp).pos) < 24.f);
 
     SetFlag(route.flags, Flag::HasBus);
-    Interactable bus = route.Query({600.f, 280.f});
+    Interactable bus = route.Query(route.PlayPlace(InteractKind::SkullDoor).pos);
     CHECK(bus.kind == InteractKind::SkullDoor);
     CHECK(route.Act(bus, nullptr).find("沙很白") != std::string::npos);
     CHECK(route.scene == Scene::Desert);

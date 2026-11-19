@@ -1,0 +1,145 @@
+{
+  "palette": [
+    "ddd3ac",
+    "d6d1a3",
+    "d5d1a3",
+    "d4d0a2",
+    "d5cea3",
+    "ebb371",
+    "cdc79e",
+    "bbb681",
+    "b9a288",
+    "aba376",
+    "9c9977",
+    "c0663e",
+    "8e6f68",
+    "938575",
+    "8b796e",
+    "7f7967",
+    "7c716c",
+    "786b66",
+    "706a63",
+    "6e6360",
+    "5d6565",
+    "98483d",
+    "8d3b22",
+    "645b59",
+    "5c5647",
+    "564334",
+    "5a554e",
+    "524b49",
+    "573b32",
+    "573328",
+    "522c21",
+    "3d464c",
+    "443e40",
+    "3d373a",
+    "3d2f2f",
+    "322d31",
+    "3b241f",
+    "261e20",
+    "341115",
+    "241016"
+  ],
+  "palette_method": "alpha>=200; fixed stride 4; PIL median cut 40; warm-limestone and wood convergence; no dither",
+  "palette_references": [
+    {
+      "path": "coastal-village-v1/home-v2.png",
+      "crop": null,
+      "sha256": "acdca2448e4f5d67eb75a19aed4a636a4fdccc69c21661841dd2d1da8bc8fdf7"
+    },
+    {
+      "path": "coastal-style-v1/buildings-warm-v1.png",
+      "crop": [
+        0,
+        0,
+        627,
+        627
+      ],
+      "sha256": "e60db69349fda76f36cc1f94c262955cc6862ed34bd012d4759057547358a525"
+    }
+  ],
+  "files": {
+    "home.png": {
+      "source": "coastal-village-v1/home-v2.png",
+      "source_sha256": "acdca2448e4f5d67eb75a19aed4a636a4fdccc69c21661841dd2d1da8bc8fdf7",
+      "output_sha256": "162d2f1820fb43a7c73a23103c54f53b3c5d6e77d1dced66a123706c96c8c634",
+      "size": [
+        1287,
+        1222
+      ],
+      "alpha_sha256": "55829ce6b2f4c2191a91669cc5f6d16096c2c62dbe6d3680512c33ce86a525a7"
+    },
+    "shop.png": {
+      "source": "coastal-village-v1/shop-v3.png",
+      "source_sha256": "396b5420ced5f026b6df6b864a431213e5acd8d69a10dd580cd1d2c953e11d51",
+      "output_sha256": "5c86fbadfc1276756f9b60f82e555774b78a26de1f1c7d9d7136b12aa381c670",
+      "size": [
+        1312,
+        1199
+      ],
+      "alpha_sha256": "050ace09db71411d77c32c4f33977f8c1e91e05b8379ea33244b6e1026f0d85c"
+    },
+    "saloon.png": {
+      "source": "coastal-village-v1/saloon-v2.png",
+      "source_sha256": "e820e00a1b697bda57a31114f6780bea1f67c2dbccd9b62ddae31845d9ee113a",
+      "output_sha256": "b55a14fa5890581b055d280f88c447b90954fbd27e45548f836d571ddc7dc495",
+      "size": [
+        1672,
+        941
+      ],
+      "alpha_sha256": "521468836e421a49367b858447e94416e14ca382b5051bb916c2aa2d7243f1d2"
+    },
+    "buildings-warm.png": {
+      "source": "coastal-style-v1/buildings-warm-v1.png",
+      "source_sha256": "e60db69349fda76f36cc1f94c262955cc6862ed34bd012d4759057547358a525",
+      "output_sha256": "ae87cd4517dcbca4899896b34b543808dae3e6539b798da0d98012f7088b15c6",
+      "size": [
+        1254,
+        1254
+      ],
+      "alpha_sha256": "aa6c8b8f76ada00ea5f7f88e3281c85a7e56462d59df5fc70b7b8ef9fbfb0e10"
+    },
+    "museum.png": {
+      "source": "museum-smith-v1/museum.png",
+      "source_sha256": "539ff21e0f77db9f6bf6d7225060779ddd58172d403894c4fa5a5e6f2aa06e08",
+      "output_sha256": "bbec24d0ecd3823182ab9588d018d368b66c203dca1a1a8e284aaf89741c10c7",
+      "size": [
+        1312,
+        1199
+      ],
+      "alpha_sha256": "1cd1e740ea9dcfa2b159c445105a3cb3ebf06b169abefc463cd28c5c080b642e"
+    },
+    "smith.png": {
+      "source": "museum-smith-v1/smith.png",
+      "source_sha256": "8e6ee4ec3953ddffcaf7916c9630014e0c778eb764272605efb1bc155c1e02cb",
+      "output_sha256": "992fdaa7f5ec463ebb222bf20944f37a6bcbb1e0bdecaff0703b811e92833653",
+      "size": [
+        1312,
+        1199
+      ],
+      "alpha_sha256": "9d9d9215f6e0828421770cb38b8b8ea27f89dd28fa107d49cfc5990f25238a27"
+    },
+    "landmarks.png": {
+      "source": "coastal-v2/landmarks-v3.png",
+      "source_sha256": "4a40910e8e8701731ff0992d273aca209f7092ed9c49db5f8bbc8a2ea9245be9",
+      "output_sha256": "5a4cd426320fb0c3466b59ee9590162c9eb733667b6fe84ff076c1574adaac13",
+      "size": [
+        1536,
+        1024
+      ],
+      "alpha_sha256": "52213777bb2173936e4d4413f98d2d381c2c836c471326e4ae99ae77ba7645cc"
+    },
+    "livestock-buildings.png": {
+      "source": "livestock-v1/buildings-v1.png",
+      "source_sha256": "cce2f618bbad7755cd8cdf2b405405670b31b59fa52bce86244f0706dd769b45",
+      "output_sha256": "c553e1b6bb3ba179100868948fce4714a1325c5e7dc3ae0d9172cd95492d0e07",
+      "size": [
+        2172,
+        724
+      ],
+      "alpha_sha256": "32867ceac66d08126ba6c47ea499f42db0a63e7e550f0720f2fdd40c8500c516"
+    }
+  },
+  "scope": "source colors only; alpha and source geometry unchanged; native sampling performed at runtime"
+}

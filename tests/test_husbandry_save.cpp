@@ -44,14 +44,20 @@ std::string Serialized(const World& w) {
   return Read(file.path);
 }
 
-std::string Version9(const std::string& text) {
+// Only complete Legacy S12 or already converted S10 input is accepted here.
+// S9 lacks combat rows; both S9/S10 lack layout and S11 content metadata.
+std::string LegacyVersion(const std::string& text, int version) {
+  CHECK(version == 9 || version == 10);
+  CHECK(text.rfind("CHAOjian 12\nlayout_id 1\n", 0) == 0 || text.rfind("CHAOjian 10\n", 0) == 0);
   std::istringstream input(text);
   std::string legacy;
   for (std::string line; std::getline(input, line);) {
-    if (line.rfind("mineai10 ", 0) == 0 || line.rfind("minestory10 ", 0) == 0) continue;
+    if (line.rfind("layout_id ", 0) == 0) continue;
+    if (version == 9 && (line.rfind("mineai10 ", 0) == 0 || line.rfind("minestory10 ", 0) == 0)) continue;
     if (line.rfind("tree_sap11 ", 0) == 0 || line.rfind("heart_content11 ", 0) == 0 || line.rfind("pending_heart11 ", 0) == 0 || line.rfind("legacy_heart_archive11 ", 0) == 0) continue;
-    legacy += (line == "CHAOjian 11" ? "CHAOjian 9" : line) + "\n";
+    legacy += (line.rfind("CHAOjian ", 0) == 0 ? "CHAOjian " + std::to_string(version) : line) + "\n";
   }
+  CHECK(legacy.rfind("CHAOjian " + std::to_string(version) + "\n", 0) == 0 && legacy.find("\nlayout_id ") == std::string::npos);
   return legacy;
 }
 
@@ -94,7 +100,7 @@ bool FieldValue(const Animal& a, int index) {
 void LegalStates(const std::string& valid10) {
   TemporarySave file;
   for (int version : {9, 10}) {
-    const std::string valid = version == 9 ? Version9(valid10) : valid10;
+    const std::string valid = version == 9 ? LegacyVersion(valid10, 9) : valid10;
     for (int field : fields) for (int value : {0, 1}) {
       currentCase = "legal-v" + std::to_string(version) + "-field-" + std::to_string(field) + "=" + std::to_string(value);
       const std::string edited = EditRecord(valid, "animal9 0 0 ", {{field, std::to_string(value)}});
@@ -183,11 +189,17 @@ void RejectMalformedBooleans(const std::string& valid10) {
 } // namespace
 
 int main() {
+  currentCase = "canonical-s12-roundtrip";
+  World modern;modern.Init(18001);const std::string modernText = Serialized(modern);
+  CHECK(modernText.rfind("CHAOjian 12\nlayout_id 2\n", 0) == 0);
+  TemporarySave modernFile;CHECK(Write(modernFile.path, modernText));
+  World modernRestored;CHECK(modernRestored.Load(modernFile.path));
+  CHECK(Serialized(modernRestored) == modernText);
   currentCase = "canonical-v10-source";
   World source;
-  source.Init(18001);
-  const std::string valid10 = Serialized(source);
-  CHECK(valid10.rfind("CHAOjian 11\n", 0) == 0);
+  source.InitForLayout(18001, LayoutId::Legacy);
+  const std::string valid10 = LegacyVersion(Serialized(source), 10);
+  CHECK(valid10.rfind("CHAOjian 10\n", 0) == 0);
   LegalStates(valid10);
   RejectMalformedBooleans(valid10);
   std::printf("HUSBANDRY_SAVE_RESULT checks=%d failures=%d\n", checks, failures);

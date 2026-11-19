@@ -48,6 +48,8 @@ endif()
 
 set(SIM_SOURCES
   src/Sim.cpp
+  src/Geometry.cpp
+  src/LayoutMigration.cpp
   src/Content.cpp
   src/World.cpp
   src/WorldPlay.cpp
@@ -89,6 +91,14 @@ add_custom_target(sync_assets ALL
 add_dependencies(intertidal sync_assets)
 
 enable_testing()
+
+# Geometry catalogue can be validated before the full World/ABI integration.
+add_executable(test_geometry tests/test_geometry.cpp src/Geometry.cpp)
+target_include_directories(test_geometry PRIVATE src)
+if(NOT MSVC)
+  target_compile_options(test_geometry PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME geometry COMMAND test_geometry)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 function(add_sim_test target test_name source)
@@ -171,3 +181,8 @@ add_sim_test(test_museum_donation museum_donation tests/test_museum_donation.cpp
 add_sim_test(test_museum_geode museum_geode tests/test_museum_geode.cpp)
 add_sim_test(test_museum_building_bases museum_building_bases tests/test_museum_building_bases.cpp)
 add_sim_test(test_lost_book_reading lost_book_reading tests/test_lost_book_reading.cpp)
+add_sim_test(test_secret_note_reading secret_note_reading tests/test_secret_note_reading.cpp)
+add_sim_test(test_secret_note_actions secret_note_actions tests/test_secret_note_actions.cpp)
+
+add_sim_test(test_coastal_world coastal_world tests/test_coastal_world.cpp)
+add_sim_test(test_layout_migration layout_migration tests/test_layout_migration.cpp)

@@ -133,34 +133,9 @@ bool DuplicateRecord(std::string* data, const std::string& prefix) {
   return true;
 }
 
-void PlaceAtFishSpot(World& w, FishSpotKind spot) {
-  w.scene = Scene::Overworld;
-  switch (spot) {
-    case FishSpotKind::Ocean:
-      w.player = FishSpotPlace().pos;
-      break;
-    case FishSpotKind::River:
-      w.player = {100.f, 180.f};
-      break;
-    case FishSpotKind::Lake:
-      w.player = {240.f, kHillsTop + 4.f};
-      break;
-    case FishSpotKind::Mine:
-      w.scene = Scene::Mine;
-      w.player = MineEntrance().pos;
-      break;
-    case FishSpotKind::Sewer:
-      w.scene = Scene::Sewer;
-      w.player = {80.f, 50.f};
-      break;
-    case FishSpotKind::Desert:
-      w.scene = Scene::Desert;
-      w.player = {80.f, 50.f};
-      break;
-    default:
-      w.player = {100.f, 180.f};
-      break;
-  }
+void PlaceAtFishSpot(World& w, FishSpotKind kind) {
+  for(const auto& spot:FishSpots(w.layoutId))if(spot.water==kind){w.scene=spot.scene;w.player=spot.place.pos;return;}
+  CHECK(false);
 }
 
 void ConfigureFishWorld(World& w, int index) {
@@ -239,7 +214,7 @@ int main() {
     CHECK(w.fishGameId == -1);
 
     w.scene = Scene::Overworld;
-    w.player = {100.f, 180.f};
+    PlaceAtFishSpot(w,FishSpotKind::River);
     w.clock.day = 29;  // summer; fish 0 is spring river fish
     w.clock.minute = 8 * 60.f;
     w.forecast.weather = Weather::Clear;
@@ -754,7 +729,7 @@ int main() {
     World source;
     source.Init(8801);
     source.clock = Clock{3, 85, 777.5f};
-    source.player = {321.f, 123.f};
+    source.player = InteriorSpawn(Scene::Island);
     source.facing = -0.75f;
     source.fatigue = 17.f;
     source.stamina = 42.f;
@@ -765,7 +740,7 @@ int main() {
     source.sitting = true;
     source.moving = true;
     source.coopOn = true;
-    source.coopPos = {17.f, 19.f};
+    source.coopPos = {112.f, 64.f};
     source.coopFacing = 1.25f;
     source.coopMoving = true;
     for (int i = 0; i < static_cast<int>(SkillId::COUNT); ++i) {
@@ -881,7 +856,7 @@ int main() {
     source.npcs[0].giftWeek = 12;
     source.npcs[0].pos = {123.f, 45.f};
     source.machines.clear();
-    source.machines.push_back(Machine{MachineKind::Keg, {44.f, 55.f}, ItemId::Fruit,
+    source.machines.push_back(Machine{MachineKind::Keg, Geometry(source.layoutId).initialTrees[3]+Vec2{16,16}, ItemId::Fruit,
                                       ItemId::Wine, 82, 84});
     source.coopAnimals.clear();
     source.coopAnimals.push_back(Animal{AnimalKind::Duck, {8.f, 9.f}, true, true, 91, true, true,
@@ -892,7 +867,7 @@ int main() {
     source.mineRocks = {MineRock{{4.f, 5.f}, true, ItemId::CrystalOre}};
     source.mineMobs = {MineMob{{6.f, 7.f}, 12.f, false, MobKind::Dragon}};
     source.fruitTrees.clear();
-    source.fruitTrees.push_back(FruitTree{{20.f, 21.f}, 2, false, true, true, ItemId::OakResin});
+    source.fruitTrees.push_back(FruitTree{Geometry(source.layoutId).initialTrees[0], 2, false, true, true, ItemId::OakResin});
     source.chests.clear();
     Chest chest{};
     chest.pos = {30.f, 31.f};
@@ -905,7 +880,9 @@ int main() {
     std::ifstream header(path);
     std::string first;
     std::getline(header, first);
-    CHECK(first == "CHAOjian 11");
+    CHECK(first == "CHAOjian 12");
+    std::string layoutRecord;std::getline(header,layoutRecord);
+    CHECK(layoutRecord=="layout_id "+std::to_string(int(source.layoutId)));
     World loaded;
     CHECK(loaded.Load(path));
     CHECK(loaded.seed == source.seed && loaded.clock.year == source.clock.year &&
@@ -970,8 +947,8 @@ int main() {
           loaded.overworldPos.y == source.overworldPos.y && loaded.hotbarSel == source.hotbarSel);
     CHECK(loaded.machines.size() == 1 && loaded.machines[0].output == ItemId::Wine &&
           loaded.machines[0].input == ItemId::Fruit && loaded.machines[0].startDay == 82 &&
-          loaded.machines[0].readyDay == 84 && loaded.machines[0].pos.x == 44.f &&
-          loaded.machines[0].pos.y == 55.f);
+          loaded.machines[0].readyDay == 84 && loaded.machines[0].pos.x == source.machines[0].pos.x &&
+          loaded.machines[0].pos.y == source.machines[0].pos.y);
     CHECK(loaded.coopAnimals.size() == 1 && loaded.coopAnimals[0].mood == 91 &&
           loaded.coopAnimals[0].fed && loaded.coopAnimals[0].petted && loaded.coopAnimals[0].outside &&
           loaded.barnAnimals.size() == 1 && loaded.barnAnimals[0].kind == AnimalKind::Pig &&
@@ -1431,8 +1408,9 @@ int main() {
     CHECK(door.kind == InteractKind::DoorOut);
     w.Act(door, nullptr);
     CHECK(w.scene == Scene::Overworld && w.CanWalk(w.player));
-    CHECK(std::fabs(w.player.x - entrance.pos.x) < 0.001f &&
-          std::fabs(w.player.y - (entrance.pos.y + entrance.radius + 6.f)) < 0.001f);
+    const auto normal=FindLandmark(w.layoutId,"sewer")->exitNormal;
+    CHECK(Dist(w.player,entrance.pos+normal*(entrance.radius+6.f))<0.001f);
+    CHECK(Dist(w.player,entrance.pos)>entrance.radius);
   }
 
   // A fresh world can obtain building wood from renewable tide debris without
