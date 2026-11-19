@@ -47,6 +47,12 @@
 
 当前视觉仍需区分配色统一与轮廓/细节/光向统一；港场连贯性、农田入口草缝、村心松散布局按实际五图判断，布局4设计不以本轮收口为由提前实施。开局农场类型选择、技能选择/重置等Godot迁移缺口仍须按已登记清单逐项核实。真实体验目标包括发现→未来期待→自主回访→持续变化，三条变化链、前七日与长周期平衡不能用自动100%替代。历史§16提出的真人5人试玩标准仍保留，未取得真人证据不得宣告“好玩”全部完成。
 
+### 已核实的 Godot 迁移缺口（只登记，未启动生产）
+
+- 开局农场类型：`godot-rebuild/project/Main.gd:898` 的 `_start_new_life` 调用 `bridge.new_game(20261106)`；Bridge `tide_game_bridge.cpp:145/214` 的接口只有 seed。Core `src/World.hpp:504` 默认 `FarmLayout::Standard`，旧 raylib `src/Game.cpp:238` 有选择；Godot目前缺类型选择入口。Core既有农场类型存档与海滩洒水限制不应重做或删减。
+- 技能专精选择与重置：Core `src/World.hpp:605–606/659` 已声明 `PendingProfession` / `TryChooseProfession` / `TryResetSkills`，raylib `src/Game.cpp:377–385` 有选择入口；`src/WorldPlay.cpp:512/1222` 有重置实现及 SewerStatue 交互。Godot Main/SampleUI/Bridge尚无对应专精/重置入口。后续需要接通既有规则并核真实输入、旧档、技能效果，不把Core已实现当Godot已完成。
+- 上述只补全原待办，未派生产、未构建，保留候选20261119.1及布局4冻结状态。
+
 ## 构建与验证约定
 
 完整构建已执行；以下留作复现，当前不得无变化重复运行：
