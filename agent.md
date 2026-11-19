@@ -328,5 +328,7 @@ F 路若改日期：必须同步 `IsFestivalDay` / `FestivalName` / 所有写死
 - 原始总计划499199字节已完整存入上述归档，SHA256 `fff2616f6fbfd8b1c8c1a387cf210fa96b2c21ee81cb39d950fb940c6c093f14`。完整需求§1/2/6/7仍逐字保留在本文件。
 - 活动工作树由110降至5；105棵已同卷整体迁入持久归档，全部ignored缓存/独有证据/WIP保留，Git admin副本逐文件SHA核同，原子移动前后inode及顶层stat一致，分支保留。此操作不声称释放磁盘空间；卷与空间前后见归档disk-before/after.txt。
 - 保留五树：主库、coastal-style-unify-client、coastal-village-refine-core、hall-greenhouse-release、secret-notes-qa-v1。未重新构建、未安装候选。
-- QA实际PCK五图在 `/Users/jiangzhiwei/Documents/ChatGPT/mid of chaos/验收/2026-11-19-海岸风格候选/batch-01/`，result.json绑定23.56秒6进程、自然GUI帧、正式文件/私档保护；初版低潮与早涨潮的641线相同，不能当可见水位差证据，QA只补同机位后段涨水一图。
+- QA实际PCK五图在 `/Users/jiangzhiwei/Documents/ChatGPT/mid of chaos/验收/2026-11-19-海岸风格候选/batch-01/`，result.json绑定23.56秒6进程、自然GUI帧、正式文件/私档保护；初版低潮与早涨潮的641线相同，不能当可见水位差证据，后段涨水已补在 `rising-supplement-01/tide-rising-1280x720.png`：同机位(160,154)/4×，玩家(104,164)，实际GUI在x104岸线较低潮推进6.48082世界单位；2进程exit0/6.94秒，正式保护同，原早涨潮零差异证据保留。
 - 架构已目检港/街/田/低潮：新配色压低旧屋顶饱和度，原村屋与旧西式建筑的轮廓/细节密度差异仍明显；港草心环路、田口小绿缝、分散村心仍可见。本包交付为可审候选，不宣告整体美术或布局获用户接受。
+
+最终五图为batch-01港/街/田/低潮加rising-supplement-01涨水。架构已逐张目检：岸线变化可见；美术整体统一仍未通过。完整源/包/图/侧车SHA及证据索引见唯一集成树 `.cache/slice1-unified-delivery-20261119/DELIVERY-20261119.1.json`，SHA256 `789d498f2e4ca1c9b073992a0bbe93fc7e5230f79f107c63b86499d70e8b4365`。不覆盖正式20261112.8，不宣告真人试玩或launcher启动完成。
