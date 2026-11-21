@@ -152,9 +152,9 @@ func _refresh_audio_context() -> void:
 		_audio_last_context = context.duplicate()
 
 func _interact_with_audio() -> Dictionary:
-	var before := str(bridge.snapshot().get("scene_key", ""))
+	var before := str(bridge.call("current_scene_key")) if bridge.has_method("current_scene_key") else str(bridge.snapshot().get("scene_key", ""))
 	var response: Dictionary = bridge.interact()
-	var after := str(bridge.snapshot().get("scene_key", ""))
+	var after := str(bridge.call("current_scene_key")) if bridge.has_method("current_scene_key") else str(bridge.snapshot().get("scene_key", ""))
 	if before != after and is_instance_valid(_audio_director):
 		_audio_door_serial += 1
 		_audio_director.handle_event("door", true, "door:" + str(_audio_door_serial))
@@ -403,7 +403,7 @@ func _physics_process(delta: float) -> void:
 	_refresh_time += delta
 	if exited_modal or _refresh_time >= 0.035 or not direction.is_zero_approx() or following_route or bool(state.get("moving",false)):
 		_refresh_time = 0.0
-		_refresh()
+		_refresh(false)
 	if following_route and not route.is_empty():
 		var player: Vector2 = state.get("player",Vector2.ZERO)
 		if player.distance_to(previous_player) < 0.001:
@@ -423,16 +423,16 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if world_view != null and not state.is_empty():
-		world_view.update_state(state,delta)
+		world_view.advance_time(delta)
 
-func _refresh() -> void:
+func _refresh(check_disk: bool = true) -> void:
 	# Some commands close a modal and refresh immediately (for example load).
 	# Consume that transition here so the next physics step does not re-snapshot.
 	if _was_modal and not ui.is_modal_open():
 		bridge.close_interaction()
 		_was_modal = false
 		_refresh_time = 0.0
-	state = bridge.snapshot()
+	state = bridge.call("frame_snapshot") if (not check_disk and bridge.has_method("frame_snapshot")) else bridge.snapshot()
 	var scene: String = str(state.get("scene_key","overworld"))
 	var location := scene + (":" + str(state.get("mine",{}).get("floor",0)) if scene == "mine" else "")
 	if location != _previous_scene:
@@ -490,7 +490,6 @@ func _input(event: InputEvent) -> void:
 	var key: int = key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
 	if key == KEY_E or key == KEY_SPACE:
 		_apply_result(_interact_with_audio())
-		_refresh()
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -505,9 +504,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				ui.show_message("暂时走不过去，沿路再靠近一点。")
 			get_viewport().set_input_as_handled()
 
-func _apply_result(result: Dictionary) -> void:
-	state = bridge.snapshot()
-	ui.refresh(state)
+func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
+	if refresh_state:
+		_refresh(true)
 	var message: String = str(result.get("message",""))
 	if not message.is_empty():
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
@@ -530,6 +529,8 @@ func _apply_result(result: Dictionary) -> void:
 		"journal": ui.show_journal(bridge.journal_data(),world_view.portrait)
 		"elevator": ui.show_elevator(bridge.elevator_data())
 		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
+	if refresh_state and ui.is_modal_open():
+		ui.refresh(state)
 
 func _museum_page(value: Variant, message: String, opening: bool = false, new_books: Array = []) -> void:
 	if not value is Dictionary or not bool(value.get("ok", false)):
@@ -697,7 +698,7 @@ func _command(action: String,payload: Dictionary) -> void:
 				_clear_route()
 				_refresh_time = 0.0
 				ui.close_modal()
-				_apply_result(result)
+				_apply_result(result, false)
 				_fish_after_load(result)
 				_refresh()
 				return
@@ -706,7 +707,6 @@ func _command(action: String,payload: Dictionary) -> void:
 			return
 		"resume": pass
 	_apply_result(result)
-	_refresh()
 
 func _show_progress(kind: String, error: String = "") -> void:
 	_fish_suspend()
@@ -765,7 +765,6 @@ func _complete_save(result: Dictionary) -> void:
 	ui.close_progress_guard()
 	if not exit_after_save: _fish_resume_if_unblocked()
 	_apply_result(result)
-	_refresh()
 	if exit_after_save: _quit_cleanly()
 
 func _progress_choice(choice: String) -> void:
@@ -785,7 +784,7 @@ func _progress_choice(choice: String) -> void:
 					ui.clear_battle_stories()
 					_clear_route()
 					_refresh_time = 0.0
-					_apply_result(result)
+					_apply_result(result, false)
 					_fish_after_load(result)
 					_refresh()
 				"new_game": _start_new_life()

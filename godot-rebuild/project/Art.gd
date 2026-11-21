@@ -25,8 +25,13 @@ var _livestock_regions: Dictionary = {}
 var _livestock_regions_loaded := false
 var _livestock_cache: Dictionary = {}
 var _native_cache: Dictionary = {}
+var _piece_native_cache: Dictionary = {}
+var _item_cache: Dictionary = {}
+var _livestock_animal_by_kind: Dictionary = {}
+var _livestock_product_by_icon: Dictionary = {}
 var _actor_rows: Dictionary = {}
 var _palette: Array[Color] = []
+var _pal_packed: PackedInt32Array = PackedInt32Array()
 var _color_cache: Dictionary = {}
 var _season: int = 0
 
@@ -37,56 +42,68 @@ func _environment() -> String:
 	return ["environment.png", "environment-summer.png", "environment-autumn.png", "environment-winter.png"][_season]
 
 func _hard_image(source: Image) -> Image:
-	var pixels: Image = source.duplicate()
-	pixels.convert(Image.FORMAT_RGBA8)
+	var pixels: Image = source
+	if pixels.get_format() != Image.FORMAT_RGBA8:
+		pixels = source.duplicate()
+		pixels.convert(Image.FORMAT_RGBA8)
 	var data: PackedByteArray = pixels.get_data()
 	for offset: int in range(0, data.size(), 4):
-		if data[offset + 3] < 200:
-			data[offset] = 0
-			data[offset + 1] = 0
-			data[offset + 2] = 0
-			data[offset + 3] = 0
-		else:
+		var a: int = data[offset + 3]
+		if a < 200:
+			if a != 0 or data[offset] != 0 or data[offset + 1] != 0 or data[offset + 2] != 0:
+				data[offset] = 0
+				data[offset + 1] = 0
+				data[offset + 2] = 0
+				data[offset + 3] = 0
+		elif a != 255:
 			data[offset + 3] = 255
 	return Image.create_from_data(pixels.get_width(), pixels.get_height(), false, Image.FORMAT_RGBA8, data)
 
+func _ensure_palette() -> void:
+	if not _pal_packed.is_empty():
+		return
+	for value: String in PIXEL_PALETTE:
+		var c := Color(value)
+		_palette.append(c)
+		_pal_packed.append((c.r8 << 16) | (c.g8 << 8) | c.b8)
+
 func _palette_image(pixels: Image) -> void:
-	if _palette.is_empty():
-		for value: String in PIXEL_PALETTE:
-			_palette.append(Color(value))
+	_ensure_palette()
+	var pal_count: int = _pal_packed.size()
 	var data: PackedByteArray = pixels.get_data()
 	for offset: int in range(0, data.size(), 4):
 		if data[offset + 3] == 0:
 			continue
-		var key: int = (int(data[offset]) << 16) | (int(data[offset + 1]) << 8) | int(data[offset + 2])
-		var chosen: Color
+		var r8: int = data[offset]
+		var g8: int = data[offset + 1]
+		var b8: int = data[offset + 2]
+		var key: int = (r8 << 16) | (g8 << 8) | b8
+		var chosen: int
 		if _color_cache.has(key):
 			chosen = _color_cache[key]
 		else:
-			var source := Color8(data[offset], data[offset + 1], data[offset + 2])
-			var best := INF
-			chosen = _palette[0]
-			for candidate: Color in _palette:
-				var dr: float = source.r - candidate.r
-				var dg: float = source.g - candidate.g
-				var db: float = source.b - candidate.b
+			var source := Color8(r8, g8, b8)
+			var sr: float = source.r
+			var sg: float = source.g
+			var sb: float = source.b
+			var best: float = INF
+			chosen = _pal_packed[0]
+			for i: int in range(pal_count):
+				var candidate: Color = _palette[i]
+				var dr: float = sr - candidate.r
+				var dg: float = sg - candidate.g
+				var db: float = sb - candidate.b
 				var distance: float = dr * dr * 0.9 + dg * dg + db * db * 0.8
 				if distance < best:
 					best = distance
-					chosen = candidate
+					chosen = _pal_packed[i]
 			_color_cache[key] = chosen
-		data[offset] = chosen.r8
-		data[offset + 1] = chosen.g8
-		data[offset + 2] = chosen.b8
+		data[offset] = (chosen >> 16) & 0xff
+		data[offset + 1] = (chosen >> 8) & 0xff
+		data[offset + 2] = chosen & 0xff
 	pixels.set_data(pixels.get_width(), pixels.get_height(), false, Image.FORMAT_RGBA8, data)
 
-func _native(texture: Texture2D, height: int) -> Texture2D:
-	if texture == null:
-		return null
-	var key := "%d:%d" % [texture.get_instance_id(), height]
-	if _native_cache.has(key):
-		return _native_cache[key]
-	var pixels: Image = _hard_image(texture.get_image())
+func _native_from_image(pixels: Image, height: int) -> Texture2D:
 	var used: Rect2i = pixels.get_used_rect()
 	if not used.has_area():
 		return null
@@ -94,12 +111,101 @@ func _native(texture: Texture2D, height: int) -> Texture2D:
 	var width: int = maxi(1, roundi(float(pixels.get_width()) * float(height) / float(pixels.get_height())))
 	pixels.resize(width, height, Image.INTERPOLATE_NEAREST)
 	_palette_image(pixels)
-	var result: ImageTexture = ImageTexture.create_from_image(pixels)
-	_native_cache[key] = result
+	return ImageTexture.create_from_image(pixels)
+
+func _native_from_path(path: String, height: int) -> Texture2D:
+	var key := "path:%s:%d" % [path, height]
+	if _native_cache.has(key):
+		return _native_cache[key] as Texture2D
+	var image: Image = _source(path)
+	if image == null:
+		return null
+	var result: Texture2D = _native_from_image(_hard_image(image), height)
+	if result != null:
+		_native_cache[key] = result
+	return result
+
+func _native(texture: Texture2D, height: int) -> Texture2D:
+	if texture == null:
+		return null
+	var key := "%d:%d" % [texture.get_instance_id(), height]
+	if _native_cache.has(key):
+		return _native_cache[key] as Texture2D
+	var result: Texture2D = _native_from_image(_hard_image(texture.get_image()), height)
+	if result != null:
+		_native_cache[key] = result
+	return result
+
+func _resolve_piece_rect(file: String, columns: int, rows: int, column: int, row: int, width: int, height: int) -> Rect2i:
+	var rect: Rect2i = Rect2i(column * width / columns, row * height / rows, (column + 1) * width / columns - column * width / columns, (row + 1) * height / rows - row * height / rows)
+	if file.begins_with(FARM):
+		if not _farm_regions_loaded:
+			_farm_regions_loaded = true
+			var decoded: Variant = JSON.parse_string(FileAccess.get_file_as_string(FARM + "regions.json"))
+			if decoded is Dictionary: _farm_regions = decoded
+		var metadata: Dictionary = _farm_regions.get(file.get_file(), {})
+		if not metadata.is_empty():
+			var dimensions: Array = metadata.get("source_size", [])
+			var bounds: Array = metadata.get("rects", [])
+			var index := row * columns + column
+			if dimensions.size() != 2 or int(dimensions[0]) != width or int(dimensions[1]) != height or index < 0 or index >= bounds.size():
+				push_error("Farm atlas does not match its reviewed regions: " + file)
+				return Rect2i()
+			var source_bounds: Array = bounds[index]
+			rect = Rect2i(int(source_bounds[0]), int(source_bounds[1]), int(source_bounds[2]), int(source_bounds[3]))
+	var region_key: String = "%s:%d:%d" % [file.trim_prefix("coastal-v2/"), column, row]
+	if _regions.has(region_key):
+		var source_rect: Rect2i = _regions[region_key]
+		var left: int = source_rect.position.x * width / 1536
+		var top: int = source_rect.position.y * height / 1024
+		var right: int = source_rect.end.x * width / 1536
+		var bottom: int = source_rect.end.y * height / 1024
+		rect = Rect2i(left, top, right - left, bottom - top)
+	return rect.intersection(Rect2i(0, 0, width, height))
+
+func _piece_native(file: String, columns: int, rows: int, column: int, row: int, height: int) -> Texture2D:
+	var cache_key := "%s:%d:%d:%d:%d:%d" % [file, columns, rows, column, row, height]
+	if _piece_native_cache.has(cache_key):
+		return _piece_native_cache[cache_key] as Texture2D
+	_load_regions()
+	var path: String = file if file.begins_with("res://") else BASE + file
+	var original: Image = _source(path)
+	if original == null:
+		return null
+	var rect: Rect2i = _resolve_piece_rect(file, columns, rows, column, row, original.get_width(), original.get_height())
+	if not rect.has_area():
+		return null
+	var image: Image = original.get_region(rect)
+	if image.get_format() != Image.FORMAT_RGBA8:
+		image.convert(Image.FORMAT_RGBA8)
+	var data: PackedByteArray = image.get_data()
+	for i: int in range(0, data.size(), 4):
+		var a: int = data[i + 3]
+		if a < 200:
+			if a != 0 or data[i] != 0 or data[i + 1] != 0 or data[i + 2] != 0:
+				data[i] = 0
+				data[i + 1] = 0
+				data[i + 2] = 0
+				data[i + 3] = 0
+		else:
+			var r: int = data[i]
+			var g: int = data[i + 1]
+			var b: int = data[i + 2]
+			if r > 175 and b > 150 and g < 110 and r > g + 70 and b > g + 70:
+				data[i] = 0
+				data[i + 1] = 0
+				data[i + 2] = 0
+				data[i + 3] = 0
+			elif a != 255:
+				data[i + 3] = 255
+	image = Image.create_from_data(image.get_width(), image.get_height(), false, Image.FORMAT_RGBA8, data)
+	var result: Texture2D = _native_from_image(image, height)
+	if result != null:
+		_piece_native_cache[cache_key] = result
 	return result
 
 func _farm_piece(file: String, columns: int, rows: int, column: int, row: int, height: int) -> Texture2D:
-	return _native(piece(FARM + file, columns, rows, column, row), height)
+	return _piece_native(FARM + file, columns, rows, column, row, height)
 
 func piece(file: String, columns: int = 1, rows: int = 1, column: int = 0, row: int = 0) -> Texture2D:
 	var cache_key: String = "%s:%d:%d:%d:%d" % [file, columns, rows, column, row]
@@ -110,37 +216,12 @@ func piece(file: String, columns: int = 1, rows: int = 1, column: int = 0, row: 
 	var original: Image = _source(path)
 	if original == null:
 		return null
-	var width: int = original.get_width()
-	var height: int = original.get_height()
-	var rect: Rect2i = Rect2i(column * width / columns, row * height / rows, (column + 1) * width / columns - column * width / columns, (row + 1) * height / rows - row * height / rows)
-	if file.begins_with(FARM):
-		if not _farm_regions_loaded:
-			_farm_regions_loaded = true
-			var decoded: Variant = JSON.parse_string(FileAccess.get_file_as_string(FARM+"regions.json"))
-			if decoded is Dictionary: _farm_regions = decoded
-		var metadata: Dictionary = _farm_regions.get(file.get_file(),{})
-		if not metadata.is_empty():
-			var dimensions: Array = metadata.get("source_size",[])
-			var bounds: Array = metadata.get("rects",[])
-			var index := row*columns+column
-			if dimensions.size()!=2 or int(dimensions[0])!=width or int(dimensions[1])!=height or index<0 or index>=bounds.size():
-				push_error("Farm atlas does not match its reviewed regions: "+file)
-				return null
-			var source_bounds: Array = bounds[index]
-			rect = Rect2i(int(source_bounds[0]),int(source_bounds[1]),int(source_bounds[2]),int(source_bounds[3]))
-	var region_key: String = "%s:%d:%d" % [file.trim_prefix("coastal-v2/"), column, row]
-	if _regions.has(region_key):
-		var source_rect: Rect2i = _regions[region_key]
-		var left: int = source_rect.position.x * width / 1536
-		var top: int = source_rect.position.y * height / 1024
-		var right: int = source_rect.end.x * width / 1536
-		var bottom: int = source_rect.end.y * height / 1024
-		rect = Rect2i(left, top, right - left, bottom - top)
-	rect = rect.intersection(Rect2i(0, 0, width, height))
+	var rect: Rect2i = _resolve_piece_rect(file, columns, rows, column, row, original.get_width(), original.get_height())
 	if not rect.has_area():
 		return null
 	var image: Image = original.get_region(rect)
-	image.convert(Image.FORMAT_RGBA8)
+	if image.get_format() != Image.FORMAT_RGBA8:
+		image.convert(Image.FORMAT_RGBA8)
 	var data: PackedByteArray = image.get_data()
 	for i: int in range(0, data.size(), 4):
 		var r: int = data[i]
@@ -197,12 +278,21 @@ func _load_regions() -> void:
 		_regions["%s:%s:%s" % [file, match_result.get_string(2), match_result.get_string(3)]] = Rect2i(left, top, right - left, bottom - top)
 
 func item(id: int) -> Texture2D:
+	if id < 0:
+		return null
+	if _item_cache.has(id):
+		return _item_cache[id] as Texture2D
+	var tex: Texture2D = _item_uncached(id)
+	_item_cache[id] = tex
+	return tex
+
+func _item_uncached(id: int) -> Texture2D:
 	if id >= 161 and id <= 213:
-		return _native(load("res://assets/art/museum-category-v1/artifact-category.png") as Texture2D, 24)
+		return _native_from_path("res://assets/art/museum-category-v1/artifact-category.png", 24)
 	if id == 152:
-		return _native(load("res://assets/art/fishing-tackle-v1/barbed.png") as Texture2D, 24)
+		return _native_from_path("res://assets/art/fishing-tackle-v1/barbed.png", 24)
 	if id == 153:
-		return _native(load("res://assets/art/fishing-tackle-v1/quality.png") as Texture2D, 24)
+		return _native_from_path("res://assets/art/fishing-tackle-v1/quality.png", 24)
 	var animal_product := livestock_product(id)
 	if animal_product != null: return animal_product
 	if id >= 5000 and id <= 5011: return mine_prop(id-5000)
@@ -217,24 +307,24 @@ func item(id: int) -> Texture2D:
 	if id == 3010: return _native(furniture(3),24)
 	if id >= 4000 and id <= 4014: return machine(id-4000)
 	if id >= 0 and id < 12:
-		return _native(piece("res://assets/art/ui-v3/items.png", 4, 3, id % 4, id / 4), 24)
+		return _piece_native("res://assets/art/ui-v3/items.png", 4, 3, id % 4, id / 4, 24)
 	# Tool IDs 12..15 are presentation-only; 81 is 20 + ItemId::WeaponPole.
 	# Core stores tool tiers independently of inventory, so callers may also use
 	# these IDs for a tool HUD without inventing item stacks.
 	if id >= 12 and id <= 15:
 		var tool_index: int = id - 12
-		return _native(piece("res://assets/art/ui-v3/tools.png", 2, 2, tool_index % 2, tool_index / 2), 24)
+		return _piece_native("res://assets/art/ui-v3/tools.png", 2, 2, tool_index % 2, tool_index / 2, 24)
 	if id >= 16 and id <= 23:
 		var seafood_index: int = id - 16
-		return _native(piece("res://assets/art/ui-v3/seafood.png", 4, 2, seafood_index % 4, seafood_index / 4), 24)
+		return _piece_native("res://assets/art/ui-v3/seafood.png", 4, 2, seafood_index % 4, seafood_index / 4, 24)
 	if id == 81:
-		return _native(piece("res://assets/art/ui-v3/tools.png", 2, 2, 0, 0), 24)
+		return _piece_native("res://assets/art/ui-v3/tools.png", 2, 2, 0, 0, 24)
 	# Bridge reserves 20 + ItemId for named items outside the new common set.
 	# Only use a legacy cell when its actual silhouette depicts that item.
 	var legacy: Dictionary = {34:47, 44:8, 45:47, 51:10, 52:10, 86:30}
 	if legacy.has(id):
 		var index: int = int(legacy[id])
-		return _native(piece("res://assets/art/props@2x.png", 8, 8, index % 8, index / 8), 24)
+		return _piece_native("res://assets/art/props@2x.png", 8, 8, index % 8, index / 8, 24)
 	return null
 
 func _load_livestock() -> void:
@@ -243,6 +333,12 @@ func _load_livestock() -> void:
 	var decoded: Variant = JSON.parse_string(FileAccess.get_file_as_string(LIVESTOCK + "regions.json"))
 	if decoded is Dictionary and int(decoded.get("schema_version",0)) == 1:
 		_livestock_regions = decoded
+		var animals: Dictionary = _livestock_regions.get("animals", {})
+		for k: String in animals:
+			_livestock_animal_by_kind[int(animals[k].get("kind_id", -1))] = k
+		var products: Dictionary = _livestock_regions.get("products", {})
+		for k: String in products:
+			_livestock_product_by_icon[int(products[k].get("bridge_icon_code", -1))] = k
 	else:
 		push_warning("Livestock atlas metadata is missing or invalid")
 
@@ -307,9 +403,9 @@ func _livestock_piece(category: String, key: String) -> Dictionary:
 
 func livestock_animal(kind: int) -> Dictionary:
 	_load_livestock()
-	var entries: Dictionary = _livestock_regions.get("animals",{})
-	for key: String in entries:
-		if int(entries[key].get("kind_id",-1)) == kind: return _livestock_piece("animals",key)
+	var key: Variant = _livestock_animal_by_kind.get(kind, null)
+	if key is String:
+		return _livestock_piece("animals", key)
 	return {}
 
 func livestock_building(key: String) -> Dictionary:
@@ -317,10 +413,9 @@ func livestock_building(key: String) -> Dictionary:
 
 func livestock_product(icon: int) -> Texture2D:
 	_load_livestock()
-	var entries: Dictionary = _livestock_regions.get("products",{})
-	for key: String in entries:
-		if int(entries[key].get("bridge_icon_code",-1)) == icon:
-			return _livestock_piece("products",key).get("texture") as Texture2D
+	var key: Variant = _livestock_product_by_icon.get(icon, null)
+	if key is String:
+		return _livestock_piece("products", key).get("texture") as Texture2D
 	return null
 
 func mine_prop(index: int, height: int = 24) -> Texture2D:
@@ -365,14 +460,14 @@ func seed_packet(crop_id: int) -> Texture2D:
 
 func building(key: String) -> Texture2D:
 	if key == "museum":
-		return _native(load("res://assets/art/museum-smith-v1/museum.png") as Texture2D, 88)
+		return _native_from_path("res://assets/art/museum-smith-v1/museum.png", 88)
 	if key == "smith":
-		return _native(load("res://assets/art/museum-smith-v1/smith.png") as Texture2D, 88)
+		return _native_from_path("res://assets/art/museum-smith-v1/smith.png", 88)
 	var rebuilt: Dictionary = {"home":0, "shop":1, "saloon":2}
 	if rebuilt.has(key):
 		return _farm_piece(_environment(), 3, 2, int(rebuilt[key]), 0, 110 if key == "saloon" else 88)
 	var names: Dictionary = {"home":"bld_cottage.png", "shop":"bld_fishmonger.png", "saloon":"bld_restaurant.png", "boatyard":"bld_boatyard.png", "lab":"bld_scholar.png", "hut":"bld_thatch.png", "lighthouse":"bld_lighthouse.png"}
-	return _native(piece(str(names.get(key, "bld_cottage.png"))), 88)
+	return _piece_native(str(names.get(key, "bld_cottage.png")), 1, 1, 0, 0, 88)
 
 func furniture(id: int) -> Texture2D:
 	var rebuilt: Dictionary = {0:0, 1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 10:8, 11:9}
@@ -384,17 +479,17 @@ func furniture(id: int) -> Texture2D:
 	if id < 0 or id >= definitions.size():
 		return null
 	var entry: Array = definitions[id]
-	return _native(piece(str(entry[0]), 4, 2, int(entry[1]), int(entry[2])), 30)
+	return _piece_native(str(entry[0]), 4, 2, int(entry[1]), int(entry[2]), 30)
 
 func museum_case(cabinet: int) -> Texture2D:
 	if cabinet == 0:
-		return _native(load("res://assets/art/museum-smith-v1/artifact-case.png") as Texture2D, 46)
+		return _native_from_path("res://assets/art/museum-smith-v1/artifact-case.png", 46)
 	if cabinet == 1:
-		return _native(load("res://assets/art/museum-smith-v1/mineral-case.png") as Texture2D, 46)
+		return _native_from_path("res://assets/art/museum-smith-v1/mineral-case.png", 46)
 	return null
 
 func anvil() -> Texture2D:
-	return _native(load("res://assets/art/museum-smith-v1/anvil.png") as Texture2D, 30)
+	return _native_from_path("res://assets/art/museum-smith-v1/anvil.png", 30)
 
 func workbench() -> Texture2D:
 	return _farm_piece("furniture.png", 4, 3, 2, 2, 30)
@@ -410,7 +505,7 @@ func npc(id: int) -> Texture2D:
 	if id == 21:
 		return _farm_piece("villagers.png", 3, 2, 2, 1, 22)
 	var safe_id: int = clampi(id, 0, 27)
-	return _native(piece("npc_%s.png" % ["a", "b", "c", "d"][safe_id / 7], 4, 2, (safe_id % 7) % 4, (safe_id % 7) / 4), 28)
+	return _piece_native("npc_%s.png" % ["a", "b", "c", "d"][safe_id / 7], 4, 2, (safe_id % 7) % 4, (safe_id % 7) / 4, 28)
 
 func player(facing: float, frame: int) -> Dictionary:
 	var side: bool = absf(cos(facing)) > absf(sin(facing))
@@ -455,10 +550,10 @@ func plant(id: int) -> Texture2D:
 		return _farm_piece(_environment(), 3, 2, 1, 1, 64)
 	if _season == 3:
 		return _farm_piece(_environment(), 3, 2, 2, 1, 16)
-	return _native(piece("plants.png", 5, 2, clampi(id, 0, 4), 0), 16)
+	return _piece_native("plants.png", 5, 2, clampi(id, 0, 4), 0, 16)
 
 func prop(id: int) -> Texture2D:
-	return _native(piece("props_a.png" if id < 8 else "props_b.png", 4, 2, (id % 8) % 4, (id % 8) / 4), 68 if id == 9 else 32)
+	return _piece_native("props_a.png" if id < 8 else "props_b.png", 4, 2, (id % 8) % 4, (id % 8) / 4, 68 if id == 9 else 32)
 
 # South-facing white-chicken motion is an independent, reviewed native atlas.
 # Keep old livestock readers unchanged; callers fall back to their static animal

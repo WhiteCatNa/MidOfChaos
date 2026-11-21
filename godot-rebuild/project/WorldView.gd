@@ -6,15 +6,76 @@ const ArtSource = preload("res://Art.gd")
 const PIXEL: float = 0.5
 const TIMBER: Color = Color("81472c")
 const SHADOW: Color = Color(0.16, 0.23, 0.10, 0.24)
+const SAND_SPECK: Color = Color("d4ad68")
+const ROAD_BORDER: Color = Color("a7793e")
+const ROAD_EDGE: Color = Color("ce964c")
+const FLECK_LIGHT: Color = Color("f4d994")
+const FLECK_DARK: Color = Color("c9a263")
+const SEA_BAND_COLORS: Array[Color] = [Color("367fac"), Color("429cc5"), Color("60b4d4")]
+const SEA_FOAM_COLOR: Color = Color("b7e5e6")
+const SEA_SPARKLE_COLOR: Color = Color("77c5df")
+const SEA_SPARKLE_TOP: Color = Color("a5dbe8")
+const DIKE_BASE: Color = Color("677b78")
+const DIKE_STONE: Color = Color("9caa96")
+const DIKE_HIGHLIGHT: Color = Color("d2d3b0")
+const DIKE_SHADOW: Color = Color("788f80")
+const DIKE_STAIR: Color = Color("bd9558")
+const DIKE_STAIR_LINE: Color = Color("8a6537")
+const DIKE_SNOW: Color = Color("eaf3f7")
+const FARM_SOIL_BORDER: Color = Color("754e31")
+const FARM_SOIL_WET: Color = Color("86512f")
+const FARM_SOIL_DRY: Color = Color("b67b40")
+const FARM_FURROW_WET: Color = Color("70472e")
+const FARM_FURROW_DRY: Color = Color("986335")
+const FARM_WET_DROP: Color = Color("a2b2a4")
+const FARM_FERT_SPECK: Color = Color("e1c481")
+const FARM_STEM: Color = Color("28643d")
+const FARM_LEAF_A: Color = Color("7cb83e")
+const FARM_LEAF_B: Color = Color("a2ce49")
+const FOCUS_CORNER: Color = Color("fff0bb")
+const ROOM_BG: Color = Color("29323b")
+const ROOM_SHADOW: Color = Color("172b2c")
+const ROOM_WALL_FILL: Color = Color("b97c3e")
+const ROOM_BOARDS: Array[Color] = [Color("d7a15b"), Color("dca860"), Color("ce9551"), Color("d39b55")]
+const ROOM_PLANK_HI: Color = Color("edbc72")
+const ROOM_NAIL: Color = Color("bf8445")
+const ROOM_GRAIN: Color = Color("e7b36a")
+const ROOM_TRIM_FILL: Color = Color("f8d39b")
+const ROOM_TRIM_TOP: Color = Color("a46736")
+const ROOM_TRIM_BOT: Color = Color("a46633")
+const ROOM_TRIM_HI: Color = Color("edb972")
+const ROOM_PILLAR: Color = Color("a76836")
+const ROOM_PILLAR_HI: Color = Color("d39452")
+const ROOM_WIN_GLASS: Color = Color("6abbd1")
+const ROOM_WIN_HI: Color = Color("c4e9e0")
+const ROOM_WIN_FRAME: Color = Color("ffe2a2")
+const ROOM_DOOR_OUTER: Color = Color("9e6835")
+const ROOM_DOOR_FILL: Color = Color("e8b16b")
+const ROOM_DOOR_HI: Color = Color("ffdb97")
+const RUG_OUTER: Color = Color("4a7779")
+const RUG_TRIM: Color = Color("e9cc88")
+const RUG_INNER: Color = Color("568f91")
+const RUG_LINE: Color = Color("71aaa5")
+const RUG_FRINGE: Color = Color("e2c982")
+const MINE_EARTH: Array[Color] = [Color("927858"), Color("6c8184"), Color("9e7c50")]
+const MINE_WALL: Array[Color] = [Color("54433e"), Color("3f5261"), Color("67473d")]
+const HURT_TINT: Color = Color("ffdbb2")
 var _art: SampleArt = ArtSource.new()
 var _font: Font
 var _state: Dictionary = {}
 var _time: float = 0.0
 var _terrain: Texture2D
+var _terrain_cache: Dictionary = {}
 var _terrain_seed: int = -1
 var _season: int = -1
 var _grass: Array[Color] = []
 var _dirt: Array[Color] = []
+var _sea_ys: PackedFloat32Array = PackedFloat32Array()
+var _sea_spans: PackedFloat32Array = PackedFloat32Array()
+var _sea_cache_levels_ref: Array = []
+var _sea_cache_waterline: float = NAN
+var _places_map: Dictionary = {}
+var _cached_places_ref: Array = []
 const SEASON_GROUND: Array = [
 	{"grass":["76ad41","78af43","74ab40"],"dirt":["e3af60","e8b86b","d9a353"],"edge":"538c32","dark":"579835","light":"9ecb57","sand":"edcc87"},
 	{"grass":["599b39","5d9e3c","569737"],"dirt":["e5b465","eabc73","dca85e"],"edge":"397334","dark":"3d8035","light":"8cbb4d","sand":"edcc87"},
@@ -31,12 +92,33 @@ var _hurt_age := 1.0
 var _animal_positions: Dictionary = {}
 var _animal_moving: Dictionary = {}
 
+static func _sort_objects_by_y(a: Dictionary, b: Dictionary) -> bool:
+	return float(a["feet"].y) < float(b["feet"].y)
+
 func setup(font: Font) -> void:
 	_font = font
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	y_sort_enabled = false
 	_create_plant_layout()
 	queue_redraw()
+
+func advance_time(delta: float) -> void:
+	var dt := maxf(delta, 0.0)
+	_time += dt
+	_mine_effect_age += dt
+	_hurt_age += dt
+	queue_redraw()
+
+func _sync_places(state: Dictionary) -> void:
+	var places_arr: Variant = state.get("places", [])
+	if places_arr is Array and not is_same(places_arr, _cached_places_ref):
+		_cached_places_ref = places_arr
+		_places_map.clear()
+		for p: Variant in places_arr:
+			if p is Dictionary:
+				var k := str(p.get("key", ""))
+				if not k.is_empty():
+					_places_map[k] = p.get("pos")
 
 func update_state(state: Dictionary, delta: float) -> void:
 	var current_positions: Dictionary = {}
@@ -49,9 +131,11 @@ func update_state(state: Dictionary, delta: float) -> void:
 		current_positions[key] = position
 	_animal_positions = current_positions
 	_state = state
-	_time += maxf(delta, 0.0)
-	_mine_effect_age += maxf(delta,0.0)
-	_hurt_age += maxf(delta,0.0)
+	_sync_places(state)
+	var dt := maxf(delta, 0.0)
+	_time += dt
+	_mine_effect_age += dt
+	_hurt_age += dt
 	var hp := float(state.get("hp",100))
 	if hp < _last_hp: _hurt_age = 0.0
 	_last_hp = hp
@@ -65,7 +149,12 @@ func update_state(state: Dictionary, delta: float) -> void:
 		_dirt.clear()
 		for value: String in SEASON_GROUND[season]["grass"]: _grass.append(Color(value))
 		for value: String in SEASON_GROUND[season]["dirt"]: _dirt.append(Color(value))
-		_make_ground(world_seed)
+		var tkey := "%d:%d" % [world_seed, season]
+		if _terrain_cache.has(tkey):
+			_terrain = _terrain_cache[tkey] as Texture2D
+		else:
+			_make_ground(world_seed)
+			_terrain_cache[tkey] = _terrain
 	queue_redraw()
 
 func _animal_key(state: Dictionary, animal: Dictionary) -> String:
@@ -89,7 +178,7 @@ func _draw() -> void:
 	else:
 		_draw_room(scene)
 	_draw_people(scene)
-	_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["feet"].y) < float(b["feet"].y))
+	_objects.sort_custom(_sort_objects_by_y)
 	for object: Dictionary in _objects:
 		_paint_object(object)
 	if scene in ["overworld","coop","barn"]:
@@ -116,62 +205,138 @@ func _make_ground(world_seed: int) -> void:
 	broad.seed = world_seed % 2147483647
 	broad.frequency = 0.036
 	broad.fractal_octaves = 1
-	var image: Image = Image.create(1280, 720, false, Image.FORMAT_RGB8)
-	var spurs: Array[Vector2] = [Vector2(72,240),Vector2(160,232),Vector2(232,228),Vector2(112,224)]
+	var data := PackedByteArray()
+	data.resize(1280 * 720 * 3)
+	var season_dict: Dictionary = SEASON_GROUND[_season]
+	var sand_col := Color(season_dict["sand"])
+	var sand_dark_col := sand_col.darkened(0.025)
+	var edge_col := Color(season_dict["edge"])
+	var dark_col := Color(season_dict["dark"])
+	var light_col := Color(season_dict["light"])
+	var g0 := _grass[0]; var g1 := _grass[1]; var g2 := _grass[2]
+	var d0 := _dirt[0]; var d1 := _dirt[1]; var d2 := _dirt[2]
+	var g0r := g0.r8; var g0g := g0.g8; var g0b := g0.b8
+	var g1r := g1.r8; var g1g := g1.g8; var g1b := g1.b8
+	var g2r := g2.r8; var g2g := g2.g8; var g2b := g2.b8
+	var d0r := d0.r8; var d0g := d0.g8; var d0b := d0.b8
+	var d1r := d1.r8; var d1g := d1.g8; var d1b := d1.b8
+	var d2r := d2.r8; var d2g := d2.g8; var d2b := d2.b8
+	var tmp_px := Image.create(1, 1, false, Image.FORMAT_RGB8)
+	tmp_px.set_pixel(0, 0, sand_dark_col)
+	var sd_bytes := tmp_px.get_data()
+	var sr := sand_col.r8; var sg := sand_col.g8; var sb := sand_col.b8
+	var sdr := sd_bytes[0]; var sdg := sd_bytes[1]; var sdb := sd_bytes[2]
+	var spr := SAND_SPECK.r8; var spg := SAND_SPECK.g8; var spb := SAND_SPECK.b8
+	var er := edge_col.r8; var eg := edge_col.g8; var eb := edge_col.b8
+	var rbr := ROAD_BORDER.r8; var rbg := ROAD_BORDER.g8; var rbb := ROAD_BORDER.b8
+	var rer := ROAD_EDGE.r8; var reg := ROAD_EDGE.g8; var reb := ROAD_EDGE.b8
+	var drk_r := dark_col.r8; var drk_g := dark_col.g8; var drk_b := dark_col.b8
+	var lgt_r := light_col.r8; var lgt_g := light_col.g8; var lgt_b := light_col.b8
+
+	var wxs := PackedFloat32Array(); wxs.resize(1280)
+	var coast_edges := PackedFloat32Array(); coast_edges.resize(1280)
+	var road_ys := PackedFloat32Array(); road_ys.resize(1280)
+	var road_ws := PackedFloat32Array(); road_ws.resize(1280)
+	var x_hashes := PackedInt64Array(); x_hashes.resize(1280)
+	var seed_hash := world_seed * 83492791
 	for x: int in range(1280):
 		var wx: float = float(x) * PIXEL
-		var coast_edge: float = _snap(201.0 + broad.get_noise_2d(wx, 181.0) * 5.0)
-		var road_y: float = _road_y(wx)
-		var road_width: float = 5.5 + _snap(sin(wx * 0.063) * 0.6)
-		for y: int in range(720):
-			var wy: float = float(y) * PIXEL
+		wxs[x] = wx
+		coast_edges[x] = _snap(201.0 + broad.get_noise_2d(wx, 181.0) * 5.0)
+		road_ys[x] = _road_y(wx)
+		road_ws[x] = 5.5 + _snap(sin(wx * 0.063) * 0.6)
+		x_hashes[x] = (x * 73856093) ^ seed_hash
+
+	var off: int = 0
+	for y: int in range(720):
+		var wy: float = float(y) * PIXEL
+		var y_hash: int = y * 19349663
+		var check_road: bool = wy > 208.0
+		var check_spurs: bool = wy >= 224.0
+		var check_mine: bool = wy <= 295.0
+		for x: int in range(1280):
+			var wx: float = wxs[x]
+			var coast_edge: float = coast_edges[x]
 			var n: float = broad.get_noise_2d(wx, wy)
-			var h: int = _hash(x, y, world_seed)
-			var color: Color
+			var h: int = (x_hashes[x] ^ y_hash) & 0x7fffffff
+			var r: int
+			var g: int
+			var b: int
 			if wy < coast_edge:
-				color = Color(SEASON_GROUND[_season]["sand"]) if n > -0.35 else Color(SEASON_GROUND[_season]["sand"]).darkened(0.025)
 				if h % 151 == 0:
-					color = Color("d4ad68")
-			else:
-				color = _grass[1] if n > 0.55 else (_grass[2] if n < -0.58 else _grass[0])
-				if wy < coast_edge + PIXEL:
-					color = Color(SEASON_GROUND[_season]["edge"])
-			var distance: float = absf(wy - road_y)
-			if wy >= road_y and wy <= 295.0:
-				var mine_x := 568.0 + sin((wy-road_y)*0.05)*2.0
-				distance = minf(distance,absf(wx-mine_x)+2.5)
-			for door: Vector2 in spurs:
-				if wy >= door.y and wy <= road_y + 1.0:
-					distance = minf(distance, absf(wx - door.x) + 2.7)
-			if wy > 208.0 and distance <= road_width + PIXEL:
-				if distance > road_width:
-					color = Color("a7793e")
-				elif distance > road_width - 1.0:
-					color = Color("ce964c") if h % 5 != 0 else _grass[0]
+					r = spr; g = spg; b = spb
+				elif n > -0.35:
+					r = sr; g = sg; b = sb
 				else:
-					color = _dirt[0]
-					if h % 49 == 0:
-						color = _dirt[1]
+					r = sdr; g = sdg; b = sdb
+			elif wy < coast_edge + PIXEL:
+				r = er; g = eg; b = eb
+			elif n > 0.55:
+				r = g1r; g = g1g; b = g1b
+			elif n < -0.58:
+				r = g2r; g = g2g; b = g2b
+			else:
+				r = g0r; g = g0g; b = g0b
+
+			if check_road:
+				var road_y: float = road_ys[x]
+				var road_width: float = road_ws[x]
+				var distance: float = absf(wy - road_y)
+				if check_mine and wy >= road_y:
+					var mine_x := 568.0 + sin((wy - road_y) * 0.05) * 2.0
+					distance = minf(distance, absf(wx - mine_x) + 2.5)
+				if check_spurs and wy <= road_y + 1.0:
+					if wy >= 240.0: distance = minf(distance, absf(wx - 72.0) + 2.7)
+					if wy >= 232.0: distance = minf(distance, absf(wx - 160.0) + 2.7)
+					if wy >= 228.0: distance = minf(distance, absf(wx - 232.0) + 2.7)
+					distance = minf(distance, absf(wx - 112.0) + 2.7)
+				if distance <= road_width + PIXEL:
+					if distance > road_width:
+						r = rbr; g = rbg; b = rbb
+					elif distance > road_width - 1.0:
+						if h % 5 != 0:
+							r = rer; g = reg; b = reb
+						else:
+							r = g0r; g = g0g; b = g0b
+					elif h % 49 == 0:
+						r = d1r; g = d1g; b = d1b
 					elif h % 103 == 0:
-						color = _dirt[2]
-			image.set_pixel(x, y, color)
+						r = d2r; g = d2g; b = d2b
+					else:
+						r = d0r; g = d0g; b = d0b
+
+			data[off] = r
+			data[off + 1] = g
+			data[off + 2] = b
+			off += 3
+
 	# Sparse, small pixel tufts create patches without a fuzzy noise overlay.
 	for i: int in range(1150):
 		var x: int = 16 + _hash(i, 83, world_seed) % 1248
 		var y: int = 410 + _hash(i, 137, world_seed) % 294
-		if image.get_pixel(x,y) not in _grass:
+		var p_off: int = (y * 1280 + x) * 3
+		var pr: int = data[p_off]; var pg: int = data[p_off + 1]; var pb: int = data[p_off + 2]
+		if not ((pr == g0r and pg == g0g and pb == g0b) or (pr == g1r and pg == g1g and pb == g1b) or (pr == g2r and pg == g2g and pb == g2b)):
 			continue
-		for offset: Vector2i in [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,0),Vector2i(1,0),Vector2i(1,-2)]:
-			image.set_pixel(x+offset.x,y+offset.y,Color(SEASON_GROUND[_season]["dark"]))
-		image.set_pixel(x,y-2,Color(SEASON_GROUND[_season]["light"]))
-		image.set_pixel(x+2,y-1,Color(SEASON_GROUND[_season]["light"]))
+		for dx_dy: Vector2i in [Vector2i(-1, 0), Vector2i(0, -1), Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, -2)]:
+			var o := ((y + dx_dy.y) * 1280 + (x + dx_dy.x)) * 3
+			data[o] = drk_r; data[o + 1] = drk_g; data[o + 2] = drk_b
+		var l1 := ((y - 2) * 1280 + x) * 3
+		data[l1] = lgt_r; data[l1 + 1] = lgt_g; data[l1 + 2] = lgt_b
+		var l2 := ((y - 1) * 1280 + (x + 2)) * 3
+		data[l2] = lgt_r; data[l2 + 1] = lgt_g; data[l2 + 2] = lgt_b
+
 	# Sandy flecks and little pebbles are grouped around the exposed upper flats.
+	var flr := FLECK_LIGHT.r8; var flg := FLECK_LIGHT.g8; var flb := FLECK_LIGHT.b8
+	var fdr := FLECK_DARK.r8; var fdg := FLECK_DARK.g8; var fdb := FLECK_DARK.b8
 	for i: int in range(210):
 		var x: int = 14 + _hash(i, 29, world_seed) % 1250
 		var y: int = 198 + _hash(i, 47, world_seed) % 182
-		image.set_pixel(x,y,Color("f4d994"))
+		var o := (y * 1280 + x) * 3
+		data[o] = flr; data[o + 1] = flg; data[o + 2] = flb
 		if i % 3 == 0:
-			image.set_pixel(x+1,y,Color("c9a263"))
+			data[o + 3] = fdr; data[o + 4] = fdg; data[o + 5] = fdb
+	var image := Image.create_from_data(1280, 720, false, Image.FORMAT_RGB8, data)
 	_terrain = ImageTexture.create_from_image(image)
 
 func _create_plant_layout() -> void:
@@ -260,26 +425,73 @@ func _draw_outdoors() -> void:
 			draw_rect(Rect2(p+Vector2(offset,-3),Vector2(0.5,6)),Color("9d682f"))
 		if bool(plot.get("occupied",false)): _add_object(_art.item(int(plot.get("icon",0))),p,5,5)
 
+func _ensure_sea_cache() -> void:
+	var levels: Array = _state.get("waterline_samples", [])
+	var fallback: float = float(_state.get("waterline", 130.0))
+	if not _sea_ys.is_empty():
+		if levels.size() > 1 and is_same(levels, _sea_cache_levels_ref):
+			return
+		if levels.size() <= 1 and _sea_cache_levels_ref.is_empty() and fallback == _sea_cache_waterline:
+			return
+	_sea_cache_levels_ref = levels if levels.size() > 1 else []
+	_sea_cache_waterline = fallback
+	_sea_ys.resize(641)
+	if levels.size() == 641:
+		for x: int in range(641):
+			_sea_ys[x] = _snap(float(levels[x]))
+	elif levels.size() > 1:
+		var spacing: float = 640.0 / float(levels.size() - 1)
+		for x: int in range(641):
+			var index: int = clampi(int(float(x) / spacing), 0, levels.size() - 2)
+			_sea_ys[x] = _snap(lerpf(float(levels[index]), float(levels[index + 1]), clampf((float(x) - float(index) * spacing) / spacing, 0.0, 1.0)))
+	else:
+		var snapped_fb: float = _snap(fallback)
+		for x: int in range(641):
+			_sea_ys[x] = snapped_fb
+	_sea_spans.clear()
+	var span_start: int = 0
+	var span_y: float = _sea_ys[0]
+	for x: int in range(1, 640):
+		var y: float = _sea_ys[x]
+		if y != span_y:
+			_sea_spans.append(float(span_start))
+			_sea_spans.append(float(x - span_start))
+			_sea_spans.append(span_y)
+			span_start = x
+			span_y = y
+	_sea_spans.append(float(span_start))
+	_sea_spans.append(float(640 - span_start))
+	_sea_spans.append(span_y)
+
 func _draw_sea() -> void:
 	# Solid palette bands and discrete reflected pixels; no smooth depth gradient.
+	_ensure_sea_cache()
+	var span_count: int = _sea_spans.size()
 	for band: int in range(3):
-		var color: Color = [Color("367fac"),Color("429cc5"),Color("60b4d4")][band]
-		for x: int in range(640):
-			var water_y: float = _snap(_waterline(float(x)))
-			var top: float = 0.0 if band==0 else water_y-(12.0 if band==1 else 4.0)
-			var height: float = maxf(0.0,water_y-12.0) if band==0 else (8.0 if band==1 else 4.0)
-			if height > 0: draw_rect(Rect2(x,top,1,height),color)
-	for x: int in range(0,640,2):
-		var level: float = _snap(_waterline(float(x)))
-		if (x/2+int(_time*2))%5 < 3:
-			draw_rect(Rect2(x,level-0.5,1.5,0.5),Color("b7e5e6"))
+		var color: Color = SEA_BAND_COLORS[band]
+		for i: int in range(0, span_count, 3):
+			var sx: float = _sea_spans[i]
+			var sw: float = _sea_spans[i + 1]
+			var water_y: float = _sea_spans[i + 2]
+			var top: float = 0.0 if band == 0 else water_y - (12.0 if band == 1 else 4.0)
+			var height: float = maxf(0.0, water_y - 12.0) if band == 0 else (8.0 if band == 1 else 4.0)
+			if height > 0.0:
+				draw_rect(Rect2(sx, top, sw, height), color)
+	var foam_phase: int = int(_time * 2.0)
+	for x: int in range(0, 640, 2):
+		if (x / 2 + foam_phase) % 5 < 3:
+			draw_rect(Rect2(x, _sea_ys[x] - 0.5, 1.5, 0.5), SEA_FOAM_COLOR)
+	var sparkle_phase: int = int(_time * 1.5)
 	for i: int in range(160):
-		var x: float = float((i*79+27)%635)
-		var y: float = float((i*23+17)%175)
-		if y >= _waterline(x)-6: continue
-		var step: float = float((int(_time*1.5)+i)%3)*PIXEL
-		draw_rect(Rect2(x+step,y,2,PIXEL),Color("77c5df"))
-		if i%4==0: draw_rect(Rect2(x+step+PIXEL,y-PIXEL,PIXEL,PIXEL),Color("a5dbe8"))
+		var xi: int = (i * 79 + 27) % 635
+		var y: float = float((i * 23 + 17) % 175)
+		if y >= _sea_ys[xi] - 6.0:
+			continue
+		var step: float = float((sparkle_phase + i) % 3) * PIXEL
+		var sx: float = float(xi) + step
+		draw_rect(Rect2(sx, y, 2.0, PIXEL), SEA_SPARKLE_COLOR)
+		if i % 4 == 0:
+			draw_rect(Rect2(sx + PIXEL, y - PIXEL, PIXEL, PIXEL), SEA_SPARKLE_TOP)
 
 func _waterline(x: float) -> float:
 	var levels: Array = _state.get("waterline_samples",[])
@@ -290,22 +502,22 @@ func _waterline(x: float) -> float:
 	return float(_state.get("waterline",130.0))
 
 func _draw_dike() -> void:
-	draw_rect(Rect2(0,184,640,9),Color("677b78"))
+	draw_rect(Rect2(0,184,640,9),DIKE_BASE)
 	for row: int in range(2):
 		var y: float = 184.5+float(row*4)
 		for i: int in range(44):
 			var x: float = float(i*15-row*7)
 			if x>98 and x<128: continue
-			draw_rect(Rect2(x,y,14.5,3.5),Color("9caa96"))
-			draw_rect(Rect2(x,y,14.5,PIXEL),Color("d2d3b0"))
-			draw_rect(Rect2(x+14,y+PIXEL,PIXEL,3),Color("788f80"))
+			draw_rect(Rect2(x,y,14.5,3.5),DIKE_STONE)
+			draw_rect(Rect2(x,y,14.5,PIXEL),DIKE_HIGHLIGHT)
+			draw_rect(Rect2(x+14,y+PIXEL,PIXEL,3),DIKE_SHADOW)
 	# The visible stair opening is not a new collision rule.
-	draw_rect(Rect2(104,184,24,9),Color("bd9558"))
-	for y: int in range(184,193,2): draw_rect(Rect2(104,y,24,PIXEL),Color("8a6537"))
+	draw_rect(Rect2(104,184,24,9),DIKE_STAIR)
+	for y: int in range(184,193,2): draw_rect(Rect2(104,y,24,PIXEL),DIKE_STAIR_LINE)
 
 	if _season == 3:
 		for span: Vector2 in [Vector2(0,104),Vector2(129,640)]:
-			draw_rect(Rect2(span.x,184,span.y-span.x,1),Color("eaf3f7"))
+			draw_rect(Rect2(span.x,184,span.y-span.x,1),DIKE_SNOW)
 
 func _draw_yards() -> void:
 	for i: int in range(10):
@@ -323,16 +535,16 @@ func _draw_farm() -> void:
 		var p: Vector2 = _snap_point(tile.get("pos",Vector2.ZERO))
 		if bool(tile.get("tilled",false)) or int(tile.get("crop",0))>0:
 			var wet := bool(tile.get("watered",false))
-			var color := Color("86512f") if wet else Color("b67b40")
-			draw_rect(Rect2(p-Vector2(4,3.5),Vector2(8,7)),Color("754e31"))
+			var color := FARM_SOIL_WET if wet else FARM_SOIL_DRY
+			draw_rect(Rect2(p-Vector2(4,3.5),Vector2(8,7)),FARM_SOIL_BORDER)
 			draw_rect(Rect2(p-Vector2(3.5,3),Vector2(7,6)),color)
 			for dy: float in [-2.0,0.0,2.0]:
-				draw_rect(Rect2(p+Vector2(-3,dy),Vector2(6,PIXEL)),Color("70472e") if wet else Color("986335"))
+				draw_rect(Rect2(p+Vector2(-3,dy),Vector2(6,PIXEL)),FARM_FURROW_WET if wet else FARM_FURROW_DRY)
 			if wet:
-				draw_rect(Rect2(p+Vector2(2,-2),Vector2(PIXEL,PIXEL)),Color("a2b2a4"))
+				draw_rect(Rect2(p+Vector2(2,-2),Vector2(PIXEL,PIXEL)),FARM_WET_DROP)
 			if bool(tile.get("fertilized",false)):
 				for offset: Vector2 in [Vector2(-2.5,-1.5),Vector2(1.5,1.5)]:
-					draw_rect(Rect2(p+offset,Vector2(PIXEL,PIXEL)),Color("e1c481"))
+					draw_rect(Rect2(p+offset,Vector2(PIXEL,PIXEL)),FARM_FERT_SPECK)
 			var crop_id := int(tile.get("crop",0))
 			if crop_id>0:
 				var ratio := float(tile.get("stage",0))/maxf(1,float(tile.get("need",1)))
@@ -343,16 +555,16 @@ func _draw_farm() -> void:
 					_add_object(_art.crop(crop_id,10),p+Vector2(0,1),100,5)
 				else:
 					var height := 1.5+floorf(ratio*4)*PIXEL
-					draw_rect(Rect2(p-Vector2(PIXEL,height),Vector2(PIXEL,height)),Color("28643d"))
-					draw_rect(Rect2(p-Vector2(1.5,height),Vector2(1.5,PIXEL)),Color("7cb83e"))
-					draw_rect(Rect2(p+Vector2(0,-height-PIXEL),Vector2(1.5,PIXEL)),Color("a2ce49"))
+					draw_rect(Rect2(p-Vector2(PIXEL,height),Vector2(PIXEL,height)),FARM_STEM)
+					draw_rect(Rect2(p-Vector2(1.5,height),Vector2(1.5,PIXEL)),FARM_LEAF_A)
+					draw_rect(Rect2(p+Vector2(0,-height-PIXEL),Vector2(1.5,PIXEL)),FARM_LEAF_B)
 			var tier := int(tile.get("sprinkler_tier",0))
 			if tier>0: _add_object(_art.farm_prop(2+tier,12),p,100,6)
 		if not focused.is_empty() and int(focused.get("index",-1))==int(tile.get("index",-2)):
 			# Only the current reachable cell is outlined; uncultivated land keeps
 			# its natural ground rather than becoming a permanent checkerboard.
 			for corner: Vector2 in [Vector2(-4,-4),Vector2(3,-4),Vector2(-4,3),Vector2(3,3)]:
-				draw_rect(Rect2(p+corner,Vector2(1,1)),Color("fff0bb"))
+				draw_rect(Rect2(p+corner,Vector2(1,1)),FOCUS_CORNER)
 	if bool(_state.get("scarecrow",false)):
 		_add_object(_art.farm_prop(1,34),_place("scarecrow",Vector2(20,268)),100,17)
 
@@ -378,11 +590,10 @@ func _draw_machines() -> void:
 			draw_rect(Rect2(_snap_point(p+Vector2(-2,1)),Vector2(4,PIXEL)),Color("e7a94f"))
 
 func _draw_room(scene: String) -> void:
-	draw_rect(Rect2(-160,-130,480,360),Color("29323b"))
-	draw_rect(Rect2(3,4,155,95),Color("172b2c"))
+	draw_rect(Rect2(-160,-130,480,360),ROOM_BG)
+	draw_rect(Rect2(3,4,155,95),ROOM_SHADOW)
 	draw_rect(Rect2(4,3,152,94),TIMBER)
-	draw_rect(Rect2(8,16,144,77),Color("b97c3e"))
-	var boards: Array[Color] = [Color("d7a15b"),Color("dca860"),Color("ce9551"),Color("d39b55")]
+	draw_rect(Rect2(8,16,144,77),ROOM_WALL_FILL)
 	for row: int in range(13):
 		var y: float = 16.0+float(row*6)
 		for col: int in range(8):
@@ -390,25 +601,25 @@ func _draw_room(scene: String) -> void:
 			var left: float = maxf(x,8)
 			var right: float = minf(x+21.5,152)
 			if right<=left: continue
-			var color: Color = boards[(row*7+col*3)%boards.size()]
+			var color: Color = ROOM_BOARDS[(row*7+col*3)%ROOM_BOARDS.size()]
 			draw_rect(Rect2(left,y,right-left,minf(5.5,93-y)),color)
-			draw_rect(Rect2(left,y,right-left,PIXEL),Color("edbc72"))
+			draw_rect(Rect2(left,y,right-left,PIXEL),ROOM_PLANK_HI)
 			if right-left>7:
-				draw_rect(Rect2(left+3,y+2.5,3.5,PIXEL),Color("bf8445"))
-				draw_rect(Rect2(left+7,y+3,1,PIXEL),Color("e7b36a"))
-	draw_rect(Rect2(4,2,152,15),Color("f8d39b"))
-	draw_rect(Rect2(4,2,152,1.5),Color("a46736"))
-	draw_rect(Rect2(4,14,152,3),Color("a46633"))
-	draw_rect(Rect2(5,14,150,PIXEL),Color("edb972"))
+				draw_rect(Rect2(left+3,y+2.5,3.5,PIXEL),ROOM_NAIL)
+				draw_rect(Rect2(left+7,y+3,1,PIXEL),ROOM_GRAIN)
+	draw_rect(Rect2(4,2,152,15),ROOM_TRIM_FILL)
+	draw_rect(Rect2(4,2,152,1.5),ROOM_TRIM_TOP)
+	draw_rect(Rect2(4,14,152,3),ROOM_TRIM_BOT)
+	draw_rect(Rect2(5,14,150,PIXEL),ROOM_TRIM_HI)
 	for x: float in [5.0,77.0,153.0]:
-		draw_rect(Rect2(x,2,2,15),Color("a76836"))
-		draw_rect(Rect2(x,2,PIXEL,15),Color("d39452"))
+		draw_rect(Rect2(x,2,2,15),ROOM_PILLAR)
+		draw_rect(Rect2(x,2,PIXEL,15),ROOM_PILLAR_HI)
 	for x: float in [25.0,113.0]:
 		draw_rect(Rect2(x-1,5,21,10),TIMBER)
-		draw_rect(Rect2(x+1,6,17,7),Color("6abbd1"))
-		draw_rect(Rect2(x+1,6,17,PIXEL),Color("c4e9e0"))
-		draw_rect(Rect2(x+8.5,6,PIXEL,7),Color("ffe2a2"))
-		draw_rect(Rect2(x+1,9.5,17,PIXEL),Color("ffe2a2"))
+		draw_rect(Rect2(x+1,6,17,7),ROOM_WIN_GLASS)
+		draw_rect(Rect2(x+1,6,17,PIXEL),ROOM_WIN_HI)
+		draw_rect(Rect2(x+8.5,6,PIXEL,7),ROOM_WIN_FRAME)
+		draw_rect(Rect2(x+1,9.5,17,PIXEL),ROOM_WIN_FRAME)
 	if scene not in ["coop","barn"]:
 		_rug(Rect2(61,70,38,13))
 	if scene in ["coop","barn"]:
@@ -448,9 +659,9 @@ func _draw_room(scene: String) -> void:
 		_furniture(3,Vector2(130,62),16,13)
 		_furniture(7,Vector2(28,68),9,11)
 		_furniture(10,Vector2(43,67),9,12)
-	draw_rect(Rect2(69,87,22,7),Color("9e6835"))
-	draw_rect(Rect2(71,87,18,3.5),Color("e8b16b"))
-	draw_rect(Rect2(71,90.5,18,PIXEL),Color("ffdb97"))
+	draw_rect(Rect2(69,87,22,7),ROOM_DOOR_OUTER)
+	draw_rect(Rect2(71,87,18,3.5),ROOM_DOOR_FILL)
+	draw_rect(Rect2(71,90.5,18,PIXEL),ROOM_DOOR_HI)
 
 func _draw_husbandry_contents() -> void:
 	var data: Dictionary = _state.get("husbandry",{})
@@ -535,12 +746,12 @@ func _draw_animal_label(text: String, rect: Rect2) -> void:
 	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
 
 func _rug(rect: Rect2) -> void:
-	draw_rect(rect,Color("4a7779"))
-	draw_rect(rect.grow(-PIXEL),Color("e9cc88"))
-	draw_rect(rect.grow(-1.5),Color("568f91"))
-	draw_rect(rect.grow(-2.5),Color("71aaa5"),false,PIXEL)
+	draw_rect(rect,RUG_OUTER)
+	draw_rect(rect.grow(-PIXEL),RUG_TRIM)
+	draw_rect(rect.grow(-1.5),RUG_INNER)
+	draw_rect(rect.grow(-2.5),RUG_LINE,false,PIXEL)
 	for x: int in range(int(rect.position.x)+1,int(rect.end.x)-1,2):
-		draw_rect(Rect2(x,rect.end.y,PIXEL,1),Color("e2c982"))
+		draw_rect(Rect2(x,rect.end.y,PIXEL,1),RUG_FRINGE)
 
 func _furniture(id: int, feet: Vector2, _width: float, _height: float) -> void:
 	var texture: Texture2D = _art.furniture(id)
@@ -584,8 +795,7 @@ func _paint_object(object: Dictionary) -> void:
 	var feet: Vector2 = object["feet"]
 	var size: Vector2 = object["size"]
 	var rect: Rect2 = Rect2(_snap_point(feet-Vector2(size.x*float(object["anchor"]),size.y)),size)
-	var tint: Color = Color.WHITE
-	if bool(object.get("hurt",false)): tint = Color("ffdbb2")
+	var tint: Color = HURT_TINT if bool(object.get("hurt",false)) else Color.WHITE
 	tint.a = float(object.get("opacity",1.0))
 	var player_pos: Vector2 = _state.get("player",Vector2.ZERO)
 	if bool(object["occludes"]) and player_pos.y<feet.y and rect.has_point(player_pos-Vector2(0,6)): tint.a=0.52
@@ -595,15 +805,14 @@ func _paint_object(object: Dictionary) -> void:
 	draw_texture_rect(texture,rect,false,tint)
 
 func _place(key: String, fallback: Vector2) -> Vector2:
-	for place: Dictionary in _state.get("places",[]):
-		if str(place.get("key",""))==key: return place.get("pos",fallback)
-	return fallback
+	_sync_places(_state)
+	var found: Variant = _places_map.get(key, null)
+	return found if found is Vector2 else fallback
 
 func _optional_place(key: String) -> Variant:
-	for place: Dictionary in _state.get("places", []):
-		if str(place.get("key", "")) == key and place.get("pos") is Vector2:
-			return place.pos
-	return null
+	_sync_places(_state)
+	var found: Variant = _places_map.get(key, null)
+	return found if found is Vector2 else null
 
 func _draw_evening(scene: String) -> void:
 	var minute: float = float(_state.get("minute",720.0))
@@ -631,10 +840,9 @@ func _draw_mine() -> void:
 	var mine: Dictionary = _state.get("mine",{})
 	var floor_number := int(mine.get("floor",1))
 	var depth := 0 if floor_number <= 40 else 1 if floor_number <= 80 else 2
-	var earth: Array[Color] = [Color("927858"),Color("6c8184"),Color("9e7c50")]
-	var wall: Array[Color] = [Color("54433e"),Color("3f5261"),Color("67473d")]
-	var soil: Color = earth[depth]
-	draw_rect(Rect2(-40,-16,240,144),wall[depth].darkened(0.28))
+	var soil: Color = MINE_EARTH[depth]
+	var wall_col: Color = MINE_WALL[depth]
+	draw_rect(Rect2(-40,-16,240,144),wall_col.darkened(0.28))
 	draw_rect(Rect2(16,24,128,64),soil)
 	# Random seams and clustered chips avoid a checkerboard floor. The continuous
 	# walk rectangle is the Core's exact room boundary, with crags outside it.
@@ -647,14 +855,14 @@ func _draw_mine() -> void:
 	for i: int in range(21):
 		var x := 12.0+i*6.5
 		var h := 5.0+float(_hash(i,7,floor_number)%6)
-		draw_rect(Rect2(x,24-h,7,h),wall[depth])
-		draw_rect(Rect2(x,24-h,6,1),wall[depth].lightened(0.26))
-		draw_rect(Rect2(x+1,24-h+2,4,0.5),wall[depth].lightened(0.1))
+		draw_rect(Rect2(x,24-h,7,h),wall_col)
+		draw_rect(Rect2(x,24-h,6,1),wall_col.lightened(0.26))
+		draw_rect(Rect2(x+1,24-h+2,4,0.5),wall_col.lightened(0.1))
 	for side: float in [12.0,144.0]:
 		for i: int in range(11):
 			var h := 4.0+float(_hash(i,int(side),floor_number)%5)
-			draw_rect(Rect2(side,24+i*6,4,h),wall[depth])
-			draw_rect(Rect2(side,24+i*6,0.5,h),wall[depth].lightened(0.28))
+			draw_rect(Rect2(side,24+i*6,4,h),wall_col)
+			draw_rect(Rect2(side,24+i*6,0.5,h),wall_col.lightened(0.28))
 	# Overlapping boulders sit outside the walkable floor. Their uneven crowns
 	# soften the room boundary without hiding legal paths behind solid scenery.
 	for i: int in range(10):
@@ -664,7 +872,7 @@ func _draw_mine() -> void:
 		for i: int in range(6):
 			var p := Vector2(side,30.0+i*10+float(_hash(i,int(side),floor_number)%4))
 			_add_object(_art.mine_prop(3,32),p,16,12.0+float(i%3),0.5,false,i%2==0)
-	draw_rect(Rect2(16,88,128,5),wall[depth])
+	draw_rect(Rect2(16,88,128,5),wall_col)
 	draw_rect(Rect2(70,86,20,5),Color("543d31"))
 	for p: Vector2 in [Vector2(24,24),Vector2(137,24)]:
 		_add_object(_art.mine_prop(10,24),p,100,12)
@@ -701,13 +909,35 @@ func _draw_mine() -> void:
 			draw_rect(Rect2(_snap_point(p+Vector2(-5,2)),Vector2(_snap(10*amount),1)),Color("c4e35b"))
 
 func _draw_mine_light() -> void:
-	var player: Vector2 = _state.get("player",Vector2.ZERO)
-	var radius := float((_state.get("mine",{}) as Dictionary).get("light_radius",18))
-	for x: int in range(16,144,4):
-		for y: int in range(24,88,4):
-			var distance := Vector2(x+2,y+2).distance_to(player)
-			var opacity := clampf((distance-radius)/(radius*2),0,1)*0.35
-			if opacity>0: draw_rect(Rect2(x,y,4,4),Color(0.1,0.12,0.2,opacity))
+	var player: Vector2 = _state.get("player", Vector2.ZERO)
+	var radius := float((_state.get("mine", {}) as Dictionary).get("light_radius", 18))
+	var r2 := radius * radius
+	var inv_2r := 1.0 / (radius * 2.0)
+	for y: int in range(24, 88, 4):
+		var dy: float = float(y + 2) - player.y
+		var dy2: float = dy * dy
+		var run_x: int = -1
+		var run_w: int = 0
+		for x: int in range(16, 144, 4):
+			var dx: float = float(x + 2) - player.x
+			var d2: float = dx * dx + dy2
+			if d2 <= r2:
+				if run_w > 0:
+					draw_rect(Rect2(run_x, y, run_w, 4), Color(0.1, 0.12, 0.2, 0.35))
+					run_w = 0
+				continue
+			var opacity := minf((sqrt(d2) - radius) * inv_2r, 1.0) * 0.35
+			if opacity >= 0.35:
+				if run_w == 0:
+					run_x = x
+				run_w += 4
+			else:
+				if run_w > 0:
+					draw_rect(Rect2(run_x, y, run_w, 4), Color(0.1, 0.12, 0.2, 0.35))
+					run_w = 0
+				draw_rect(Rect2(x, y, 4, 4), Color(0.1, 0.12, 0.2, opacity))
+		if run_w > 0:
+			draw_rect(Rect2(run_x, y, run_w, 4), Color(0.1, 0.12, 0.2, 0.35))
 
 func _draw_mine_effect() -> void:
 	if _mine_effect_age>0.22 or _mine_effect not in ["attack","pick"]: return

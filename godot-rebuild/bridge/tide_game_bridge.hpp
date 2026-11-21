@@ -48,6 +48,47 @@ class TideGameBridge : public godot::RefCounted {
   bool can_traverse(godot::Vector2 from, godot::Vector2 to) const;
   void move_step(godot::Vector2 step, godot::Vector2 facing);
   godot::Dictionary commit_save();
+
+  mutable bool cached_places_valid_ = false;
+  mutable godot::Array cached_places_;
+  mutable bool cached_waterline_valid_ = false;
+  mutable uint64_t cached_waterline_seed_ = 0;
+  mutable float cached_waterline_y_ = 0.f;
+  mutable godot::Array cached_waterline_samples_;
+  mutable bool cached_inv_valid_ = false;
+  mutable std::array<tide::InvSlot, tide::kInvSlots> cached_inv_slots_{};
+  mutable int cached_inv_day_ = -1;
+  mutable tide::ItemId cached_inv_weapon_ = tide::ItemId::None;
+  mutable tide::ItemId cached_inv_shoes_ = tide::ItemId::None;
+  mutable tide::ItemId cached_inv_ring0_ = tide::ItemId::None;
+  mutable tide::ItemId cached_inv_ring1_ = tide::ItemId::None;
+  mutable std::array<uint8_t, int(tide::SkillId::COUNT)> cached_inv_prof5_{};
+  mutable std::array<uint8_t, int(tide::SkillId::COUNT)> cached_inv_prof10_{};
+  mutable godot::Array cached_inv_array_;
+  mutable bool cached_farm_valid_ = false;
+  mutable std::array<tide::FarmTile, tide::kFarmCols * tide::kFarmRows> cached_farm_tiles_{};
+  mutable tide::CropId cached_farm_planting_ = tide::CropId::None;
+  mutable tide::Season cached_farm_season_ = tide::Season::Spring;
+  mutable tide::ItemId cached_farm_hand_ = tide::ItemId::None;
+  mutable bool cached_farm_fast_grow_ = false;
+  mutable godot::Array cached_farm_array_;
+  mutable bool cached_rocks_valid_ = false;
+  mutable std::vector<tide::Rock> cached_rocks_;
+  mutable godot::Array cached_rocks_array_;
+  mutable bool cached_bubbles_valid_ = false;
+  mutable std::vector<tide::Bubble> cached_bubbles_;
+  mutable godot::Array cached_bubbles_array_;
+  mutable bool cached_drift_valid_ = false;
+  mutable std::vector<tide::DriftBit> cached_drift_;
+  mutable godot::Array cached_drift_array_;
+  mutable bool cached_plots_valid_ = false;
+  mutable std::vector<tide::Plot> cached_plots_;
+  mutable godot::Array cached_plots_array_;
+  mutable bool cached_save_valid_ = false;
+  mutable bool cached_has_save_ = false;
+  mutable std::string cached_save_error_;
+  void invalidate_snapshot_caches() const;
+  godot::Dictionary build_snapshot(bool check_save_disk) const;
  protected:
   static void _bind_methods();
  public:
@@ -59,6 +100,8 @@ class TideGameBridge : public godot::RefCounted {
   void move(godot::Vector2 direction, double delta);
   double move_towards(godot::Vector2 target, double delta);
   godot::Dictionary snapshot() const;
+  godot::Dictionary frame_snapshot() const;
+  godot::String current_scene_key() const;
   godot::Dictionary interact();
   godot::Dictionary museum_data(int64_t selected_item_id);
   godot::Dictionary museum_donate(int64_t item_id, int64_t revision);

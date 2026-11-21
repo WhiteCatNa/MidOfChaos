@@ -22,3 +22,6 @@ set_target_properties(tide_game PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CUR
 if(APPLE)
   set_target_properties(tide_game PROPERTIES OSX_ARCHITECTURES "arm64" BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@loader_path")
 endif()
+if(WIN32)
+  set_target_properties(tide_game PROPERTIES PREFIX "" OUTPUT_NAME "tide_game")
+endif()

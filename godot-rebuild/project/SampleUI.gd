@@ -195,6 +195,8 @@ var _audio_back_button: Button
 var _audio_error_scroll: ScrollContainer
 var _audio_error_label: Label
 var _audio_error_heading: Label
+var _farm_progress_mine_style: int = -1
+var _energy_bar_low_style: int = -1
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 
 func build_ui(font: Font, icon_provider: Callable) -> void:
@@ -622,6 +624,34 @@ func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
 		var product: String = raw_product if raw_product is String else ""
 		_husbandry_lines[3].text = "产物已准备" + ("：" + product if not product.is_empty() else "")
 
+func _set_label_text(label: Label, value: String) -> void:
+	if label.text != value:
+		label.text = value
+
+func _inventory_sig(inventory: Array, hotbar: int, day: int) -> String:
+	var parts := PackedStringArray()
+	parts.append("%d:%d:%d" % [hotbar, day, inventory.size()])
+	for i: int in range(inventory.size()):
+		var raw: Variant = inventory[i]
+		if not raw is Dictionary:
+			continue
+		var slot: Dictionary = raw
+		var count: int = int(slot.get("count", 0))
+		if count <= 0:
+			continue
+		parts.append("%d:%d:%d:%d:%d:%d:%d:%s:%d" % [
+			i,
+			int(slot.get("id", 0)),
+			count,
+			int(slot.get("day", 0)),
+			int(slot.get("quality", 0)),
+			1 if bool(slot.get("equipped", false)) else 0,
+			int(slot.get("value", 0)),
+			str(slot.get("name", "")),
+			int(slot.get("icon", -1))
+		])
+	return "|".join(parts)
+
 func refresh(state: Dictionary) -> void:
 	_state = state
 	if not is_instance_valid(_root):
@@ -634,78 +664,86 @@ func refresh(state: Dictionary) -> void:
 	if _modal == "animals" and is_instance_valid(_animal_release): _update_animal_buttons()
 	_refresh_husbandry(state.get("husbandry", {}), not farm.is_empty() or not machine.is_empty() or not mine.is_empty())
 	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty() or not mine.is_empty()) and not is_modal_open()
-	_farm_progress.add_theme_stylebox_override("fill",_box(RUST if not mine.is_empty() else Color("6b923a")))
+	var mine_style := 1 if not mine.is_empty() else 0
+	if mine_style != _farm_progress_mine_style:
+		_farm_progress_mine_style = mine_style
+		_farm_progress.add_theme_stylebox_override("fill",_box(RUST if mine_style == 1 else Color("6b923a")))
 	if not farm.is_empty():
 		var crop_id := int(farm.get("crop",0))
 		var ready := bool(farm.get("ready",false))
-		_farm_name.text = str(farm.get("name","")) if crop_id>0 else "外婆的菜畦"
+		_set_label_text(_farm_name, str(farm.get("name","")) if crop_id>0 else "外婆的菜畦")
 		_farm_progress.visible = crop_id>0
 		_farm_progress.max_value = maxi(1,int(farm.get("need",1)))
 		_farm_progress.value = _farm_progress.max_value if ready else int(farm.get("stage",0))
 		if crop_id>0:
-			_farm_growth.text = "可以收获了" if ready else "生长 %d / %d 天" % [farm.get("stage",0),farm.get("need",1)]
+			_set_label_text(_farm_growth, "可以收获了" if ready else "生长 %d / %d 天" % [farm.get("stage",0),farm.get("need",1)])
 		elif not bool(farm.get("tilled",false)):
-			_farm_growth.text = "荒地 · E 翻土"
+			_set_label_text(_farm_growth, "荒地 · E 翻土")
 		else:
 			var planting := str(farm.get("plant_name",""))
-			_farm_growth.text = "备种 · "+planting if not planting.is_empty() else "需要种子"
+			_set_label_text(_farm_growth, "备种 · "+planting if not planting.is_empty() else "需要种子")
 		var soil := "生长更快" if bool(farm.get("speed_gro",false)) else "已施肥" if bool(farm.get("fertilized",false)) else "普通土"
 		var water := "今日已浇水" if bool(farm.get("watered",false)) else "今日未浇水"
-		_farm_hint.text = water+"  ·  "+soil+"\nE "+str(farm.get("verb","互动"))+"   Tab 选择手持种苗或农具"
+		var hint_text := water+"  ·  "+soil+"\nE "+str(farm.get("verb","互动"))+"   Tab 选择手持种苗或农具"
 		if crop_id==0 and bool(farm.get("tilled",false)) and not bool(farm.get("plant_allowed",false)):
-			_farm_hint.text += "\n货郎到访时可补货。" if str(farm.get("plant_name","")).is_empty() else "\n这一季不适合当前种苗。"
+			hint_text += "\n货郎到访时可补货。" if str(farm.get("plant_name","")).is_empty() else "\n这一季不适合当前种苗。"
+		_set_label_text(_farm_hint, hint_text)
 	elif not machine.is_empty():
-		_farm_name.text = str(machine.get("name","机具"))
+		_set_label_text(_farm_name, str(machine.get("name","机具")))
 		_farm_progress.visible = false
 		if bool(machine.get("plan",false)):
-			_farm_growth.text = "E 看建造图"
-			_farm_hint.text = "看看需要哪些材料。\n在家里的工作台做好，再带来放下。"
+			_set_label_text(_farm_growth, "E 看建造图")
+			_set_label_text(_farm_hint, "看看需要哪些材料。\n在家里的工作台做好，再带来放下。")
 		elif bool(machine.get("placing",false)):
-			_farm_growth.text = "E 放在这里"
-			_farm_hint.text = "竹筐里带着这台机具。\n放下后再带着原料来看看。"
+			_set_label_text(_farm_growth, "E 放在这里")
+			_set_label_text(_farm_hint, "竹筐里带着这台机具。\n放下后再带着原料来看看。")
 		elif bool(machine.get("ready",false)):
-			_farm_growth.text = "E 收取成品"
-			_farm_hint.text = str(machine.get("output_name",""))+"已经做好了。\n先给竹筐留一个位置。"
+			_set_label_text(_farm_growth, "E 收取成品")
+			_set_label_text(_farm_hint, str(machine.get("output_name",""))+"已经做好了。\n先给竹筐留一个位置。")
 		elif int(machine.get("output",0))>0:
-			_farm_growth.text = "还需 %d 天" % int(machine.get("days_left",0))
-			_farm_hint.text = str(machine.get("output_name",""))+"正在慢慢做好。\n天亮后再来，不会覆盖已有原料。"
+			_set_label_text(_farm_growth, "还需 %d 天" % int(machine.get("days_left",0)))
+			_set_label_text(_farm_hint, str(machine.get("output_name",""))+"正在慢慢做好。\n天亮后再来，不会覆盖已有原料。")
 		else:
-			_farm_growth.text = "空着 · E 动手"
-			_farm_hint.text = "酿酒桶与制罐机：先手持水果或作物。\n蜂箱、树液和蘑菇箱会随日子产出。"
+			_set_label_text(_farm_growth, "空着 · E 动手")
+			_set_label_text(_farm_hint, "酿酒桶与制罐机：先手持水果或作物。\n蜂箱、树液和蘑菇箱会随日子产出。")
 	elif not mine.is_empty():
-		_farm_name.text = "潮窟 · 第 %d 层" % int(mine.get("floor",1))
-		_farm_growth.text = "生命 %d / %d" % [maxi(0,roundi(float(state.get("hp",0)))),roundi(float(state.get("hp_max",100)))]
+		_set_label_text(_farm_name, "潮窟 · 第 %d 层" % int(mine.get("floor",1)))
+		_set_label_text(_farm_growth, "生命 %d / %d" % [maxi(0,roundi(float(state.get("hp",0)))),roundi(float(state.get("hp_max",100)))])
 		_farm_progress.visible = true
 		_farm_progress.max_value = float(state.get("hp_max",100))
 		_farm_progress.value = float(state.get("hp",0))
-		_farm_hint.text = "装备 · "+str(mine.get("weapon_name","木杆"))+"\nE 敲矿 / 攻击   R 装备手持物\n看到蓄力标记时，退开避让。"
-	_date.text = str(state.get("clock", ""))
-	_weather.text = str(state.get("weather", ""))
+		_set_label_text(_farm_hint, "装备 · "+str(mine.get("weapon_name","木杆"))+"\nE 敲矿 / 攻击   R 装备手持物\n看到蓄力标记时，退开避让。")
+	_set_label_text(_date, str(state.get("clock", "")))
+	_set_label_text(_weather, str(state.get("weather", "")))
 	var tide_name := str(state.get("tide_phase", ""))
-	_tide.text = tide_name + (" · 可赶海" if bool(state.get("flats_walkable", false)) else "")
+	_set_label_text(_tide, tide_name + (" · 可赶海" if bool(state.get("flats_walkable", false)) else ""))
 	_tide_bar.value = float(state.get("tide_height", 0.0))
-	_money.text = "零钱  %d 金" % int(state.get("money", 0))
+	_set_label_text(_money, "零钱  %d 金" % int(state.get("money", 0)))
 	var stamina := float(state.get("stamina", 0.0))
-	_energy.text = "力气  %d" % roundi(stamina)
+	_set_label_text(_energy, "力气  %d" % roundi(stamina))
 	_energy_bar.value = stamina
-	_energy_bar.add_theme_stylebox_override("fill", _box(RUST if stamina < 25.0 else Color("6b923a")))
-	_scene_name.text = str(state.get("scene_name", ""))
+	var low_energy := 1 if stamina < 25.0 else 0
+	if low_energy != _energy_bar_low_style:
+		_energy_bar_low_style = low_energy
+		_energy_bar.add_theme_stylebox_override("fill", _box(RUST if low_energy == 1 else Color("6b923a")))
+	_set_label_text(_scene_name, str(state.get("scene_name", "")))
 	var prompt: Dictionary = state.get("prompt", {})
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not is_modal_open()
-	_prompt_text.text = "E  %s  ·  %s" % [str(prompt.get("verb", "互动")), prompt_title]
+	_set_label_text(_prompt_text, "E  %s  ·  %s" % [str(prompt.get("verb", "互动")), prompt_title])
 	_refresh_precast(state)
 	var inventory: Array = state.get("inventory", [])
-	var signature := str(inventory) + ":" + str(state.get("hotbar", 0))
+	var hotbar_sel := int(state.get("hotbar", 0))
+	var signature := _inventory_sig(inventory, hotbar_sel, int(state.get("day", 0)))
 	if signature != _inventory_signature:
 		_inventory_signature = signature
 		for index in range(_hotbar.size()):
 			var item: Dictionary = inventory[index] if index < inventory.size() else {}
-			_fill_slot(_hotbar[index], item, index, index == int(state.get("hotbar", 0)), true)
+			_fill_slot(_hotbar[index], item, index, index == hotbar_sel, true)
 		if _modal == "bag":
 			_refresh_bag()
-	var hand: Dictionary = inventory[int(state.get("hotbar", 0))] if int(state.get("hotbar", 0)) >= 0 and int(state.get("hotbar", 0)) < inventory.size() else {}
-	_hotbar_names.text = str(hand.get("name", "")) if int(hand.get("count", 0)) > 0 else "手中空着"
+	var hand: Dictionary = inventory[hotbar_sel] if hotbar_sel >= 0 and hotbar_sel < inventory.size() else {}
+	_set_label_text(_hotbar_names, str(hand.get("name", "")) if int(hand.get("count", 0)) > 0 else "手中空着")
 	if _modal == "bag" and is_instance_valid(_bag_count):
 		_bag_count.text = "%d / 24 格    零钱 %d 金" % [_used_slots(), int(state.get("money", 0))]
 	if _modal == "trade" and is_instance_valid(_trade_summary):

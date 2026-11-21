@@ -6,3 +6,5 @@ reloadable = true
 [libraries]
 macos.debug.arm64 = "res://bin/libtide_game.dylib"
 macos.release.arm64 = "res://bin/libtide_game.dylib"
+windows.debug.x86_64 = "res://bin/tide_game.dll"
+windows.release.x86_64 = "res://bin/tide_game.dll"

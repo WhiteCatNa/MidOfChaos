@@ -20,11 +20,15 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-if(APPLE AND EXISTS "/opt/homebrew/opt/raylib")
-  list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/raylib")
-endif()
+option(INTERTIDAL_BUILD_APP "Build the raylib desktop application and input test" ON)
 
-find_package(raylib REQUIRED)
+if(INTERTIDAL_BUILD_APP)
+  if(APPLE AND EXISTS "/opt/homebrew/opt/raylib")
+    list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/raylib")
+  endif()
+
+  find_package(raylib REQUIRED)
+endif()
 
 # Per-config optimization for non-MSVC:
 #   Release / RelWithDebInfo => -O2 + NDEBUG
@@ -57,36 +61,38 @@ set(SIM_SOURCES
   src/Auto.cpp
 )
 
-add_executable(intertidal
-  src/main.cpp
-  src/Game.cpp
-  src/Render.cpp
-  ${SIM_SOURCES}
-)
-target_include_directories(intertidal PRIVATE src)
-target_link_libraries(intertidal PRIVATE raylib)
-if(MSVC)
-  target_compile_options(intertidal PRIVATE /W4)
-else()
-  target_compile_options(intertidal PRIVATE -Wall -Wextra)
-endif()
+if(INTERTIDAL_BUILD_APP)
+  add_executable(intertidal
+    src/main.cpp
+    src/Game.cpp
+    src/Render.cpp
+    ${SIM_SOURCES}
+  )
+  target_include_directories(intertidal PRIVATE src)
+  target_link_libraries(intertidal PRIVATE raylib)
+  if(MSVC)
+    target_compile_options(intertidal PRIVATE /W4)
+  else()
+    target_compile_options(intertidal PRIVATE -Wall -Wextra)
+  endif()
 
-if(APPLE)
-  target_link_libraries(intertidal PRIVATE
-    "-framework OpenGL"
-    "-framework Cocoa"
-    "-framework IOKit"
-    "-framework CoreAudio"
-    "-framework CoreVideo")
-endif()
+  if(APPLE)
+    target_link_libraries(intertidal PRIVATE
+      "-framework OpenGL"
+      "-framework Cocoa"
+      "-framework IOKit"
+      "-framework CoreAudio"
+      "-framework CoreVideo")
+  endif()
 
-# Re-sync assets on every build (a POST_BUILD step only runs when the binary
-# relinks, so regenerated art would otherwise be stale next to the exe).
-add_custom_target(sync_assets ALL
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_SOURCE_DIR}/assets
-          ${CMAKE_BINARY_DIR}/assets)
-add_dependencies(intertidal sync_assets)
+  # Re-sync assets on every build (a POST_BUILD step only runs when the binary
+  # relinks, so regenerated art would otherwise be stale next to the exe).
+  add_custom_target(sync_assets ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/assets
+            ${CMAKE_BINARY_DIR}/assets)
+  add_dependencies(intertidal sync_assets)
+endif()
 
 enable_testing()
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -137,12 +143,14 @@ add_test(NAME glyphs
 
 # Input state regressions run the real controller with deterministic input and a
 # recording renderer, without opening a graphics context or touching saves.
-add_sim_test(test_game_input game_input tests/test_game_input.cpp)
-target_sources(test_game_input PRIVATE src/Game.cpp)
-target_link_libraries(test_game_input PRIVATE $<TARGET_PROPERTY:intertidal,LINK_LIBRARIES>)
-target_compile_definitions(test_game_input PRIVATE
-  IsKeyPressed=TestKeyPressed IsKeyDown=TestKeyDown
-  IsMouseButtonPressed=TestMousePressed GetTime=TestTime)
+if(INTERTIDAL_BUILD_APP)
+  add_sim_test(test_game_input game_input tests/test_game_input.cpp)
+  target_sources(test_game_input PRIVATE src/Game.cpp)
+  target_link_libraries(test_game_input PRIVATE $<TARGET_PROPERTY:intertidal,LINK_LIBRARIES>)
+  target_compile_definitions(test_game_input PRIVATE
+    IsKeyPressed=TestKeyPressed IsKeyDown=TestKeyDown
+    IsMouseButtonPressed=TestMousePressed GetTime=TestTime)
+endif()
 
 # M3 animal care, save compatibility, and incubation phase regressions.
 add_sim_test(test_husbandry husbandry tests/test_husbandry.cpp)
