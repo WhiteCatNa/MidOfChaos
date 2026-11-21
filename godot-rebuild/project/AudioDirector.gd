@@ -17,6 +17,7 @@ const OWNER_GROUP := "_midofchaos_audio_owner"
 const CHANNEL_TRIM_DB := {"music": -10.0, "ambience": -10.0}
 const SFX_TRIM_DB := -16.0
 var _streams: Dictionary = {}
+var _loop_streams: Dictionary = {}
 var _channels: Dictionary = {}
 var _voices: Array[AudioStreamPlayer] = []
 var _voice_index := 0
@@ -129,6 +130,13 @@ func _advance_channel(kind: String, delta: float) -> void:
 	var current: String = ch.current
 	var target: String = ch.target
 	var level: float = ch.level
+	# Fast-path steady state: skip redundant linear_to_db / AudioServer writes once settled.
+	if current == target and not ch.finished_during_change:
+		if current.is_empty():
+			if level <= 0.0:
+				return
+		elif level >= 1.0:
+			return
 	var step := delta / FADE_SECONDS
 	if current != target:
 		level = maxf(0.0, level - step)
@@ -139,7 +147,7 @@ func _advance_channel(kind: String, delta: float) -> void:
 			ch.finished_during_change = false
 			current = target
 			if not target.is_empty():
-				p.stream = _background_stream(_streams[target])
+				p.stream = _background_stream(target, _streams[target])
 				p.volume_db = SILENCE_DB
 				p.play()
 				ch.starts += 1
@@ -152,13 +160,17 @@ func _advance_channel(kind: String, delta: float) -> void:
 	ch.level = level
 	p.volume_db = maxf(SILENCE_DB, CHANNEL_TRIM_DB[kind] + linear_to_db(level)) if level > 0.0001 else SILENCE_DB
 
-func _background_stream(source: AudioStream) -> AudioStream:
-	# Only our private copy gets loop settings. Other consumers keep their resource unchanged.
+func _background_stream(key: String, source: AudioStream) -> AudioStream:
+	# Cache one private looping duplicate per stream key so scene transitions do
+	# not repeatedly copy multi-megabyte AudioStreamWAV PCM buffers.
+	if _loop_streams.has(key):
+		return _loop_streams[key] as AudioStream
 	if source is AudioStreamWAV:
 		var stream: AudioStreamWAV = source.duplicate()
 		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		stream.loop_begin = 0
 		stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+		_loop_streams[key] = stream
 		return stream
 	return source
 
@@ -177,6 +189,7 @@ func shutdown() -> void:
 	if is_in_group(OWNER_GROUP): remove_from_group(OWNER_GROUP)
 	_recent_events.clear()
 	_recent_order.clear()
+	_loop_streams.clear()
 	set_process(false)
 	for ch: Dictionary in _channels.values():
 		var p: AudioStreamPlayer = ch.player

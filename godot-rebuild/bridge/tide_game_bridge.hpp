@@ -4,6 +4,8 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 
 class TideGameBridge : public godot::RefCounted {
   GDCLASS(TideGameBridge, godot::RefCounted)
@@ -87,11 +89,70 @@ class TideGameBridge : public godot::RefCounted {
   mutable bool cached_save_valid_ = false;
   mutable bool cached_has_save_ = false;
   mutable std::string cached_save_error_;
+  struct CachedNpcEntry {
+    int index = -1;
+    tide::NpcId id = tide::NpcId::COUNT;
+    tide::Vec2 pos{};
+    int relation = 0;
+  };
+  mutable bool cached_npcs_valid_ = false;
+  mutable tide::Scene cached_npcs_scene_ = tide::Scene::Overworld;
+  mutable std::vector<CachedNpcEntry> cached_npcs_;
+  mutable godot::Array cached_npcs_array_;
+  mutable bool cached_machines_valid_ = false;
+  mutable int cached_machines_day_ = -1;
+  mutable uint8_t cached_machines_kit_mask_ = 0;
+  mutable std::vector<tide::Machine> cached_machines_;
+  mutable godot::Array cached_machines_array_;
+  mutable godot::Array cached_machine_sites_array_;
+  mutable bool cached_mine_rocks_valid_ = false;
+  mutable int cached_mine_rocks_floor_ = -1;
+  mutable std::vector<tide::MineRock> cached_mine_rocks_;
+  mutable godot::Array cached_mine_rocks_array_;
+  mutable bool cached_fishing_valid_ = false;
+  mutable tide::Scene cached_fishing_scene_ = tide::Scene::Overworld;
+  mutable int cached_fishing_spot_ = -2;
+  mutable int cached_fishing_rod_ = -1;
+  mutable tide::ItemId cached_fishing_bait_ = tide::ItemId::None;
+  mutable int cached_fishing_bait_count_ = -1;
+  mutable tide::FishingBaitKind cached_fishing_bait_kind_ = tide::FishingBaitKind::None;
+  mutable int cached_fishing_bait_slot_ = -1;
+  mutable tide::FishingBaitKind cached_fishing_prepared_kind_ = tide::FishingBaitKind::None;
+  mutable int cached_fishing_prepared_count_ = -1;
+  mutable int cached_fishing_hook_q_ = -1;
+  mutable int cached_fishing_hook_b_ = -1;
+  mutable tide::FishingPhase cached_fishing_phase_ = tide::FishingPhase::Idle;
+  mutable tide::FishingCode cached_fishing_code_ = tide::FishingCode::Idle;
+  mutable std::string cached_fishing_message_;
+  mutable int64_t cached_fishing_token_ = -1;
+  mutable int64_t cached_fishing_epoch_ = -1;
+  mutable godot::Dictionary cached_fishing_dict_;
+  mutable bool cached_husbandry_valid_ = false;
+  mutable tide::Scene cached_husbandry_scene_ = tide::Scene::Overworld;
+  mutable int64_t cached_husbandry_epoch_ = -1;
+  mutable int cached_husbandry_focus_area_ = -2;
+  mutable int cached_husbandry_focus_index_ = -2;
+  mutable bool cached_husbandry_near_door_ = false;
+  mutable bool cached_husbandry_auto_feed_ = false;
+  mutable bool cached_husbandry_weather_ok_ = false;
+  mutable bool cached_husbandry_daytime_ = false;
+  mutable bool cached_husbandry_any_outdoor_ = false;
+  mutable std::vector<tide::Animal> cached_husbandry_coop_;
+  mutable std::vector<tide::Animal> cached_husbandry_barn_;
+  mutable std::vector<tide::Vec2> cached_husbandry_obstacles_;
+  mutable godot::Dictionary cached_husbandry_dict_;
   void invalidate_snapshot_caches() const;
+  godot::Dictionary fishing_data_for(const tide::Interactable& target) const;
+  godot::Dictionary husbandry_data_for(const tide::Interactable& focus) const;
   godot::Dictionary build_snapshot(bool check_save_disk) const;
  protected:
   static void _bind_methods();
  public:
+  static godot::PackedByteArray generate_ground_rgb8(
+      int64_t world_seed, int64_t season,
+      const godot::PackedByteArray& noise_l8,
+      const godot::PackedFloat32Array& coast_edges,
+      const godot::PackedByteArray& palette_rgb);
   TideGameBridge();
   void new_game(int64_t seed);
   void set_save_path(const godot::String& path);

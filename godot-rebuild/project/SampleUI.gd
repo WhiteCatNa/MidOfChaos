@@ -65,6 +65,9 @@ var _dialog_social_propose: Button
 var _message_age := 99.0
 var _message_duration := 5.0
 var _inventory_signature := ""
+var _last_inv_ref: Array = []
+var _last_inv_hotbar := -1
+var _last_inv_day := -1
 var _save_button: Button
 var _load_button: Button
 var _trade_summary: Label
@@ -547,7 +550,7 @@ func _refresh_precast(state: Dictionary) -> void:
 		valid = fish.get("active") == false and fish.get("paused") == false and fish.get("prepared_bait_name") is String and not fish.prepared_bait_name.is_empty() and fish.get("prepared_bait_count") is int and fish.prepared_bait_count >= 0 and fish.get("prepared_bait_effect_text") is String and not fish.prepared_bait_effect_text.is_empty()
 	_precast_panel.visible = valid and not is_modal_open()
 	if not valid: return
-	var signature := JSON.stringify([fish.prepared_bait_name, fish.prepared_bait_count, fish.prepared_bait_effect_text])
+	var signature := "%s|%d|%s" % [fish.prepared_bait_name, fish.prepared_bait_count, fish.prepared_bait_effect_text]
 	if signature == _precast_signature: return
 	_precast_signature = signature
 	_precast_title.text = "下一杆：%s（本格 %d 份）" % [fish.prepared_bait_name, fish.prepared_bait_count]
@@ -576,8 +579,7 @@ func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
 	_husbandry_panel.visible = bool(data.get("available", false)) and area in ["coop", "barn"] and not other_context_visible and not is_modal_open()
 	if not _husbandry_panel.visible:
 		return
-	for line in _husbandry_lines:
-		line.text = ""
+	var next_lines: Array[String] = ["", "", "", "", "", ""]
 	var animals: Array = data.get("animals", [])
 	var focused_index := int(data.get("focused_index", -1))
 	var animal: Dictionary = {}
@@ -587,42 +589,43 @@ func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
 				animal = row
 				break
 	if animal.is_empty():
-		_husbandry_lines[0].text = "鸡舍" if area == "coop" else "畜棚"
-		_husbandry_lines[1].text = "暂无动物" if animals.is_empty() else "靠近动物，查看照料状态"
-		return
-	_husbandry_lines[0].text = str(animal.get("name", "动物"))
-	var incubating: Variant = animal.get("incubating")
-	if not incubating is bool:
-		_husbandry_lines[1].text = "生长阶段：未知"
-		return
-	if incubating:
-		var days: Variant = animal.get("incubate_days")
-		_husbandry_lines[1].text = "孵化剩余 %d 天" % days if days is int and days >= 0 else "孵化天数：未知"
-		return
-	var can_care: Variant = animal.get("can_care")
-	if not can_care is bool or not can_care:
-		_husbandry_lines[1].text = "照料状态：未知"
-		_husbandry_lines[3].text = "产物状态：未知"
-		return
-	var fed: Variant = animal.get("fed")
-	var petted: Variant = animal.get("petted")
-	var fed_text := ("今日已喂食" if fed else "今日未喂食") if fed is bool else "喂食状态未知"
-	var petted_text := ("已抚摸" if petted else "未抚摸") if petted is bool else "抚摸状态未知"
-	_husbandry_lines[1].text = fed_text + "  ·  " + petted_text
-	var mood: Variant = animal.get("mood")
-	_husbandry_lines[2].text = "心情：%d" % mood if mood is int else "心情：未知"
-	var can_collect: Variant = animal.get("can_collect")
-	var produce_ready: Variant = animal.get("produce_ready")
-	if not can_collect is bool:
-		_husbandry_lines[3].text = "产物状态：未知"
-	elif not can_collect:
-		_husbandry_lines[3].text = "暂无可收产物"
-	elif not produce_ready is bool or not produce_ready:
-		_husbandry_lines[3].text = "产物状态：未知"
+		next_lines[0] = "鸡舍" if area == "coop" else "畜棚"
+		next_lines[1] = "暂无动物" if animals.is_empty() else "靠近动物，查看照料状态"
 	else:
-		var raw_product: Variant = animal.get("product_name")
-		var product: String = raw_product if raw_product is String else ""
-		_husbandry_lines[3].text = "产物已准备" + ("：" + product if not product.is_empty() else "")
+		next_lines[0] = str(animal.get("name", "动物"))
+		var incubating: Variant = animal.get("incubating")
+		if not incubating is bool:
+			next_lines[1] = "生长阶段：未知"
+		elif incubating:
+			var days: Variant = animal.get("incubate_days")
+			next_lines[1] = "孵化剩余 %d 天" % days if days is int and days >= 0 else "孵化天数：未知"
+		else:
+			var can_care: Variant = animal.get("can_care")
+			if not can_care is bool or not can_care:
+				next_lines[1] = "照料状态：未知"
+				next_lines[3] = "产物状态：未知"
+			else:
+				var fed: Variant = animal.get("fed")
+				var petted: Variant = animal.get("petted")
+				var fed_text := ("今日已喂食" if fed else "今日未喂食") if fed is bool else "喂食状态未知"
+				var petted_text := ("已抚摸" if petted else "未抚摸") if petted is bool else "抚摸状态未知"
+				next_lines[1] = fed_text + "  ·  " + petted_text
+				var mood: Variant = animal.get("mood")
+				next_lines[2] = "心情：%d" % mood if mood is int else "心情：未知"
+				var can_collect: Variant = animal.get("can_collect")
+				var produce_ready: Variant = animal.get("produce_ready")
+				if not can_collect is bool:
+					next_lines[3] = "产物状态：未知"
+				elif not can_collect:
+					next_lines[3] = "暂无可收产物"
+				elif not produce_ready is bool or not produce_ready:
+					next_lines[3] = "产物状态：未知"
+				else:
+					var raw_product: Variant = animal.get("product_name")
+					var product: String = raw_product if raw_product is String else ""
+					next_lines[3] = "产物已准备" + ("：" + product if not product.is_empty() else "")
+	for i: int in range(_husbandry_lines.size()):
+		_set_label_text(_husbandry_lines[i], next_lines[i])
 
 func _set_label_text(label: Label, value: String) -> void:
 	if label.text != value:
@@ -734,14 +737,20 @@ func refresh(state: Dictionary) -> void:
 	_refresh_precast(state)
 	var inventory: Array = state.get("inventory", [])
 	var hotbar_sel := int(state.get("hotbar", 0))
-	var signature := _inventory_sig(inventory, hotbar_sel, int(state.get("day", 0)))
-	if signature != _inventory_signature:
-		_inventory_signature = signature
-		for index in range(_hotbar.size()):
-			var item: Dictionary = inventory[index] if index < inventory.size() else {}
-			_fill_slot(_hotbar[index], item, index, index == hotbar_sel, true)
-		if _modal == "bag":
-			_refresh_bag()
+	var inv_day := int(state.get("day", 0))
+	# Fast-path: Bridge reuses the same Array reference when inventory is unchanged.
+	if not (_inventory_signature != "" and is_same(inventory, _last_inv_ref) and hotbar_sel == _last_inv_hotbar and inv_day == _last_inv_day):
+		_last_inv_ref = inventory
+		_last_inv_hotbar = hotbar_sel
+		_last_inv_day = inv_day
+		var signature := _inventory_sig(inventory, hotbar_sel, inv_day)
+		if signature != _inventory_signature:
+			_inventory_signature = signature
+			for index in range(_hotbar.size()):
+				var item: Dictionary = inventory[index] if index < inventory.size() else {}
+				_fill_slot(_hotbar[index], item, index, index == hotbar_sel, true)
+			if _modal == "bag":
+				_refresh_bag()
 	var hand: Dictionary = inventory[hotbar_sel] if hotbar_sel >= 0 and hotbar_sel < inventory.size() else {}
 	_set_label_text(_hotbar_names, str(hand.get("name", "")) if int(hand.get("count", 0)) > 0 else "手中空着")
 	if _modal == "bag" and is_instance_valid(_bag_count):
