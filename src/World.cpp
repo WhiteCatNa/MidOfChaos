@@ -2146,50 +2146,77 @@ bool SharedBuildingContains(Vec2 at, float margin) {
 }
 
 std::vector<AnimalPresence> World::AnimalPresences() const {
-  // The allocation is computed once per request, not once per animal. A fixed
-  // candidate grid bounds the work even for the largest legal save collections.
+  if (coopAnimals.empty() && barnAnimals.empty()) return {};
+  const bool weatherOK = forecast.weather != Weather::Rain && forecast.weather != Weather::Storm &&
+                         forecast.weather != Weather::Typhoon && GetSeason(clock.day) != Season::Winter;
+  const bool daytime = clock.minute >= 6.f * 60.f && clock.minute < 18.f * 60.f;
+
+  // Check whether any animal actually needs an outdoor pasture slot before
+  // building the occupancy grid; indoor-only herds skip obstacle projection.
+  bool anyOutdoor = false;
+  if (weatherOK && daytime) {
+    for (const auto* herd : {&coopAnimals, &barnAnimals}) {
+      for (const auto& animal : *herd) {
+        if (animal.CanCare() && animal.outside) {
+          anyOutdoor = true;
+          break;
+        }
+      }
+      if (anyOutdoor) break;
+    }
+  }
+
   constexpr int cols = 21, rows = 5;
   constexpr float x0 = 128.f, spacing = 24.f;
   constexpr std::array<float, rows> ys{{320.f, 344.f, 296.f, 272.f, 248.f}};
   std::array<bool, cols * rows> blocked{};
-  auto reserve = [&](Vec2 obstacle, float radius) {
-    if (!std::isfinite(obstacle.x) || !std::isfinite(obstacle.y)) return;
-    const float limit = radius + 12.f;
-    if (obstacle.x + limit < x0 || obstacle.x - limit > x0 + spacing * float(cols - 1)) return;
-    const int left = std::max(0, int(std::ceil((obstacle.x - limit - x0) / spacing)));
-    const int right = std::min(cols - 1, int(std::floor((obstacle.x + limit - x0) / spacing)));
-    for (int y = 0; y < rows; ++y) {
-      if (std::abs(ys[size_t(y)] - obstacle.y) > limit) continue;
-      for (int x = left; x <= right; ++x) {
-        const Vec2 at{x0 + spacing * float(x), ys[size_t(y)]};
-        if (Dist(at, obstacle) <= limit) blocked[size_t(y * cols + x)] = true;
+  if (anyOutdoor) {
+    auto reserveOn = [&](std::array<bool, cols * rows>& grid, Vec2 obstacle, float radius) {
+      if (!std::isfinite(obstacle.x) || !std::isfinite(obstacle.y)) return;
+      const float limit = radius + 12.f;
+      if (obstacle.x + limit < x0 || obstacle.x - limit > x0 + spacing * float(cols - 1)) return;
+      const int left = std::max(0, int(std::ceil((obstacle.x - limit - x0) / spacing)));
+      const int right = std::min(cols - 1, int(std::floor((obstacle.x + limit - x0) / spacing)));
+      for (int y = 0; y < rows; ++y) {
+        if (std::abs(ys[size_t(y)] - obstacle.y) > limit) continue;
+        for (int x = left; x <= right; ++x) {
+          const Vec2 at{x0 + spacing * float(x), ys[size_t(y)]};
+          if (Dist(at, obstacle) <= limit) grid[size_t(y * cols + x)] = true;
+        }
       }
-    }
-  };
-  for (int y = 0; y < rows; ++y) for (int x = 0; x < cols; ++x) {
-    const Vec2 at{x0 + spacing * float(x), ys[size_t(y)]};
-    if (SharedBuildingContains(at, 4.f)) blocked[size_t(y * cols + x)] = true;
+    };
+    // Static buildings and landmarks never change across worlds; compute their
+    // blocked cells once instead of constructing a temporary World every query.
+    static const std::array<bool, cols * rows> kStaticBlocked = [&]() {
+      std::array<bool, cols * rows> base{};
+      for (int y = 0; y < rows; ++y)
+        for (int x = 0; x < cols; ++x) {
+          const Vec2 at{x0 + spacing * float(x), ys[size_t(y)]};
+          if (SharedBuildingContains(at, 4.f)) base[size_t(y * cols + x)] = true;
+        }
+      for (const Place& p : {HomeRect(), ShopRect(), SaloonRect(), CoopRect(), BarnRect(),
+                             SmithRect(), CarpenterRect(), HallRect(), MuseumRect(), GreenhouseRect(),
+                             MineEntrance(), QuestBoardPlace(), ShippingBinPlace(), BoatDock()})
+        reserveOn(base, p.pos, p.radius + 6.f);
+      for (const auto& p : FishSpots())
+        if (p.scene == Scene::Overworld) reserveOn(base, p.place.pos, p.place.radius);
+      // PlayPlace is scene-dependent, so use an otherwise empty overworld for its
+      // fixed landmark definitions. Dynamic NPCs do not make animals jump slots.
+      World landmarks;
+      landmarks.scene = Scene::Overworld;
+      for (int k = int(InteractKind::Hive); k < int(InteractKind::COUNT); ++k) {
+        const Place p = landmarks.PlayPlace(static_cast<InteractKind>(k));
+        if (p.radius > 0.f) reserveOn(base, p.pos, p.radius);
+      }
+      return base;
+    }();
+    blocked = kStaticBlocked;
+    for (const auto& tree : fruitTrees) reserveOn(blocked, tree.pos, 10.f);
+    for (const auto& machine : machines) reserveOn(blocked, machine.pos, 10.f);
+    for (const auto& chest : chests)
+      if (chest.scene == Scene::Overworld) reserveOn(blocked, chest.pos, 10.f);
   }
-  for (const Place& p : {HomeRect(), ShopRect(), SaloonRect(), CoopRect(), BarnRect(),
-                         SmithRect(), CarpenterRect(), HallRect(), MuseumRect(), GreenhouseRect(),
-                         MineEntrance(), QuestBoardPlace(), ShippingBinPlace(), BoatDock()})
-    reserve(p.pos, p.radius + 6.f);
-  for (const auto& p : FishSpots()) if (p.scene == Scene::Overworld) reserve(p.place.pos, p.place.radius);
-  // PlayPlace is scene-dependent, so use an otherwise empty overworld for its
-  // fixed landmark definitions. Dynamic NPCs do not make animals jump slots.
-  World landmarks;
-  landmarks.scene = Scene::Overworld;
-  for (int k = int(InteractKind::Hive); k < int(InteractKind::COUNT); ++k) {
-    const Place p = landmarks.PlayPlace(static_cast<InteractKind>(k));
-    if (p.radius > 0.f) reserve(p.pos, p.radius);
-  }
-  for (const auto& tree : fruitTrees) reserve(tree.pos, 10.f);
-  for (const auto& machine : machines) reserve(machine.pos, 10.f);
-  for (const auto& chest : chests) if (chest.scene == Scene::Overworld) reserve(chest.pos, 10.f);
 
-  const bool weatherOK = forecast.weather != Weather::Rain && forecast.weather != Weather::Storm &&
-                         forecast.weather != Weather::Typhoon && GetSeason(clock.day) != Season::Winter;
-  const bool daytime = clock.minute >= 6.f * 60.f && clock.minute < 18.f * 60.f;
   std::vector<AnimalPresence> result;
   result.reserve(coopAnimals.size() + barnAnimals.size());
   int next = 0;
@@ -2206,7 +2233,7 @@ std::vector<AnimalPresence> World::AnimalPresences() const {
       if (!validRoom || herd.size() > 128) {
         p.pos = {32.f + 16.f * float(i % 7), 32.f + 16.f * float((i / 7) % 2)};
       }
-      if (animal.CanCare() && animal.outside && weatherOK && daytime) {
+      if (anyOutdoor && animal.CanCare() && animal.outside) {
         while (next < cols * rows && blocked[size_t(next)]) ++next;
         if (next < cols * rows) {
           p.scene = Scene::Overworld;

@@ -1388,7 +1388,10 @@ int main() {
         CHECK(Dist(route.back(), spot.place.pos) <= spot.place.radius);
         for (Vec2 p : route) CHECK(w.CanWalk(p));
       }
-      w.player = spot.place.pos;
+      // Stand on the reachable endpoint produced by FindPath rather than
+      // teleporting onto the spot center (e.g. River bank {100,180} sits below
+      // high-tide waterline while its interaction radius reaches the dike).
+      w.player = route.empty() ? spot.place.pos : route.back();
       const auto interaction = w.Query(w.player);
       CHECK(interaction.kind == InteractKind::FishSpot);
       covered[static_cast<size_t>(spot.water)] = true;
