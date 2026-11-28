@@ -225,7 +225,25 @@ var _audio_error_label: Label
 var _audio_error_heading: Label
 var _farm_progress_mine_style: int = -1
 var _energy_bar_low_style: int = -1
+var _farm_layout_choice: int = 0
+var _farm_layouts_cache: Array = []
+var _startup_layout_name: Label
+var _startup_layout_desc: Label
+var _restart_layout_name: Label
+var _restart_layout_desc: Label
+var _skills_badge: Button
+var _skills_data: Dictionary = {}
+var _skills_controls: Array[Control] = []
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
+const DEFAULT_FARM_LAYOUTS: Array = [
+	{"id":0,"name":"标准农场","allows_sprinkler":true,"desc":"地势平展，耕作均衡，适合稳妥经营菜畦与潮灌。"},
+	{"id":1,"name":"河边农场","allows_sprinkler":true,"desc":"紧临溪流，水汽润泽，适合垂钓与滨水日常。"},
+	{"id":2,"name":"森林农场","allows_sprinkler":true,"desc":"林木丰茂，周边草木繁盛，适合采拾与林间漫步。"},
+	{"id":3,"name":"山顶农场","allows_sprinkler":true,"desc":"近山多石，矿脉清朗，适合采矿与锻造路线。"},
+	{"id":4,"name":"荒野农场","allows_sprinkler":true,"desc":"风物野趣，适合喜欢探索与挑战的村居生活。"},
+	{"id":5,"name":"四角农场","allows_sprinkler":true,"desc":"四隅分明，布局规整，便于分区规划农作与机具。"},
+	{"id":6,"name":"海滩农场","allows_sprinkler":false,"desc":"细沙海滩，亲近潮汐；注意海滩畦不能使用潮灌器。"}
+]
 
 func build_ui(font: Font, icon_provider: Callable) -> void:
 	_font = font
@@ -624,6 +642,10 @@ func _build_hud() -> void:
 	controls.add_theme_constant_override("shadow_offset_y", 2)
 	_place(controls, _hud, Vector2(24, 674), Vector2(390, 24))
 	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
+	_skills_badge = _button("P  选择专精", func() -> void: command.emit("skills", {}), true)
+	_skills_badge.focus_mode = Control.FOCUS_NONE
+	_place(_skills_badge, _hud, Vector2(24, 566), Vector2(216, 48))
+	_skills_badge.visible = false
 	var journal_button := _button("J  外婆手账",func() -> void: command.emit("journal",{}))
 	_place(journal_button,_hud,Vector2(24,622),Vector2(216,48))
 	_hud.add_child(dock)
@@ -644,11 +666,18 @@ func _build_hud() -> void:
 	_hotbar_names.add_theme_constant_override("shadow_offset_y", 2)
 	_place(_hotbar_names, _hud, Vector2(430, 600), Vector2(420, 24))
 	_prompt = _paper(Vector2(950, 566), Vector2(306, 62), PAPER_LIGHT)
+	_prompt.custom_minimum_size = Vector2(306, 62)
 	_hud.add_child(_prompt)
+	var prompt_box := Control.new()
+	prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prompt_box.custom_minimum_size = Vector2(282, 46)
+	_prompt.add_child(prompt_box)
 	_prompt_text = _label("", 24)
 	_prompt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prompt_text.clip_text = true
 	_prompt_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_prompt.add_child(_prompt_text)
+	prompt_box.add_child(_prompt_text)
+	_prompt_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_prompt.visible = false
 	_precast_panel = _paper(Vector2(830, 350), Vector2(426, 190), PAPER_LIGHT)
 	_precast_panel.name = "FishingPrecast"
@@ -795,6 +824,12 @@ func refresh(state: Dictionary) -> void:
 	var mine: Dictionary = state.get("mine",{})
 	var herd: Dictionary = state.get("husbandry", {})
 	_pasture_entry.visible = bool(herd.get("available", false)) or bool(herd.get("can_release_animals", false)) or bool(herd.get("can_bring_in_animals", false))
+	if is_instance_valid(_skills_badge):
+		var p_skill := int(state.get("pending_profession_skill", -1))
+		var p_tier := int(state.get("pending_profession_tier", 0))
+		_skills_badge.visible = p_skill >= 0 and not is_modal_open()
+		if _skills_badge.visible:
+			_skills_badge.text = "P  %d级专精待选" % p_tier
 	if _modal == "animals" and is_instance_valid(_animal_release): _update_animal_buttons()
 	_refresh_husbandry(state.get("husbandry", {}), not farm.is_empty() or not machine.is_empty() or not mine.is_empty())
 	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty() or not mine.is_empty()) and not is_modal_open()
@@ -1001,10 +1036,36 @@ func modal_kind() -> String:
 func progress_guard_kind() -> String:
 	return _progress_guard_kind
 
+func _farm_layout_entries() -> Array:
+	return _farm_layouts_cache if not _farm_layouts_cache.is_empty() else DEFAULT_FARM_LAYOUTS
+
+func _update_farm_layout_labels() -> void:
+	var layouts := _farm_layout_entries()
+	if layouts.is_empty(): return
+	_farm_layout_choice = posmod(_farm_layout_choice, layouts.size())
+	var row: Dictionary = layouts[_farm_layout_choice]
+	var title := "新生活地形：%s (%d/%d)" % [str(row.get("name", "标准农场")), _farm_layout_choice + 1, layouts.size()]
+	var desc := str(row.get("desc", ""))
+	if is_instance_valid(_startup_layout_name): _startup_layout_name.text = title
+	if is_instance_valid(_startup_layout_desc): _startup_layout_desc.text = desc
+	if is_instance_valid(_restart_layout_name): _restart_layout_name.text = title
+	if is_instance_valid(_restart_layout_desc): _restart_layout_desc.text = desc
+
+func _step_farm_layout(delta: int) -> void:
+	var layouts := _farm_layout_entries()
+	if layouts.is_empty(): return
+	_farm_layout_choice = posmod(_farm_layout_choice + delta, layouts.size())
+	_update_farm_layout_labels()
+
 func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	if _modal == "fishing": release_fishing_controls()
 	if kind not in ["startup", "quit", "overwrite"] or not is_instance_valid(_progress_guard_layer):
 		return
+	var supplied_layouts: Variant = data.get("farm_layouts", [])
+	if supplied_layouts is Array and not supplied_layouts.is_empty():
+		_farm_layouts_cache = supplied_layouts
+	_startup_layout_name = null
+	_startup_layout_desc = null
 	if is_instance_valid(_note_feedback_panel) and _note_feedback_panel.visible: _close_note_feedback(false)
 	var selected_choice := ""
 	if _progress_guard_kind.is_empty():
@@ -1066,6 +1127,28 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		error_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		error_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_progress_guard_error_scroll.add_child(error_text)
+	elif kind == "startup":
+		var layout_card := _paper(Vector2(24, 168), Vector2(620, 108), PAPER_LIGHT)
+		content.add_child(layout_card)
+		var lbox := Control.new()
+		lbox.custom_minimum_size = Vector2(596, 92)
+		layout_card.add_child(lbox)
+		var prev_btn := _button("<", func() -> void: _step_farm_layout(-1))
+		prev_btn.focus_mode = Control.FOCUS_NONE
+		prev_btn.custom_minimum_size = Vector2(44, 40)
+		_place(prev_btn, lbox, Vector2(4, 4), Vector2(44, 40))
+		_startup_layout_name = _label("", 18, ACCENT)
+		_startup_layout_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_place(_startup_layout_name, lbox, Vector2(54, 8), Vector2(488, 34))
+		var next_btn := _button(">", func() -> void: _step_farm_layout(1))
+		next_btn.focus_mode = Control.FOCUS_NONE
+		next_btn.custom_minimum_size = Vector2(44, 40)
+		_place(next_btn, lbox, Vector2(548, 4), Vector2(44, 40))
+		_startup_layout_desc = _label("", 12, MUTED)
+		_startup_layout_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_startup_layout_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_place(_startup_layout_desc, lbox, Vector2(12, 48), Vector2(572, 40))
+		_update_farm_layout_labels()
 	var entries: Array = []
 	var safe_choice := "cancel"
 	if kind == "startup":
@@ -1126,7 +1209,9 @@ func _emit_progress_choice(choice: String) -> void:
 		return
 	_progress_choice_pending = true
 	for button: Button in _progress_guard_buttons: button.disabled = true
-	command.emit("progress_choice", {"choice": choice})
+	var payload := {"choice": choice}
+	if choice == "new_game": payload["farm_layout"] = _farm_layout_choice
+	command.emit("progress_choice", payload)
 
 func close_progress_guard() -> void:
 	if _progress_guard_kind.is_empty():
@@ -1434,10 +1519,10 @@ func show_trade() -> void:
 func show_pause() -> void:
 	_start_modal("pause")
 	_pause_buttons.clear()
-	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 124), Vector2(520, 480))
+	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 94), Vector2(520, 540))
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
-	_place(buttons, frame, Vector2(28, 108), Vector2(416, 348))
+	_place(buttons, frame, Vector2(28, 108), Vector2(416, 408))
 	var resume := _button("E  继续游玩", func() -> void:
 		close_modal()
 		command.emit("resume", {}), true)
@@ -1449,6 +1534,7 @@ func show_pause() -> void:
 	_pause_buttons.append(_load_button)
 	_pause_buttons.append(_button("声音", func() -> void: command.emit("audio_settings", {})))
 	_pause_buttons.append(_button("重新开始", show_restart_confirm))
+	_pause_buttons.append(_button("P  技能与专精", func() -> void: command.emit("skills", {})))
 	_pause_buttons.append(_button("Q  离开游戏", func() -> void: command.emit("quit", {})))
 	for button: Button in _pause_buttons:
 		buttons.add_child(button)
@@ -2550,6 +2636,8 @@ func handle_key(event: InputEvent) -> bool:
 			if key == KEY_L: _emit_progress_choice("continue")
 			elif key == KEY_N: _emit_progress_choice("new_game")
 			elif key == KEY_Q: _emit_progress_choice("exit")
+			elif key == KEY_LEFT: _step_farm_layout(-1)
+			elif key == KEY_RIGHT: _step_farm_layout(1)
 		elif _progress_guard_kind == "quit":
 			if key == KEY_S: _emit_progress_choice("save_exit")
 			elif key == KEY_ESCAPE: _emit_progress_choice("cancel")
@@ -2673,6 +2761,8 @@ func handle_key(event: InputEvent) -> bool:
 			command.emit("save", {})
 		elif key == KEY_L and bool(_state.get("has_save", false)):
 			command.emit("load", {})
+		elif key == KEY_P:
+			command.emit("skills", {})
 		elif key == KEY_Q:
 			command.emit("quit", {})
 		elif key == KEY_ESCAPE:
@@ -2734,6 +2824,36 @@ func handle_key(event: InputEvent) -> bool:
 		else:
 			show_pause()
 		return true
+	if _modal == "skills":
+		if key == KEY_ESCAPE or key == KEY_P:
+			close_modal()
+		elif key == KEY_TAB:
+			_cycle_focus(_skills_controls, key_event.shift_pressed)
+		elif key in [KEY_1, KEY_2]:
+			var pending: Dictionary = _skills_data.get("pending", {})
+			if not pending.is_empty():
+				command.emit("choose_profession", {
+					"skill_id": int(pending.get("skill_id", -1)),
+					"ten": bool(pending.get("ten", false)),
+					"branch": 1 if key == KEY_1 else 2
+				})
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is Button and _skills_controls.has(focused) and not (focused as Button).disabled:
+				(focused as Button).pressed.emit()
+		return true
+	if _modal == "restart":
+		if key == KEY_LEFT: _step_farm_layout(-1)
+		elif key == KEY_RIGHT: _step_farm_layout(1)
+		elif key == KEY_ESCAPE: close_modal()
+		return true
+	if key == KEY_P:
+		if _modal == "pause":
+			command.emit("skills", {})
+			return true
+		elif _modal.is_empty():
+			command.emit("skills", {})
+			return true
 	if key == KEY_J:
 		if _modal == "journal":
 			close_modal()
@@ -3196,12 +3316,98 @@ func show_quests(quests: Array) -> void:
 
 func show_restart_confirm() -> void:
 	_start_modal("restart")
-	var frame := _modal_frame("重新开始这段日子？", "当前未保存进度会丢失；若有旧记录，保存新生活时再确认。", Vector2(350,210),Vector2(580,280))
-	var start := _button("确认重新开始",func()->void: command.emit("new_game",{}))
-	_place(start,frame,Vector2(24,120),Vector2(504,48))
-	var cancel := _button("返回继续游玩",close_modal,true)
-	_place(cancel,frame,Vector2(24,183),Vector2(504,42))
+	_restart_layout_name = null
+	_restart_layout_desc = null
+	var frame := _modal_frame("重新开始这段日子？", "当前未保存进度会丢失；可先挑选开局农场地形（← / → 切换）。", Vector2(310, 125), Vector2(660, 445))
+	var layout_card := _paper(Vector2(24, 108), Vector2(584, 120), PAPER_LIGHT)
+	frame.add_child(layout_card)
+	var lbox := Control.new()
+	lbox.custom_minimum_size = Vector2(560, 104)
+	layout_card.add_child(lbox)
+	var prev_btn := _button("<", func() -> void: _step_farm_layout(-1))
+	prev_btn.custom_minimum_size = Vector2(44, 42)
+	_place(prev_btn, lbox, Vector2(4, 6), Vector2(44, 42))
+	_restart_layout_name = _label("", 18, ACCENT)
+	_restart_layout_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place(_restart_layout_name, lbox, Vector2(54, 10), Vector2(452, 34))
+	var next_btn := _button(">", func() -> void: _step_farm_layout(1))
+	next_btn.custom_minimum_size = Vector2(44, 42)
+	_place(next_btn, lbox, Vector2(512, 6), Vector2(44, 42))
+	_restart_layout_desc = _label("", 12, MUTED)
+	_restart_layout_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_restart_layout_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place(_restart_layout_desc, lbox, Vector2(12, 54), Vector2(536, 44))
+	_update_farm_layout_labels()
+	var start := _button("确认重新开始", func() -> void: command.emit("new_game", {"farm_layout": _farm_layout_choice}))
+	_place(start, frame, Vector2(24, 248), Vector2(584, 48))
+	var cancel := _button("返回继续游玩", close_modal, true)
+	_place(cancel, frame, Vector2(24, 312), Vector2(584, 44))
 	cancel.grab_focus()
+
+func show_skills(data: Dictionary) -> void:
+	_start_modal("skills")
+	_skills_data = data.duplicate(true)
+	_skills_controls.clear()
+	var layout_name := str(_state.get("farm_layout_name", "标准农场"))
+	var subtitle := "当前地形：%s  ·  升至 5 级与 10 级可在此选定专精" % layout_name
+	var frame := _modal_frame("技能与专精", subtitle, Vector2(200, 62), Vector2(880, 596))
+	var skills: Array = data.get("skills", [])
+	for i: int in range(skills.size()):
+		var s: Dictionary = skills[i]
+		var y := 102.0 + float(i) * 48.0
+		var row_bg := _paper(Vector2(24, y), Vector2(804, 42), PAPER_LIGHT if (bool(s.get("pending_5", false)) or bool(s.get("pending_10", false))) else PAPER)
+		frame.add_child(row_bg)
+		var rbox := Control.new()
+		rbox.custom_minimum_size = Vector2(780, 26)
+		row_bg.add_child(rbox)
+		var lvl := int(s.get("level", 0))
+		_place(_label("%s  Lv.%d" % [str(s.get("name", "")), lvl], 18, INK), rbox, Vector2(6, 0), Vector2(180, 26))
+		var p5 := str(s.get("prof5_name", ""))
+		var p10 := str(s.get("prof10_name", ""))
+		var p5_txt := "5级：%s" % (p5 if not p5.is_empty() else ("待选" if bool(s.get("pending_5", false)) else "未解锁"))
+		var p10_txt := "10级：%s" % (p10 if not p10.is_empty() else ("待选" if bool(s.get("pending_10", false)) else "未解锁"))
+		_place(_label(p5_txt, 18, ACCENT if bool(s.get("pending_5", false)) else (INK if not p5.is_empty() else MUTED)), rbox, Vector2(204, 0), Vector2(260, 26))
+		_place(_label(p10_txt, 18, ACCENT if bool(s.get("pending_10", false)) else (INK if not p10.is_empty() else MUTED)), rbox, Vector2(484, 0), Vector2(280, 26))
+	var pending: Dictionary = data.get("pending", {})
+	if not pending.is_empty():
+		var sid := int(pending.get("skill_id", -1))
+		var ten := bool(pending.get("ten", false))
+		var tier := int(pending.get("tier", 5))
+		var sname := str(pending.get("skill_name", ""))
+		_place(_label("待选专精 · %s（%d 级）：按 1 / 2 或点击下方分支" % [sname, tier], 18, ACCENT), frame, Vector2(24, 356), Vector2(804, 30))
+		var branches: Array = pending.get("branches", [])
+		for b_idx: int in range(mini(2, branches.size())):
+			var br: Dictionary = branches[b_idx]
+			var br_num := int(br.get("branch", b_idx + 1))
+			var br_name := str(br.get("name", ""))
+			var btn := _button("%d  选择「%s」" % [br_num, br_name], func() -> void:
+				command.emit("choose_profession", {"skill_id": sid, "ten": ten, "branch": br_num}), true)
+			_place(btn, frame, Vector2(24 + b_idx * 412, 394), Vector2(392, 52))
+			_skills_controls.append(btn)
+	else:
+		_place(_label("当前没有待选的专精分支。继续劳作提升技能，达到 5 级和 10 级后可在此选择。", 16, MUTED), frame, Vector2(24, 368), Vector2(804, 48))
+	var reset_cost := int(data.get("reset_cost", 10000))
+	var can_reset := bool(data.get("can_reset", false))
+	var has_chosen := bool(data.get("has_chosen_any", false))
+	var reset_label := "洗点重置专精（%d 金）" % reset_cost
+	if not has_chosen:
+		reset_label += " · 尚未选定专精"
+	elif not can_reset:
+		reset_label += " · 零钱不足"
+	var reset_btn := _button(reset_label, func() -> void: command.emit("reset_skills", {}))
+	reset_btn.disabled = not can_reset
+	_place(reset_btn, frame, Vector2(24, 466), Vector2(540, 48))
+	_skills_controls.append(reset_btn)
+	var close_btn := _button("Esc  返回", close_modal)
+	_place(close_btn, frame, Vector2(580, 466), Vector2(248, 48))
+	_skills_controls.append(close_btn)
+	_place(_label("Tab 切换选项  ·  1 / 2 选分支  ·  P / Esc 关闭", 12, MUTED), frame, Vector2(24, 524), Vector2(804, 24))
+	var initial_focus: Control = close_btn
+	for ctrl: Control in _skills_controls:
+		if ctrl is Button and not (ctrl as Button).disabled:
+			initial_focus = ctrl
+			break
+	initial_focus.grab_focus()
 
 func queue_battle_story(title: String, body: String) -> void:
 	_battle_queue.append({"title":title,"body":body})

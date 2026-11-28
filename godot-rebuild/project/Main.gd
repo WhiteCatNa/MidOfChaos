@@ -579,6 +579,9 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 				_fish_publish(result, true)
 		"machine_plan": ui.show_machine_plan(result)
 		"quests": ui.show_quests(bridge.quest_list())
+		"skills":
+			if ui.has_method("show_skills"):
+				ui.call("show_skills", result.get("data", bridge.call("skills_data")))
 		"journal": _show_journal()
 		"elevator": ui.show_elevator(bridge.elevator_data())
 		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
@@ -654,7 +657,7 @@ func _show_sleep_previews() -> void:
 func _command(action: String,payload: Dictionary) -> void:
 	if _quitting: return
 	if action == "progress_choice":
-		_progress_choice(str(payload.get("choice","")))
+		_progress_choice(str(payload.get("choice","")), payload)
 		return
 	if action == "quit":
 		request_exit()
@@ -662,6 +665,28 @@ func _command(action: String,payload: Dictionary) -> void:
 	if not _session_started or not _progress_kind.is_empty(): return
 	var result: Dictionary = {}
 	match action:
+		"skills":
+			if bridge.has_method("skills_data") and ui.has_method("show_skills"):
+				ui.call("show_skills", bridge.call("skills_data"))
+			return
+		"choose_profession":
+			if not bridge.has_method("choose_profession"): return
+			result = bridge.call("choose_profession", int(payload.get("skill_id", -1)), bool(payload.get("ten", false)), int(payload.get("branch", 0)))
+			_refresh()
+			if ui.has_method("show_skills"):
+				ui.call("show_skills", result.get("data", bridge.call("skills_data")))
+			var pmsg := str(result.get("message", ""))
+			if not pmsg.is_empty(): ui.show_message(pmsg)
+			return
+		"reset_skills":
+			if not bridge.has_method("reset_skills"): return
+			result = bridge.call("reset_skills")
+			_refresh()
+			if ui.has_method("show_skills"):
+				ui.call("show_skills", result.get("data", bridge.call("skills_data")))
+			var rmsg := str(result.get("message", ""))
+			if not rmsg.is_empty(): ui.show_message(rmsg)
+			return
 		"hall_select", "hall_donate":
 			if not _window_focused or ui.modal_kind() != "hall" or not bridge.has_method(action): return
 			var revision: Variant = payload.get("revision")
@@ -871,7 +896,7 @@ func _command(action: String,payload: Dictionary) -> void:
 				_refresh()
 				return
 		"new_game":
-			_start_new_life()
+			_start_new_life(int(payload.get("farm_layout", 0)))
 			return
 		"resume": pass
 	_apply_result(result)
@@ -884,7 +909,8 @@ func _show_progress(kind: String, error: String = "") -> void:
 	_fish_suspend()
 	_progress_kind = kind
 	var save_state: Dictionary = bridge.snapshot()
-	ui.show_progress_guard(kind,{"has_save":bool(save_state.get("has_save",false)),"can_continue":str(save_state.get("save_status","unavailable"))!="missing","can_confirm":_pending_save_token>0,"purpose":_save_intent,"error":error})
+	var layouts: Array = bridge.call("farm_layouts") if bridge.has_method("farm_layouts") else []
+	ui.show_progress_guard(kind,{"has_save":bool(save_state.get("has_save",false)),"can_continue":str(save_state.get("save_status","unavailable"))!="missing","can_confirm":_pending_save_token>0,"purpose":_save_intent,"error":error,"farm_layouts":layouts})
 
 func request_exit() -> void:
 	if _quitting: return
@@ -895,7 +921,7 @@ func request_exit() -> void:
 	_save_intent = ""
 	_show_progress("quit")
 
-func _start_new_life() -> void:
+func _start_new_life(farm_layout: int = 0) -> void:
 	_end_journal()
 	bridge.close_interaction()
 	if ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
@@ -904,7 +930,12 @@ func _start_new_life() -> void:
 	_fish_active = false
 	_fish_paused = false
 	_fish_pause_owned = false
-	bridge.new_game(20261106)
+	var chosen_name := ""
+	if bridge.has_method("new_game_with_layout"):
+		var started: Dictionary = bridge.call("new_game_with_layout", 20261106, clampi(farm_layout, 0, 6))
+		chosen_name = str(started.get("farm_layout_name", ""))
+	else:
+		bridge.new_game(20261106)
 	_session_started = true
 	_progress_kind = ""
 	_save_intent = ""
@@ -916,7 +947,8 @@ func _start_new_life() -> void:
 	_clear_route()
 	_refresh_time = 0.0
 	_refresh()
-	ui.show_message("新的一天，从这片海开始。上次记录会保留，保存时再决定是否替换。")
+	var prefix := "新的一天（%s），从这片海开始。" % chosen_name if not chosen_name.is_empty() else "新的一天，从这片海开始。"
+	ui.show_message(prefix + "上次记录会保留，保存时再决定是否替换。")
 
 func _request_save(intent: String) -> void:
 	if not _session_started: return
@@ -942,7 +974,7 @@ func _complete_save(result: Dictionary) -> void:
 	_apply_result(result)
 	if exit_after_save: _quit_cleanly()
 
-func _progress_choice(choice: String) -> void:
+func _progress_choice(choice: String, payload: Dictionary = {}) -> void:
 	if _quitting: return
 	match _progress_kind:
 		"startup":
@@ -963,7 +995,7 @@ func _progress_choice(choice: String) -> void:
 					_apply_result(result, false)
 					_fish_after_load(result)
 					_refresh()
-				"new_game": _start_new_life()
+				"new_game": _start_new_life(int(payload.get("farm_layout", 0)))
 				"exit": _quit_cleanly()
 		"quit":
 			match choice:

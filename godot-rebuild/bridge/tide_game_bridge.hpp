@@ -142,12 +142,15 @@ class TideGameBridge : public godot::RefCounted {
   mutable std::vector<CachedNpcEntry> cached_npcs_;
   mutable godot::Array cached_npcs_array_;
   mutable bool cached_machines_valid_ = false;
+  mutable tide::LayoutId cached_machines_layout_ = tide::LayoutId::Legacy;
+  mutable bool cached_machines_overworld_ = false;
   mutable int cached_machines_day_ = -1;
   mutable uint8_t cached_machines_kit_mask_ = 0;
   mutable std::vector<tide::Machine> cached_machines_;
   mutable godot::Array cached_machines_array_;
   mutable godot::Array cached_machine_sites_array_;
   mutable bool cached_mine_rocks_valid_ = false;
+  mutable tide::Scene cached_mine_rocks_scene_ = tide::Scene::Mine;
   mutable int cached_mine_rocks_floor_ = -1;
   mutable std::vector<tide::MineRock> cached_mine_rocks_;
   mutable godot::Array cached_mine_rocks_array_;
@@ -170,10 +173,12 @@ class TideGameBridge : public godot::RefCounted {
   mutable int64_t cached_fishing_epoch_ = -1;
   mutable godot::Dictionary cached_fishing_dict_;
   mutable bool cached_husbandry_valid_ = false;
+  mutable tide::LayoutId cached_husbandry_layout_ = tide::LayoutId::Legacy;
   mutable tide::Scene cached_husbandry_scene_ = tide::Scene::Overworld;
   mutable int64_t cached_husbandry_epoch_ = -1;
   mutable int cached_husbandry_focus_area_ = -2;
   mutable int cached_husbandry_focus_index_ = -2;
+  mutable int cached_husbandry_coop_mask_ = -1;
   mutable bool cached_husbandry_near_door_ = false;
   mutable bool cached_husbandry_auto_feed_ = false;
   mutable bool cached_husbandry_weather_ok_ = false;
@@ -195,8 +200,18 @@ class TideGameBridge : public godot::RefCounted {
       const godot::PackedByteArray& noise_l8,
       const godot::PackedFloat32Array& coast_edges,
       const godot::PackedByteArray& palette_rgb);
+  static godot::PackedByteArray generate_coastal_ground_rgb8(
+      int64_t world_seed, int64_t season, float land_y,
+      const godot::PackedByteArray& noise_l8,
+      const godot::PackedFloat32Array& edge_ys,
+      const godot::PackedByteArray& palette_rgb);
   TideGameBridge();
   void new_game(int64_t seed);
+  godot::Dictionary new_game_with_layout(int64_t seed, int64_t farm_layout);
+  godot::Array farm_layouts() const;
+  godot::Dictionary skills_data() const;
+  godot::Dictionary choose_profession(int64_t skill_id, bool ten, int64_t branch);
+  godot::Dictionary reset_skills();
   void set_save_path(const godot::String& path);
   void tick(double delta);
   bool can_walk(godot::Vector2 at) const;
