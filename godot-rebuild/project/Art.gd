@@ -6,6 +6,10 @@ class_name SampleArt
 const BASE: String = "res://assets/art/coastal-v2/"
 const FARM: String = "res://assets/art/farm-v4/"
 const LIVESTOCK: String = "res://assets/art/livestock-v1/"
+const UNIFIED: String = "res://assets/art/coastal-unified-v1/"
+const COASTAL_STYLE_SHEET: String = "res://assets/art/coastal-style-v1/buildings-warm-v1.png"
+# Measured from the reviewed sheet; the lower-right building crosses x=627.
+const COASTAL_STYLE_REGIONS: Array[Rect2i] = [Rect2i(0,0,627,627),Rect2i(627,0,627,627),Rect2i(0,627,610,627),Rect2i(610,627,644,627)]
 # One sprite pixel is half a world unit.  The same small native sprites are
 # used in the world and the UI, so neither inherits the old illustration scale.
 const PIXEL_PALETTE: Array[String] = [
@@ -29,6 +33,8 @@ var _piece_native_cache: Dictionary = {}
 var _item_cache: Dictionary = {}
 var _livestock_animal_by_kind: Dictionary = {}
 var _livestock_product_by_icon: Dictionary = {}
+var _building_source_cache: Dictionary = {}
+var _village_building_cache: Dictionary = {}
 var _actor_rows: Dictionary = {}
 var _palette: Array[Color] = []
 var _pal_packed: PackedInt32Array = PackedInt32Array()
@@ -138,6 +144,11 @@ func _native(texture: Texture2D, height: int) -> Texture2D:
 
 func _resolve_piece_rect(file: String, columns: int, rows: int, column: int, row: int, width: int, height: int) -> Rect2i:
 	var rect: Rect2i = Rect2i(column * width / columns, row * height / rows, (column + 1) * width / columns - column * width / columns, (row + 1) * height / rows - row * height / rows)
+	if file == COASTAL_STYLE_SHEET:
+		if width != 1254 or height != 1254 or columns != 2 or rows != 2 or column < 0 or column > 1 or row < 0 or row > 1:
+			push_error("Coastal style atlas or selection is invalid")
+			return Rect2i()
+		rect = COASTAL_STYLE_REGIONS[row * 2 + column]
 	if file.begins_with(FARM):
 		if not _farm_regions_loaded:
 			_farm_regions_loaded = true
@@ -242,6 +253,12 @@ func piece(file: String, columns: int = 1, rows: int = 1, column: int = 0, row: 
 	return result
 
 func _source(path: String) -> Image:
+	var alternatives := {
+		"res://assets/art/coastal-style-v1/buildings-warm-v1.png":UNIFIED+"buildings-warm.png",
+		BASE+"landmarks-v3.png":UNIFIED+"landmarks.png",
+		LIVESTOCK+"buildings-v1.png":UNIFIED+"livestock-buildings.png",
+	}
+	if alternatives.has(path) and ResourceLoader.exists(alternatives[path]): path = alternatives[path]
 	if _images.has(path):
 		return _images[path] as Image
 	if not ResourceLoader.exists(path):
@@ -458,16 +475,67 @@ func seed_packet(crop_id: int) -> Texture2D:
 	_native_cache[key] = texture
 	return texture
 
+# Keep the original imported texture alive so _native can reuse its result.
+func _cached_building_texture(path: String) -> Texture2D:
+	var alternatives := {
+		"res://assets/art/museum-smith-v1/museum.png":UNIFIED+"museum.png",
+		"res://assets/art/museum-smith-v1/smith.png":UNIFIED+"smith.png",
+	}
+	if alternatives.has(path) and ResourceLoader.exists(alternatives[path]): path = alternatives[path]
+	if not _building_source_cache.has(path):
+		var texture := load(path) as Texture2D
+		if texture == null: return null
+		_building_source_cache[path] = texture
+	return _building_source_cache[path] as Texture2D
+
+func _village_building(key: String) -> Texture2D:
+	if _village_building_cache.has(key): return _village_building_cache[key] as Texture2D
+	var sizes := {"home":Vector2i(92,88),"shop":Vector2i(98,88),"saloon":Vector2i(98,110)}
+	if not sizes.has(key): return null
+	var filenames := {"home":"home-v2.png", "shop":"shop-v3.png", "saloon":"saloon-v2.png"}
+	var path := UNIFIED+key+".png"
+	if not ResourceLoader.exists(path): path = "res://assets/art/coastal-village-v1/"+str(filenames[key])
+	if not ResourceLoader.exists(path): return null
+	var target: Vector2i = sizes[key]
+	var source := _native(_cached_building_texture(path),target.y)
+	if source == null: return null
+	var image := source.get_image()
+	var scale_factor := minf(float(target.x)/image.get_width(),float(target.y)/image.get_height())
+	var fit := Vector2i(maxi(1,roundi(image.get_width()*scale_factor)),maxi(1,roundi(image.get_height()*scale_factor)))
+	image.resize(fit.x,fit.y,Image.INTERPOLATE_NEAREST)
+	var output := Image.create(target.x,target.y,false,Image.FORMAT_RGBA8)
+	output.fill(Color.TRANSPARENT)
+	output.blit_rect(image,Rect2i(Vector2i.ZERO,fit),Vector2i((target.x-fit.x)/2,target.y-fit.y))
+	var texture := ImageTexture.create_from_image(output)
+	_village_building_cache[key] = texture
+	return texture
+
 func building(key: String) -> Texture2D:
+	if key == "boatyard":
+		return _native(piece(COASTAL_STYLE_SHEET,2,2,0,0),88)
+	if key == "hall":
+		return _native(piece(COASTAL_STYLE_SHEET,2,2,1,0),66)
+	if key == "movie":
+		return _native(piece(COASTAL_STYLE_SHEET,2,2,0,1),68)
+	if key == "joja":
+		return _native(piece(COASTAL_STYLE_SHEET,2,2,1,1),64)
 	if key == "museum":
-		return _native_from_path("res://assets/art/museum-smith-v1/museum.png", 88)
+		return _native(_cached_building_texture("res://assets/art/museum-smith-v1/museum.png"), 88)
 	if key == "smith":
-		return _native_from_path("res://assets/art/museum-smith-v1/smith.png", 88)
+		return _native(_cached_building_texture("res://assets/art/museum-smith-v1/smith.png"), 88)
 	var rebuilt: Dictionary = {"home":0, "shop":1, "saloon":2}
 	if rebuilt.has(key):
+		var replacement := _village_building(key)
+		if replacement != null: return replacement
 		return _farm_piece(_environment(), 3, 2, int(rebuilt[key]), 0, 110 if key == "saloon" else 88)
 	var names: Dictionary = {"home":"bld_cottage.png", "shop":"bld_fishmonger.png", "saloon":"bld_restaurant.png", "boatyard":"bld_boatyard.png", "lab":"bld_scholar.png", "hut":"bld_thatch.png", "lighthouse":"bld_lighthouse.png"}
 	return _piece_native(str(names.get(key, "bld_cottage.png")), 1, 1, 0, 0, 88)
+
+func travel_bus() -> Texture2D:
+	return _native(piece("landmarks-v3.png",4,2,2,1),56)
+
+func deep_cave_entry() -> Texture2D:
+	return _native(piece("landmarks-v3.png",4,2,0,1),62)
 
 func furniture(id: int) -> Texture2D:
 	var rebuilt: Dictionary = {0:0, 1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 10:8, 11:9}
@@ -666,3 +734,389 @@ func chicken_motion_metadata() -> Dictionary:
 	_load_chicken_motion()
 	if not _chicken_motion_error.is_empty(): return {}
 	return {"native_canvas":Vector2i(24,20),"native_feet":Vector2(12,19),"feet":Vector2(12,20),"world_pixel_size":0.5,"direction":"south","idle_count":2,"walk_count":4}
+
+# Coastal presentation helpers consume the same sampled waterline as gameplay.
+# They draw only: collision, water depth, tidal safety and path placement remain
+# authoritative in the world. Exclusion rectangles are supplied by the caller.
+func coastal_waterline_at(samples: Array, fallback: float, x: float, width: float) -> float:
+	if samples.size() < 2 or width <= 0.0:
+		return fallback
+	var step := width / float(samples.size()-1)
+	var index := clampi(int(x/step),0,samples.size()-2)
+	return lerpf(float(samples[index]),float(samples[index+1]),clampf((x-float(index)*step)/step,0.0,1.0))
+
+func _coastal_blocked(box: Rect2, exclusions: Array) -> bool:
+	for value: Variant in exclusions:
+		if value is Rect2 and box.intersects(value): return true
+	return false
+
+# Deterministic decorative patches only on exposed shore. These are never
+# resources or obstacles; caller supplies padding around real targets/routes.
+func coastal_flats_patches(samples: Array, fallback: float, seed: int, dike_y: float, width: float, exclusions: Array) -> Array[Dictionary]:
+	var patches: Array[Dictionary] = []
+	if width <= 24.0: return patches
+	for i: int in range(24):
+		var x := 12.0 + float(posmod(i*137 + seed*17, maxi(1,int(width)-24)))
+		var water := coastal_waterline_at(samples,fallback,x,width)
+		var low := maxf(0.0,water+9.0)
+		var high := dike_y-9.0
+		if high-low < 4.0: continue
+		var y := low + float(posmod(i*47 + seed*7,1000))/1000.0*(high-low)
+		var kind := i%4
+		var bounds := Rect2(Vector2(x-4.0,y-2.0),Vector2(8.0,4.0))
+		if not _coastal_blocked(bounds,exclusions):
+			patches.append({"pos":Vector2(x,y),"kind":kind})
+	return patches
+
+# Decorative depth bands are clipped inside the supplied water extent. They
+# never create a separate shoreline, depth rule or collision surface.
+func coastal_water_bands(level: float, x: float, time: float) -> PackedFloat32Array:
+	var bottom := maxf(0.0,level)
+	var far := clampf(bottom*0.30 + sin(x*0.012+time*0.08)*1.4,0.0,bottom)
+	var middle := clampf(bottom*0.64 + sin(x*0.017+1.2+time*0.06)*1.8,far,bottom)
+	var near := clampf(bottom-12.0,middle,bottom)
+	var shallow := clampf(bottom-4.0,near,bottom)
+	return PackedFloat32Array([far,middle,near,shallow,bottom])
+
+func draw_coastal_water(canvas: CanvasItem, samples: Array, fallback: float, time: float, width: float = 640.0) -> void:
+	if width <= 0.0: return
+	# Each column ends at the identical interpolated authoritative waterline.
+	for x: int in range(ceili(width)):
+		var level := maxf(0.0,coastal_waterline_at(samples,fallback,float(x),width))
+		var bands := coastal_water_bands(level,float(x),time)
+		var right := minf(1.0,width-float(x))
+		var tops := [0.0,bands[0],bands[1],bands[2],bands[3]]
+		var colors := [Color("32677b"),Color("3b7c8a"),Color("4b9098"),Color("69a7a5"),Color("a8c9b4")]
+		for i: int in range(5):
+			var height: float = float(bands[i])-float(tops[i])
+			if height>0.0: canvas.draw_rect(Rect2(float(x),tops[i],right,height),colors[i])
+		if level > 0.0:
+			canvas.draw_rect(Rect2(float(x),level,right,1.0),Color("c7b58b"))
+			if posmod(x+int(floorf(time*0.4)),16)<6:
+				canvas.draw_rect(Rect2(float(x),maxf(0.0,level-0.5),right,0.5),Color("b9d9ce"))
+	# Small groups of low-contrast ripples drift slowly within the real sea.
+	for i: int in range(42):
+		var x := 12.0+float(posmod(i*139+23,maxi(1,int(width)-24)))
+		var level := coastal_waterline_at(samples,fallback,x,width)
+		var y := 8.0+float(posmod(i*31,maxi(1,int(maxf(1.0,level-24.0)))))
+		if y < level-10.0:
+			var drift := fposmod(floorf(time*0.5+float(i%3)),4.0)*0.5
+			canvas.draw_rect(Rect2(x+drift,y,3.0,0.5),Color("83b6af"))
+			if i%3==0: canvas.draw_rect(Rect2(x+drift+1.0,y+1.0,2.0,0.5),Color("74a7a2"))
+
+# A mask is valid only when the caller has assembled all authoritative and
+# dynamic exclusions. Empty is allowed only when explicitly certified valid.
+func coastal_flats_bands(samples: Array, fallback: float, seed: int, dike_y: float, width: float, exclusions: Array, mask_valid: bool = false) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not mask_valid or samples.size() < 2 or samples.size() > 1025 or not is_finite(width) or width <= 0.0 or not is_finite(dike_y): return result
+	for sample: Variant in samples:
+		if not (sample is float or sample is int) or not is_finite(float(sample)): return []
+	for exclusion: Variant in exclusions:
+		if not exclusion is Rect2 or not exclusion.position.is_finite() or not exclusion.size.is_finite(): return []
+	var x := 0.0
+	var step := maxf(4.0,ceilf(width/160.0))
+	var count := 0
+	while x + step <= width and count < 160:
+		var water := maxf(coastal_waterline_at(samples,fallback,x,width),coastal_waterline_at(samples,fallback,x+step,width))
+		var sample_step := width/float(samples.size()-1)
+		var first := maxi(0,ceili(x/sample_step))
+		var last := mini(samples.size()-1,floori((x+step)/sample_step))
+		for index: int in range(first,last+1): water = maxf(water,float(samples[index]))
+		var band := Rect2(x,ceilf(water*2.0)*0.5+1.0,step,1.0)
+		if band.end.y < dike_y-2.0 and not _coastal_blocked(band,exclusions):
+			result.append({"rect":band,"kind":"wet","highlight":posmod(count+seed,4)!=0})
+		var foot := Rect2(x,dike_y-2.0,step,1.0)
+		if water+2.0 < foot.position.y and not _coastal_blocked(foot,exclusions):
+			result.append({"rect":foot,"kind":"foot","highlight":posmod(count,3)!=0})
+		x += step
+		count += 1
+	return result
+
+func draw_coastal_flats(canvas: CanvasItem, samples: Array, fallback: float, seed: int, dike_y: float, width: float, exclusions: Array, mask_valid: bool = false) -> void:
+	if not mask_valid or samples.size() < 2 or samples.size() > 1025 or not is_finite(width) or width <= 0.0 or not is_finite(dike_y): return
+	for sample: Variant in samples:
+		if not (sample is float or sample is int) or not is_finite(float(sample)): return
+	for exclusion: Variant in exclusions:
+		if not exclusion is Rect2 or not exclusion.position.is_finite() or not exclusion.size.is_finite(): return
+	for band: Dictionary in coastal_flats_bands(samples,fallback,seed,dike_y,width,exclusions,true):
+		var rect: Rect2 = band.rect
+		if band.kind == "wet":
+			canvas.draw_rect(rect,Color("bbaa82"))
+			if band.highlight: canvas.draw_rect(Rect2(rect.position,Vector2(rect.size.x,0.5)),Color("ddd0a4"))
+		else:
+			canvas.draw_rect(rect,Color("aa9e7e") if band.highlight else Color("958e76"))
+	for patch: Dictionary in coastal_flats_patches(samples,fallback,seed,dike_y,width,exclusions):
+		var p: Vector2 = patch["pos"]
+		match int(patch["kind"]):
+			0: # Shallow reflective wet sand; no dark deep-hole silhouette.
+				canvas.draw_rect(Rect2(p+Vector2(-3,0),Vector2(6,0.5)),Color("d5c393"))
+				canvas.draw_rect(Rect2(p+Vector2(-1,-0.5),Vector2(2,0.5)),Color("e8d7aa"))
+			1: # Varied, low reef cluster, within the checked 8x4 footprint.
+				canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-3.5,1),p+Vector2(-3,-1),p+Vector2(-1.5,-2),p+Vector2(0,-1),p+Vector2(0.5,1)]),Color("66605a"))
+				canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-2.8,-0.5),p+Vector2(-1.5,-1.5),p+Vector2(-0.5,-0.5),p+Vector2(-1,0.5)]),Color("aba38c"))
+				canvas.draw_rect(Rect2(p+Vector2(-2.5,-1),Vector2(1,0.5)),Color("cec4a8"))
+				canvas.draw_rect(Rect2(p+Vector2(1,0),Vector2(2,1)),Color("8a8170"))
+				canvas.draw_rect(Rect2(p+Vector2(1.5,-0.5),Vector2(1,0.5)),Color("cec4a8"))
+			2: # A loose, asymmetrical seaweed group, not a harvestable item.
+				canvas.draw_rect(Rect2(p+Vector2(-3,0.5),Vector2(6,0.5)),Color("81916a"))
+				canvas.draw_line(p+Vector2(-2,1),p+Vector2(-2.5,-1),Color("516f50"),0.5)
+				canvas.draw_line(p+Vector2(-1,1),p+Vector2(-0.5,-2),Color("516f50"),0.5)
+				canvas.draw_line(p+Vector2(1,1),p+Vector2(2,-0.5),Color("5a7954"),0.5)
+				canvas.draw_rect(Rect2(p+Vector2(2.5,0),Vector2(1,0.5)),Color("a4ae80"))
+
+			3: # A pale, shallow tide-pool sheen, not a deep obstacle.
+				canvas.draw_rect(Rect2(p+Vector2(-2,-0.5),Vector2(4,1)),Color("b5c5a4"))
+				canvas.draw_rect(Rect2(p+Vector2(-1,-1),Vector2(2,0.5)),Color("d9d7b0"))
+
+# Draw the seawall beneath the actual raised walk polygons. The caller paints
+# those polygons afterward; no guessed entrance or collision is created here.
+func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float) -> void:
+	if width <= 0.0 or not geometry.has("beach_top") or not geometry.has("dike_top") or not geometry.has("village_top"): return
+	var beach := float(geometry.beach_top)
+	var crest := float(geometry.dike_top)
+	var village := float(geometry.village_top)
+	if not is_finite(beach) or not is_finite(crest) or not is_finite(village) or beach >= crest or crest >= village: return
+	var sea_edge := maxf(beach,crest-2.0)
+	var toe := minf(village,crest+8.0)
+	if toe <= sea_edge: return
+	# Soft crest, stepped masonry face and dark toe; all remain presentation.
+	canvas.draw_rect(Rect2(0,sea_edge,width,crest-sea_edge),Color("a6b49a"))
+	canvas.draw_rect(Rect2(0,sea_edge,width,minf(0.5,crest-sea_edge)),Color("d2c6a1"))
+	canvas.draw_rect(Rect2(0,crest,width,toe-crest),Color("788c79"))
+	var row_y := crest+1.0
+	var row := 0
+	while row_y+1.5 < toe:
+		var x := -3.0 if row%2==1 else 0.0
+		var index := 0
+		while x < width:
+			var stone_width := 10.0+float(posmod(index*17+row*11,9))
+			var left := maxf(0.0,x)
+			var right := minf(width,x+stone_width)
+			if right > left:
+				var color := Color("a6b49a") if (index+row)%3 != 0 else Color("909f87")
+				canvas.draw_rect(Rect2(left,row_y,right-left,1.5),color)
+				canvas.draw_rect(Rect2(left,row_y,right-left,0.5),Color("c2c5a5"))
+				if index%7==2 and right-left>3.0:
+					canvas.draw_rect(Rect2(left+1.0,row_y+1.0,1.5,0.5),Color("7b9180"))
+			x += stone_width+0.5
+			index += 1
+		row_y += 2.5
+		row += 1
+	canvas.draw_rect(Rect2(0,toe-0.5,width,0.5),Color("657f73"))
+
+# Horizontal hatch segments are clipped to the supplied polygon. Concave shapes
+# may return several separate pairs on one row; nothing outside is painted.
+func coastal_polygon_rows(polygon: PackedVector2Array, spacing: float = 2.0) -> Array[PackedVector2Array]:
+	var rows: Array[PackedVector2Array] = []
+	if polygon.size() < 3 or not is_finite(spacing) or spacing < 0.5: return rows
+	var top := INF
+	var bottom := -INF
+	for point: Vector2 in polygon:
+		if not is_finite(point.x) or not is_finite(point.y): return rows
+		top = minf(top,point.y)
+		bottom = maxf(bottom,point.y)
+	if bottom-top > 4096.0: return rows
+	var y := top+spacing*0.5
+	while y < bottom:
+		var crossings: Array[float] = []
+		for i: int in range(polygon.size()):
+			var a := polygon[i]
+			var b := polygon[(i+1)%polygon.size()]
+			if (a.y <= y and b.y > y) or (b.y <= y and a.y > y):
+				crossings.append(a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y))
+		crossings.sort()
+		for i: int in range(0,crossings.size()-1,2):
+			rows.append(PackedVector2Array([Vector2(crossings[i],y),Vector2(crossings[i+1],y)]))
+		y += spacing
+	return rows
+
+func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array) -> void:
+	if polygon.size() < 3: return
+	canvas.draw_colored_polygon(polygon,Color("aa8054"))
+	# Inset edging stays within each real polygon, even on concave surfaces.
+	for segment: PackedVector2Array in coastal_polygon_rows(polygon,0.5):
+		var left := segment[0]
+		var right := segment[1]
+		if right.x-left.x > 2.0:
+			canvas.draw_line(left+Vector2(0.5,0),right-Vector2(0.5,0),Color("bd9868"),0.5)
+	var row := 0
+	for segment: PackedVector2Array in coastal_polygon_rows(polygon,3.0):
+		var left := segment[0]+Vector2(0.5,0)
+		var right := segment[1]-Vector2(0.5,0)
+		if right.x > left.x:
+			canvas.draw_line(left,right,Color("d6b987"),0.5)
+			if row%4==0 and right.x-left.x > 3.0:
+				canvas.draw_rect(Rect2(left+Vector2(0.5,0),Vector2(0.5,0.5)),Color("735c40"))
+				canvas.draw_rect(Rect2(right-Vector2(1.0,0),Vector2(0.5,0.5)),Color("735c40"))
+		row += 1
+
+# Roads are painted from the supplied authoritative centerline and width. The
+# darker rim and sparse sand flecks stay inside that visual stroke.
+func draw_coastal_road(canvas: CanvasItem, points: PackedVector2Array, width: float, seed: int) -> void:
+	if points.size()<2 or not is_finite(width) or width<=0.0: return
+	canvas.draw_polyline(points,Color("ad8b60"),width)
+	if width>1.0: canvas.draw_polyline(points,Color("d7b67b"),width-1.0)
+	if width<4.0: return
+	for i: int in range(points.size()-1):
+		var segment := points[i+1]-points[i]
+		var length := segment.length()
+		if length<4.0: continue
+		var normal := Vector2(-segment.y,segment.x)/length
+		var count := mini(16,int(length/12.0))
+		for j: int in range(count):
+			var t := (float(j)+0.5)/float(count)
+			var side := float(posmod(i*29+j*17+seed,5)-2)*minf(0.5,(width-3.0)/4.0)
+			var at := points[i]+segment*t+normal*side
+			canvas.draw_rect(Rect2(at,Vector2(1.0,0.5)),Color("c6a36f"))
+
+# The caller supplies already tide-clipped scanline segments inside the real
+# lake polygon. Marks never author a shoreline, obstacle or extra water area.
+func coastal_lake_marks(rows: Array) -> Array[Dictionary]:
+	var marks: Array[Dictionary] = []
+	for index: int in range(rows.size()):
+		var row: Variant = rows[index]
+		if not row is PackedVector2Array or row.size()!=2: continue
+		var a: Vector2 = row[0]
+		var b: Vector2 = row[1]
+		if not is_finite(a.x) or not is_finite(a.y) or not is_finite(b.x) or not is_finite(b.y): continue
+		if not is_equal_approx(a.y,b.y) or b.x-a.x < 2.0: continue
+		# Two tiny inside-edge marks suggest shoreline without painting land.
+		marks.append({"a":Vector2(a.x+0.5,a.y),"b":Vector2(a.x+1.0,a.y),"kind":0})
+		marks.append({"a":Vector2(b.x-1.0,a.y),"b":Vector2(b.x-0.5,a.y),"kind":0})
+		# Infrequent, short and low-contrast glints within the same segment.
+		if index%6==2 and b.x-a.x>=6.0:
+			var start := a.x+2.0+float((index*7)%3)*0.5
+			var finish := minf(start+2.0,b.x-1.0)
+			if finish>start: marks.append({"a":Vector2(start,a.y),"b":Vector2(finish,a.y),"kind":1})
+	return marks
+
+func draw_coastal_lake_details(canvas: CanvasItem, rows: Array) -> void:
+	for mark: Dictionary in coastal_lake_marks(rows):
+		var color := Color("9abca6") if int(mark.kind)==0 else Color("a5ccc0")
+		canvas.draw_line(mark.a,mark.b,color,0.5)
+
+# Presentation-only helpers. Anchors and state come exclusively from Core.
+# All dimensions are in world units; the existing camera scales these 4x.
+func draw_community_minecart(canvas: CanvasItem, anchor: Vector2, unlocked: bool) -> void:
+	var p := anchor
+	# Wheels and rails sit on the same ground anchor as the original marker.
+	canvas.draw_rect(Rect2(p+Vector2(-6.5,-1.0),Vector2(13,0.5)),Color("80503d"))
+	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-6,-7),p+Vector2(6,-7),p+Vector2(5,-2),p+Vector2(-5,-2)]),Color("80503d"))
+	canvas.draw_rect(Rect2(p+Vector2(-5.5,-6.5),Vector2(11,1)),Color("b57842"))
+	canvas.draw_rect(Rect2(p+Vector2(-5,-4),Vector2(10,0.5)),Color("d18e46"))
+	canvas.draw_rect(Rect2(p+Vector2(-5,-7.5),Vector2(10,1)),Color("443039"))
+	for x: float in [-4.0,3.5]:
+		canvas.draw_rect(Rect2(p+Vector2(x,-6.5),Vector2(0.5,4)),Color("65758a"))
+		canvas.draw_rect(Rect2(p+Vector2(x,-5.5),Vector2(0.5,0.5)),Color("cec4a8"))
+	if unlocked:
+		for stone: Rect2 in [Rect2(-4,-8.5,3,1.5),Rect2(-1,-9,3,2),Rect2(2,-8.5,2.5,1.5)]:
+			canvas.draw_rect(Rect2(p+stone.position,stone.size),Color("8a8170"))
+		canvas.draw_rect(Rect2(p+Vector2(-1,-9),Vector2(1.5,0.5)),Color("cec4a8"))
+	else:
+		canvas.draw_line(p+Vector2(-5,-7),p+Vector2(5,-2.5),Color("f4c66a"),0.75)
+	# Draw the visible wheel faces in front of the body, not behind its rim.
+	for x: float in [-4.5,2.5]:
+		canvas.draw_rect(Rect2(p+Vector2(x,-2),Vector2(3,3)),Color("443039"))
+		canvas.draw_rect(Rect2(p+Vector2(x+0.5,-1.5),Vector2(2,2)),Color("65758a"))
+		canvas.draw_rect(Rect2(p+Vector2(x+1,-1),Vector2(1,1)),Color("cec4a8"))
+
+func draw_community_quarry(canvas: CanvasItem, anchor: Vector2, unlocked: bool) -> void:
+	var p := anchor
+	var dark := Color("66605a") if unlocked else Color("80503d")
+	var stone := Color("aba38c") if unlocked else Color("8a8170")
+	# The central approach and quarry road stay clear of these two clusters.
+	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-9,0),p+Vector2(-9,-4),p+Vector2(-7,-8),p+Vector2(-5,-6),p+Vector2(-5,0)]),dark)
+	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-8.5,-4),p+Vector2(-7,-7),p+Vector2(-5.5,-5),p+Vector2(-6,-2)]),stone)
+	canvas.draw_line(p+Vector2(-8,-5),p+Vector2(-7,-6.5),Color("eee2c1"),0.5)
+	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(7,0),p+Vector2(7,-5),p+Vector2(8,-8),p+Vector2(9,-6),p+Vector2(9,0)]),dark)
+	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(7.5,-5),p+Vector2(8,-7),p+Vector2(8.5,-5),p+Vector2(8.5,-2)]),stone)
+	canvas.draw_line(p+Vector2(7.5,-5.5),p+Vector2(8,-6.5),Color("eee2c1"),0.5)
+	if not unlocked: canvas.draw_line(p+Vector2(-8,-1),p+Vector2(-6,-5),Color("f4c66a"),0.5)
+
+func draw_community_pond(canvas: CanvasItem, anchor: Vector2, fish_id: int, ready: bool, upgraded: bool) -> void:
+	var p := anchor
+	# Service point remains south; the north edge follows the actual road gap.
+	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-14,-6),p+Vector2(-12,-8),p+Vector2(-3,-8),p+Vector2(3,-6.5),p+Vector2(10,-4.5),p+Vector2(12,-3.5),p+Vector2(12,-0.5),p+Vector2(-12,-0.5),p+Vector2(-14,-2)]),Color("80503d"))
+	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-13,-5.5),p+Vector2(-11.5,-7),p+Vector2(-3,-7),p+Vector2(3,-5.5),p+Vector2(9,-3.5),p+Vector2(11,-3),p+Vector2(11,-1.5),p+Vector2(-11,-1.5),p+Vector2(-13,-2.5)]),Color("397c94"))
+	canvas.draw_line(p+Vector2(-11,-7),p+Vector2(-4,-7),Color("78bac7"),0.5)
+	canvas.draw_line(p+Vector2(-11,-1),p+Vector2(10,-1),Color("aba38c") if upgraded else Color("b57842"),0.5)
+	canvas.draw_line(p+Vector2(6,-2.5),p+Vector2(9,-2.5),Color("b2d9da"),0.5)
+	if fish_id > 0:
+		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-10,-5.5),p+Vector2(-9,-6),p+Vector2(-7,-6),p+Vector2(-6,-5),p+Vector2(-7,-4),p+Vector2(-9,-4)]),Color("fff0bb"))
+		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-10,-5),p+Vector2(-11,-6),p+Vector2(-11,-4)]),Color("f4c66a"))
+		canvas.draw_rect(Rect2(p+Vector2(-7,-5.5),Vector2(0.5,0.5)),Color("214354"))
+	if ready: canvas.draw_rect(Rect2(p+Vector2(9,-3),Vector2(0.5,0.5)),Color("f4c66a"))
+
+# Paint all road surfaces first. Caller supplies only union-exterior edge segments
+# after excluding intersections with other roads; roads remain Core-owned geometry.
+func draw_coastal_road_surface(canvas: CanvasItem, points: PackedVector2Array, width: float, style: String = "village") -> void:
+	if points.size() < 2 or not is_finite(width) or width <= 0.0: return
+	for point: Vector2 in points:
+		if not is_finite(point.x) or not is_finite(point.y): return
+	var color := Color("d1aa70")
+	if style == "mine": color = Color("b5a993")
+	elif style == "farm": color = Color("e2bf8a")
+	canvas.draw_polyline(points,color,width)
+
+func draw_coastal_road_edge(canvas: CanvasItem, a: Vector2, b: Vector2) -> void:
+	if not is_finite(a.x) or not is_finite(a.y) or not is_finite(b.x) or not is_finite(b.y) or a == b: return
+	canvas.draw_line(a,b,Color("a87e50"),0.5)
+
+# Caller supplies horizontal segments already clipped to the authoritative road
+# union. The paving remains inside each segment and never adds a road surface.
+func draw_village_stone_paving(canvas: CanvasItem, road_rows: Array) -> void:
+	for value: Variant in road_rows:
+		if not value is PackedVector2Array or value.size() != 2: continue
+		var a: Vector2 = value[0]
+		var b: Vector2 = value[1]
+		if not is_finite(a.x) or not is_finite(a.y) or not is_finite(b.x) or not is_finite(b.y): continue
+		if absf(a.y-b.y) > 0.001 or b.x-a.x < 3.0: continue
+		var x := ceilf((a.x+0.5)/3.0)*3.0
+		while x+1.5 < b.x-0.5:
+			var color := Color("aba38c") if posmod(int(x/3.0)+int(a.y),3) else Color("cec4a8")
+			canvas.draw_line(Vector2(x,a.y),Vector2(x+1.5,a.y),color,0.5)
+			x += 3.0
+
+# Conservative containment: reject if the polygon cuts into the rectangle,
+# including a concave notch whose corners alone would not reveal the overlap.
+func _village_rect_in_polygon(box: Rect2, polygon: PackedVector2Array) -> bool:
+	if polygon.size() < 3 or not box.has_area(): return false
+	for v: Vector2 in polygon:
+		if not is_finite(v.x) or not is_finite(v.y): return false
+	var corners := PackedVector2Array([box.position,Vector2(box.end.x,box.position.y),box.end,Vector2(box.position.x,box.end.y)])
+	for point: Vector2 in corners:
+		if not Geometry2D.is_point_in_polygon(point,polygon): return false
+	for i: int in range(polygon.size()):
+		var a := polygon[i]
+		var b := polygon[(i+1)%polygon.size()]
+		if box.has_point(a): return false
+		for j: int in range(4):
+			if Geometry2D.segment_intersects_segment(a,b,corners[j],corners[(j+1)%4]) != null: return false
+	return true
+
+# Visual fishing-work materials only. A valid Core/Bridge-derived site polygon
+# and complete exclusion mask are mandatory; no fake obstacle or interaction.
+func _village_harbor_allowed(anchor: Vector2, available_polygon: PackedVector2Array, exclusions: Array, mask_valid: bool) -> bool:
+	if not mask_valid or not is_finite(anchor.x) or not is_finite(anchor.y): return false
+	var footprint := Rect2(anchor-Vector2(9,6),Vector2(18,12))
+	if not _village_rect_in_polygon(footprint,available_polygon): return false
+	for value: Variant in exclusions:
+		if not value is Rect2: return false
+		if footprint.intersects(value): return false
+	return true
+
+func draw_village_harbor_work(canvas: CanvasItem, anchor: Vector2, available_polygon: PackedVector2Array, exclusions: Array, mask_valid: bool) -> void:
+	if not _village_harbor_allowed(anchor,available_polygon,exclusions,mask_valid): return
+	# A ground-laid net and rope, plus two low crates; render under actors.
+	var p := anchor
+	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-8,-4),p+Vector2(0,-4.5),p+Vector2(2,0),p+Vector2(-8,1.5)]),Color("4b7772"))
+	for y: float in [-3.5,-2,-0.5,1]:
+		canvas.draw_line(p+Vector2(-7.5,y),p+Vector2(0,y-0.5),Color("c4d4b2"),0.5)
+	for x: float in [-7,-5,-3,-1]:
+		canvas.draw_line(p+Vector2(x,-3.5),p+Vector2(x+0.5,1),Color("c4d4b2"),0.5)
+	canvas.draw_line(p+Vector2(-8,2),p+Vector2(-3,3),Color("e7c689"),0.5)
+	canvas.draw_rect(Rect2(p+Vector2(2,-3),Vector2(5,4)),Color("80503d"))
+	canvas.draw_rect(Rect2(p+Vector2(2.5,-2.5),Vector2(4,3)),Color("b57842"))
+	canvas.draw_line(p+Vector2(3,-2),p+Vector2(6,0),Color("f4c66a"),0.5)
+	canvas.draw_rect(Rect2(p+Vector2(4,1.5),Vector2(3,2)),Color("9b5d3c"))
+	canvas.draw_rect(Rect2(p+Vector2(4.5,2),Vector2(2,0.5)),Color("e7a94f"))

@@ -23,6 +23,31 @@ var _shade: ColorRect
 var _modal_layer: Control
 var _notice: PanelContainer
 var _notice_text: Label
+var _note_feedback_button: Button
+var _note_feedback_close: Button
+var _note_feedback_panel: Control
+var _note_feedback_scroll: ScrollContainer
+var _note_feedback_rows: VBoxContainer
+var _note_feedback_previous_focus: Control
+var _note_feedback_origin_modal := ""
+var _joja_data: Dictionary = {}
+var _joja_pending := false
+var _joja_info: Label
+var _joja_result: Label
+var _joja_action: Button
+var _joja_close: Button
+var _joja_scroll: ScrollContainer
+var _hall_data: Dictionary = {}
+var _hall_pending := false
+var _hall_scroll: ScrollContainer
+var _hall_rows: VBoxContainer
+var _hall_status_scroll: ScrollContainer
+var _hall_status: Label
+var _hall_reason: Label
+var _hall_donate: Button
+var _hall_close: Button
+var _hall_select_buttons: Array[Button] = []
+var _hall_restore_key := ""
 var _font: Font
 var _icons: Callable
 var _theme: Theme
@@ -247,6 +272,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	notice_content.add_child(_notice_text)
 	_notice_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_notice.visible = false
+	_build_note_feedback()
 	# This independent layer never destroys an underlying bag, dialogue, or book.
 	_progress_guard_layer = Control.new()
 	_progress_guard_layer.name = "ProgressGuard"
@@ -274,6 +300,82 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_resize()
 	set_process(true)
 
+func _build_note_feedback() -> void:
+	_note_feedback_button = _button("近期纸条记录  F8", _toggle_note_feedback)
+	_note_feedback_button.focus_mode = Control.FOCUS_NONE
+	_place(_note_feedback_button, _root, Vector2(1010, 668), Vector2(246, 44))
+	_note_feedback_button.visible = false
+	var panel := _paper(Vector2(684, 184), Vector2(572, 470), PAPER_LIGHT)
+	_root.add_child(panel)
+	_note_feedback_panel = panel
+	panel.name = "RecentNoteFeedback"
+	var content := Control.new()
+	content.custom_minimum_size = Vector2(548, 454)
+	panel.add_child(content)
+	_place(_label("近期纸条记录", 24, INK), content, Vector2(16, 10), Vector2(400, 36))
+	_note_feedback_close = _button("关闭", _close_note_feedback)
+	_place(_note_feedback_close, content, Vector2(440, 4), Vector2(92, 48))
+	_note_feedback_scroll = ScrollContainer.new()
+	_note_feedback_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_note_feedback_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_note_feedback_scroll, content, Vector2(16, 58), Vector2(516, 374))
+	_note_feedback_rows = VBoxContainer.new()
+	_note_feedback_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_note_feedback_rows.add_theme_constant_override("separation", 12)
+	_note_feedback_scroll.add_child(_note_feedback_rows)
+	panel.visible = false
+
+func show_note_feedback(new_notes: Array, note_observations: Array) -> void:
+	if not is_instance_valid(_note_feedback_rows): return
+	var entries: Array[Dictionary] = []
+	for value in new_notes:
+		if _valid_note_feedback(value, false): entries.append({"heading":"新发现 · " + value.title, "text":"可以在手账中重读。"})
+	for value in note_observations:
+		if _valid_note_feedback(value, true): entries.append({"heading":"观察 · " + value.title, "text":value.text})
+	if entries.is_empty(): return
+	_clear_children(_note_feedback_rows)
+	for entry in entries:
+		_book_text(_note_feedback_rows, entry.heading, 18, ACCENT)
+		_book_text(_note_feedback_rows, entry.text, 18, INK)
+	_note_feedback_scroll.scroll_vertical = 0
+	_note_feedback_button.visible = true
+
+func _valid_note_feedback(value: Variant, observation: bool) -> bool:
+	if not value is Dictionary: return false
+	var id: Variant = value.get("note_id")
+	if not id is int or id < 0 or id >= 25 or value.get("content_key") != "secret_note:%d" % id: return false
+	if not value.get("title") is String or value.title.is_empty(): return false
+	return not observation or (value.get("text") is String and not value.text.is_empty())
+
+func _toggle_note_feedback() -> void:
+	if not _progress_guard_kind.is_empty() or _modal == "fishing" or not _note_feedback_button.visible: return
+	if _note_feedback_panel.visible:
+		_close_note_feedback()
+	else:
+		_note_feedback_previous_focus = get_viewport().gui_get_focus_owner()
+		_note_feedback_origin_modal = _modal
+		_note_feedback_panel.visible = true
+		_note_feedback_scroll.grab_focus()
+
+func _close_note_feedback(restore_focus: bool = true) -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	var focus_in_panel := is_instance_valid(focus) and _note_feedback_panel.is_ancestor_of(focus)
+	_note_feedback_panel.visible = false
+	if restore_focus and focus_in_panel and _modal == _note_feedback_origin_modal and _progress_guard_kind.is_empty() and is_instance_valid(_note_feedback_previous_focus) and _note_feedback_previous_focus.is_inside_tree() and _note_feedback_previous_focus.is_visible_in_tree():
+		_note_feedback_previous_focus.grab_focus()
+	_note_feedback_previous_focus = null
+	_note_feedback_origin_modal = ""
+
+func close_note_feedback() -> void:
+	if is_instance_valid(_note_feedback_panel): _close_note_feedback(false)
+
+func clear_note_feedback() -> void:
+	close_note_feedback()
+	if is_instance_valid(_note_feedback_rows): _clear_children(_note_feedback_rows)
+	if is_instance_valid(_note_feedback_scroll): _note_feedback_scroll.scroll_vertical = 0
+	if is_instance_valid(_note_feedback_button): _note_feedback_button.visible = false
+	_note_feedback_previous_focus = null
+
 func _resize() -> void:
 	if not is_instance_valid(_root):
 		return
@@ -281,6 +383,35 @@ func _resize() -> void:
 	var factor := minf(viewport_size.x / DESIGN.x, viewport_size.y / DESIGN.y)
 	_root.scale = Vector2(factor, factor)
 	_root.position = (viewport_size - DESIGN * factor) * 0.5
+	_position_world_prompt(_state)
+
+func _prompt_safe_position(points: Array[Vector2]) -> Vector2:
+	# The alternatives avoid the fixed upper status panels and lower hotbar.
+	for candidate: Vector2 in [Vector2(950,566), Vector2(24,538), Vector2(950,220)]:
+		var area := Rect2(candidate, Vector2(306,62)).grow(28.0)
+		var blocked := false
+		for point: Vector2 in points:
+			if area.has_point(point):
+				blocked = true
+				break
+		if not blocked: return candidate
+	return Vector2(24,538)
+
+func _position_world_prompt(state: Dictionary) -> void:
+	if not is_instance_valid(_prompt) or not is_instance_valid(_root): return
+	var scene := str(state.get("scene_key", ""))
+	if scene != "overworld":
+		_prompt.position = Vector2(950,566)
+		return
+	var points: Array[Vector2] = []
+	var prompt: Variant = state.get("prompt", {})
+	var world_to_screen := get_viewport().get_canvas_transform()
+	var screen_to_design := _root.get_global_transform_with_canvas().affine_inverse()
+	if prompt is Dictionary and prompt.get("pos") is Vector2:
+		points.append(screen_to_design * (world_to_screen * prompt.pos))
+	if state.get("player") is Vector2:
+		points.append(screen_to_design * (world_to_screen * state.player))
+	_prompt.position = _prompt_safe_position(points)
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(_notice):
@@ -674,7 +805,11 @@ func refresh(state: Dictionary) -> void:
 	if not farm.is_empty():
 		var crop_id := int(farm.get("crop",0))
 		var ready := bool(farm.get("ready",false))
-		_set_label_text(_farm_name, str(farm.get("name","")) if crop_id>0 else "外婆的菜畦")
+		var greenhouse: bool = farm.get("domain") == "greenhouse" or state.get("scene_key") == "greenhouse"
+		if greenhouse:
+			_set_label_text(_farm_name, "暖棚菜畦" + (" · " + str(farm.get("name", "")) if crop_id > 0 else ""))
+		else:
+			_set_label_text(_farm_name, str(farm.get("name","")) if crop_id>0 else "外婆的菜畦")
 		_farm_progress.visible = crop_id>0
 		_farm_progress.max_value = maxi(1,int(farm.get("need",1)))
 		_farm_progress.value = _farm_progress.max_value if ready else int(farm.get("stage",0))
@@ -710,12 +845,15 @@ func refresh(state: Dictionary) -> void:
 			_set_label_text(_farm_growth, "空着 · E 动手")
 			_set_label_text(_farm_hint, "酿酒桶与制罐机：先手持水果或作物。\n蜂箱、树液和蘑菇箱会随日子产出。")
 	elif not mine.is_empty():
-		_set_label_text(_farm_name, "潮窟 · 第 %d 层" % int(mine.get("floor",1)))
+		var mine_name := "深穴" if state.get("scene_key") == "skull" else "潮窟"
+		_set_label_text(_farm_name, "%s · 第 %d 层" % [mine_name, int(mine.get("floor",1))])
 		_set_label_text(_farm_growth, "生命 %d / %d" % [maxi(0,roundi(float(state.get("hp",0)))),roundi(float(state.get("hp_max",100)))])
 		_farm_progress.visible = true
 		_farm_progress.max_value = float(state.get("hp_max",100))
 		_farm_progress.value = float(state.get("hp",0))
 		_set_label_text(_farm_hint, "装备 · "+str(mine.get("weapon_name","木杆"))+"\nE 敲矿 / 攻击   R 装备手持物\n看到蓄力标记时，退开避让。")
+	else:
+		_set_label_text(_farm_name, "")
 	_set_label_text(_date, str(state.get("clock", "")))
 	_set_label_text(_weather, str(state.get("weather", "")))
 	var tide_name := str(state.get("tide_phase", ""))
@@ -734,6 +872,7 @@ func refresh(state: Dictionary) -> void:
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not is_modal_open()
 	_set_label_text(_prompt_text, "E  %s  ·  %s" % [str(prompt.get("verb", "互动")), prompt_title])
+	_position_world_prompt(state)
 	_refresh_precast(state)
 	var inventory: Array = state.get("inventory", [])
 	var hotbar_sel := int(state.get("hotbar", 0))
@@ -854,7 +993,7 @@ func show_message(text: String, compact: bool = false) -> void:
 		_notice.modulate.a = 1.0
 
 func is_modal_open() -> bool:
-	return not _progress_guard_kind.is_empty() or not _modal.is_empty()
+	return not _progress_guard_kind.is_empty() or not _modal.is_empty() or (is_instance_valid(_note_feedback_panel) and _note_feedback_panel.visible)
 
 func modal_kind() -> String:
 	return _progress_guard_kind if not _progress_guard_kind.is_empty() else _modal
@@ -866,6 +1005,7 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	if _modal == "fishing": release_fishing_controls()
 	if kind not in ["startup", "quit", "overwrite"] or not is_instance_valid(_progress_guard_layer):
 		return
+	if is_instance_valid(_note_feedback_panel) and _note_feedback_panel.visible: _close_note_feedback(false)
 	var selected_choice := ""
 	if _progress_guard_kind.is_empty():
 		_progress_guard_previous_focus = get_viewport().gui_get_focus_owner()
@@ -1005,8 +1145,10 @@ func close_progress_guard() -> void:
 	_refresh_precast(_state)
 
 func close_modal() -> void:
+	close_note_feedback()
 	if _modal == "fishing": release_fishing_controls()
 	_modal = ""
+	if is_instance_valid(_note_feedback_button): _note_feedback_button.disabled = false
 	_dialog = {}
 	_bag_cells.clear()
 	_elevator_buttons.clear()
@@ -1024,6 +1166,7 @@ func close_modal() -> void:
 func _start_modal(kind: String) -> void:
 	close_modal()
 	_modal = kind
+	if is_instance_valid(_note_feedback_button): _note_feedback_button.disabled = kind == "fishing"
 	_shade.visible = true
 	_prompt.visible = false
 	_precast_panel.visible = false
@@ -1415,12 +1558,213 @@ func _cycle_focus(controls: Array, backwards: bool = false) -> void:
 	if index < 0: index = 0 if backwards else -1
 	enabled[posmod(index + (-1 if backwards else 1), enabled.size())].grab_focus()
 
+func open_hall(data: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("hall")
+	_hall_data.clear()
+	_hall_pending = false
+	_hall_restore_key = ""
+	var frame := _modal_frame("公所收集册", "查看各包需求，明确交出当前手持物。", Vector2(90, 40), Vector2(1100, 640), _close_hall)
+	_hall_scroll = ScrollContainer.new()
+	_hall_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_hall_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_hall_scroll, frame, Vector2(24, 106), Vector2(1016, 308))
+	_hall_rows = VBoxContainer.new()
+	_hall_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hall_rows.add_theme_constant_override("separation", 8)
+	_hall_scroll.add_child(_hall_rows)
+	_hall_status_scroll = ScrollContainer.new()
+	_hall_status_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_hall_status_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_hall_status_scroll, frame, Vector2(24, 426), Vector2(1016, 112))
+	var status_rows := VBoxContainer.new()
+	status_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hall_status_scroll.add_child(status_rows)
+	_hall_status = _book_text(status_rows, "", 18, RUST)
+	_hall_reason = _book_text(status_rows, "", 18, MUTED)
+	_hall_donate = _button("捐赠手持物 × 1", _donate_hall, true)
+	_place(_hall_donate, frame, Vector2(24, 558), Vector2(480, 48))
+	_hall_close = _button("返回", _close_hall)
+	_place(_hall_close, frame, Vector2(520, 558), Vector2(520, 48))
+	update_hall(data)
+	_hall_scroll.grab_focus()
+
+func update_hall(data: Dictionary, message: String = "") -> void:
+	if _modal != "hall": return
+	var focused := get_viewport().gui_get_focus_owner()
+	var old_focus_key := str(focused.get_meta("hall_select_key", "")) if is_instance_valid(focused) else ""
+	var was_pending := _hall_pending
+	_hall_data = data.duplicate(true)
+	if not message.is_empty(): _hall_pending = false
+	var previous_scroll := _hall_scroll.scroll_vertical
+	_hall_select_buttons.clear()
+	_clear_children(_hall_rows)
+	var member: Variant = data.get("member")
+	var completed: Variant = data.get("completed_count")
+	var revision: Variant = data.get("revision")
+	var bundles: Variant = data.get("bundles")
+	var valid: bool = data.get("ok") == true and member is bool and completed is int and completed >= 0 and completed <= 6 and revision is int and revision > 0 and bundles is Array
+	if valid:
+		_book_text(_hall_rows, "已完成 %d / 6 包" % completed, 18, ACCENT)
+		if member: _book_text(_hall_rows, "已加入潮贸，公所不再接受捐赠。", 18, RUST)
+		for bundle in bundles:
+			if not bundle is Dictionary or not bundle.get("id") is int or not bundle.get("name") is String or not bundle.get("done") is bool or not bundle.get("items") is Array or not bundle.get("reward_text") is String:
+				_book_text(_hall_rows, "收集包资料暂不可用。", 18, RUST)
+				continue
+			_book_text(_hall_rows, "%s  ·  %s" % [bundle.name, "已完成" if bundle.done else "进行中"], 18, ACCENT)
+			for item in bundle.items:
+				if not item is Dictionary or not item.get("item_id") is int or not item.get("name") is String or not item.get("required") is int or item.required != 1 or not item.get("donated") is bool or not item.get("inventory_count") is int or item.inventory_count < 0:
+					_book_text(_hall_rows, "需求资料暂不可用。", 18, RUST)
+					continue
+				var row := HBoxContainer.new()
+				_hall_rows.add_child(row)
+				_book_text(row, "%s  ·  需求 %d  ·  %s  ·  持有 %d" % [item.name, item.required, "已交" if item.donated else "未交", item.inventory_count], 18)
+				var item_id: int = item.item_id
+				var bundle_id: int = bundle.id
+				var select := _button("选此物品", func() -> void: _select_hall_item(item_id, bundle_id))
+				select.set_meta("hall_select_key", "%d:%d" % [bundle_id, item_id])
+				select.disabled = member != false or completed == 6 or bundle.done or item.donated or item.inventory_count <= 0 or _hall_pending or item_id < 0
+				row.add_child(select)
+				_hall_select_buttons.append(select)
+			_book_text(_hall_rows, "回报：" + bundle.reward_text, 18, MUTED)
+	else:
+		_book_text(_hall_rows, "公所收集资料暂不可用。", 18, RUST)
+	_hall_scroll.set_deferred("scroll_vertical", previous_scroll)
+	var donation: Variant = data.get("donation")
+	var donation_valid: bool = valid and donation is Dictionary and donation.get("item_id") is int and donation.get("name") is String and not donation.name.is_empty() and donation.get("bundle_id") is int and donation.get("slot_id") is int and donation.get("available") is bool and donation.get("reason") is String
+	var target_open := false
+	if donation_valid:
+		for bundle in bundles:
+			if bundle is Dictionary and bundle.get("id") == donation.bundle_id and bundle.get("done") == false: target_open = true
+	_hall_donate.disabled = not donation_valid or member != false or completed == 6 or not target_open or donation.get("available") != true or _hall_pending
+	_hall_donate.text = "捐赠手持物 × 1" if not donation_valid else "捐赠 %s × 1" % donation.name
+	_hall_reason.text = donation.reason if donation_valid else str(data.get("message", "资料暂不可用。"))
+	if not message.is_empty():
+		_hall_status.text = message
+		_hall_status_scroll.scroll_vertical = 0
+	if focused == _hall_donate and _hall_donate.disabled: _hall_scroll.grab_focus()
+	var focus_key := old_focus_key
+	if focus_key.is_empty() and was_pending and not _hall_pending and focused == _hall_scroll: focus_key = _hall_restore_key
+	if not focus_key.is_empty():
+		var restored := false
+		for button in _hall_select_buttons:
+			if button.get_meta("hall_select_key", "") == focus_key and not button.disabled:
+				button.grab_focus()
+				restored = true
+				break
+		if not restored and not old_focus_key.is_empty(): _hall_scroll.grab_focus()
+	if not _hall_pending: _hall_restore_key = ""
+
+func _select_hall_item(item_id: int, bundle_id: int) -> void:
+	if _modal != "hall" or not _progress_guard_kind.is_empty() or _hall_pending: return
+	var revision: Variant = _hall_data.get("revision")
+	if _hall_data.get("ok") != true or not revision is int or revision <= 0 or _hall_data.get("member") != false or not _hall_data.get("completed_count") is int or _hall_data.completed_count < 0 or _hall_data.completed_count >= 6: return
+	var bundles: Variant = _hall_data.get("bundles")
+	if not bundles is Array: return
+	var allowed := false
+	for bundle in bundles:
+		if not bundle is Dictionary or bundle.get("id") != bundle_id or bundle.get("done") != false or not bundle.get("items") is Array: continue
+		for item in bundle.items:
+			if item is Dictionary and item.get("item_id") == item_id and item.get("required") == 1 and item.get("donated") == false and item.get("inventory_count") is int and item.inventory_count > 0: allowed = true
+	if not allowed or item_id < 0: return
+	_hall_pending = true
+	_hall_restore_key = "%d:%d" % [bundle_id, item_id]
+	_hall_donate.disabled = true
+	for button in _hall_select_buttons: button.disabled = true
+	_hall_scroll.grab_focus()
+	command.emit("hall_select", {"item_id": item_id, "revision": revision})
+
+func _donate_hall() -> void:
+	if _modal != "hall" or not _progress_guard_kind.is_empty() or _hall_pending or _hall_donate.disabled: return
+	var revision: Variant = _hall_data.get("revision")
+	if not revision is int or revision <= 0: return
+	_hall_pending = true
+	_hall_donate.disabled = true
+	for button in _hall_select_buttons: button.disabled = true
+	command.emit("hall_donate", {"revision": revision})
+
+func _close_hall() -> void:
+	if _modal != "hall": return
+	command.emit("hall_close", {})
+	if _modal == "hall": close_modal()
+
+func open_joja(data: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("joja")
+	var frame := _modal_frame("潮贸柜台", "先了解价格与后果，再决定是否购买。", Vector2(150, 74), Vector2(980, 570), _close_joja)
+	_joja_scroll = ScrollContainer.new()
+	_joja_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_joja_scroll.focus_mode = Control.FOCUS_ALL
+	_place(_joja_scroll, frame, Vector2(24, 110), Vector2(900, 292))
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 16)
+	_joja_scroll.add_child(rows)
+	_joja_info = _book_text(rows, "", 18)
+	_joja_result = _book_text(rows, "", 18, RUST)
+	_joja_action = _button("资料暂不可用", _buy_joja, true)
+	_place(_joja_action, frame, Vector2(24, 424), Vector2(438, 48))
+	_joja_close = _button("返回", _close_joja)
+	_place(_joja_close, frame, Vector2(482, 424), Vector2(438, 48))
+	update_joja(data)
+	_joja_scroll.grab_focus()
+
+func update_joja(data: Dictionary, message: String = "") -> void:
+	if _modal != "joja": return
+	_joja_data = data.duplicate(true)
+	_joja_pending = false
+	var member: Variant = data.get("member")
+	var balance: Variant = data.get("balance")
+	var revision: Variant = data.get("revision")
+	var valid: bool = member is bool and balance is int and balance >= 0 and revision is int and revision >= 0 and data.get("hall_donations_disabled_after_join") is bool
+	var lines: Array[String] = []
+	lines.append("余额：%d 金" % balance if balance is int and balance >= 0 else "余额暂不可用")
+	lines.append("会员状态：%s" % ("已入会" if member else "未入会") if member is bool else "会员状态暂不可用")
+	lines.append("入会后，公所将不再接受捐赠。")
+	if member == true: lines.append("公所捐赠目前已关闭。")
+	var offer: Variant = data.get("next_repair") if member == true else data.get("membership")
+	var offer_valid: bool = valid and offer is Dictionary and offer.get("price") is int and offer.price >= 0 and offer.get("available") is bool and offer.get("reason") is String
+	if member == true: offer_valid = offer_valid and offer.get("id") is int and offer.id >= 0 and offer.get("name") is String and not offer.name.is_empty()
+	if offer_valid:
+		var name: String = offer.name if member == true else "潮贸会员"
+		lines.append("%s：%d 金" % [name, offer.price])
+		if not offer.reason.is_empty(): lines.append(offer.reason)
+		_joja_action.text = ("购买 %s · %d 金" % [name, offer.price]) if member == true else ("确认入会 · %d 金" % offer.price)
+		_joja_action.disabled = not offer.available
+	else:
+		lines.append("没有可购买的设施。" if member == true and offer == null and valid else "购买资料暂不可用。")
+		_joja_action.text = "暂无可购买项目"
+		_joja_action.disabled = true
+	_joja_info.text = "\n".join(lines)
+	_joja_result.text = message
+	_joja_scroll.scroll_vertical = 0
+
+func _buy_joja() -> void:
+	if _modal != "joja" or not _progress_guard_kind.is_empty() or _joja_pending or _joja_action.disabled: return
+	var revision: Variant = _joja_data.get("revision")
+	if not revision is int: return
+	var member: Variant = _joja_data.get("member")
+	var offer: Variant = _joja_data.get("next_repair") if member == true else _joja_data.get("membership")
+	if not offer is Dictionary or offer.get("available") != true: return
+	_joja_pending = true
+	_joja_action.disabled = true
+	if member == false:
+		command.emit("joja_join", {"revision": revision})
+	elif member == true and offer.get("id") is int:
+		command.emit("joja_repair", {"id": offer.id, "revision": revision})
+
+func _close_joja() -> void:
+	if _modal != "joja": return
+	command.emit("joja_close", {})
+	if _modal == "joja": close_modal()
+
 func open_museum(data: Dictionary) -> void:
 	if not _progress_guard_kind.is_empty(): return
 	_start_modal("museum")
 	_museum_data.clear()
 	_museum_selected_id = -1
 	_museum_pending = false
+	_museum_new_book_key = ""
 	var frame := _modal_frame("标本屋", "选择标本，了解收藏与捐赠", Vector2(90, 40), Vector2(1100, 640), _close_museum)
 	_museum_counts = _label("正在读取收藏资料…", 18, INK)
 	_place(_museum_counts, frame, Vector2(24, 103), Vector2(1010, 30))
@@ -1431,6 +1775,7 @@ func open_museum(data: Dictionary) -> void:
 	_museum_list.focus_mode = Control.FOCUS_ALL
 	_museum_list.add_theme_font_size_override("font_size", 18)
 	_museum_list.item_selected.connect(_select_museum_item)
+	_museum_list.item_clicked.connect(_click_museum_item)
 	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 272))
 	_museum_details_scroll = ScrollContainer.new()
 	_museum_details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1475,8 +1820,15 @@ func _select_museum_item(index: int) -> void:
 	_museum_selected_id = item_id
 	_museum_donate.disabled = true
 	_museum_details.text = "正在读取捐赠预览…"
-	_museum_status.text = ""
 	command.emit("museum_select", {"item_id": item_id})
+
+func _inspect_museum_item(index: int) -> void:
+	if _modal != "museum" or not _progress_guard_kind.is_empty() or _museum_pending or index < 0 or index >= _museum_list.item_count: return
+	var item_id: Variant = _museum_list.get_item_metadata(index)
+	if item_id is int: command.emit("museum_inspect_explicit", {"item_id": item_id})
+
+func _click_museum_item(index: int, _at_position: Vector2, mouse_button: int) -> void:
+	if mouse_button == MOUSE_BUTTON_LEFT: _inspect_museum_item(index)
 
 func _donate_museum() -> void:
 	if _modal != "museum" or not _progress_guard_kind.is_empty() or _museum_pending or _museum_donate.disabled: return
@@ -1499,16 +1851,20 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 		show_message(error)
 		return
 	_museum_pending = false
-	_museum_new_book_key = ""
+	var has_new_result := not message.is_empty() or not new_books.is_empty()
 	var new_titles: Array[String] = []
-	for book in new_books:
-		if book is Dictionary and book.get("book_id") is int and book.book_id >= 0 and book.book_id < 21 and book.get("content_key") == "lost_book:%d" % book.book_id and book.get("title") is String and not book.title.is_empty():
-			if _museum_new_book_key.is_empty(): _museum_new_book_key = book.content_key
-			new_titles.append(book.title)
-	_museum_read.visible = not _museum_new_book_key.is_empty()
-	if _museum_read.visible: _museum_read.text = "阅读新发现（%d）" % new_titles.size()
-	_museum_read.focus_mode = Control.FOCUS_ALL if _museum_read.visible else Control.FOCUS_NONE
-	_place_museum_footer(_museum_read.visible)
+	if has_new_result:
+		_museum_new_book_key = ""
+		var seen_keys: Array[String] = []
+		for book in new_books:
+			if book is Dictionary and book.get("book_id") is int and book.book_id >= 0 and book.book_id < 21 and book.get("content_key") == "lost_book:%d" % book.book_id and book.get("title") is String and not book.title.is_empty() and book.content_key not in seen_keys:
+				seen_keys.append(book.content_key)
+				if _museum_new_book_key.is_empty(): _museum_new_book_key = book.content_key
+				new_titles.append(book.title)
+		_museum_read.visible = not _museum_new_book_key.is_empty()
+		if _museum_read.visible: _museum_read.text = "阅读新发现（%d）" % new_titles.size()
+		_museum_read.focus_mode = Control.FOCUS_ALL if _museum_read.visible else Control.FOCUS_NONE
+		_place_museum_footer(_museum_read.visible)
 	_museum_data = data.duplicate(true)
 	_museum_counts.text = "%s    文物 %s / %s    矿物 %s / %s    总捐数 %s" % [str(data.get("cabinet_name", "标本柜")), str(data.get("artifact_count", "—")), str(data.get("artifact_total", "—")), str(data.get("mineral_count", "—")), str(data.get("mineral_total", "—")), str(data.get("total_count", "—"))]
 	var milestones: Array[String] = []
@@ -1563,9 +1919,10 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 			elif selected.get("can_donate") == true and not can_donate:
 				_museum_details.text += "\n捐赠信息暂不可用。"
 	var previous_status := _museum_status.text
-	_museum_status.text = message
-	if not new_titles.is_empty():
-		_museum_status.text += ("\n" if not _museum_status.text.is_empty() else "") + "新发现：" + "、".join(new_titles)
+	if has_new_result:
+		_museum_status.text = message
+		if not new_titles.is_empty():
+			_museum_status.text += ("\n" if not _museum_status.text.is_empty() else "") + "新发现：" + "、".join(new_titles)
 	if _museum_status.text != previous_status: _museum_status_scroll.scroll_vertical = 0
 	if focused == _museum_donate and _museum_donate.disabled: _museum_list.grab_focus()
 
@@ -1584,6 +1941,9 @@ func _handle_museum_key(key_event: InputEventKey, key: int) -> bool:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused is Button and _museum_controls.has(focused) and not (focused as Button).disabled:
 			focused.pressed.emit()
+		elif focused == _museum_list:
+			var selection := _museum_list.get_selected_items()
+			if not selection.is_empty(): _inspect_museum_item(int(selection[0]))
 	elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused == _museum_list and _museum_list.item_count > 0:
@@ -1592,9 +1952,13 @@ func _handle_museum_key(key_event: InputEventKey, key: int) -> bool:
 			if not selection.is_empty():
 				var step := 8 if key in [KEY_PAGEUP, KEY_PAGEDOWN] else 1
 				index = clampi(int(selection[0]) + (-step if key in [KEY_UP, KEY_PAGEUP] else step), 0, _museum_list.item_count - 1)
-			_museum_list.select(index)
-			_museum_list.ensure_current_is_visible()
-			_museum_list.item_selected.emit(index)
+			if selection.is_empty() or index != int(selection[0]):
+				var item_id: Variant = _museum_list.get_item_metadata(index)
+				_museum_list.select(index)
+				_museum_list.ensure_current_is_visible()
+				_select_museum_item(index)
+				if _modal == "museum" and _progress_guard_kind.is_empty() and not _museum_pending and item_id is int:
+					command.emit("museum_inspect_explicit", {"item_id": item_id})
 		elif focused == _museum_details_scroll:
 			_museum_details_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
 		elif focused == _museum_status_scroll:
@@ -2192,6 +2556,50 @@ func handle_key(event: InputEvent) -> bool:
 		elif _progress_guard_kind == "overwrite":
 			if key == KEY_ESCAPE: _emit_progress_choice("cancel")
 		return true
+	if key == KEY_F8 and is_instance_valid(_note_feedback_button) and _note_feedback_button.visible:
+		_toggle_note_feedback()
+		return true
+	if is_instance_valid(_note_feedback_panel) and _note_feedback_panel.visible:
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus != null and _note_feedback_panel.is_ancestor_of(focus):
+			if key == KEY_ESCAPE:
+				_close_note_feedback()
+			elif key == KEY_TAB:
+				_cycle_focus([_note_feedback_scroll, _note_feedback_close], key_event.shift_pressed)
+			elif key in [KEY_ENTER, KEY_KP_ENTER] and focus is Button:
+				(focus as Button).pressed.emit()
+			elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+				_note_feedback_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+			return true
+	if _modal == "hall":
+		if key == KEY_ESCAPE:
+			_close_hall()
+		elif key == KEY_TAB:
+			var controls: Array = [_hall_scroll]
+			controls.append_array(_hall_select_buttons)
+			controls.append_array([_hall_status_scroll, _hall_donate, _hall_close])
+			_cycle_focus(controls, key_event.shift_pressed)
+			var focused := get_viewport().gui_get_focus_owner()
+			if focused is Button and focused in _hall_select_buttons: _hall_scroll.ensure_control_visible.call_deferred(focused)
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			var focus := get_viewport().gui_get_focus_owner()
+			if focus is Button and not (focus as Button).disabled: (focus as Button).pressed.emit()
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			var focus := get_viewport().gui_get_focus_owner()
+			if focus == _hall_scroll or focus == _hall_status_scroll:
+				(focus as ScrollContainer).scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+		return true
+	if _modal == "joja":
+		if key == KEY_ESCAPE:
+			_close_joja()
+		elif key == KEY_TAB:
+			_cycle_focus([_joja_scroll, _joja_action, _joja_close], key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			var focus := get_viewport().gui_get_focus_owner()
+			if focus is Button and not (focus as Button).disabled: (focus as Button).pressed.emit()
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			_joja_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+		return true
 	if _modal == "museum":
 		return _handle_museum_key(key_event, key)
 	if _modal == "geode":
@@ -2311,7 +2719,7 @@ func handle_key(event: InputEvent) -> bool:
 		elif _supply_tab_active and key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 			_supply_message_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
 		return true
-	if _modal == "journal" and _book_tab == 0 and key in [KEY_TAB, KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+	if _modal == "journal" and _book_tab == 0 and key in [KEY_TAB, KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN, KEY_ENTER, KEY_KP_ENTER]:
 		_handle_book_reading_key(key_event, key)
 		return true
 	if key == KEY_TAB:
@@ -2336,7 +2744,7 @@ func handle_key(event: InputEvent) -> bool:
 		if key >= KEY_1 and key <= KEY_3:
 			_select_book_tab(int(key - KEY_1))
 		elif _book_tab == 0 and (key == KEY_LEFT or key == KEY_RIGHT):
-			_select_book_page(_book_page + (-1 if key == KEY_LEFT else 1))
+			_user_select_book_page(_book_page + (-1 if key == KEY_LEFT else 1), false)
 		return true
 	if _modal == "bag":
 		if key == KEY_LEFT or key == KEY_A:
@@ -2599,6 +3007,8 @@ func show_journal(data: Dictionary, portraits: Callable = Callable(), initial_ke
 	var subtitle := "剧情 %d / %d 页" % [int(data.get("unlocked",0)), int(data.get("total",0))]
 	if data.get("collection_unlocked") is int and data.get("collection_total") is int:
 		subtitle += "  ·  收藏书页 %d / %d" % [data.collection_unlocked, data.collection_total]
+	if data.get("notes_unlocked") is int and data.get("notes_total") is int:
+		subtitle += "  ·  秘密纸条 %d / %d" % [data.notes_unlocked, data.notes_total]
 	if data.get("chapter") is String and not data.chapter.is_empty(): subtitle += "  ·  " + data.chapter
 	_book_frame = _modal_frame("外婆的手账",subtitle,Vector2(90,52),Vector2(1100,612))
 	for index: int in range(3):
@@ -2622,18 +3032,33 @@ func _locked_lost_book_title(page: Dictionary) -> String:
 	var id: Variant = page.get("book_id")
 	return "未发现的书页 · %d" % (id + 1) if id is int and id >= 0 and id < 21 else "未发现的书页"
 
+func _locked_secret_note_title(page: Dictionary) -> String:
+	var id: Variant = page.get("note_id")
+	return "未发现的纸条 · %d" % (id + 1) if id is int and id >= 0 and id < 25 else "未发现的纸条"
+
 func _handle_book_reading_key(event: InputEventKey, key: int) -> void:
 	if key == KEY_TAB:
 		_cycle_focus([_book_list_scroll, _book_read_scroll], event.shift_pressed)
 		return
 	var focused := get_viewport().gui_get_focus_owner()
+	if key in [KEY_ENTER, KEY_KP_ENTER]:
+		if focused == _book_list_scroll: _user_select_book_page(_book_page, true)
+		return
 	if focused == _book_read_scroll:
 		_book_read_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
 	elif focused == _book_list_scroll:
 		if key in [KEY_PAGEUP, KEY_PAGEDOWN]:
 			_book_list_scroll.scroll_vertical += -160 if key == KEY_PAGEUP else 160
 		else:
-			_select_book_page(_book_page + (-1 if key == KEY_UP else 1))
+			_user_select_book_page(_book_page + (-1 if key == KEY_UP else 1), false)
+
+func _user_select_book_page(index: int, allow_same: bool) -> void:
+	if _modal != "journal" or _book_tab != 0 or not _progress_guard_kind.is_empty(): return
+	var pages: Array = _book.get("pages", [])
+	if index < 0 or index >= pages.size() or (index == _book_page and not allow_same): return
+	_select_book_page(index)
+	if pages[index] is Dictionary and pages[index].get("content_key") is String and not pages[index].content_key.is_empty():
+		command.emit("journal_read_explicit", {"content_key": pages[index].content_key})
 
 func _select_book_tab(index: int) -> void:
 	_book_tab = clampi(index,0,2)
@@ -2680,9 +3105,11 @@ func _render_book() -> void:
 			var title: String
 			if page.get("kind") == "lost_book":
 				title = str(page.get("title", "")) if page.get("unlocked") == true else _locked_lost_book_title(page)
+			elif page.get("kind") == "secret_note":
+				title = str(page.get("title", "")) if page.get("unlocked") == true else _locked_secret_note_title(page)
 			else:
 				title = str(page.get("title", "")) if bool(page.get("unlocked", false)) else "未展开的页"
-			var button := _button(title,func() -> void: _select_book_page(index),index == _book_page)
+			var button := _button(title,func() -> void: _user_select_book_page(index, true),index == _book_page)
 			list.add_child(button)
 			if index == _book_page:
 				(list.get_parent() as ScrollContainer).ensure_control_visible.call_deferred(button)
@@ -2698,9 +3125,12 @@ func _render_book() -> void:
 		scroll.add_child(rows)
 		if not pages.is_empty() and pages[_book_page] is Dictionary:
 			var selected: Dictionary = pages[_book_page]
-			if selected.get("kind") != "lost_book" or selected.get("unlocked") == true:
+			if selected.get("kind") not in ["lost_book", "secret_note"] or selected.get("unlocked") == true:
 				_book_text(rows,str(selected.get("title","")),36)
 				_book_text(rows,str(selected.get("body","")))
+			elif selected.get("kind") == "secret_note":
+				_book_text(rows,_locked_secret_note_title(selected),36)
+				_book_text(rows,"这张纸条尚未发现。继续探索，找到后可以在这里重读。")
 			else:
 				_book_text(rows,_locked_lost_book_title(selected),36)
 				_book_text(rows,"这页尚未发现。每累计 5 件馆藏可发现一页。")

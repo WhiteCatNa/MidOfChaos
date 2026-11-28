@@ -228,7 +228,7 @@ const FishSpotDef* AutoLegendSpot(const World& w) {
     if (!FishIsLegend(i)) continue;
     const int li = LegendIndex(i);
     if (li < 0 || (w.legendCaught & (1u << li))) continue;
-    for (const auto& d : FishSpots())
+    for (const auto& d : FishSpots(w.layoutId))
       if (FishAvailable(i, w.clock, w.forecast.weather, d.water)) return &d;
   }
   return nullptr;
@@ -455,7 +455,7 @@ AutoGoal AutoFarmGoal(World& w, AutoMem& mem) {
       if (tillI < 0) tillI = i;
     }
   }
-  auto cell = [](int i) { return FarmCellPos(i % kFarmCols, i / kFarmCols); };
+  auto cell = [&](int i) { return FarmCellPos(i % kFarmCols, i / kFarmCols, w.layoutId); };
   if (harvestI >= 0 && AutoCountSlots(w) < kInvSlots - 1) {
     return Go(cell(harvestI), true, "收获");
   }
@@ -548,7 +548,7 @@ AutoGoal AutoForageGoal(World& w, AutoMem& mem) {
         consider(p.pos);
     }
   }
-  if (HasFlag(w.flags, Flag::PoToldShellBed) && w.shellDigsToday < 4) consider(ShellBed().pos);
+  if (HasFlag(w.flags, Flag::PoToldShellBed) && w.shellDigsToday < 4) consider(ShellBed(w.layoutId).pos);
   if (found) return Go(best, true, "赶海");
   if (w.sandDigsToday < kMaxSandDigs) {
     for (int i = 0; i < 48; ++i) {
@@ -933,11 +933,11 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
       if ((p.kind == PlotKind::CrabCage || p.kind == PlotKind::Longline) &&
           (p.ruined || (p.occupied && p.growth >= 0.98f))) readyCage = true;
     if (w.hasBoat && !w.inBoat && (emptyCage || readyCage) && AutoCountSlots(w) < kInvSlots - 1 && w.stamina > 20.f && minute < 17 * 60)
-      return Go(BoatDock().pos, true, "上船");
+      return Go(BoatDock(w.layoutId).pos, true, "上船");
     if (w.inBoat) {
       AutoGoal sea = AutoForageGoal(w, mem);
       if (sea.op != AutoOp::Idle) return sea;
-      return Go(BoatDock().pos, true, "下船");
+      return Go(BoatDock(w.layoutId).pos, true, "下船");
     }
   }
 
@@ -946,7 +946,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   if (legend) {
     switch (legend->scene) {
       case Scene::Overworld: return Go(legend->place.pos, true, "传奇鱼");
-      case Scene::Mine: return Go(MineEntrance().pos, true, "潮窟");
+      case Scene::Mine: return Go(MineEntrance(w.layoutId).pos, true, "潮窟");
       case Scene::Sewer: return Go(w.PlayPlace(InteractKind::SewerStatue).pos, true, "水道");
       case Scene::Desert:
         if (HasFlag(w.flags, Flag::HasBus))
@@ -959,12 +959,12 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   // —— festivals: every stall visit is its own achievement (and 灯会 gives 红线) ——
   if (IsFestivalDay(w.clock.day) && minute >= 16 * 60 && minute < 22 * 60 &&
       w.festLootDay != w.AbsDay())
-    return Go(FestivalStallPlace().pos, true, "灯会");
+    return Go(FestivalStallPlace(w.layoutId).pos, true, "灯会");
   if (tired) {
     // A tired afternoon on a festival day is a nap until the stall opens.
     mem.sleepFest = IsFestivalDay(w.clock.day) && w.festLootDay != w.AbsDay() && minute < 16 * 60;
     mem.sleepLow = !mem.sleepFest && !low && w.tide.minutesToNextLow > 70.f;
-    return Go(HomeRect().pos, true, "回家");
+    return Go(HomeRect(w.layoutId).pos, true, "回家");
   }
 
   // Instant sell when already next to 阿珍 (no talk spam).
@@ -1012,7 +1012,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
           }
     if (GetSeason(w.clock.day) == Season::Spring && !w.HasCookedRecipe(10) &&
         w.CountItem(ItemId::SeedGreens) == 0 && w.CountItem(ItemId::CropGreens) == 0) needSeed = true;
-    if (needSeed) return Go(TravelCartPlace().pos, true, "货郎");
+    if (needSeed) return Go(TravelCartPlace(w.layoutId).pos, true, "货郎");
   }
 
 
@@ -1021,7 +1021,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
 
   // —— museum: 潮石 → minerals (one smith trip a day, daytime) ——
   if (mem.smithN == 0 && AutoSmithWork(w) && minute >= 9 * 60 && minute < 18 * 60)
-    return Go(SmithRect().pos, true, "铁匠铺");
+    return Go(SmithRect(w.layoutId).pos, true, "铁匠铺");
 
   // —— 外岛: 金潮果 and the 雾灯人 board, every few days once 阿强's boat is ready ——
   if (w.hasBoat && (w.walnuts < kWalnutGoal || w.qiQuests < 4 ||
@@ -1043,7 +1043,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   // —— carpenter: build chain ending in the golden clock (weekly, cash-gated) ——
   if (AutoNeedsWood(w) && w.money >= 1500 && w.AbsDay() - mem.carpDay >= 7 &&
       minute >= 9 * 60 && minute < 17 * 60)
-    return Go(CarpenterRect().pos, true, "木匠铺");
+    return Go(CarpenterRect(w.layoutId).pos, true, "木匠铺");
 
   if (!HasFlag(w.flags, Flag::WizardMet) && w.CountItem(ItemId::PrismShard) > 0 &&
       minute >= 8 * 60 && minute < 18 * 60)
@@ -1051,7 +1051,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   if (HasFlag(w.flags, Flag::HasHutch) && !(w.achBits & (1ull << 32)) &&
       ((w.hutchCritter == ItemId::None &&
         (w.CountItem(ItemId::Slime) > 0 || w.CountItem(ItemId::SlimeEgg) > 0)) || w.hutchReady))
-    return Go(HutchRect().pos, true, "潮沫棚");
+    return Go(HutchRect(w.layoutId).pos, true, "潮沫棚");
 
   // Finish collection ingredients before an optional fishing/mining trip
   // consumes all the stamina. A daily cap still leaves time for other loops.
@@ -1068,7 +1068,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
       AutoSelectHotbar(w, ItemId::BaitDeluxe);
     else if (w.CountItem(ItemId::Bait) > 0)
       AutoSelectHotbar(w, ItemId::Bait);
-    return Go(FishSpotPlace().pos, true, "钓鱼");
+    return Go(FishSpotPlace(w.layoutId).pos, true, "钓鱼");
   }
 
   // —— combat / mine (before forage so sand-digging cannot starve it) ——
@@ -1076,7 +1076,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (w.CountItem(ItemId::WeaponPole) > 0) AutoSelectHotbar(w, ItemId::WeaponPole);
     else if (w.weaponEq == ItemId::None && w.CountItem(ItemId::Sword) > 0)
       AutoSelectHotbar(w, ItemId::Sword);
-    return Go(MineEntrance().pos, true, "潮窟");
+    return Go(MineEntrance(w.layoutId).pos, true, "潮窟");
   }
 
   // —— animals (skip when pack cannot take produce) ——
@@ -1086,7 +1086,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
       const auto& a = herd[size_t(p.ref.index)];
       if (!a.CanCare() || (a.fed && !a.produceReady)) continue;
       if (p.scene == Scene::Overworld) return Go(p.pos, true, "动物");
-      return Go(p.ref.area == 0 ? CoopRect().pos : BarnRect().pos, true,
+      return Go(p.ref.area == 0 ? CoopRect(w.layoutId).pos : BarnRect(w.layoutId).pos, true,
                 p.ref.area == 0 ? "鸡舍" : "牲口");
     }
   }
@@ -1107,21 +1107,21 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (fresh > 0 && !mem.soldZhen) {
       const Npc* z = FindNpc(w, NpcId::Zhen);
       if (z && NpcOnMap(*z)) return Go(z->pos, false, "交易");
-      return Go(SaloonRect().pos, true, "交易");
+      return Go(SaloonRect(w.layoutId).pos, true, "交易");
     }
     if (minute >= kShopOpenStartMin && minute <= kShopOpenEndMin)
-      return Go(ShopRect().pos, true, "开铺");
-    return Go(ShippingBinPlace().pos, true, "出货");
+      return Go(ShopRect(w.layoutId).pos, true, "开铺");
+    return Go(ShippingBinPlace(w.layoutId).pos, true, "出货");
   }
   if (!mem.soldZhen && AutoFreshSellCount(w) >= 3 && minute >= 10 * 60 && minute < 19 * 60) {
     const Npc* z = FindNpc(w, NpcId::Zhen);
     if (z && NpcOnMap(*z)) return Go(z->pos, false, "交易");
-    return Go(SaloonRect().pos, true, "交易");
+    return Go(SaloonRect(w.layoutId).pos, true, "交易");
   }
   if (AutoCountSellable(w) >= 8 && minute >= 11 * 60) {
     if (minute >= kShopOpenStartMin && minute <= kShopOpenEndMin)
-      return Go(ShopRect().pos, true, "开铺");
-    return Go(ShippingBinPlace().pos, true, "出货");
+      return Go(ShopRect(w.layoutId).pos, true, "开铺");
+    return Go(ShippingBinPlace(w.layoutId).pos, true, "出货");
   }
 
   // —— farm again if still work left ——
@@ -1140,16 +1140,16 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
         return Go(t.pos, true, "果树");
     }
   }
-  if (w.pondRoe) return Go(FishPondPlace().pos, true, "鱼塘");
+  if (w.pondRoe) return Go(FishPondPlace(w.layoutId).pos, true, "鱼塘");
   if (w.pondFish == ItemId::None && w.CountItem(ItemId::Fish) > AutoCookingNeed(w, ItemId::Fish)) {
     AutoSelectHotbar(w, ItemId::Fish);
-    return Go(FishPondPlace().pos, true, "鱼塘");
+    return Go(FishPondPlace(w.layoutId).pos, true, "鱼塘");
   }
 
   // —— shop open once ——
   if (!w.shopOpenToday && !mem.openedShop && minute >= kShopOpenStartMin &&
       minute <= kShopOpenEndMin)
-    return Go(ShopRect().pos, true, "开铺");
+    return Go(ShopRect(w.layoutId).pos, true, "开铺");
 
   // —— NPC interaction (capped; do not flood the day) ——
   {
@@ -1163,7 +1163,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
       const auto& t = w.ghFarm[i];
       const bool ready = t.crop != CropId::None && (t.giant || t.stage >= w.GrowNeed(t.crop));
       if (ready || (t.tilled && t.crop != CropId::None && !t.watered))
-        return Go(GreenhouseRect().pos, true, "暖棚");
+        return Go(GreenhouseRect(w.layoutId).pos, true, "暖棚");
     }
   }
 
@@ -1172,16 +1172,16 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     std::string msg;
     AutoSellSurplus(w, true, &msg);
     AutoSellSurplus(w, false, &msg);
-    if (AutoCountSellable(w) >= 2) return Go(ShippingBinPlace().pos, true, "出货");
+    if (AutoCountSellable(w) >= 2) return Go(ShippingBinPlace(w.layoutId).pos, true, "出货");
   }
 
   if (late) {
     mem.sleepLow = !low && w.tide.minutesToNextLow > 60.f;
-    return Go(HomeRect().pos, true, "回家");
+    return Go(HomeRect(w.layoutId).pos, true, "回家");
   }
   if (!low && w.tide.minutesToNextLow > 90.f && minute >= 17 * 60) {
     mem.sleepLow = true;
-    return Go(HomeRect().pos, true, "睡到退潮");
+    return Go(HomeRect(w.layoutId).pos, true, "睡到退潮");
   }
 
   // one more talk if still early and quiet
@@ -1190,7 +1190,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (talk.op != AutoOp::Idle) return talk;
   }
 
-  if (!w.sitting) return Go(DikeSit().pos, true, "看海");
+  if (!w.sitting) return Go(DikeSit(w.layoutId).pos, true, "看海");
   return {};
 }
 

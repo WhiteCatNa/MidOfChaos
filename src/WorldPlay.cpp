@@ -9,7 +9,7 @@ namespace tide {
 namespace {
 
 FishSpotKind CurrentFishSpot(const World& w) {
-  return FishWaterAt(w.scene, w.player);
+  return FishWaterAt(w.scene, w.player, w.layoutId);
 }
 
 bool FishMatchesNow(const World& w, int index, bool includeCaughtLegend = false) {
@@ -40,7 +40,7 @@ FishingSupplyCode World::FishingSupplyStatus(int64_t offerId, int64_t revision) 
   if (revision != kFishingSupplyRevision) return FishingSupplyCode::StaleRevision;
   if (fishGameId >= 0 || fishingSession.phase == FishingPhase::Active ||
       fishingSession.phase == FishingPhase::Paused) return FishingSupplyCode::Busy;
-  const Place cart = TravelCartPlace();
+  const Place cart = TravelCartPlace(layoutId);
   if (scene != Scene::Overworld || !IsTravelCartDay(clock.day) ||
       Dist(player, cart.pos) > cart.radius || Query(player, true).kind != InteractKind::TravelCart)
     return FishingSupplyCode::InvalidContext;
@@ -177,7 +177,7 @@ bool World::FruitTreeSpaceClear(int index) const {
     if (farm[i].crop == CropId::None) continue;
     const int col = i % kFarmCols;
     const int row = i / kFarmCols;
-    if (Dist(FarmCellPos(col, row), p) < float(kTile) * 1.45f) return false;
+    if (Dist(FarmCellPos(col, row, layoutId), p) < float(kTile) * 1.45f) return false;
   }
   return true;
 }
@@ -185,36 +185,37 @@ bool World::FruitTreeSpaceClear(int index) const {
 Place World::PlayPlace(InteractKind k) const {
   const Place none{"", {0, 0}, 0};
   const bool over = scene == Scene::Overworld;
+  auto place=[&](const char* id,const char* name){const auto* p=FindLandmark(layoutId,id);return Place{name,p->pos,p->radius};};
   switch (k) {
     case InteractKind::Hive:
-      return over ? Place{"蜂箱", {40, 316}, 10} : none;
+      return over ? place("hive","蜂箱") : none;
     case InteractKind::Tapper:
-      return over ? Place{"树液", {126, 302}, 10} : none;
+      return over ? place("tapper","树液") : none;
     case InteractKind::Keg:
-      return over ? Place{"酿酒桶", {100, 316}, 10} : none;
+      return over ? place("keg","酿酒桶") : none;
     case InteractKind::Jar:
-      return over ? Place{"制罐机", {112, 316}, 10} : none;
+      return over ? place("jar","制罐机") : none;
     case InteractKind::MushroomBox:
-      return over ? Place{"蘑菇箱", {100, 334}, 10} : none;
+      return over ? place("mushroom_box","蘑菇箱") : none;
     case InteractKind::Elevator:
       return scene == Scene::Mine ? Place{"电梯", {80, 56}, 10} : none;
     case InteractKind::Minecart:
-      return over ? Place{"矿车", {420, 300}, 12} : none;
+      return over ? place("minecart","矿车") : none;
     case InteractKind::Incubator:
       return scene == Scene::Coop ? Place{"孵化器", {40, 72}, 10} : none;
     case InteractKind::AutoFeeder:
       return scene == Scene::Coop ? Place{"自动喂食器", {64, 72}, 10} : none;
     case InteractKind::SewerStatue:
-      if (over) return Place{"水道入口", {208, 320}, 10};
+      if (over) return place("sewer","水道入口");
       return scene == Scene::Sewer ? Place{"重置像", {80, 48}, 12} : none;
     case InteractKind::WizardDoor:
-      return over ? Place{"巫师塔", {560, 188}, 14} : none;
+      return over ? place("wizard","巫师塔") : none;
     case InteractKind::MovieDoor:
-      return over ? Place{"影院", {232, 300}, 12} : none;
+      return over ? place("movie","影院") : none;
     case InteractKind::JojaDoor:
-      return over ? Place{"潮贸", {360, 300}, 12} : none;
+      return over ? place("joja","潮贸") : none;
     case InteractKind::IslandWarp:
-      return over ? Place{"远礁船", {48, 192}, 12} : none;
+      return over ? place("island","远礁船") : none;
     case InteractKind::VolcanoDoor:
       return scene == Scene::Island ? Place{"火礁", {80, 64}, 12} : none;
     case InteractKind::QiBoard:
@@ -222,16 +223,16 @@ Place World::PlayPlace(InteractKind k) const {
       if (scene == Scene::Desert) return Place{"雾灯人的牌", {80, 72}, 10};
       return none;
     case InteractKind::RecycleBin:
-      return over ? Place{"回收机", {126, 328}, 10} : none;
+      return over ? place("recycle","回收机") : none;
     case InteractKind::DesertBus:
       // The old bus marker remains an API alias, but the visible/interactive
       // route is SkullDoor so the desert and deep-cave entrances share one
       // clearly labelled landmark.
       return none;
     case InteractKind::QuarryRock:
-      return over ? Place{"采石", {580, 310}, 12} : none;
+      return over ? place("quarry","采石") : none;
     case InteractKind::GrandpaShrine:
-      return over ? Place{"外婆龛", {148, 216}, 10} : none;
+      return over ? place("shrine","外婆龛") : none;
     case InteractKind::WalnutBush:
       return scene == Scene::Island ? Place{"金潮果", {96, 80}, 10} : none;
     case InteractKind::Forge:
@@ -245,9 +246,9 @@ Place World::PlayPlace(InteractKind k) const {
     case InteractKind::JojaCounter:
       return scene == Scene::Joja ? Place{"潮贸柜", {80, 48}, 10} : none;
     case InteractKind::ElderShop:
-      return over ? Place{"海边老人", {36, 200}, 12} : none;
+      return over ? place("elder","海边老人") : none;
     case InteractKind::SkullDoor:
-      if (scene == Scene::Overworld) return Place{"荒滩车", {600, 280}, 12};
+      if (scene == Scene::Overworld) return place("bus","荒滩车");
       if (scene == Scene::Desert || scene == Scene::Skull)
         return Place{"深穴", {120, 48}, 12};
       return none;
@@ -570,6 +571,12 @@ bool World::TryEraseMemory(std::string* msg) {
   return true;
 }
 
+int World::JojaMembershipPrice() { return 5000; }
+int World::JojaRepairPrice(int which) {
+  constexpr int prices[] = {8000, 12000, 10000, 15000, 8000, 6000};
+  return which >= 0 && which < 6 ? prices[which] : 0;
+}
+
 bool World::TryJoinJoja(std::string* msg) {
   if (HasFlag(flags, Flag::JojaMember)) {
     if (msg) *msg = "卡已经在身上。";
@@ -579,7 +586,8 @@ bool World::TryJoinJoja(std::string* msg) {
     if (msg) *msg = "公所已经亮了。潮贸不再收你。";
     return false;
   }
-  if (money < 5000) {
+  const int membershipPrice = JojaMembershipPrice();
+  if (money < membershipPrice) {
     if (msg) *msg = "会员卡要 5000。";
     return false;
   }
@@ -587,7 +595,7 @@ bool World::TryJoinJoja(std::string* msg) {
     if (msg) *msg = "背包满了，装不下会员卡。";
     return false;
   }
-  money -= 5000;
+  money -= membershipPrice;
   SetFlag(flags, Flag::JojaMember);
   if (msg) *msg = "潮贸把卡递过来。公所的灯会灭。";
   return true;
@@ -598,20 +606,20 @@ bool World::TryBuyJojaRepair(int which, std::string* msg) {
     if (msg) *msg = "先办会员。";
     return false;
   }
-  const int price[6] = {8000, 12000, 10000, 15000, 8000, 6000};
   if (which < 0 || which > 5) {
     if (msg) *msg = "没有这项。";
     return false;
   }
+  const int price = JojaRepairPrice(which);
   if ((jojaBought & (1 << which)) != 0) {
     if (msg) *msg = "这项已经修好了。";
     return false;
   }
-  if (money < price[which]) {
+  if (money < price) {
     if (msg) *msg = "钱不够。";
     return false;
   }
-  money -= price[which];
+  money -= price;
   jojaBought |= (1 << which);
   if (which == 0) SetFlag(flags, Flag::HasMinecart);
   if (which == 1) SetFlag(flags, Flag::HasGreenhouse);
@@ -1203,7 +1211,7 @@ std::string World::ActPlayKind(const Interactable& it) {
       return "电梯还没修到这一层。";
     case InteractKind::Minecart:
       if (!HasFlag(flags, Flag::HasMinecart)) return "矿车还没修好。";
-      player = MineEntrance().pos;
+      player = MineEntrance(layoutId).pos;
       return "矿车叮一声。";
     case InteractKind::Incubator:
       TryIncubate(&m);
@@ -1273,7 +1281,7 @@ std::string World::ActPlayKind(const Interactable& it) {
       return "沙很白。";
     case InteractKind::QuarryRock:
       if (!HasFlag(flags, Flag::HasQuarry)) return "采石场还封着。";
-      AddItem(ItemId::Stone, 3, AbsDay());
+      if (AddItem(ItemId::Stone, 3, AbsDay()) != 3) return "背包满了，先腾个位置。";
       AddSkillXp(SkillId::Mining, 4);
       return "敲下三块石。";
     case InteractKind::GrandpaShrine:
@@ -1350,7 +1358,7 @@ bool World::TryDiscoverNote(int i) {
   if (i < 0 || i >= kSecretNoteN) return false;
   if (secretNotes[i]) return false;
   secretNotes[i] = 1;
-  Discover(SecretNoteHint(i));
+  Discover(std::string("发现纸条：") + SecretNoteReadingTitle(i) + "。可在手账重读。");
   return true;
 }
 
@@ -1409,8 +1417,17 @@ FishingResult FishResult(FishingCode code, const char* message, bool ok = false)
 int ActualFishSpot(const World& w) {
   if (!std::isfinite(w.player.x) || !std::isfinite(w.player.y) || !w.CanWalk(w.player)) return -1;
   const auto q = w.Query(w.player);
-  if (q.kind != InteractKind::FishSpot || q.index < 0 || q.index >= int(FishSpots().size())) return -1;
-  const auto& spot = FishSpots()[size_t(q.index)];
+  if (q.kind != InteractKind::FishSpot || q.index < 0 || q.index >= int(FishSpots(w.layoutId).size())) return -1;
+  const auto& spot = FishSpots(w.layoutId)[size_t(q.index)];
+  if(w.layoutId==LayoutId::Coastal&&w.scene==Scene::Overworld){
+    const auto& site=Geometry(w.layoutId).fishingSites[size_t(q.index)];
+    bool matched=false;
+    for(const auto& body:Geometry(w.layoutId).waterBodies)
+      if(body.id==site.waterBodyId&&body.kind==spot.water&&GeometryContains(body.polygon,site.cast))matched=true;
+    if(!matched)return -1;
+    if(spot.water==FishSpotKind::Ocean&&site.cast.y>=GeometryWaterline(w.layoutId,w.WaterlineY(),site.cast.x,w.seed))return -1;
+  }
+
   return spot.scene == w.scene && Dist(w.player, spot.place.pos) <= spot.place.radius ? q.index : -1;
 }
 void LockFishingBait(World& w) {
@@ -1496,7 +1513,7 @@ const char* World::PreparedFishingBaitEffectText() const {
 FishingResult World::TryBeginFishing(int spotIndex) {
   if (fishingSession.phase == FishingPhase::Active || fishingSession.phase == FishingPhase::Paused || fishGameId >= 0)
     return FishResult(FishingCode::Busy,"先收起这一杆。");
-  if (spotIndex < 0 || spotIndex >= int(FishSpots().size()) || ActualFishSpot(*this) != spotIndex)
+  if (spotIndex < 0 || spotIndex >= int(FishSpots(layoutId).size()) || ActualFishSpot(*this) != spotIndex)
     return FishResult(FishingCode::NotAtSpot,"先走到安全的钓点旁。");
   if (stamina <= 0) return FishResult(FishingCode::Exhausted,"没力气了。");
   const int candidate = PickFishIndex();

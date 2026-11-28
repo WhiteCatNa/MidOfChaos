@@ -9,7 +9,7 @@ set(GODOTCPP_DISABLE_EXCEPTIONS OFF CACHE BOOL "Core uses exceptions internally"
 set(GODOTCPP_BUILD_PROFILE "${CMAKE_CURRENT_SOURCE_DIR}/build-profile.json" CACHE PATH "Bindings profile" FORCE)
 add_subdirectory("${GODOT_CPP_DIR}" godot-cpp)
 set(CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src")
-set(CORE_SOURCES Sim Content World WorldPlay Catalog Play Path Auto)
+set(CORE_SOURCES Sim Content World WorldPlay Catalog Play Path Auto Geometry LayoutMigration)
 foreach(name IN LISTS CORE_SOURCES)
   list(APPEND CORE_FILES "${CORE_DIR}/${name}.cpp")
 endforeach()

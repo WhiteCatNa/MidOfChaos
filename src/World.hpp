@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Content.hpp"
+#include "Geometry.hpp"
 
 #include <array>
 #include <string>
@@ -166,6 +167,23 @@ struct Interactable {
   int animalArea = -1;  // 0: coop, 1: barn; non-animal/legacy sentinel
 };
 
+// Per-command successful commits only. Not stored in World or serialized.
+enum class ActionCommitKind { None, SatDown, RockReplaced, ShellBedGathered, BubbleDug,
+  SandDug, DriftPicked, NpcTalked, TelevisionViewed, CropPlanted, CropWatered,
+  CropHarvested, CatPetted, MineRockBroken, MineDescended };
+struct ActionCommitFact {
+  ActionCommitKind kind = ActionCommitKind::None;
+  InteractKind targetKind = InteractKind::None;
+  int targetIndex = -1;
+  Scene originScene = Scene::Overworld;
+  MineKind originMineKind = MineKind::Town;
+  Vec2 actor{}, target{};
+  NpcId npc = NpcId::COUNT;
+  ItemId item = ItemId::None;
+  CropId cropBefore = CropId::None, cropAfter = CropId::None;
+  int floorBefore = 0, floorAfter = 0;
+};
+
 struct AnimalRef {
   int area = -1;
   int index = -1;
@@ -183,8 +201,8 @@ struct BuildingBase {
   float left = 0, right = 0, top = 0, bottom = 0;
 };
 
-std::array<BuildingBase, 7> SharedBuildingBases();
-bool SharedBuildingContains(Vec2 at, float margin = 0.f);
+std::array<BuildingBase, 7> SharedBuildingBases(LayoutId layout = kCurrentLayoutId);
+bool SharedBuildingContains(Vec2 at, float margin = 0.f, LayoutId layout = kCurrentLayoutId);
 
 struct FarmTile {
   bool tilled = false;
@@ -380,6 +398,8 @@ struct GeodeOpenResult {
 };
 
 struct World {
+  friend bool MigrateWorldLayout(World&, LayoutId, LayoutId, LayoutLoadReport*);
+  LayoutId layoutId = kCurrentLayoutId;
   // Time and tide.
   uint64_t seed = 1;
   Clock clock;
@@ -536,6 +556,7 @@ struct World {
   std::string thought;
 
   void Init(uint64_t worldSeed);
+  void InitForLayout(uint64_t worldSeed, LayoutId layout);
   void Tick(float dtReal, bool timeFlowing, float timeScale);
   void AdvanceTo(float minuteOfDay, int addDays);
   SleepPreview PreviewSleep(int kind) const;
@@ -548,7 +569,7 @@ struct World {
   int TakeAnyGift(ItemId preferred);
 
   Interactable Query(Vec2 pos, bool skipOverworldNpcs = false) const;
-  std::string Act(const Interactable& it, std::string* dialogSpeaker);
+  std::string Act(const Interactable& it, std::string* dialogSpeaker, ActionCommitFact* commit = nullptr);
   FestivalClaimCode TryClaimFestival(Vec2 actor, std::string* message);
   static bool FishingSupplyOfferFor(int64_t offerId, FishingSupplyOffer* offer);
   FishingSupplyCode FishingSupplyStatus(int64_t offerId, int64_t revision) const;
@@ -558,6 +579,7 @@ struct World {
   std::string ActAnimalAt(AnimalRef ref, Vec2 actor, std::string* dialogSpeaker);
 
   bool CanWalk(Vec2 p) const;
+  bool CanTraverse(Vec2 from, Vec2 to) const;
   float WaterlineY() const;
 
   std::vector<Line> Talk(NpcId id, bool gift);
@@ -637,6 +659,8 @@ struct World {
   bool TryResetSkills(std::string* msg);
   bool TryDivorce(std::string* msg);
   bool TryEraseMemory(std::string* msg);
+  static int JojaMembershipPrice();
+  static int JojaRepairPrice(int which);
   bool TryJoinJoja(std::string* msg);
   bool TryBuyJojaRepair(int which, std::string* msg);
   bool TryBuyWood(int count, std::string* msg = nullptr);
@@ -682,10 +706,10 @@ struct World {
   Place PlayPlace(InteractKind k) const;
   void TickFarmDaily();
   void TickAnimalsDaily();
-  std::string ActFarmTile(FarmTile& t, bool greenhouse);
+  std::string ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* commit = nullptr);
 
   bool Save(const std::string& path) const;
-  bool Load(const std::string& path);
+  bool Load(const std::string& path, LayoutLoadReport* report = nullptr);
 
   void Discover(const std::string& msg);
   void TickMineCombat(float dt);
@@ -719,7 +743,7 @@ struct World {
   void InitBundles();
   void InitAnimals();
   ItemId MineDropForFloor(int floor, Rng& rng) const;
-  bool LoadInPlace(const std::string& path);
+  bool LoadInPlace(const std::string& path, LayoutLoadReport* report = nullptr);
   float ToolStaminaScale(ToolId id) const;
   std::string ActCarpenter();
   Vec2 ExitPosFor(Scene was) const;

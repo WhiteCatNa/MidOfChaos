@@ -2,6 +2,7 @@
 // Prints BUG / WARN / OK. Exit 1 if any BUG.
 
 #include "World.hpp"
+#include "Path.hpp"
 #include "test_paths.hpp"
 
 #include <algorithm>
@@ -37,104 +38,12 @@ void Ok(const char* id, const char* detail) {
   ++gOk;
 }
 
-constexpr float kCell = 8.f;
-
-int CellX(float x) { return int(std::floor(x / kCell)); }
-int CellY(float y) { return int(std::floor(y / kCell)); }
-Vec2 CellPos(int cx, int cy) { return {(float(cx) + 0.5f) * kCell, (float(cy) + 0.5f) * kCell}; }
-
 bool WalkTo(World& w, Vec2 goal, float arrive) {
-  if (Dist(w.player, goal) <= arrive) {
-    if (w.CanWalk(goal)) w.player = goal;
-    return Dist(w.player, goal) <= arrive + 2.f;
-  }
-  const int W = int(kWorldW / kCell) + 2;
-  const int H = int(kWorldH / kCell) + 2;
-  const int N = W * H;
-  const int sx = CellX(w.player.x), sy = CellY(w.player.y);
-  int gx = CellX(goal.x), gy = CellY(goal.y);
-  if (!w.CanWalk(CellPos(gx, gy))) {
-    float best = 1e9f;
-    int bx = gx, by = gy;
-    for (int dy = -3; dy <= 3; ++dy)
-      for (int dx = -3; dx <= 3; ++dx) {
-        const Vec2 p = CellPos(gx + dx, gy + dy);
-        if (!w.CanWalk(p)) continue;
-        const float d = Dist(p, goal);
-        if (d < best) {
-          best = d;
-          bx = gx + dx;
-          by = gy + dy;
-        }
-      }
-    gx = bx;
-    gy = by;
-  }
-  if (sx < 0 || sy < 0 || sx >= W || sy >= H) return false;
-  if (gx < 0 || gy < 0 || gx >= W || gy >= H) return false;
-  if (sx == gx && sy == gy) {
-    w.player = CellPos(gx, gy);
-    if (w.CanWalk(goal) && Dist(w.player, goal) <= arrive + kCell) w.player = goal;
-    return Dist(w.player, goal) <= arrive + kCell;
-  }
-  auto idx = [&](int x, int y) { return y * W + x; };
-  static thread_local std::vector<int> prev;
-  static thread_local std::vector<int> seen;
-  static thread_local std::vector<int> qbuf;
-  static thread_local std::vector<int> path;
-  static thread_local int curGen = 1;
-  if ((int)prev.size() != N) {
-    prev.assign(N, -2);
-    seen.assign(N, 0);
-    qbuf.resize(N);
-    path.reserve(N);
-  }
-  if (curGen == INT_MAX) {
-    std::fill(seen.begin(), seen.end(), 0);
-    curGen = 1;
-  }
-  const int gen = ++curGen;
-  const int sIdx = idx(sx, sy);
-  const int gIdx = idx(gx, gy);
-  int qhead = 0, qtail = 0;
-  qbuf[qtail++] = sIdx;
-  seen[size_t(sIdx)] = gen;
-  prev[size_t(sIdx)] = -1;
-  const int dirs[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-  int found = -1;
-  while (qhead < qtail) {
-    const int cur = qbuf[qhead++];
-    if (cur == gIdx) {
-      found = cur;
-      break;
-    }
-    const int cx = cur % W, cy = cur / W;
-    for (auto& d : dirs) {
-      const int nx = cx + d[0], ny = cy + d[1];
-      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-      const int nIdx = idx(nx, ny);
-      if (seen[size_t(nIdx)] == gen) continue;
-      if (!w.CanWalk(CellPos(nx, ny))) continue;
-      seen[size_t(nIdx)] = gen;
-      prev[size_t(nIdx)] = cur;
-      if (nIdx == gIdx) {
-        found = nIdx;
-        qhead = qtail;
-        break;
-      }
-      qbuf[qtail++] = nIdx;
-    }
-  }
-  if (found < 0) return false;
-  path.clear();
-  for (int c = found; c >= 0; c = prev[size_t(c)]) {
-    path.push_back(c);
-    if (c == sIdx) break;
-  }
-  std::reverse(path.begin(), path.end());
-  for (int c : path) w.player = CellPos(c % W, c / W);
-  if (w.CanWalk(goal) && Dist(w.player, goal) <= arrive + kCell) w.player = goal;
-  return Dist(w.player, goal) <= arrive + kCell;
+  if(!w.CanWalk(goal))return false;
+  const auto path=FindPath(w,w.player,goal,arrive);
+  if(path.empty())return false;
+  for(const auto next:path){if(!w.CanTraverse(w.player,next))return false;w.player=next;}
+  return Dist(w.player,goal)<=arrive;
 }
 
 void WaitLow(World& w) {
@@ -434,7 +343,7 @@ int main(int argc, char** argv) {
     w.AddItem(ItemId::SeedVial, 1, w.AbsDay());
     PlayKind(w, StrangePlantSpot().pos, InteractKind::StrangePlant, "strange-plant", 8.f);
     w.birdDaysLeft = 2;
-    PlayKind(w, {148.f, 228.f}, InteractKind::Bird, "bird", 8.f);
+    PlayKind(w, FindLandmark(w.layoutId,"bird")->pos, InteractKind::Bird, "bird", 8.f);
     w.bubbles.push_back(Bubble{{410.f, 130.f}, false});
     if (w.tide.flatsWalkable) PlayKind(w, {410.f, 130.f}, InteractKind::Bubble, "bubble", 8.f);
   }

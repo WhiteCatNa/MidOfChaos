@@ -54,27 +54,42 @@ void Unchanged(const World& a,const World& b){
     CHECK(a.toasts[i].text==b.toasts[i].text);CHECK(a.toasts[i].age==b.toasts[i].age);
   }
 }
-World Fixture(const Species& s,bool dirty=false,int days=2){
-  World w;w.Init(20261106);w.EnterScene(s.barn?Scene::Barn:Scene::Coop);w.inv={};w.bin={};
+World Fixture(const Species& s,bool dirty=false,int days=2,LayoutId layout=kCurrentLayoutId){
+  World w;w.InitForLayout(20261106,layout);w.EnterScene(s.barn?Scene::Barn:Scene::Coop);w.inv={};w.bin={};
   w.autoCollect=false;w.flags&=~static_cast<uint64_t>(Flag::HasAutoFeed);
   auto& a=Herd(w,s.barn)[size_t(Index(w,s))];
   a.incubating=true;a.incubateDays=days;a.fed=dirty;a.petted=dirty;
   a.outside=dirty;a.produceReady=dirty;a.mood=dirty?100:Animal{}.mood;
   w.player=a.pos;return w;
 }
-std::string Version9(const std::string& text){
+// Complete historical S9/S10 fixtures are authored by a Legacy instance.
+// Strip S12 layout and S11 content rows; combat rows exist only from S10.
+std::string LegacyVersion(const std::string& text,int version){
+  CHECK(version==9||version==10);
+  CHECK(text.rfind("CHAOjian 12\nlayout_id 1\n",0)==0);
   std::istringstream input(text);std::string out;
   for(std::string line;std::getline(input,line);){
-    if(line.rfind("mineai10 ",0)==0||line.rfind("minestory10 ",0)==0)continue;
+    if(line.rfind("layout_id ",0)==0)continue;
+    if(version==9&&(line.rfind("mineai10 ",0)==0||line.rfind("minestory10 ",0)==0))continue;
     if (line.rfind("tree_sap11 ", 0) == 0 || line.rfind("heart_content11 ", 0) == 0 || line.rfind("pending_heart11 ", 0) == 0 || line.rfind("legacy_heart_archive11 ", 0) == 0) continue;
-    out+=(line=="CHAOjian 11"?"CHAOjian 9":line)+"\n";
-  }return out;
+    out+=(line=="CHAOjian 12"?"CHAOjian "+std::to_string(version):line)+"\n";
+  }
+  CHECK(out.rfind("CHAOjian "+std::to_string(version)+"\n",0)==0&&out.find("\nlayout_id ")==std::string::npos);
+  return out;
 }
-World Reload(const World& w,int version){
+bool Reload(World& w,int version){
   const auto path=tide_test::SavePath("incubation_legal_legacy");
-  const auto text=version==9?Version9(Serialized(w)):Serialized(w);
+  CHECK(version==9||version==10||version==12);
+  const auto text=version<12?LegacyVersion(Serialized(w),version):Serialized(w);
   {std::ofstream output(path);output<<text;CHECK(output.good());}
-  World loaded;CHECK(loaded.Load(path));std::remove(path.c_str());return loaded;
+  World loaded;LayoutLoadReport report;const bool ok=loaded.Load(path,&report);
+  CHECK(ok);std::remove(path.c_str());
+  // A failed CHECK must not replace the valid source with an empty World and
+  // crash at the caller's next Herd[i], obscuring the original load failure.
+  if(!ok)return false;
+  CHECK(report.sourceVersion==version);
+  CHECK(report.code==(version<12?LayoutLoadCode::Migrated:LayoutLoadCode::Loaded));
+  w=std::move(loaded);return true;
 }
 void Newborn(const Animal& a,const Animal& identity){
   const Animal normal; // sole production newborn default, not a guessed mood.
@@ -118,16 +133,25 @@ void Pasture(){
   }
 }
 void HatchAndCare(){
-  for(const auto& s:species)for(int version:{9,10}){
+  for(const auto& s:species)for(int version:{9,10,12}){
     currentCase="legal-hatch-"+std::to_string(int(s.kind))+"-v"+std::to_string(version);
-    World dirty=Fixture(s,true),fresh=Fixture(s);const int i=Index(dirty,s);
+    const auto layout=version<12?LayoutId::Legacy:LayoutId::Coastal;
+    World dirty=Fixture(s,true,2,layout),fresh=Fixture(s,false,2,layout);
+    // Keep a real Legacy writer for the second historical checkpoint. The
+    // first read migrates dirty to Coastal, which must never be relabelled S9.
+    World legacyWriter=dirty;const int i=Index(dirty,s);
     const Animal original=Herd(dirty,s.barn)[size_t(i)];
-    dirty=Reload(dirty,version);
+    if(!Reload(dirty,version))continue;
     CHECK(SameAnimal(Herd(dirty,s.barn)[size_t(i)],original));
     const auto count=Herd(dirty,s.barn).size();
     dirty.AdvanceTo(330.f,1);fresh.AdvanceTo(330.f,1);
     CHECK(Herd(dirty,s.barn)[size_t(i)].incubating&&Herd(dirty,s.barn)[size_t(i)].incubateDays==1);
-    dirty=Reload(dirty,version);
+    if(version<12){
+      legacyWriter.AdvanceTo(330.f,1);
+      CHECK(SameAnimal(Herd(dirty,s.barn)[size_t(i)],Herd(legacyWriter,s.barn)[size_t(i)]));
+      dirty=legacyWriter;
+    }
+    if(!Reload(dirty,version))continue;
     CHECK(Herd(dirty,s.barn)[size_t(i)].incubating&&Herd(dirty,s.barn)[size_t(i)].incubateDays==1);
     dirty.AdvanceTo(330.f,1);fresh.AdvanceTo(330.f,1);
     CHECK(Herd(dirty,s.barn).size()==count);Newborn(Herd(dirty,s.barn)[size_t(i)],original);
@@ -153,13 +177,13 @@ void HatchAndCare(){
 void LegacyAndAdultControls(){
   for(const auto& s:species){
     currentCase="timer-zero-"+std::to_string(int(s.kind));
-    World zero=Fixture(s,true,0);zero=Reload(zero,10);const int i=Index(zero,s);
+    World zero=Fixture(s,true,0,LayoutId::Legacy);if(!Reload(zero,10))continue;const int i=Index(zero,s);
     const Animal identity=Herd(zero,s.barn)[size_t(i)];
     CHECK(identity.incubating&&identity.incubateDays==0);
     zero.AdvanceTo(330.f,1);Newborn(Herd(zero,s.barn)[size_t(i)],identity);
     currentCase="adult-not-reset-"+std::to_string(int(s.kind));
-    World adult=Fixture(s,true);auto& a=Herd(adult,s.barn)[size_t(i)];a.incubating=false;a.incubateDays=0;
-    const Animal adultBefore=a;adult=Reload(adult,10);
+    World adult=Fixture(s,true,2,LayoutId::Legacy);auto& a=Herd(adult,s.barn)[size_t(i)];a.incubating=false;a.incubateDays=0;
+    const Animal adultBefore=a;if(!Reload(adult,10))continue;
     CHECK(SameAnimal(Herd(adult,s.barn)[size_t(i)],adultBefore));
   }
   currentCase="minimal-v8-still-accepted";

@@ -76,9 +76,9 @@ std::string Fields(std::string record, const std::vector<std::pair<int, std::str
   return result;
 }
 
-World Fixture() {
+World Fixture(LayoutId layout = kCurrentLayoutId) {
   World w;
-  w.Init(15001);
+  w.InitForLayout(15001, layout);
   w.scene = Scene::Mine;
   w.mineKind = MineKind::Town;
   w.mineFloor = 37;
@@ -122,7 +122,7 @@ bool SameMob(const MineMob& a, const MineMob& b) {
 void RoundTripAndLegacy() {
   const World source = Fixture();
   const std::string text = Serialized(source);
-  CHECK(text.rfind("CHAOjian 11\n", 0) == 0);
+  CHECK(text.rfind("CHAOjian 12\nlayout_id 2\n", 0) == 0);
   TempFile save;
   CHECK(Write(save.path, text));
   World restored;
@@ -134,13 +134,20 @@ void RoundTripAndLegacy() {
   CHECK(restored.mineAttackCooldown == source.mineAttackCooldown);
   CHECK(Serialized(restored) == text);
 
-  std::istringstream lines(text);
+  // Historical syntax must come from actual Legacy coordinates, not from a
+  // Coastal save with its version changed. Only S9-supported rows survive.
+  const World legacySource = Fixture(LayoutId::Legacy);
+  const std::string legacyText = Serialized(legacySource);
+  CHECK(legacyText.rfind("CHAOjian 12\nlayout_id 1\n", 0) == 0);
+  std::istringstream lines(legacyText);
   std::string legacy;
   for (std::string line; std::getline(lines, line);) {
+    if (line.rfind("layout_id ", 0) == 0) continue;
     if (line.rfind("mineai10 ", 0) == 0 || line.rfind("minestory10 ", 0) == 0) continue;
     if (line.rfind("tree_sap11 ", 0) == 0 || line.rfind("heart_content11 ", 0) == 0 || line.rfind("pending_heart11 ", 0) == 0 || line.rfind("legacy_heart_archive11 ", 0) == 0) continue;
-    legacy += (line == "CHAOjian 11" ? "CHAOjian 9" : line) + "\n";
+    legacy += (line == "CHAOjian 12" ? "CHAOjian 9" : line) + "\n";
   }
+  CHECK(legacy.rfind("CHAOjian 9\n", 0) == 0 && legacy.find("\nlayout_id ") == std::string::npos);
   CHECK(Write(save.path, legacy));
   World old;
   CHECK(old.Load(save.path));
@@ -223,7 +230,7 @@ void MalformedRecords() {
   reject("truncated story", Replace(original, "minestory10 ", "minestory10 1"));
   reject("missing terminal", Replace(original, "end9", ""));
   reject("trailing combat record", original + ai + "\n");
-  std::string future = original; future.replace(0, std::string("CHAOjian 11").size(), "CHAOjian 12");
+  std::string future = original; future.replace(0, std::string("CHAOjian 12").size(), "CHAOjian 13");
   reject("future version", future);
 
   for (const auto& edit : std::vector<std::pair<int, std::string>>{

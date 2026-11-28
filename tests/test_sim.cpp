@@ -757,8 +757,8 @@ int main() {
     CHECK(w.strangePlantGrown);
 
     w.birdDaysLeft = 2;
-    CHECK(at({148.f, 228.f}).kind == InteractKind::Bird);
-    CHECK(!w.Act(at({148.f, 228.f}), nullptr).empty());
+    CHECK(at(FindLandmark(w.layoutId,"bird")->pos).kind == InteractKind::Bird);
+    CHECK(!w.Act(at(FindLandmark(w.layoutId,"bird")->pos), nullptr).empty());
 
     CHECK(at(QuestBoardPlace().pos).kind == InteractKind::QuestBoard);
     CHECK(w.Act(at(QuestBoardPlace().pos), nullptr) == "quests");

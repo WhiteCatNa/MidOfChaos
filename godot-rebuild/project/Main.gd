@@ -37,6 +37,8 @@ var _fish_axis := 0
 var _fish_active := false
 var _fish_paused := false
 var _fish_pause_owned := false
+var _journal_epoch := 0
+var _note_event_seq := 0
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
@@ -145,9 +147,11 @@ func _refresh_audio_context() -> void:
 	var context := {"music":"", "ambience":""}
 	if scene == "overworld":
 		context = {"music":"night" if minute < 300.0 or minute >= 1200.0 else "day", "ambience":"sea"}
-	elif scene in ["home", "shop", "saloon", "coop", "barn", "museum", "smith"]:
+	elif scene in ["home", "shop", "saloon", "coop", "barn", "museum", "smith", "joja", "hall", "greenhouse"]:
 		context = {"music":"night", "ambience":""}
-	# The existing mine has no accepted music/ambience resource yet: silence.
+	elif scene in ["mine", "desert", "skull"]:
+		# These scenes have no accepted music or ambience yet.
+		context = {"music":"", "ambience":""}
 	if context != _audio_last_context and _audio_director.update_context(context):
 		_audio_last_context = context.duplicate()
 
@@ -323,6 +327,37 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 		_fish_pause_owned = false
 		if ui.has_method("update_fishing_result"):
 			ui.call("update_fishing_result", result)
+		_note_feedback(result)
+
+# Observation text arrives only with an authoritative action response.
+func _note_feedback(result: Dictionary) -> void:
+	var notes: Variant = result.get("new_notes", [])
+	var observations: Variant = result.get("note_observations", [])
+	if not notes is Array or not observations is Array: return
+	if notes.is_empty() and observations.is_empty(): return
+	if ui != null and ui.has_method("show_note_feedback"):
+		ui.call("show_note_feedback", notes, observations)
+
+func _end_journal() -> void:
+	if _journal_epoch > 0 and bridge != null and bridge.has_method("journal_end"):
+		bridge.call("journal_end", _journal_epoch)
+	_journal_epoch = 0
+
+func _begin_journal() -> void:
+	_end_journal()
+	if bridge == null or not bridge.has_method("journal_begin"): return
+	var response: Variant = bridge.call("journal_begin")
+	if response is Dictionary and bool(response.get("ok", false)):
+		_journal_epoch = maxi(0, int(response.get("epoch", 0)))
+
+func _show_journal(initial_key: String = "") -> void:
+	if ui.modal_kind() in ["joja", "hall"]: bridge.close_interaction()
+	_begin_journal()
+	ui.call("show_journal", bridge.journal_data(), world_view.portrait, initial_key)
+
+func _next_note_seq() -> int:
+	_note_event_seq += 1
+	return _note_event_seq
 
 func _fish_suspend() -> void:
 	_fish_clear_controls()
@@ -377,6 +412,7 @@ func _physics_process(delta: float) -> void:
 			_fish_publish(fish_result)
 			_refresh()
 		return
+	if _journal_epoch > 0 and ui.modal_kind() != "journal": _end_journal()
 	var modal: bool = ui.is_modal_open()
 	var entered_modal: bool = modal and not _was_modal
 	var exited_modal: bool = _was_modal and not modal
@@ -434,8 +470,12 @@ func _refresh(check_disk: bool = true) -> void:
 		_refresh_time = 0.0
 	state = bridge.call("frame_snapshot") if (not check_disk and bridge.has_method("frame_snapshot")) else bridge.snapshot()
 	var scene: String = str(state.get("scene_key","overworld"))
-	var location := scene + (":" + str(state.get("mine",{}).get("floor",0)) if scene == "mine" else "")
+	var location := scene + (":" + str(state.get("mine",{}).get("floor",0)) if scene in ["mine", "skull"] else "")
 	if location != _previous_scene:
+		if ui.modal_kind() == "hall":
+			bridge.close_interaction()
+			ui.close_modal()
+		_end_journal()
 		_clear_route()
 		_previous_scene = location
 	_refresh_audio_context()
@@ -450,10 +490,18 @@ func _refresh(check_disk: bool = true) -> void:
 		# Follow the renderer's exact rounded foot position before clamping. Two
 		# independent snap rules can alternate the player by a screen pixel pair.
 		var rendered_player: Vector2 = world_view._snap_point(player)
-		camera.position = Vector2(clampf(rendered_player.x,160,480),clampf(rendered_player.y-10,90,270))
+		# Geometry belongs to the current World instance. Older Bridges omit
+		# the projection and retain the original 640 x 360 world bounds.
+		var geometry: Variant = state.get("layout_geometry", {})
+		var bounds: Variant = geometry.get("world_size", Vector2(640,360)) if geometry is Dictionary else Vector2(640,360)
+		if not bounds is Vector2 or not is_finite(bounds.x) or not is_finite(bounds.y) or bounds.x < 320 or bounds.y < 180:
+			bounds = Vector2(640,360)
+		camera.position = Vector2(clampf(rendered_player.x,160,bounds.x-160),clampf(rendered_player.y-10,90,bounds.y-90))
 	else:
 		camera.zoom = Vector2(6,6)
 		camera.position = Vector2(80,52)
+	# The prompt projects world positions through the canvas transform.
+	camera.force_update_scroll()
 	ui.refresh(state)
 	world_view.update_state(state,0)
 
@@ -504,6 +552,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				ui.show_message("暂时走不过去，沿路再靠近一点。")
 			get_viewport().set_input_as_handled()
 
+func _is_successful_minecart(result: Dictionary) -> bool:
+	return result.get("kind") == "minecart" and result.get("ok") == true
+
 func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 	if refresh_state:
 		_refresh(true)
@@ -511,7 +562,9 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 	if not message.is_empty():
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
 	match str(result.get("kind","")):
+		"hall": _hall_page(result.get("data", {}), str(result.get("message", "")), true)
 		"museum": _museum_page(result.get("data", {}), str(result.get("message", "")), true)
+		"joja": _joja_page(result.get("data", {}), str(result.get("message", "")), true)
 		"geode": _geode_page(result.get("data", {}), str(result.get("message", "")), true)
 		"dialog": ui.show_dialog(result)
 		"sleep": _show_sleep_previews()
@@ -526,11 +579,50 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 				_fish_publish(result, true)
 		"machine_plan": ui.show_machine_plan(result)
 		"quests": ui.show_quests(bridge.quest_list())
-		"journal": ui.show_journal(bridge.journal_data(),world_view.portrait)
+		"journal": _show_journal()
 		"elevator": ui.show_elevator(bridge.elevator_data())
 		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
 	if refresh_state and ui.is_modal_open():
 		ui.refresh(state)
+	# Minecart travel stays in the overworld, so scene-change handling alone
+	# cannot invalidate a route to the player's pre-travel destination.
+	if _is_successful_minecart(result):
+		_clear_route()
+		_refresh_time = 0.0
+		_refresh()
+	if str(result.get("kind", "")) != "fishing": _note_feedback(result)
+
+func _hall_page(value: Variant, message: String, opening: bool = false) -> void:
+	if not value is Dictionary or not bool(value.get("ok", false)):
+		bridge.close_interaction()
+		if ui.modal_kind() == "hall": ui.close_modal()
+		var reason := str(value.get("message", message)) if value is Dictionary else message
+		if not reason.is_empty(): ui.show_message(reason)
+		return
+	if opening:
+		if ui.has_method("open_hall"):
+			ui.call("open_hall", value)
+		else:
+			bridge.close_interaction()
+			ui.show_message("公所木牌暂时无法打开。")
+	elif ui.modal_kind() == "hall" and ui.has_method("update_hall"):
+		ui.call("update_hall", value, message)
+
+# The Bridge establishes the counter context before presenting this data.
+func _joja_page(value: Variant, message: String, opening: bool = false) -> void:
+	if not value is Dictionary or value.is_empty() or not bool(value.get("ok", true)):
+		bridge.close_interaction()
+		if ui.modal_kind() == "joja": ui.close_modal()
+		if not message.is_empty(): ui.show_message(message)
+		return
+	if opening:
+		if ui.has_method("open_joja"):
+			ui.call("open_joja", value)
+		else:
+			bridge.close_interaction()
+			ui.show_message("潮贸柜台暂时无法打开。")
+	elif ui.modal_kind() == "joja" and ui.has_method("update_joja"):
+		ui.call("update_joja", value, message)
 
 func _museum_page(value: Variant, message: String, opening: bool = false, new_books: Array = []) -> void:
 	if not value is Dictionary or not bool(value.get("ok", false)):
@@ -570,8 +662,75 @@ func _command(action: String,payload: Dictionary) -> void:
 	if not _session_started or not _progress_kind.is_empty(): return
 	var result: Dictionary = {}
 	match action:
+		"hall_select", "hall_donate":
+			if not _window_focused or ui.modal_kind() != "hall" or not bridge.has_method(action): return
+			var revision: Variant = payload.get("revision")
+			if not revision is int or revision <= 0: return
+			if action == "hall_select":
+				var item_id: Variant = payload.get("item_id")
+				if not item_id is int or item_id < 0: return
+				result = bridge.call("hall_select", item_id, revision, _next_note_seq())
+			else:
+				result = bridge.call("hall_donate", revision, _next_note_seq())
+			_refresh()
+			if _window_focused and ui.modal_kind() == "hall":
+				var data: Variant = result.get("data", {})
+				if (not data is Dictionary or data.is_empty()) and bridge.has_method("hall_data"):
+					data = bridge.call("hall_data")
+				_hall_page(data, str(result.get("message", "")))
+			return
+		"hall_close":
+			if ui.modal_kind() != "hall": return
+			bridge.close_interaction()
+			ui.close_modal()
+			_refresh()
+			return
+		"joja_join", "joja_repair":
+			if not _window_focused or ui.modal_kind() != "joja" or not bridge.has_method(action): return
+			var revision: Variant = payload.get("revision")
+			if not revision is int or revision < 0: return
+			var sequence := _next_note_seq()
+			if action == "joja_join":
+				result = bridge.call("joja_join", revision, sequence)
+			else:
+				var repair_id: Variant = payload.get("id")
+				if not repair_id is int or repair_id < 0: return
+				result = bridge.call("joja_repair", repair_id, revision, sequence)
+			_refresh()
+			if _window_focused and ui.modal_kind() == "joja":
+				var offer: Variant = result.get("data", {})
+				if (not offer is Dictionary or offer.is_empty()) and bridge.has_method("joja_data"):
+					offer = bridge.call("joja_data")
+				_joja_page(offer, str(result.get("message", "")))
+				_note_feedback(result)
+			return
+		"joja_close":
+			if ui.modal_kind() != "joja": return
+			bridge.close_interaction()
+			ui.close_modal()
+			_refresh()
+			return
 		"museum_select":
 			_museum_page(bridge.call("museum_data", int(payload.get("item_id", -1))), "")
+			return
+		"museum_inspect_explicit":
+			if ui.modal_kind() != "museum" or not _window_focused: return
+			var item := int(payload.get("item_id", -1))
+			var preview: Dictionary = bridge.call("museum_data", item)
+			_museum_page(preview, "")
+			if ui.modal_kind() != "museum" or not bool(preview.get("ok", false)) or not bridge.has_method("museum_inspect_explicit"): return
+			var inspection: Dictionary = bridge.call("museum_inspect_explicit", item, int(preview.get("revision", -1)), _next_note_seq())
+			if ui.modal_kind() == "museum" and _window_focused: _note_feedback(inspection)
+			return
+		"journal_read_explicit":
+			if ui.modal_kind() != "journal" or not _window_focused or not bridge.has_method("journal_read_explicit"): return
+			var content_key: Variant = payload.get("content_key")
+			if not content_key is String or content_key.is_empty(): return
+			if _journal_epoch <= 0: _begin_journal()
+			if _journal_epoch <= 0: return
+			var epoch := _journal_epoch
+			var reading: Dictionary = bridge.call("journal_read_explicit", content_key, epoch, _next_note_seq())
+			if _journal_epoch == epoch and ui.modal_kind() == "journal" and _window_focused: _note_feedback(reading)
 			return
 		"museum_donate":
 			result = bridge.call("museum_donate", int(payload.get("item_id", -1)), int(payload.get("revision", -1)))
@@ -579,6 +738,7 @@ func _command(action: String,payload: Dictionary) -> void:
 			var new_books: Variant = result.get("new_books", [])
 			if not bool(result.get("ok", false)) or not new_books is Array: new_books = []
 			_museum_page(result.get("data", {}), str(result.get("message", "")), false, new_books)
+			_note_feedback(result)
 			return
 		"journal_read":
 			var key: Variant = payload.get("content_key")
@@ -586,12 +746,13 @@ func _command(action: String,payload: Dictionary) -> void:
 			bridge.call("museum_close")
 			ui.close_modal()
 			_refresh()
-			ui.call("show_journal", bridge.journal_data(), world_view.portrait, key)
+			_show_journal(key)
 			return
 		"open_geode":
 			result = bridge.call("open_geode")
 			_refresh()
 			_geode_page(result.get("data", {}), str(result.get("message", "")))
+			_note_feedback(result)
 			return
 		"museum_close", "geode_close":
 			if action == "museum_close": bridge.call("museum_close")
@@ -609,7 +770,7 @@ func _command(action: String,payload: Dictionary) -> void:
 			ui.show_pause()
 			return
 		"journal":
-			ui.show_journal(bridge.journal_data(),world_view.portrait)
+			_show_journal()
 		"select_hotbar": result = bridge.select_hotbar(int(payload.get("slot",0)))
 		"equip": result = bridge.equip_slot(int(payload.get("slot",0)))
 		"elevator":
@@ -638,11 +799,13 @@ func _command(action: String,payload: Dictionary) -> void:
 			result = bridge.animal_action(int(payload.get("area", -1)), int(payload.get("index", -1)), int(payload.get("epoch", -1)), str(payload.get("action", "")))
 			_refresh()
 			ui.update_animal_action(result)
+			_note_feedback(result)
 			return
 		"let_out_animals", "bring_in_animals":
 			result = bridge.let_out_animals() if action == "let_out_animals" else bridge.bring_in_animals()
 			_refresh()
 			ui.update_animal_action(result)
+			_note_feedback(result)
 			return
 		"sleep":
 			result = bridge.sleep(int(payload.get("kind",0)))
@@ -691,8 +854,13 @@ func _command(action: String,payload: Dictionary) -> void:
 			_request_save("stay")
 			return
 		"load":
+			_end_journal()
+			if ui.modal_kind() == "hall":
+				bridge.close_interaction()
+				ui.close_modal()
 			result = bridge.load_game()
 			if bool(result.get("ok",false)):
+				if ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 				_mine_story_seen = int(bridge.snapshot().get("mine_story_seen",0))
 				ui.clear_battle_stories()
 				_clear_route()
@@ -709,6 +877,10 @@ func _command(action: String,payload: Dictionary) -> void:
 	_apply_result(result)
 
 func _show_progress(kind: String, error: String = "") -> void:
+	_end_journal()
+	if ui.modal_kind() in ["joja", "hall"]:
+		bridge.close_interaction()
+		ui.close_modal()
 	_fish_suspend()
 	_progress_kind = kind
 	var save_state: Dictionary = bridge.snapshot()
@@ -724,6 +896,9 @@ func request_exit() -> void:
 	_show_progress("quit")
 
 func _start_new_life() -> void:
+	_end_journal()
+	bridge.close_interaction()
+	if ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 	_fish_clear_controls()
 	_fish_session = 0
 	_fish_active = false
@@ -777,6 +952,7 @@ func _progress_choice(choice: String) -> void:
 					if not bool(result.get("ok",false)):
 						_show_progress("startup",str(result.get("message","无法读取上次记录。")))
 						return
+					if ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 					_session_started = true
 					_progress_kind = ""
 					_mine_story_seen = int(bridge.snapshot().get("mine_story_seen",0))
@@ -833,6 +1009,11 @@ func _notification(what: int) -> void:
 		request_exit()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_window_focused = false
+		_end_journal()
+		if ui != null and ui.has_method("close_note_feedback"): ui.call("close_note_feedback")
+		if ui != null and ui.modal_kind() in ["joja", "hall"]:
+			bridge.close_interaction()
+			ui.close_modal()
 		_fish_suspend()
 		_clear_route()
 		# A key-up can be delivered to another window after Cmd-Tab. Clear the
@@ -849,6 +1030,8 @@ func _notification(what: int) -> void:
 		_fish_resume_if_unblocked()
 
 func _quit_cleanly() -> void:
+	_end_journal()
+	if ui != null and ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 	if _quitting:
 		return
 	_quitting = true

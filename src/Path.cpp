@@ -26,7 +26,7 @@ int GridH(const World& w) {
 }  // namespace
 
 std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
-  if (Dist(from, goal) <= arrive) return {goal};
+  if (Dist(from, goal) <= arrive && w.CanTraverse(from,goal)) return {goal};
 
   const int W = GridW(w);
   const int H = GridH(w);
@@ -56,9 +56,9 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
   if (gx < 0 || gy < 0 || gx >= W || gy >= H) return {};
   if (sx == gx && sy == gy) {
     std::vector<Vec2> one;
-    if (w.CanWalk(goal) && Dist(from, goal) <= arrive + float(kTile))
+    if (w.CanTraverse(from,goal) && Dist(from, goal) <= arrive + float(kTile))
       one.push_back(goal);
-    else
+    else if(w.CanTraverse(from,CellCenter(gx,gy)))
       one.push_back(CellCenter(gx, gy));
     return one;
   }
@@ -104,7 +104,8 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
         if (!w.CanWalk(CellCenter(cx + d[0], cy)) || !w.CanWalk(CellCenter(cx, cy + d[1])))
           continue;
       }
-      if (nIdx != sIdx && !w.CanWalk(CellCenter(nx, ny))) continue;
+      const Vec2 origin=cur==sIdx?from:CellCenter(cx,cy);
+      if (nIdx != sIdx && !w.CanTraverse(origin,CellCenter(nx,ny))) continue;
       seen[static_cast<size_t>(nIdx)] = gen;
       prev[static_cast<size_t>(nIdx)] = cur;
       if (nIdx == gIdx) {
@@ -128,10 +129,12 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
     const int c = stack[i];
     out.push_back(CellCenter(c % W, c / W));
   }
-  if (w.CanWalk(goal) && (out.empty() || Dist(out.back(), goal) < float(kTile) * 2.f)) {
+  if (w.CanTraverse(out.empty()?from:out.back(),goal) && (out.empty() || Dist(out.back(), goal) < float(kTile) * 2.f)) {
     if (out.empty() || Dist(out.back(), goal) > 2.f) out.push_back(goal);
-    else
+    else if(w.CanTraverse(out.size()>1?out[out.size()-2]:from,goal))
       out.back() = goal;
+    else
+      out.push_back(goal);
   }
   return out;
 }
