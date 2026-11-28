@@ -105,10 +105,23 @@ const COASTAL_GROUNDCOVER_TINT := Color("eef4e4")
 # 5:shore_lip, 6:sand_dry, 7:sand_mid, 8:sand_damp, 9:sand_hi, 10:sand_speck,
 # 11:flower_a, 12:flower_b, 13:flower_c
 const COASTAL_GROUND_PALETTE: Array = [
-	["6da649","7db553","5c943e","467831","9dcb5e","4c7c36","e1c794","d1b683","bda172","f0deb4","9c8259","f8fbfc","f4c66a","f2c2ac"],
-	["55963e","66a748","468436","346a2c","85bd54","3a6c30","e3c894","d3b784","bea273","f2e0b6","9e835a","f8dc93","f2c2ac","fff5d8"],
+	["619744","71a750","52853a","3f6e2d","8ebf58","477634","e3ca97","d3b885","bea273","f2e0b6","9c8259","f8fbfc","f4c66a","f2c2ac"],
+	["528e3d","629f46","437d35","32652a","80b652","396a2f","e5cb97","d5ba86","c0a474","f3e2b8","9e835a","f8dc93","f2c2ac","fff5d8"],
 	["be984b","cea957","aa853f","8d6a32","e2c271","8a6b35","d8be8e","c7ad7e","b49b6f","e8d4a7","917b56","d47c3e","e8ac50","ab5434"],
 	["dae6ee","eaf2f7","c5d7e3","a5bdd0","f7fbfc","98b2c4","d2cab7","c3baa6","b0a794","e6e1d3","8e8779","f8fbfc","bcd3e3","d0e2ee"]
+]
+const ROAD_PAINT_WARM: Array[String] = [
+	"cbb88e","e0cfab","b49f76","8d7a58","8f744c",
+	"caa772","dcb982","a88350","8b6e4a",
+	"a89e86","beb49b","8b826d","7b745d",
+	"447232","7aad4a"
+]
+const ROAD_PAINT_AUTUMN_VERGE: Array[String] = ["846934","caa554"]
+const ROAD_PAINT_WINTER: Array[String] = [
+	"b8bdc4","d5dce3","9aa2ad","747c88","68707c",
+	"b7a68d","cab99f","968670","7d705e",
+	"969ca4","aeb5be","7a808a","6f7884",
+	"9ab3c5","e3eef5"
 ]
 var _grass: Array[Color] = []
 var _dirt: Array[Color] = []
@@ -349,12 +362,11 @@ func _village_door_aprons(geometry: Dictionary) -> Array[Dictionary]:
 		var forward: Vector2 = row.exit_normal.normalized()
 		if not forward.is_finite() or forward == Vector2.ZERO: continue
 		var side := forward.orthogonal()
-		var depth := 7.0 if id in ["home","greenhouse"] else 10.0
-		# Short aprons mark the door side of each building. Connections
-		# between aprons continue to come from Core's streets.
+		var depth := 4.0 if id in ["home","greenhouse"] else 4.5
+		# Compact doorway threshold aprons connect seamlessly with Core's streets.
 		var outline := PackedVector2Array([
-			foot-side*5.0, foot+side*5.0,
-			foot+forward*depth+side*4.0, foot+forward*depth-side*4.0
+			foot-side*4.0, foot+side*4.0,
+			foot+forward*depth+side*3.5, foot+forward*depth-side*3.5
 		])
 		var edges: Array[PackedVector2Array] = []
 		for direction: float in [-1.0,1.0]:
@@ -481,8 +493,8 @@ func _market_forecourt(roads: Array, geometry: Dictionary) -> Dictionary:
 	if along == Vector2.ZERO or not along.is_finite() or lane_start.distance_to(lane_end) < 24.0: return {}
 	var east := along.orthogonal()
 	if east.x < 0.0: east = -east
-	var south_outer := lane_start+along*4.0+east*(width*0.5+10.0)
-	var north_outer := lane_end-along*8.0+east*(width*0.5+10.0)
+	var south_outer := lane_start+along*4.0+east*(width*0.5+6.0)
+	var north_outer := lane_end-along*8.0+east*(width*0.5+6.0)
 	var outline := PackedVector2Array()
 	for i in range(1,lane.size()):
 		outline.append(lane[i]+east*(width*0.5))
@@ -695,18 +707,27 @@ func _draw_village_harbor_work() -> void:
 		for point: Vector2 in site.candidates:
 			var footprint := _harbor_footprint(point)
 			if exclusions.any(func(area: Rect2) -> bool: return footprint.intersects(area)): continue
-			# Rustic weathered coastal flagstone slab (chamfered corners + stone joints) instead of a flat box.
+			# Soft organic worn-earth & coastal-pebble ground patch beneath net/crates (no flat box).
 			var p0 := footprint.position
 			var sz := footprint.size
-			draw_rect(Rect2(p0 + Vector2(1.0, 0.5), Vector2(sz.x - 2.0, sz.y - 1.0)), Color("89816b"))
-			draw_rect(Rect2(p0 + Vector2(0.5, 1.0), Vector2(sz.x - 1.0, sz.y - 2.0)), Color("9e967e"))
-			draw_rect(Rect2(p0 + Vector2(1.5, 1.5), Vector2(sz.x - 3.0, sz.y - 3.0)), COASTAL_STONE.lerp(COASTAL_SUNLIT_STONE, 0.34))
-			draw_line(p0 + Vector2(1.5, 1.5), Vector2(p0.x + sz.x - 1.5, p0.y + 1.5), COASTAL_SUNLIT_STONE, PIXEL)
-			draw_line(p0 + Vector2(1.5, sz.y * 0.5), Vector2(p0.x + sz.x - 1.5, p0.y + sz.y * 0.5), Color("8b836d"), PIXEL)
-			draw_line(p0 + Vector2(sz.x * 0.45, 1.5), Vector2(p0.x + sz.x * 0.45, p0.y + sz.y - 1.5), Color("8b836d"), PIXEL)
+			draw_rect(Rect2(p0 + Vector2(2.0, 1.5), Vector2(sz.x - 4.0, sz.y - 3.0)), Color(0.70, 0.59, 0.42, 0.45))
+			draw_rect(Rect2(p0 + Vector2(1.0, 2.5), Vector2(sz.x - 2.0, sz.y - 5.0)), Color(0.76, 0.65, 0.47, 0.40))
+			draw_rect(Rect2(p0 + Vector2(3.5, 2.5), Vector2(sz.x - 7.0, sz.y - 5.0)), Color(0.84, 0.74, 0.56, 0.42))
+			for peb: Vector2 in [Vector2(2.5, 9.5), Vector2(14.5, 2.5), Vector2(12.5, 10.0), Vector2(3.0, 2.0)]:
+				draw_rect(Rect2(p0 + peb, Vector2(1.0, 0.5)), Color("9e967e"))
 			_art.draw_village_harbor_work(self,point,site.polygon,exclusions,true)
 			_village_harbor_selected_anchor = point
 			return
+
+func _coastal_road_palette_bytes(season: int) -> PackedByteArray:
+	var hexes: Array[String] = ROAD_PAINT_WINTER if season == 3 else ROAD_PAINT_WARM.duplicate()
+	if season == 2:
+		hexes[13] = ROAD_PAINT_AUTUMN_VERGE[0]
+		hexes[14] = ROAD_PAINT_AUTUMN_VERGE[1]
+	var colors: Array[Color] = []
+	for h: String in hexes:
+		colors.append(Color(h))
+	return _pack_rgb(colors)
 
 func _make_coastal_ground(geometry: Dictionary, broad: FastNoiseLite, world_seed: int) -> Image:
 	var land_y := clampf(float(geometry.get("village_top",200.0)),0.0,360.0)
@@ -719,6 +740,18 @@ func _make_coastal_ground(geometry: Dictionary, broad: FastNoiseLite, world_seed
 		pal_colors.append(Color(hex))
 	var pal_bytes := _pack_rgb(pal_colors)
 	var rgb: PackedByteArray = TideGameBridge.generate_coastal_ground_rgb8(world_seed, _season, land_y, noise_img.get_data(), edge_ys, pal_bytes)
+	var roads: Variant = geometry.get("roads")
+	if roads is Array:
+		var seg_floats := PackedFloat32Array()
+		for seg: Dictionary in _road_segments(roads):
+			var st: float = 0.0 if seg.style == "village" else 1.0 if seg.style == "farm" else 2.0
+			seg_floats.append(float(seg.a.x))
+			seg_floats.append(float(seg.a.y))
+			seg_floats.append(float(seg.b.x))
+			seg_floats.append(float(seg.b.y))
+			seg_floats.append(float(seg.width) * 0.5)
+			seg_floats.append(st)
+		rgb = TideGameBridge.paint_coastal_roads_rgb8(rgb, seg_floats, world_seed, _season, _coastal_road_palette_bytes(_season))
 	var image: Image = Image.create_from_data(1280, 720, false, Image.FORMAT_RGB8, rgb)
 	# Earth color reaches under the road. Only solid-looking plants need
 	# the wider mandatory road clearance.
@@ -727,7 +760,6 @@ func _make_coastal_ground(geometry: Dictionary, broad: FastNoiseLite, world_seed
 	for point: Variant in geometry.get("landmarks",[]):
 		if point is Dictionary and point.get("pos") is Vector2:
 			landmarks[str(point.get("id",""))] = point.pos
-	var roads: Variant = geometry.get("roads")
 	var regions := _coastal_ground_regions(landmarks,roads if roads is Array else [],geometry)
 	regions.append_array(_village_door_aprons(geometry))
 	var edge_mask := mask.duplicate() as Image
@@ -752,6 +784,8 @@ func _make_coastal_ground(geometry: Dictionary, broad: FastNoiseLite, world_seed
 	if roads is Array: _exclude_coastal_roads(mask,roads)
 	for point: Vector2 in landmarks.values():
 		_mark_ground_rect(mask,Rect2(point-Vector2(8,8),Vector2(16,16)))
+	if landmarks.get("pond") is Vector2:
+		_mark_ground_rect(mask,Rect2(landmarks["pond"]-Vector2(22,20),Vector2(44,30)))
 	_seed_coastal_plant_groups(mask,broad,land_y,world_seed,landmarks)
 	return image
 
@@ -760,23 +794,45 @@ func _paint_coastal_court(image: Image, mask: Image, broad: FastNoiseLite, regio
 	var clear_center: Vector2 = region.get("clear_center",Vector2.ZERO)
 	var clear_radius := float(region.get("clear_radius",0.0))
 	var stone := bool(region.get("stone",false))
-	var dark := COASTAL_STONE if stone else earth
-	var light := COASTAL_SUNLIT_STONE if stone else Color("c9ae85")
+	var pal: Array[String] = ROAD_PAINT_WINTER if _season == 3 else ROAD_PAINT_WARM
+	var stone_mid := Color(pal[0])
+	var stone_hi := Color(pal[1])
+	var stone_dark := Color(pal[2])
+	var mortar := Color(pal[3])
+	var dark := stone_mid if stone else earth
+	var light := stone_hi if stone else Color("c9ae85")
 	var bounds := Rect2(outline[0],Vector2.ZERO)
 	for point: Vector2 in outline: bounds = bounds.expand(point)
 	var start := Vector2i((bounds.position/PIXEL).floor()).max(Vector2i.ZERO)
 	var finish := Vector2i((bounds.end/PIXEL).ceil()).min(image.get_size())
 	for y in range(start.y,finish.y):
-		var course := floori(float(y)/8.0)
+		var brick_row := y / 5
+		var ly := y % 5
 		for x in range(start.x,finish.x):
 			if mask.get_pixel(x,y).r > 0.5: continue
 			var at := Vector2(x,y)*PIXEL
 			if clear_radius > 0.0 and at.distance_squared_to(clear_center) <= clear_radius*clear_radius: continue
 			if Geometry2D.is_point_in_polygon(at,outline):
-				var variation := clampf(broad.get_noise_2d(at.x,at.y)*0.45+0.5,0.0,1.0)
-				var tone := dark.lerp(light,variation*0.8)
-				if stone and (y%8 == 0 or (x+5*course)%16 == 0):
-					tone = tone.darkened(0.07)
+				var tone: Color
+				if stone:
+					# Exact same 8x5 staggered coastal sandstone paver grid as paint_coastal_roads_rgb8.
+					var bx := x + ((brick_row & 1) * 4)
+					var brick_col := bx / 8
+					var lx := bx % 8
+					var bh := _hash(brick_col, brick_row, _terrain_seed + 17)
+					if ly == 4 or lx == 7:
+						tone = stone_dark if bh % 6 == 0 else mortar
+					elif ly == 0:
+						tone = stone_hi
+					elif bh % 4 == 0:
+						tone = stone_hi
+					elif bh % 5 == 1:
+						tone = stone_dark
+					else:
+						tone = stone_mid
+				else:
+					var variation := clampf(broad.get_noise_2d(at.x,at.y)*0.45+0.5,0.0,1.0)
+					tone = dark.lerp(light,variation*0.8)
 				image.set_pixel(x,y,tone)
 				# Keep the centre of the shared court clear of decorative plants.
 				mask.set_pixel(x,y,Color.WHITE)
@@ -849,7 +905,7 @@ func _seed_coastal_plant_groups(mask: Image, broad: FastNoiseLite, land_y: float
 				break
 		if too_close: continue
 		var tree_id := 3 if idx % 3 == 0 else 4
-		var tree_h := 24.0 + float(posmod(_hash(idx, 53, world_seed), 6))
+		var tree_h := 20.5 + float(posmod(_hash(idx, 53, world_seed), 5))
 		_coastal_trees.append({"pos": pt, "id": tree_id, "height": tree_h, "footprint": base_fp})
 		# Mark the tree base so shrubs/lamps stay cleanly beside it.
 		_mark_ground_rect(mask, Rect2(pt - Vector2(6, 5), Vector2(12, 7)))
@@ -988,6 +1044,13 @@ func _draw_inland_water_above_tide(polygon: PackedVector2Array, lake: bool = fal
 			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("5ea7ab"), 1.0)
 		if span > 4.5:
 			draw_line(Vector2(a.x + 2.0, a.y), Vector2(b.x - 2.0, a.y), Color("428b9a"), 1.0)
+		if i < 3 and span > 2.5:
+			# Frothy river-mouth foam where fresh water meets the tidal sea line.
+			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("d8f0ee") if i == 0 else Color("b2e0e0"), 0.5)
+		elif span >= 4.0 and i % 6 == 2:
+			# Sparse bankside mossy reeds & pebbles anchoring the riverbanks.
+			draw_rect(Rect2(a.x - 0.5, a.y - 0.5, 1.0, 1.0), Color("4b7a42"))
+			draw_rect(Rect2(b.x, a.y - 0.5, 1.0, 0.5), Color("8a8170"))
 		if span >= 7.0 and posmod(i + shimmer_tick, 9) == 0:
 			var gx := a.x + 2.5 + float(posmod(i * 11, maxi(1, int(span - 5.0))))
 			draw_rect(Rect2(gx, a.y - 0.25, minf(2.5, b.x - gx - 1.5), 0.5), Color("bce4df"))
@@ -1079,53 +1142,10 @@ func _road_outer_edges(segments: Array[Dictionary], edge_styles: Variant = null)
 					run_start = -1
 	return edges
 
-func _draw_coastal_roads(roads: Array) -> void:
-	var seed_val := int(_state.get("seed", 0))
-	if not is_same(roads, _cached_roads_ref) or seed_val != _cached_roads_seed:
-		_cached_roads_ref = roads
-		_cached_roads_seed = seed_val
-		_road_edge_styles.clear()
-		_road_edge_cache = _road_outer_edges(_road_segments(roads), _road_edge_styles)
-		_road_marks_cache.clear()
-		for road: Variant in roads:
-			if not road is Dictionary: continue
-			var style := _road_style(str(road.get("id", "")))
-			if style == "village": continue
-			var points := PackedVector2Array(road.get("points", []))
-			var width := float(road.get("width", 0.0))
-			var marks := _coastal_road_marks(points, width, seed_val)
-			var color: Color = ROAD_DETAIL_COLORS[style][1]
-			for i in range(marks.size()):
-				var mark: Dictionary = marks[i]
-				if mark.edge or i % 3 == 1: continue
-				_road_marks_cache.append({"a": mark.a, "b": mark.b, "color": color})
-	# Paint the small branches first so they meet the main street without
-	# a dark transverse line or a loose gravel strip through the junction.
-	for primary: bool in [false,true]:
-		for road: Variant in roads:
-			if not road is Dictionary: continue
-			var road_id := str(road.get("id",""))
-			var main_route := road_id in ["main_street","market_approach","market_lane","market_square_inner","market_square_outer","civic_street","mine_service_yard"]
-			if main_route != primary: continue
-			var points := PackedVector2Array(road.get("points",[]))
-			var width := float(road.get("width",0.0))
-			_art.draw_coastal_road_surface(self,points,width,_road_style(road_id))
-	var grass_edge := _grass[0].lerp(COASTAL_VERGE,0.72)
-	for i in range(_road_edge_cache.size()):
-		var edge := _road_edge_cache[i]
-		var style := _road_edge_styles[i]
-		var color: Color = ROAD_DETAIL_COLORS[style][0]
-		color.a = 0.65
-		draw_line(edge[0],edge[1],color,PIXEL)
-		var length := edge[0].distance_to(edge[1])
-		if length < 5.0 or style == "mine" or i%3 == 0: continue
-		var brush_length := minf(1.5,length*0.22)
-		var t := float(_hash(i,23,int(length))%47)*0.01+0.24
-		var start := edge[0].lerp(edge[1],t)
-		var end := start + (edge[1]-edge[0]).normalized()*brush_length
-		draw_line(start,end,grass_edge,0.5)
-	for mark: Dictionary in _road_marks_cache:
-		draw_line(mark.a, mark.b, mark.color, 0.5)
+func _draw_coastal_roads(_roads: Array) -> void:
+	# Organic sandstone, sandy-loam, and limestone paths are baked directly onto
+	# the pixel-art terrain raster via TideGameBridge.paint_coastal_roads_rgb8.
+	return
 
 func _coastal_access_thresholds(geometry: Dictionary) -> Array[PackedVector2Array]:
 	var rows: Array[PackedVector2Array] = []
@@ -1168,6 +1188,18 @@ func _draw_coastal_access_thresholds(mask: Dictionary) -> void:
 		if is_finite(deepest) and deepest < footprint.position.y:
 			draw_line(left,right,COASTAL_STONE,PIXEL)
 
+func _point_on_walk_surface(point: Vector2) -> bool:
+	var geometry: Variant = _state.get("layout_geometry")
+	if not geometry is Dictionary: return false
+	for surface: Variant in geometry.get("walk_surfaces", []):
+		if not surface is Dictionary: continue
+		var polygon := PackedVector2Array(surface.get("polygon", []))
+		if polygon.size() < 3: continue
+		if Geometry2D.is_point_in_polygon(point, polygon): return true
+		for off: Vector2 in [Vector2(-3.0, 0.0), Vector2(3.0, 0.0), Vector2(0.0, -2.5), Vector2(0.0, 2.5)]:
+			if Geometry2D.is_point_in_polygon(point + off, polygon): return true
+	return false
+
 func _draw_projected_water_and_paths(mask: Dictionary = {}) -> void:
 	var geometry: Dictionary = _state.get("layout_geometry", {})
 	# The band positions come from Core. Raised surfaces below cover the
@@ -1178,7 +1210,6 @@ func _draw_projected_water_and_paths(mask: Dictionary = {}) -> void:
 		var polygon := PackedVector2Array(body.get("polygon", []))
 		if polygon.size() >= 3: _draw_inland_water_above_tide(polygon, int(body.get("kind", -1)) == 2, str(body.get("id", "")))
 	_draw_coastal_roads(geometry.get("roads",[]))
-	_art.draw_village_stone_paving(self,_village_stone_rows)
 	for surface: Variant in geometry.get("walk_surfaces", []):
 		if not surface is Dictionary: continue
 		var polygon := PackedVector2Array(surface.get("polygon", []))
@@ -1206,12 +1237,11 @@ func _draw_outdoors() -> void:
 	# align the measured art threshold with that gameplay interaction point.
 	var joja_door := _place("joja", Vector2(360,300))
 	var bus_stop := _place("bus", Vector2(600,280))
-	# The warm atlas threshold is at 61/64 of its height; align that point
-	# with Core's interaction position, rather than the image's bottom edge.
-	_add_object(_art.building("joja"),joja_door + Vector2(0,32.0 * 3.0 / 64.0),100,32,0.5,true)
+	_add_object(_art.building("joja"),joja_door,54.0,40.0,0.5,true)
 	_add_object(_art.travel_bus(),bus_stop + Vector2(0,2.5),100,28,0.5,true)
 	if _font != null:
-		draw_string(_font,joja_door + Vector2(-6,-16),"潮贸",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("fff2cb"))
+		if not _is_coastal_layout():
+			draw_string(_font,joja_door + Vector2(-6,-16),"潮贸",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("fff2cb"))
 		draw_string(_font,bus_stop + Vector2(-6,-8),"荒滩车",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("634626"))
 	_add_object(_art.mine_prop(0,64),_place("mine",Vector2(568,292)),100,32,0.5,true)
 	if not _is_coastal_layout(): _draw_legacy_pier()
@@ -1221,26 +1251,19 @@ func _draw_outdoors() -> void:
 			if dock_water is Vector2: _add_object(_art.prop(9),dock_water,21,32,0.5,true)
 		else:
 			_add_object(_art.prop(9),_place("boat_dock",Vector2(112,224)),21,32,0.5,true)
-	for entry: Array in [["home",Vector2(72,240),48.0,44.0,0.5],["shop",Vector2(160,232),52.0,44.0,0.78],["saloon",Vector2(232,228),64.0,55.0,0.5]]:
+	for entry: Array in [["home",Vector2(72,240),50.0,44.0,0.5],["shop",Vector2(160,232),54.0,44.0,0.80],["saloon",Vector2(232,228),64.0,55.0,0.5]]:
 		var feet: Vector2 = _place(str(entry[0]),entry[1])
 		_add_object(_art.building(str(entry[0])),feet,float(entry[2]),float(entry[3]),float(entry[4]),true)
-		for i: int in range(3):
-			var p: Vector2 = _snap_point(feet+Vector2(float(i%2)-2,float(i*2)+1))
-			draw_rect(Rect2(p,Vector2(4,1.5)),Color("bfa56e"))
-			draw_rect(Rect2(p,Vector2(4,0.5)),Color("ecd294"))
-	for entry: Array in [["museum", 0.5], ["smith", 51.5 / 95.0], ["hall", 0.5], ["movie", 0.5]]:
+	for entry: Array in [["museum", 0.5, 58.0, 44.0], ["smith", 0.5, 62.0, 44.0], ["hall", 0.5, 58.0, 42.0], ["movie", 0.5, 56.0, 42.0]]:
 		var feet: Variant = _optional_place(entry[0])
 		if feet is Vector2:
-			# Atlas measurements: hall step at 64/66, movie step at 67/68.
-			var vertical_offset: float = 33.0 * 2.0 / 66.0 if entry[0] == "hall" else 34.0 / 68.0 if entry[0] == "movie" else 0.0
-			var visual_feet: Vector2 = feet + Vector2(0,vertical_offset)
-			_add_object(_art.building(entry[0]), visual_feet, 64.0, 34.0 if entry[0] == "movie" else 33.0 if entry[0] == "hall" else 44.0, entry[1], true)
+			_add_object(_art.building(entry[0]), feet, float(entry[2]), float(entry[3]), float(entry[1]), true)
 	# Draw an identifiable entrance only when Bridge supplies the Core point.
 	var greenhouse_door: Variant = _greenhouse_entrance()
 	if greenhouse_door is Vector2:
 		var gh_tex: Texture2D = _art.building("greenhouse")
 		if gh_tex != null:
-			_add_object(gh_tex, greenhouse_door + Vector2(0, 1.0), 48.0, 38.0, 0.5, true)
+			_add_object(gh_tex, greenhouse_door + Vector2(0, 0.5), 48.0, 38.0, 0.5, true)
 		else:
 			var g: Vector2 = _snap_point(greenhouse_door)
 			draw_rect(Rect2(g-Vector2(15,20),Vector2(30,20)),Color("8b6342"))
@@ -1252,14 +1275,30 @@ func _draw_outdoors() -> void:
 	if _is_coastal_layout():
 		var boatyard_base: Variant = _coastal_building_base_position("boatyard")
 		if boatyard_base is Vector2:
-			# The open shed's service-ground reference lies at 87/88 height.
-			_add_object(_art.building("boatyard"), boatyard_base + Vector2(0,44.0 / 88.0), 72.0, 44.0, 0.5, true)
+			# Weathered flagstone slipway apron & wooden boat-launch skids anchoring the boatyard to the quay.
+			var by := _snap_point(boatyard_base)
+			draw_rect(Rect2(by + Vector2(-28.0, -5.0), Vector2(56.0, 9.0)), Color("8f8670"))
+			draw_rect(Rect2(by + Vector2(-27.0, -4.5), Vector2(54.0, 8.0)), Color("b2a88e"))
+			draw_rect(Rect2(by + Vector2(-27.0, -4.5), Vector2(54.0, 0.5)), Color("d5ccb0"))
+			for rx: float in [-9.0, 7.5]:
+				draw_rect(Rect2(by + Vector2(rx, -9.0), Vector2(1.5, 9.0)), Color("74492d"))
+				draw_rect(Rect2(by + Vector2(rx, -9.0), Vector2(0.5, 9.0)), Color("b57b45"))
+			_add_object(_art.building("boatyard"), boatyard_base, 70.0, 46.0, 0.5, true)
 	for key: String in ["coop","barn"]:
+		if _is_coastal_layout():
+			var shelter_tex := _art.building(key)
+			if shelter_tex != null:
+				_add_object(shelter_tex, _place(key, Vector2.ZERO), 36.0 if key == "coop" else 44.0, 28.0 if key == "coop" else 33.0, 0.5, true)
+				continue
 		var building := _art.livestock_building(key)
 		var texture := building.get("texture") as Texture2D
 		if texture != null:
 			_add_object(texture,_place(key,Vector2.ZERO),texture.get_width()*PIXEL,texture.get_height()*PIXEL,float(building.get("anchor",0.5)),true)
-	_furniture(3,_place("shipping",Vector2(20,248)),18,15)
+	var ship_tex := _art.shipping_bin()
+	if ship_tex != null:
+		_add_object(ship_tex, _place("shipping", Vector2(20, 248)), 12.0, 11.0, 0.5, true)
+	else:
+		_furniture(3, _place("shipping", Vector2(20, 248)), 12, 11)
 	_furniture(11,_place("board",Vector2(188,214)),19,17)
 	if bool(_state.get("cart_today",false)):
 		_add_object(_art.farm_prop(0,56),_place("cart",Vector2(300,204)),100,28,0.5,true)
@@ -1281,6 +1320,7 @@ func _draw_outdoors() -> void:
 	for rock: Dictionary in _state.get("rocks",[]):
 		var p: Vector2 = _snap_point(rock.get("pos",Vector2.ZERO))
 		if p.y < _waterline(p.x): continue
+		if _point_on_walk_surface(p): continue
 		var flipped := bool(rock.get("flipped",false))
 		var rock_tex := _art.prop(1 if flipped else 0)
 		if rock_tex != null:
@@ -2111,14 +2151,16 @@ func _draw_evening(scene: String) -> void:
 		var window_glows: Array[Vector2] = []
 		if _is_coastal_layout():
 			var building_windows := {
-				"home": [Vector2(-10, -14), Vector2(10, -14)],
-				"shop": [Vector2(-9, -15)],
-				"saloon": [Vector2(-10, -12), Vector2(10, -12), Vector2(-9, -31), Vector2(9, -31)],
-				"hall": [Vector2(-8, -15), Vector2(8, -15)],
-				"museum": [Vector2(-9, -12), Vector2(9, -12)],
-				"smith": [Vector2(-10, -17), Vector2(-23, -10)],
-				"boatyard": [Vector2(0, -23)],
-				"greenhouse": [Vector2(-10, -12), Vector2(10, -12)],
+				"home": [Vector2(-11, -11), Vector2(11, -11), Vector2(-3, -12)],
+				"shop": [Vector2(-15, -13), Vector2(-4, -12)],
+				"saloon": [Vector2(-10, -10), Vector2(10, -10), Vector2(-10, -24), Vector2(10, -24)],
+				"hall": [Vector2(-11, -12), Vector2(11, -12)],
+				"museum": [Vector2(-12, -12), Vector2(12, -12)],
+				"smith": [Vector2(-17, -10), Vector2(11, -12)],
+				"boatyard": [Vector2(-13, -21), Vector2(13, -21)],
+				"greenhouse": [Vector2(-9, -12), Vector2(9, -12)],
+				"movie": [Vector2(-10, -13), Vector2(10, -13), Vector2(0, -21)],
+				"joja": [Vector2(-9, -13), Vector2(9, -13)],
 			}
 			for key: String in building_windows:
 				if key == "greenhouse" and not bool(_state.get("has_greenhouse", false)): continue
@@ -2232,16 +2274,29 @@ func _draw_mine() -> void:
 		var size := Vector2(1+(h%5)*0.5,0.5)
 		draw_rect(Rect2(p,size),soil.lightened(0.07) if i%3 else soil.darkened(0.12))
 		if i%9==0: draw_rect(Rect2(p+Vector2(1,0.5),Vector2(2,0.5)),soil.darkened(0.09))
-	# The floor shimmer marks the true cast point; it does not imply a
-	# nonwalkable pool, alter the target, or render in the Skull scene.
+	# Organic rocky-rimmed underground tide-pool marking the mine fishing spot (non-colliding shimmer).
 	if str(_state.get("scene_key", "")) == "mine":
 		var cast: Variant = _coastal_fish_cast("fish_mine")
 		if cast is Vector2:
 			var p: Vector2 = _snap_point(cast)
-			draw_rect(Rect2(p + Vector2(-9,-4),Vector2(18,8)),Color("548889"))
-			draw_rect(Rect2(p + Vector2(-7,-3),Vector2(14,6)),Color("78aaa5"))
-			draw_rect(Rect2(p + Vector2(-6,-2),Vector2(6,0.5)),Color("b6d5c3"))
-			draw_rect(Rect2(p + Vector2(2,1),Vector2(5,0.5)),Color("b6d5c3"))
+			draw_colored_polygon(PackedVector2Array([
+				p+Vector2(-10,-3), p+Vector2(-6,-5.5), p+Vector2(3,-5.5), p+Vector2(9.5,-3),
+				p+Vector2(10,2.5), p+Vector2(5,5), p+Vector2(-6,5), p+Vector2(-10.5,2)
+			]), Color("35323d"))
+			draw_colored_polygon(PackedVector2Array([
+				p+Vector2(-8.5,-2), p+Vector2(-5,-4), p+Vector2(2.5,-4), p+Vector2(8,-2),
+				p+Vector2(8.5,1.5), p+Vector2(4,3.5), p+Vector2(-5,3.5), p+Vector2(-9,1)
+			]), Color("2a586b"))
+			draw_colored_polygon(PackedVector2Array([
+				p+Vector2(-6.5,-1.5), p+Vector2(-3.5,-3), p+Vector2(2,-3), p+Vector2(6,-1),
+				p+Vector2(5.5,1.5), p+Vector2(2,2.5), p+Vector2(-4,2), p+Vector2(-6.5,0.5)
+			]), Color("4d8d94"))
+			var mphase: float = sin(_time * 2.2) * 0.5
+			draw_rect(Rect2(p + Vector2(-4.5 + mphase, -1.5), Vector2(4.5, 0.5)), Color("9dd4cf"))
+			draw_rect(Rect2(p + Vector2(1.0 - mphase, 1.0), Vector2(3.5, 0.5)), Color("7ebcb7"))
+			draw_rect(Rect2(p + Vector2(-9.5, -3.5), Vector2(2.5, 1.5)), Color("6a6873"))
+			draw_rect(Rect2(p + Vector2(7.0, 2.5), Vector2(2.5, 1.5)), Color("6a6873"))
+			draw_rect(Rect2(p + Vector2(-7.0, 3.5), Vector2(2.0, 1.0)), Color("575561"))
 	for i: int in range(21):
 		var x := 12.0+i*6.5
 		var h := 5.0+float(_hash(i,7,floor_number)%6)
@@ -2255,7 +2310,7 @@ func _draw_mine() -> void:
 			draw_rect(Rect2(side,24+i*6,0.5,h),wall_col.lightened(0.28))
 	# Overlapping boulders sit outside the walkable floor. Their uneven crowns
 	# soften the room boundary without hiding legal paths behind solid scenery.
-	for i: int in range(10):
+	for i: int in range(1, 9):
 		var p := Vector2(19.0+i*13.0,23.0-float(_hash(i,31,floor_number)%3)*0.5)
 		_add_object(_art.mine_prop(3,32),p,100,12.0+float(i%3),0.5,false,i%2==0)
 	for side: float in [6.0,154.0]:
@@ -2264,7 +2319,8 @@ func _draw_mine() -> void:
 			_add_object(_art.mine_prop(3,32),p,16,12.0+float(i%3),0.5,false,i%2==0)
 	draw_rect(Rect2(16,88,128,5),wall_col)
 	draw_rect(Rect2(70,86,20,5),Color("543d31"))
-	for p: Vector2 in [Vector2(24,24),Vector2(137,24)]:
+	# North wall torches mount cleanly on the exposed north stone pillars (gaps left at i=0,9).
+	for p: Vector2 in [Vector2(24,25.5),Vector2(137,25.5)]:
 		_add_object(_art.mine_prop(10,24),p,100,12)
 	_add_object(_art.mine_prop(2,28),mine.get("ladder",Vector2(120,36)),100,14)
 	if str(_state.get("scene_key", "")) == "skull":
@@ -2344,7 +2400,7 @@ func _draw_mine_light() -> void:
 	var flicker := 1.0 + sin(_time * 6.5) * 0.07
 	draw_circle(player - Vector2(0, 4), radius * 0.65 * flicker, Color(1.0, 0.78, 0.36, 0.07))
 	for i: int in range(2):
-		var tp := Vector2(24.0, 17.0) if i == 0 else Vector2(137.0, 17.0)
+		var tp := Vector2(24.0, 19.5) if i == 0 else Vector2(137.0, 19.5)
 		var tf := 1.0 + sin(_time * 7.2 + float(i) * 2.4) * 0.1
 		draw_circle(tp, 14.0 * tf, Color(1.0, 0.65, 0.22, 0.08))
 		draw_circle(tp, 7.0 * tf, Color(1.0, 0.80, 0.35, 0.14))

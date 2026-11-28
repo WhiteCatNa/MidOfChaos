@@ -148,6 +148,9 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_static_method("TideGameBridge",
       D_METHOD("generate_coastal_ground_rgb8", "world_seed", "season", "land_y", "noise_l8", "edge_ys", "palette_rgb"),
       &TideGameBridge::generate_coastal_ground_rgb8);
+  ClassDB::bind_static_method("TideGameBridge",
+      D_METHOD("paint_coastal_roads_rgb8", "base_rgb", "segments", "world_seed", "season", "road_palette_rgb"),
+      &TideGameBridge::paint_coastal_roads_rgb8);
   ClassDB::bind_method(D_METHOD("new_game","seed"),&TideGameBridge::new_game);
   ClassDB::bind_method(D_METHOD("new_game_with_layout","seed","farm_layout"),&TideGameBridge::new_game_with_layout);
   ClassDB::bind_method(D_METHOD("farm_layouts"),&TideGameBridge::farm_layouts);
@@ -497,6 +500,224 @@ PackedByteArray TideGameBridge::generate_coastal_ground_rgb8(
     }
   }
   return data;
+}
+
+PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
+    const PackedByteArray& base_rgb,
+    const PackedFloat32Array& segments,
+    int64_t world_seed, int64_t season,
+    const PackedByteArray& road_palette_rgb) {
+  constexpr int W = 1280, H = 720;
+  constexpr float PIXEL = 0.5f;
+  // Palette layout (15 RGB triplets = 45 bytes):
+  // Village (0..4): 0:stone_mid, 1:stone_hi, 2:stone_dark, 3:mortar, 4:curb
+  // Farm    (5..8): 5:dirt_mid, 6:dirt_hi, 7:dirt_dark, 8:pebble
+  // Mine   (9..12): 9:gravel_mid, 10:gravel_hi, 11:gravel_dark, 12:edge
+  // Verge (13..14): 13:verge_dark, 14:verge_hi
+  if (base_rgb.size() != W * H * 3 || segments.is_empty() || (segments.size() % 6) != 0 ||
+      road_palette_rgb.size() < 45) {
+    return base_rgb;
+  }
+
+  PackedByteArray out_buf(base_rgb);
+  uint8_t* out = out_buf.ptrw();
+  const float* segs = segments.ptr();
+  const int seg_count = segments.size() / 6;
+  const uint8_t* pal = road_palette_rgb.ptr();
+
+  std::vector<float> best_in(size_t(W) * size_t(H), -100.0f);
+  std::vector<uint8_t> best_style(size_t(W) * size_t(H), 255);
+  int g_x0 = W, g_y0 = H, g_x1 = -1, g_y1 = -1;
+
+  for (int i = 0; i < seg_count; ++i) {
+    const float ax = segs[i * 6 + 0];
+    const float ay = segs[i * 6 + 1];
+    const float bx = segs[i * 6 + 2];
+    const float by = segs[i * 6 + 3];
+    const float half_w = segs[i * 6 + 4];
+    const uint8_t style = static_cast<uint8_t>(std::clamp(int(segs[i * 6 + 5] + 0.5f), 0, 2));
+    if (!std::isfinite(ax) || !std::isfinite(ay) || !std::isfinite(bx) ||
+        !std::isfinite(by) || !std::isfinite(half_w) || half_w <= 0.0f) {
+      continue;
+    }
+    const float abx = bx - ax;
+    const float aby = by - ay;
+    const float len2 = abx * abx + aby * aby;
+    const float pad = half_w + 2.5f;
+    const int x0 = std::clamp(int(std::floor((std::min(ax, bx) - pad) / PIXEL)), 0, W - 1);
+    const int x1 = std::clamp(int(std::ceil((std::max(ax, bx) + pad) / PIXEL)), 0, W - 1);
+    const int y0 = std::clamp(int(std::floor((std::min(ay, by) - pad) / PIXEL)), 0, H - 1);
+    const int y1 = std::clamp(int(std::ceil((std::max(ay, by) + pad) / PIXEL)), 0, H - 1);
+    if (x0 > x1 || y0 > y1) continue;
+    g_x0 = std::min(g_x0, x0);
+    g_x1 = std::max(g_x1, x1);
+    g_y0 = std::min(g_y0, y0);
+    g_y1 = std::max(g_y1, y1);
+
+    for (int y = y0; y <= y1; ++y) {
+      const float wy = float(y) * PIXEL;
+      const size_t row_off = size_t(y) * size_t(W);
+      for (int x = x0; x <= x1; ++x) {
+        const float wx = float(x) * PIXEL;
+        float t = 0.0f;
+        if (len2 > 1e-6f) {
+          t = std::clamp(((wx - ax) * abx + (wy - ay) * aby) / len2, 0.0f, 1.0f);
+        }
+        const float cx = ax + abx * t;
+        const float cy = ay + aby * t;
+        const float dx = wx - cx;
+        const float dy = wy - cy;
+        const float dist = std::sqrt(dx * dx + dy * dy);
+        const float signed_in = half_w - dist;
+        if (signed_in <= -2.0f) continue;
+
+        const size_t idx = row_off + size_t(x);
+        const uint8_t cur_st = best_style[idx];
+        const float cur_in = best_in[idx];
+        // Village flagstones smoothly claim junctions over minor farm/mine branches.
+        if (style == 0) {
+          if (signed_in > -0.25f) {
+            if (cur_st != 0) {
+              best_style[idx] = 0;
+              best_in[idx] = std::max(cur_in, signed_in);
+            } else if (signed_in > cur_in) {
+              best_in[idx] = signed_in;
+            }
+          } else if (signed_in > cur_in && cur_st == 255) {
+            best_style[idx] = 0;
+            best_in[idx] = signed_in;
+          }
+        } else {
+          if (cur_st == 0 && cur_in > -0.2f) {
+            if (signed_in > cur_in) best_in[idx] = signed_in;
+          } else if (signed_in > cur_in) {
+            best_in[idx] = signed_in;
+            best_style[idx] = style;
+          }
+        }
+      }
+    }
+  }
+
+  if (g_x0 > g_x1 || g_y0 > g_y1) return out_buf;
+
+  auto hash_xy = [](int64_t x, int64_t y, int64_t seed_val) -> int64_t {
+    return ((x * 73856093LL) ^ (y * 19349663LL) ^ (seed_val * 83492791LL)) & 0x7fffffffLL;
+  };
+  auto grid_val = [&](int ix, int iy) -> float {
+    const int64_t h = hash_xy(ix, iy, world_seed + 409);
+    return float(h & 255) * (2.0f / 255.0f) - 1.0f;
+  };
+  auto smooth_noise = [&](float wx, float wy) -> float {
+    const int ix = int(std::floor(wx));
+    const int iy = int(std::floor(wy));
+    const float fx = wx - float(ix);
+    const float fy = wy - float(iy);
+    const float ux = fx * fx * (3.0f - 2.0f * fx);
+    const float uy = fy * fy * (3.0f - 2.0f * fy);
+    const float a = grid_val(ix, iy);
+    const float b = grid_val(ix + 1, iy);
+    const float c = grid_val(ix, iy + 1);
+    const float d = grid_val(ix + 1, iy + 1);
+    return (a + (b - a) * ux) * (1.0f - uy) + (c + (d - c) * ux) * uy;
+  };
+  auto blend_pal = [&](size_t rgb_off, int pal_idx, float t) {
+    const int p = pal_idx * 3;
+    const float inv = 1.0f - t;
+    out[rgb_off + 0] = static_cast<uint8_t>(std::clamp(int(std::round(out[rgb_off + 0] * inv + pal[p + 0] * t)), 0, 255));
+    out[rgb_off + 1] = static_cast<uint8_t>(std::clamp(int(std::round(out[rgb_off + 1] * inv + pal[p + 1] * t)), 0, 255));
+    out[rgb_off + 2] = static_cast<uint8_t>(std::clamp(int(std::round(out[rgb_off + 2] * inv + pal[p + 2] * t)), 0, 255));
+  };
+  auto set_pal = [&](size_t rgb_off, int pal_idx) {
+    const int p = pal_idx * 3;
+    out[rgb_off + 0] = pal[p + 0];
+    out[rgb_off + 1] = pal[p + 1];
+    out[rgb_off + 2] = pal[p + 2];
+  };
+
+  for (int y = g_y0; y <= g_y1; ++y) {
+    const float wy = float(y) * PIXEL;
+    const size_t row_off = size_t(y) * size_t(W);
+    for (int x = g_x0; x <= g_x1; ++x) {
+      const size_t idx = row_off + size_t(x);
+      const uint8_t st = best_style[idx];
+      if (st == 255) continue;
+      const float dist_in = best_in[idx];
+      if (dist_in < -1.5f) continue;
+
+      const float wx = float(x) * PIXEL;
+      const int64_t h = hash_xy(x, y, world_seed + season * 97);
+      const float n = smooth_noise(wx * 0.42f, wy * 0.42f);
+      const float n_fine = smooth_noise(wx * 1.15f + 13.0f, wy * 1.15f - 7.0f);
+      const float wobble = (st == 0) ? (n * 0.30f) : (st == 1) ? (n * 0.68f + n_fine * 0.16f) : (n * 0.78f + n_fine * 0.22f);
+      const float eff = dist_in + wobble;
+      const size_t rgb_off = idx * 3;
+
+      if (eff < -0.55f) {
+        continue;
+      } else if (eff < 0.0f) {
+        // Organic grassy shoulder blending cleanly with surrounding turf.
+        const int rim_idx = (st == 0) ? 4 : (st == 1) ? 7 : 12;
+        blend_pal(rgb_off, rim_idx, (st == 0) ? 0.48f : 0.34f);
+        if ((h % 9) == 0) set_pal(rgb_off, 13);
+        else if ((h % 13) == 0 && st != 2) set_pal(rgb_off, 14);
+      } else if (eff < 0.55f) {
+        if (st == 0) {
+          set_pal(rgb_off, ((h % 11) == 0) ? 2 : 4);
+        } else if (st == 1) {
+          blend_pal(rgb_off, 7, 0.72f);
+          if ((h % 17) == 0) set_pal(rgb_off, 13);
+        } else {
+          // Soft gravel shoulder fades naturally into dike grass.
+          blend_pal(rgb_off, 12, 0.52f + n_fine * 0.15f);
+          if ((h % 7) == 0) blend_pal(rgb_off, 13, 0.55f);
+        }
+      } else {
+        if (st == 0) {
+          // Staggered 16-bit sunlit coastal sandstone flagstones.
+          const int brick_row = y / 5;
+          const int bx = x + ((brick_row & 1) * 4);
+          const int brick_col = bx / 8;
+          const int lx = bx % 8;
+          const int ly = y % 5;
+          const int64_t bh = hash_xy(brick_col, brick_row, world_seed + 17);
+          if (ly == 4 || lx == 7) {
+            set_pal(rgb_off, ((bh % 6) == 0) ? 2 : 3);
+          } else if (ly == 0) {
+            set_pal(rgb_off, 1);
+          } else {
+            int stone_idx = 0;
+            if ((bh % 4) == 0) stone_idx = 1;
+            else if ((bh % 5) == 1) stone_idx = 2;
+            if ((h % 47) == 0) stone_idx = 2;
+            set_pal(rgb_off, stone_idx);
+          }
+        } else if (st == 1) {
+          // Warm golden-tan sandy loam country farm track with pebbles.
+          int farm_idx = 5;
+          if (eff > 1.55f && (n + n_fine * 0.4f) > -0.08f) farm_idx = 6;
+          else if ((n < -0.25f) || ((h % 23) == 0 && eff < 1.1f)) farm_idx = 7;
+          set_pal(rgb_off, farm_idx);
+          if ((h % 97) == 0 && eff > 0.8f) {
+            set_pal(rgb_off, 8);
+            if (x + 1 < W) set_pal(rgb_off + 3, 8);
+          }
+        } else {
+          // Weathered limestone gravel track softly integrated into coastal grass.
+          int mine_idx = 9;
+          if (eff > 1.35f && n > 0.05f) mine_idx = 10;
+          else if ((h % 11) == 0) mine_idx = 11;
+          else if ((h % 19) == 0) mine_idx = 10;
+          if (eff < 1.05f) {
+            blend_pal(rgb_off, mine_idx, 0.72f);
+          } else {
+            set_pal(rgb_off, mine_idx);
+          }
+        }
+      }
+    }
+  }
+  return out_buf;
 }
 
 TideGameBridge::TideGameBridge() { new_game(20261106); }

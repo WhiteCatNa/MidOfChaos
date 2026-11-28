@@ -205,6 +205,11 @@ class TideGameBridge : public godot::RefCounted {
       const godot::PackedByteArray& noise_l8,
       const godot::PackedFloat32Array& edge_ys,
       const godot::PackedByteArray& palette_rgb);
+  static godot::PackedByteArray paint_coastal_roads_rgb8(
+      const godot::PackedByteArray& base_rgb,
+      const godot::PackedFloat32Array& segments,
+      int64_t world_seed, int64_t season,
+      const godot::PackedByteArray& road_palette_rgb);
   TideGameBridge();
   void new_game(int64_t seed);
   godot::Dictionary new_game_with_layout(int64_t seed, int64_t farm_layout);

@@ -17,7 +17,8 @@ const PIXEL_PALETTE: Array[String] = [
 	"453f3d","66605a","8a8170","aba38c","cec4a8","eee2c1","194b3a","28643d","3d803d","5a9b3e","7cb83e","a2ce49","c4e35b",
 	"214354","2b5c70","397c94","4c9fb1","78bac7","b2d9da","f5dfb0","e8b780","cf925f","b2744c","963f39","c45139","e7743c","f39544",
 	"6e3953","95526b","ba7686","da9c9d","f2c2ac","fcdfc6","313749","4b5364","65758a","8f9ca9","b6c2c4","efeee1",
-	"e8f1f5","cbdfea","a9c9e4","82a9d0","f8fbfc","d27833","a44731","1e713b","398b35"
+	"e8f1f5","cbdfea","a9c9e4","82a9d0","f8fbfc","d27833","a44731","1e713b","398b35",
+	"1a3147","234868","316288","4782a8","6ea7c7","9bc7dd","e8d8b5","d9c69e","c5b189","7d7261","542d1e","784126","a95d2d","cc7a38"
 ]
 var _images: Dictionary = {}
 var _pieces: Dictionary = {}
@@ -136,6 +137,45 @@ func _native_from_path(path: String, height: int) -> Texture2D:
 	var result: Texture2D = _native_from_image(_hard_image(image), height)
 	if result != null:
 		_native_cache[key] = result
+	return result
+
+func _native_smooth_pixels(source: Image, width: int, height: int) -> Image:
+	if source == null or source.is_empty():
+		return null
+	var rgba: Image = source.duplicate()
+	if rgba.get_format() != Image.FORMAT_RGBA8:
+		rgba.convert(Image.FORMAT_RGBA8)
+	var used: Rect2i = _hard_image(rgba).get_used_rect()
+	if not used.has_area():
+		return null
+	var cropped: Image = rgba.get_region(used)
+	var w: int = width if width > 0 else maxi(1, roundi(float(cropped.get_width()) * float(height) / float(cropped.get_height())))
+	cropped.resize(w, height, Image.INTERPOLATE_LANCZOS)
+	var data: PackedByteArray = cropped.get_data()
+	for offset: int in range(0, data.size(), 4):
+		if data[offset + 3] < 115:
+			data[offset] = 0
+			data[offset + 1] = 0
+			data[offset + 2] = 0
+			data[offset + 3] = 0
+		elif data[offset + 3] != 255:
+			data[offset + 3] = 255
+	cropped.set_data(w, height, false, Image.FORMAT_RGBA8, data)
+	_palette_image(cropped)
+	return cropped
+
+func _native_smooth_from_path(path: String, height: int) -> Texture2D:
+	var key := "smooth:%s:%d" % [path, height]
+	if _native_cache.has(key):
+		return _native_cache[key] as Texture2D
+	var image: Image = _source(path)
+	if image == null:
+		return null
+	var out: Image = _native_smooth_pixels(image, 0, height)
+	if out == null:
+		return null
+	var result: Texture2D = ImageTexture.create_from_image(out)
+	_native_cache[key] = result
 	return result
 
 func _native(texture: Texture2D, height: int) -> Texture2D:
@@ -504,12 +544,16 @@ func _village_building(key: String) -> Texture2D:
 	if not ResourceLoader.exists(path): path = "res://assets/art/coastal-village-v1/"+str(filenames[key])
 	if not ResourceLoader.exists(path): return null
 	var target: Vector2i = sizes[key]
-	var source := _native(_cached_building_texture(path),target.y)
-	if source == null: return null
-	var image := source.get_image()
-	var scale_factor := minf(float(target.x)/image.get_width(),float(target.y)/image.get_height())
-	var fit := Vector2i(maxi(1,roundi(image.get_width()*scale_factor)),maxi(1,roundi(image.get_height()*scale_factor)))
-	image.resize(fit.x,fit.y,Image.INTERPOLATE_NEAREST)
+	var tex_raw := _cached_building_texture(path)
+	if tex_raw == null: return null
+	var raw_img := tex_raw.get_image()
+	if raw_img == null: return null
+	var used: Rect2i = _hard_image(raw_img).get_used_rect()
+	if not used.has_area(): return null
+	var scale_factor := minf(float(target.x)/float(used.size.x),float(target.y)/float(used.size.y))
+	var fit := Vector2i(maxi(1,roundi(float(used.size.x)*scale_factor)),maxi(1,roundi(float(used.size.y)*scale_factor)))
+	var image := _native_smooth_pixels(raw_img, fit.x, fit.y)
+	if image == null: return null
 	var output := Image.create(target.x,target.y,false,Image.FORMAT_RGBA8)
 	output.fill(Color.TRANSPARENT)
 	output.blit_rect(image,Rect2i(Vector2i.ZERO,fit),Vector2i((target.x-fit.x)/2,target.y-fit.y))
@@ -518,6 +562,21 @@ func _village_building(key: String) -> Texture2D:
 	return texture
 
 func building(key: String) -> Texture2D:
+	var unified_heights := {
+		"boatyard": 92,
+		"hall": 84,
+		"movie": 84,
+		"joja": 80,
+		"museum": 88,
+		"smith": 88,
+		"greenhouse": 76,
+		"coop": 58,
+		"barn": 68,
+	}
+	if unified_heights.has(key):
+		var unified_path := UNIFIED + key + ".png"
+		if ResourceLoader.exists(unified_path):
+			return _native_smooth_from_path(unified_path, int(unified_heights[key]))
 	if key == "boatyard":
 		return _native(piece(COASTAL_STYLE_SHEET,2,2,0,0),88)
 	if key == "hall":
@@ -531,9 +590,6 @@ func building(key: String) -> Texture2D:
 	if key == "smith":
 		return _native(_cached_building_texture("res://assets/art/museum-smith-v1/smith.png"), 88)
 	if key == "greenhouse":
-		var gh_path := UNIFIED + "greenhouse.png"
-		if ResourceLoader.exists(gh_path):
-			return _native(_cached_building_texture(gh_path), 76)
 		return null
 	var rebuilt: Dictionary = {"home":0, "shop":1, "saloon":2}
 	if rebuilt.has(key):
@@ -542,6 +598,12 @@ func building(key: String) -> Texture2D:
 		return _farm_piece(_environment(), 3, 2, int(rebuilt[key]), 0, 110 if key == "saloon" else 88)
 	var names: Dictionary = {"home":"bld_cottage.png", "shop":"bld_fishmonger.png", "saloon":"bld_restaurant.png", "boatyard":"bld_boatyard.png", "lab":"bld_scholar.png", "hut":"bld_thatch.png", "lighthouse":"bld_lighthouse.png"}
 	return _piece_native(str(names.get(key, "bld_cottage.png")), 1, 1, 0, 0, 88)
+
+func shipping_bin() -> Texture2D:
+	var path := UNIFIED + "shipping-bin.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 24)
+	return furniture(3)
 
 func travel_bus() -> Texture2D:
 	return _native(piece("landmarks-v3.png",4,2,2,1),56)
@@ -1061,18 +1123,55 @@ func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array) 
 		shadow_poly.resize(polygon.size())
 		for i: int in range(polygon.size()):
 			shadow_poly[i] = polygon[i] + Vector2(1.0, 1.5)
+		var planks := coastal_polygon_rows(polygon, 2.5)
+		var pilings: Array[Vector2] = []
+		var rails: Array[PackedVector2Array] = []
+		var top_y := INF
+		var bot_y := -INF
+		for seg: PackedVector2Array in planks:
+			top_y = minf(top_y, seg[0].y)
+			bot_y = maxf(bot_y, seg[0].y)
+		for idx: int in range(planks.size()):
+			var seg := planks[idx]
+			var lx := seg[0].x + 0.5
+			var rx := seg[1].x - 0.5
+			var y := seg[0].y
+			if rx - lx <= 3.5:
+				continue
+			if idx % 7 == 2 or idx == planks.size() - 1:
+				pilings.append(Vector2(lx - 1.5, y))
+				pilings.append(Vector2(rx, y))
+			if idx > 0:
+				var prev := planks[idx - 1]
+				var plx := prev[0].x + 0.5
+				var prx := prev[1].x - 0.5
+				if prx - plx > 3.5 and y - prev[0].y <= 3.0 and y > top_y + 2.0 and y < bot_y - 2.0:
+					if absf(lx - plx) <= 1.5:
+						rails.append(PackedVector2Array([Vector2(plx, prev[0].y - 1.5), Vector2(lx, y - 1.5)]))
+					if absf(rx - prx) <= 1.5:
+						rails.append(PackedVector2Array([Vector2(prx - 0.5, prev[0].y - 1.5), Vector2(rx - 0.5, y - 1.5)]))
 		cached = {
 			"shadow": shadow_poly,
-			"planks": coastal_polygon_rows(polygon, 2.5),
+			"planks": planks,
+			"pilings": pilings,
+			"rails": rails,
 		}
 		_walk_surface_cache[key] = cached
+	# Vertical timber support pilings anchored outside the pier deck with wet-tide bases & water ripples.
+	for pile: Vector2 in cached["pilings"]:
+		var px := pile.x
+		var py := pile.y
+		canvas.draw_rect(Rect2(px, py - 0.5, 1.5, 4.5), Color("4f311f"))
+		canvas.draw_rect(Rect2(px, py - 0.5, 0.5, 4.5), Color("8a5d3a"))
+		canvas.draw_rect(Rect2(px, py + 3.0, 1.5, 1.0), Color("2b4e4a"))
+		canvas.draw_rect(Rect2(px - 0.5, py + 4.0, 2.5, 0.5), Color(0.72, 0.90, 0.92, 0.62))
 	# Drop shadow beneath pier/bridge deck over sand and water.
 	canvas.draw_colored_polygon(cached["shadow"], Color(0.08, 0.14, 0.16, 0.28))
 	# Dark weathered timber border framing the deck edges.
 	canvas.draw_colored_polygon(polygon, Color("6d472d"))
-	var planks: Array = cached["planks"]
+	var planks_list: Array = cached["planks"]
 	var row := 0
-	for segment: PackedVector2Array in planks:
+	for segment: PackedVector2Array in planks_list:
 		var left := segment[0] + Vector2(0.5, 0.0)
 		var right := segment[1] - Vector2(0.5, 0.0)
 		var span := right.x - left.x
@@ -1091,12 +1190,16 @@ func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array) 
 			if row % 2 == 0:
 				canvas.draw_rect(Rect2(left.x + 1.0, left.y - 0.5, 0.5, 0.5), Color("4f3c33"))
 				canvas.draw_rect(Rect2(right.x - 1.5, left.y - 0.5, 0.5, 0.5), Color("4f3c33"))
-			if row % 7 == 1:
+			if row % 5 == 1:
 				# Sturdy timber pier posts along both edges of the boardwalk.
 				for px: float in [left.x - 0.5, right.x - 1.0]:
-					canvas.draw_rect(Rect2(px, left.y - 1.5, 1.5, 2.0), Color("5b3926"))
-					canvas.draw_rect(Rect2(px, left.y - 1.5, 1.5, 0.5), Color("d5b37c"))
+					canvas.draw_rect(Rect2(px, left.y - 2.0, 1.5, 2.5), Color("5b3926"))
+					canvas.draw_rect(Rect2(px, left.y - 2.0, 1.5, 0.5), Color("d5b37c"))
 		row += 1
+	# Low weathered timber side handrails leaving north/south entries open.
+	for rail: PackedVector2Array in cached["rails"]:
+		canvas.draw_line(rail[0], rail[1], Color("6d4429"), 1.0)
+		canvas.draw_line(rail[0] + Vector2(0.0, -0.5), rail[1] + Vector2(0.0, -0.5), Color("cfa972"), 0.5)
 
 # Roads are painted from the supplied authoritative centerline and width. The
 # darker rim and sparse sand flecks stay inside that visual stroke.
@@ -1183,27 +1286,62 @@ func draw_community_quarry(canvas: CanvasItem, anchor: Vector2, unlocked: bool) 
 
 func draw_community_pond(canvas: CanvasItem, anchor: Vector2, fish_id: int, ready: bool, upgraded: bool) -> void:
 	var p := anchor
-	# Soft outer ground shadow & weathered stone/timber pond coping.
-	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-14.5,-5.5),p+Vector2(-12,-8.5),p+Vector2(-3,-8.5),p+Vector2(3,-7),p+Vector2(10.5,-5),p+Vector2(12.5,-3.5),p+Vector2(12.5,0.5),p+Vector2(-12,0.5),p+Vector2(-14.5,-1.5)]),Color(0.14,0.20,0.12,0.25))
-	var rim_dark := Color("66605a") if upgraded else Color("774b32")
-	var rim_hi := Color("cec4a8") if upgraded else Color("c99259")
-	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-14,-6),p+Vector2(-12,-8),p+Vector2(-3,-8),p+Vector2(3,-6.5),p+Vector2(10,-4.5),p+Vector2(12,-3.5),p+Vector2(12,-0.5),p+Vector2(-12,-0.5),p+Vector2(-14,-2)]),rim_dark)
-	# Layered deep & translucent teal pond water.
-	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-13,-5.5),p+Vector2(-11.5,-7),p+Vector2(-3,-7),p+Vector2(3,-5.5),p+Vector2(9,-3.5),p+Vector2(11,-3),p+Vector2(11,-1.5),p+Vector2(-11,-1.5),p+Vector2(-13,-2.5)]),Color("2b5c70"))
-	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-12,-5),p+Vector2(-10.5,-6.2),p+Vector2(-3.5,-6.2),p+Vector2(2.5,-5),p+Vector2(8,-3.2),p+Vector2(9.5,-2.5),p+Vector2(9.5,-2),p+Vector2(-10,-2),p+Vector2(-12,-2.8)]),Color("428e9d"))
-	# Sunlit rim coping & water highlights.
-	canvas.draw_line(p+Vector2(-11.5,-7.5),p+Vector2(-3.5,-7.5),rim_hi,0.5)
-	canvas.draw_line(p+Vector2(-11,-1),p+Vector2(10.5,-1),rim_hi,0.5)
-	canvas.draw_line(p+Vector2(-9,-6.2),p+Vector2(-5,-6.2),Color("78bac7"),0.5)
-	canvas.draw_line(p+Vector2(5,-2.5),p+Vector2(9,-2.5),Color("b2d9da"),0.5)
-	canvas.draw_rect(Rect2(p+Vector2(-2,-4.5),Vector2(2.5,0.5)),Color("b2d9da"))
+	# Soft outer ground shadow & weathered rounded granite/mossy stone rim.
+	canvas.draw_colored_polygon(PackedVector2Array([
+		p+Vector2(-15.5,-5.5), p+Vector2(-12.5,-9.5), p+Vector2(-2.5,-10.0), p+Vector2(6.5,-8.5),
+		p+Vector2(13.0,-5.5), p+Vector2(14.0,-1.5), p+Vector2(10.5,1.0), p+Vector2(-11.5,1.0), p+Vector2(-15.5,-1.5)
+	]), Color(0.14, 0.20, 0.12, 0.25))
+	var rim_dark := Color("5f5a53") if upgraded else Color("6a5b4a")
+	var rim_mid := Color("a8a08a") if upgraded else Color("988e78")
+	var rim_hi := Color("dcd4b8") if upgraded else Color("cfc6ab")
+	canvas.draw_colored_polygon(PackedVector2Array([
+		p+Vector2(-15.0,-6.0), p+Vector2(-12.0,-9.5), p+Vector2(-2.0,-10.0), p+Vector2(6.0,-8.5),
+		p+Vector2(12.5,-5.5), p+Vector2(13.5,-2.0), p+Vector2(10.0,0.5), p+Vector2(-11.0,0.5), p+Vector2(-15.0,-2.0)
+	]), rim_dark)
+	# Individual rounded rim stones around the basin.
+	for stone: Array in [
+		[Vector2(-14.5,-5.5), Vector2(3.5,2.5), true], [Vector2(-11.0,-9.0), Vector2(4.5,2.5), true],
+		[Vector2(-6.0,-9.5), Vector2(4.5,2.0), false], [Vector2(-1.0,-9.5), Vector2(5.0,2.0), true],
+		[Vector2(4.5,-8.0), Vector2(4.5,2.0), false], [Vector2(9.0,-6.0), Vector2(4.0,2.5), true],
+		[Vector2(9.5,-2.5), Vector2(3.5,2.5), false], [Vector2(5.0,-1.5), Vector2(4.5,2.0), true],
+		[Vector2(0.0,-1.5), Vector2(4.5,2.0), false], [Vector2(-5.5,-1.5), Vector2(5.0,2.0), true],
+		[Vector2(-11.0,-1.5), Vector2(5.0,2.0), false], [Vector2(-14.5,-3.0), Vector2(3.0,2.0), true]
+	]:
+		var sp: Vector2 = p + stone[0]
+		var ss: Vector2 = stone[1]
+		canvas.draw_rect(Rect2(sp, ss), rim_mid)
+		canvas.draw_rect(Rect2(sp, Vector2(ss.x, 0.5)), rim_hi if stone[2] else rim_mid.lightened(0.12))
+	# Mossy edge accents on 2 rim boulders.
+	canvas.draw_rect(Rect2(p + Vector2(-10.5, -8.5), Vector2(2.0, 1.0)), Color("587d44"))
+	canvas.draw_rect(Rect2(p + Vector2(5.5, -1.5), Vector2(2.0, 0.5)), Color("587d44"))
+	# Layered coastal teal & translucent shallow aqua water basin.
+	canvas.draw_colored_polygon(PackedVector2Array([
+		p+Vector2(-13.0,-5.5), p+Vector2(-10.5,-8.0), p+Vector2(-2.0,-8.5), p+Vector2(5.5,-7.0),
+		p+Vector2(11.0,-4.5), p+Vector2(11.5,-2.5), p+Vector2(9.0,-1.5), p+Vector2(-10.0,-1.5), p+Vector2(-13.0,-2.5)
+	]), Color("255468"))
+	canvas.draw_colored_polygon(PackedVector2Array([
+		p+Vector2(-11.5,-5.0), p+Vector2(-9.5,-7.0), p+Vector2(-2.5,-7.5), p+Vector2(4.5,-6.2),
+		p+Vector2(9.5,-4.0), p+Vector2(9.5,-2.5), p+Vector2(-9.0,-2.0), p+Vector2(-11.5,-3.0)
+	]), Color("3d8699"))
+	canvas.draw_colored_polygon(PackedVector2Array([
+		p+Vector2(-9.5,-4.5), p+Vector2(-7.5,-6.0), p+Vector2(-2.0,-6.5), p+Vector2(3.5,-5.5),
+		p+Vector2(6.5,-3.8), p+Vector2(6.0,-2.8), p+Vector2(-8.0,-2.8)
+	]), Color("63adba"))
+	# Two small pixel lily pads (one with pink lotus blossom) + water glints.
+	canvas.draw_rect(Rect2(p + Vector2(-2.5, -6.0), Vector2(3.0, 2.0)), Color("3d803d"))
+	canvas.draw_rect(Rect2(p + Vector2(-2.0, -6.0), Vector2(2.0, 1.0)), Color("7cb83e"))
+	canvas.draw_rect(Rect2(p + Vector2(-1.5, -5.5), Vector2(1.0, 0.5)), Color("f2c2ac"))
+	canvas.draw_rect(Rect2(p + Vector2(4.0, -4.5), Vector2(2.5, 1.5)), Color("3d803d"))
+	canvas.draw_rect(Rect2(p + Vector2(4.5, -4.5), Vector2(1.5, 0.5)), Color("7cb83e"))
+	canvas.draw_line(p + Vector2(-8.0, -6.5), p + Vector2(-5.0, -6.5), Color("c4e6e3"), 0.5)
+	canvas.draw_rect(Rect2(p + Vector2(1.5, -3.5), Vector2(2.5, 0.5)), Color("c4e6e3"))
 	if fish_id > 0:
-		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-10,-5.5),p+Vector2(-9,-6),p+Vector2(-7,-6),p+Vector2(-6,-5),p+Vector2(-7,-4),p+Vector2(-9,-4)]),Color("fff0bb"))
-		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-10,-5),p+Vector2(-11,-6),p+Vector2(-11,-4)]),Color("f4c66a"))
-		canvas.draw_rect(Rect2(p+Vector2(-7,-5.5),Vector2(0.5,0.5)),Color("214354"))
+		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-8.5,-4.5),p+Vector2(-7.5,-5.2),p+Vector2(-5.5,-5.2),p+Vector2(-4.5,-4.2),p+Vector2(-5.5,-3.2),p+Vector2(-7.5,-3.2)]),Color("fff0bb"))
+		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-8.5,-4.2),p+Vector2(-9.5,-5.0),p+Vector2(-9.5,-3.4)]),Color("f4c66a"))
+		canvas.draw_rect(Rect2(p+Vector2(-5.5,-4.7),Vector2(0.5,0.5)),Color("214354"))
 	if ready:
-		canvas.draw_rect(Rect2(p+Vector2(8.5,-3.5),Vector2(1.5,1.5)),Color("f4c66a"))
-		canvas.draw_rect(Rect2(p+Vector2(9,-3.5),Vector2(0.5,0.5)),Color("fff5d8"))
+		canvas.draw_rect(Rect2(p+Vector2(7.5,-4.0),Vector2(1.5,1.5)),Color("f4c66a"))
+		canvas.draw_rect(Rect2(p+Vector2(8.0,-4.0),Vector2(0.5,0.5)),Color("fff5d8"))
 
 # Paint all road surfaces first. Caller supplies only union-exterior edge segments
 # after excluding intersections with other roads; roads remain Core-owned geometry.
@@ -1284,7 +1422,10 @@ func draw_village_harbor_work(canvas: CanvasItem, anchor: Vector2, available_pol
 		canvas.draw_line(p+Vector2(-7.5,y),p+Vector2(0,y-0.5),Color("b5ceb4"),0.5)
 	for x: float in [-7,-5,-3,-1]:
 		canvas.draw_line(p+Vector2(x,-3.5),p+Vector2(x+0.5,1),Color("b5ceb4"),0.5)
-	# Cork floats along the net edge + coiled hemp mooring rope.
+	# Two low timber drying pegs + coiled hemp mooring rope.
+	for peg: Vector2 in [Vector2(-8.5, -5.0), Vector2(0.5, -5.0)]:
+		canvas.draw_rect(Rect2(p + peg, Vector2(1.0, 2.0)), Color("6c422c"))
+		canvas.draw_rect(Rect2(p + peg, Vector2(1.0, 0.5)), Color("d5b37c"))
 	for fx: float in [-7.5,-4.5,-1.5]:
 		canvas.draw_rect(Rect2(p+Vector2(fx,-4.5),Vector2(1.0,1.0)),Color("d89a52"))
 		canvas.draw_rect(Rect2(p+Vector2(fx,-4.5),Vector2(1.0,0.5)),Color("f4d38c"))
