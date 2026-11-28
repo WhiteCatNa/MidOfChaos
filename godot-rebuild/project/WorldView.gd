@@ -1884,60 +1884,234 @@ func _draw_machines() -> void:
 			draw_rect(Rect2(_snap_point(p+Vector2(-2,1)),Vector2(4,PIXEL)),Color("e7a94f"))
 
 func _draw_desert() -> void:
-	draw_rect(Rect2(-40,-16,240,144),Color("b8986c"))
-	draw_rect(Rect2(16,24,128,64),Color("ead1a0"))
-	for i: int in range(90):
+	# Sweeping coastal sand dunes and sandstone mesa ridges framing the plateau.
+	draw_rect(Rect2(-120, -60, 400, 240), Color("b08858"))
+	for i: int in range(10):
+		var dy := -48.0 + float(i) * 24.0
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-120, dy), Vector2(0, dy - 6.0), Vector2(120, dy + 4.0), Vector2(280, dy - 4.0),
+			Vector2(280, dy + 14.0), Vector2(120, dy + 18.0), Vector2(0, dy + 10.0), Vector2(-120, dy + 16.0)
+		]), Color("c49b66") if i % 2 == 0 else Color("a27b4d"))
+		draw_line(Vector2(-120, dy), Vector2(0, dy - 6.0), Color("dcb77d"), 0.5)
+	# Weathered sandstone crags outside the walkable plateau boundaries.
+	draw_rect(Rect2(12, 19, 136, 5), Color("8d663f"))
+	draw_rect(Rect2(13, 20, 134, 3), Color("b88b58"))
+	draw_rect(Rect2(11, 24, 5, 65), Color("8d663f"))
+	draw_rect(Rect2(144, 24, 5, 65), Color("8d663f"))
+	draw_rect(Rect2(12, 88, 136, 6), Color("7a5735"))
+	# Walkable sun-baked desert plateau (Core rect: 16, 24, 128, 64).
+	draw_rect(Rect2(16, 24, 128, 64), Color("eccd96"))
+	draw_rect(Rect2(16, 24, 128, 2.0), Color(0.55, 0.38, 0.21, 0.24))
+	for i: int in range(110):
 		var h := _hash(i, 67, 339)
-		var point := Vector2(18 + (h % 246) * 0.5, 26 + (_hash(i, 19, 338) % 119) * 0.5)
-		draw_rect(Rect2(point,Vector2(2,0.5)),Color("d6b987"))
+		var point := Vector2(18 + (h % 244) * 0.5, 26 + (_hash(i, 19, 338) % 118) * 0.5)
+		var len_w := 2.0 + float(h % 4)
+		draw_rect(Rect2(point, Vector2(len_w, 0.5)), Color("d6b57e") if i % 3 != 0 else Color("f6dda8"))
+	# Carved sandstone path & steps leading up to the Deep Cave entrance at (120, 49).
+	for step_i: int in range(4):
+		var sy := 52.0 + float(step_i) * 3.5
+		draw_rect(Rect2(111.0 - float(step_i), sy, 18.0 + float(step_i) * 2.0, 2.5), Color("a77f52"))
+		draw_rect(Rect2(111.5 - float(step_i), sy, 17.0 + float(step_i) * 2.0, 1.5), Color("caa06c"))
+	# Decorative coastal desert scrub palms cleanly outside the walkable rect.
+	for sp: Vector2 in [Vector2(8, 36), Vector2(150, 42), Vector2(9, 72), Vector2(151, 76)]:
+		draw_rect(Rect2(sp + Vector2(-1.0, -3.0), Vector2(2.0, 5.0)), Color("754e31"))
+		draw_rect(Rect2(sp + Vector2(-4.5, -5.5), Vector2(9.0, 3.0)), Color("4f7f42"))
+		draw_rect(Rect2(sp + Vector2(-3.0, -7.0), Vector2(6.0, 2.0)), Color("76a850"))
 	# The plaque tracks the projected interaction point; offset keeps it
 	# visible beside the actor and creates no additional collision or target.
 	var board: Variant = _optional_place("desert_qi_board")
 	if board is Vector2:
-		var sign: Vector2 = _snap_point(board + Vector2(7,-3))
-		draw_rect(Rect2(sign + Vector2(-0.5,-5),Vector2(1,6)),Color("775139"))
-		draw_rect(Rect2(sign + Vector2(-3,-9),Vector2(6,4)),Color("754d37"))
-		draw_rect(Rect2(sign + Vector2(-2.5,-8.5),Vector2(5,3)),Color("d8b877"))
+		var sign: Vector2 = _snap_point(board + Vector2(7, -3))
+		draw_rect(Rect2(sign + Vector2(-0.5, -5), Vector2(1, 6)), Color("775139"))
+		draw_rect(Rect2(sign + Vector2(-3, -9), Vector2(6, 4)), Color("754d37"))
+		draw_rect(Rect2(sign + Vector2(-2.5, -8.5), Vector2(5, 3)), Color("d8b877"))
 	# The arch and return marker correspond to the existing Core targets.
-	_add_object(_art.deep_cave_entry(),Vector2(120,49),100,31,32.0/61.0,true)
-	draw_rect(Rect2(72,86,16,3),Color("99774f"))
+	_add_object(_art.deep_cave_entry(), Vector2(120, 49), 100, 31, 32.0 / 61.0, true)
+	# Framed weathered timber bus-return pad centered around (72..88, 86..89).
+	draw_rect(Rect2(68, 85, 24, 5), Color("67472e"))
+	draw_rect(Rect2(70, 86, 20, 3.5), Color("9b774f"))
+	draw_rect(Rect2(72, 86, 16, 3), Color("b88f5e"))
 	if _font != null:
-		draw_string(_font,Vector2(112,34),"深穴",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("554532"))
-		draw_string(_font,Vector2(72,84),"回村",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("554532"))
+		draw_string(_font, Vector2(112, 34), "深穴", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color("4a3826"))
+		draw_string(_font, Vector2(72, 84), "回村", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color("4a3826"))
+
+func _room_palette(scene: String) -> Dictionary:
+	match scene:
+		"saloon":
+			return {
+				"bg": Color("1f161a"), "wall": Color("c78852"), "wall_bot": Color("7d4728"),
+				"boards": [Color("8e5735"), Color("965d39"), Color("824f2f"), Color("885231")],
+				"hi": Color("ad6e42"), "nail": Color("5f361e"), "tile": false,
+			}
+		"museum":
+			return {
+				"bg": Color("1f2936"), "wall": Color("ede2c4"), "wall_bot": Color("6c7c8d"),
+				"boards": [Color("dfd6bd"), Color("5a7387")],
+				"hi": Color("f3ecd7"), "nail": Color("7891a5"), "tile": true,
+			}
+		"smith":
+			return {
+				"bg": Color("1c1e24"), "wall": Color("7f726a"), "wall_bot": Color("4b4544"),
+				"boards": [Color("646c76"), Color("575f69"), Color("6c747e"), Color("5c646e")],
+				"hi": Color("7e8690"), "nail": Color("444b53"), "tile": true,
+			}
+		"joja":
+			return {
+				"bg": Color("1b2a38"), "wall": Color("dce8ef"), "wall_bot": Color("4c7291"),
+				"boards": [Color("d0dfe8"), Color("bdd0dc")],
+				"hi": Color("e9f3f8"), "nail": Color("92adc0"), "tile": true,
+			}
+		"coop", "barn":
+			return {
+				"bg": Color("241e17"), "wall": Color("b97e46"), "wall_bot": Color("734725"),
+				"boards": [Color("aa7442"), Color("a06c3c"), Color("b27b47"), Color("986537")],
+				"hi": Color("c68e56"), "nail": Color("6b4222"), "tile": false,
+			}
+		"greenhouse":
+			return {
+				"bg": Color("1a302b"), "wall": Color("92ced1"), "wall_bot": Color("4c7a6c"),
+				"boards": [Color("8fa190"), Color("819383"), Color("96a897"), Color("869887")],
+				"hi": Color("b4c4b2"), "nail": Color("627364"), "tile": true,
+			}
+		"shop":
+			return {
+				"bg": Color("1e2c3a"), "wall": Color("f3e5c3"), "wall_bot": Color("3b5d82"),
+				"boards": [Color("e2c186"), Color("d9b679"), Color("e6c78d"), Color("d3af72")],
+				"hi": Color("f4d89e"), "nail": Color("a88149"), "tile": false,
+			}
+		"hall":
+			return {
+				"bg": Color("212b32"), "wall": Color("f6e3b5"), "wall_bot": Color("6f5335"),
+				"boards": [Color("dca85e"), Color("d39e54"), Color("e1af65"), Color("ce974d")],
+				"hi": Color("f1c27a"), "nail": Color("9c6a32"), "tile": false,
+			}
+		_:
+			return {
+				"bg": ROOM_BG, "wall": ROOM_TRIM_FILL, "wall_bot": ROOM_TRIM_BOT,
+				"boards": ROOM_BOARDS, "hi": ROOM_PLANK_HI, "nail": ROOM_NAIL, "tile": false,
+			}
+
+func _draw_room_decor(scene: String) -> void:
+	var glow := _ensure_glow_tex()
+	if scene == "home":
+		# Framed seaside painting between windows & cozy orange hearth underglow at stove.
+		draw_rect(Rect2(67, 4, 26, 9), Color("704528"))
+		draw_rect(Rect2(68.5, 5.5, 23, 6), Color("6cb7d0"))
+		draw_rect(Rect2(68.5, 8.5, 23, 3), Color("dfb973"))
+		draw_rect(Rect2(83, 6.5, 4, 2), Color("f5e5b8"))
+		draw_texture_rect(glow, Rect2(101, 25, 22, 22), false, Color(1.0, 0.72, 0.30, 0.28))
+	elif scene == "shop":
+		# Striped coastal awning trim along north counter wall & neatly stacked crates.
+		for sx: int in range(14):
+			var col := Color("2e5682") if sx % 2 == 0 else Color("f6e7c4")
+			draw_rect(Rect2(10.0 + float(sx) * 10.0, 14.5, 10.0, 2.5), col)
+		draw_rect(Rect2(16, 17, 16, 6), Color("966235"))
+		draw_rect(Rect2(17, 18, 6, 4), Color("cf924c"))
+		draw_rect(Rect2(24, 18, 7, 4), Color("b87b3e"))
+	elif scene == "saloon":
+		# Backlit tavern bottle rack centered on north wall & warm amber sconce washes.
+		draw_rect(Rect2(56, 4, 48, 10), Color("532e1a"))
+		draw_rect(Rect2(58, 5, 44, 3.5), Color("361d10"))
+		draw_rect(Rect2(58, 9.5, 44, 3.5), Color("361d10"))
+		var bcols: Array[Color] = [Color("59a86b"), Color("d99b3d"), Color("bd4a3c"), Color("72b5c4")]
+		for bi: int in range(9):
+			var bx := 60.0 + float(bi) * 4.8
+			var bcol: Color = bcols[bi % 4]
+			draw_rect(Rect2(bx, 5.5, 2.0, 3.0), bcol)
+			draw_rect(Rect2(bx + 1.0, 10.0, 2.0, 3.0), bcol)
+		for sx: float in [48.0, 112.0]:
+			draw_texture_rect(glow, Rect2(sx - 12, -2, 24, 24), false, Color(1.0, 0.72, 0.28, 0.34))
+		draw_rect(Rect2(8, 16, 144, 77), Color(0.95, 0.62, 0.24, 0.06))
+	elif scene == "museum":
+		# Velvet exhibit cordons & framed maritime specimen plaques flanking north wall.
+		for px: float in [55.0, 91.0]:
+			draw_rect(Rect2(px, 5, 14, 8), Color("67452b"))
+			draw_rect(Rect2(px + 1.5, 6.5, 11, 5), Color("325b6e"))
+			draw_rect(Rect2(px + 4, 7.5, 6, 3), Color("e2c47c"))
+		for fx: float in [80.0, 128.0]:
+			draw_texture_rect(glow, Rect2(fx - 18, 22, 36, 34), false, Color(0.86, 0.94, 1.0, 0.16))
+	elif scene == "smith":
+		# Brick forge hearth with glowing ember coals neatly tucked between left window & center beam, quench barrel on right.
+		draw_rect(Rect2(50, 2, 24, 15), Color("5b443d"))
+		draw_rect(Rect2(52, 4, 20, 11), Color("46342f"))
+		draw_rect(Rect2(55, 10, 14, 5), Color("261c1a"))
+		var ep := 0.85 + 0.15 * sin(_time * 7.0)
+		draw_rect(Rect2(57, 12, 10, 2.5), Color(0.98, 0.42, 0.14, 0.9 * ep))
+		draw_rect(Rect2(59, 12.5, 6, 1.5), Color(1.0, 0.84, 0.36, ep))
+		draw_texture_rect(glow, Rect2(44, 1, 36, 34), false, Color(1.0, 0.52, 0.18, 0.36 * ep))
+		draw_rect(Rect2(92, 13, 12, 8), Color("6b4428"))
+		draw_rect(Rect2(93, 14, 10, 2.5), Color("3d7a94"))
+	elif scene == "hall":
+		# Civic coastal crest banners & grand medallion centerpiece rug.
+		for bx: float in [50.0, 102.0]:
+			draw_rect(Rect2(bx, 4, 8, 11), Color("2c5474"))
+			draw_rect(Rect2(bx + 1, 5, 6, 8), Color("e5c372"))
+			draw_rect(Rect2(bx + 2, 6.5, 4, 5), Color("367396"))
+		_rug(Rect2(46, 36, 68, 28))
+	elif scene == "joja":
+		# Crisp retail aisle shelving backed against north wall & cool overhead glow.
+		for sx: int in range(3):
+			var rx := 40.0 + float(sx) * 26.0
+			draw_rect(Rect2(rx, 4, 22, 11), Color("3a6382"))
+			draw_rect(Rect2(rx + 1, 5.5, 20, 3), Color("a7d6e6"))
+			draw_rect(Rect2(rx + 1, 10, 20, 3), Color("e6b868"))
+		draw_rect(Rect2(8, 16, 144, 77), Color(0.76, 0.90, 1.0, 0.06))
+	elif scene in ["coop", "barn"]:
+		# Deterministic scattered golden straw wisps over warm barn floorboards.
+		for i: int in range(28):
+			var sx := 14.0 + float(_hash(i, 17, 61) % 128)
+			var sy := 24.0 + float(_hash(i, 43, 79) % 62)
+			draw_rect(Rect2(sx, sy, 3.0 + float(i % 3), 0.75), Color("e4c062") if i % 2 == 0 else Color("c99e44"))
+	elif scene == "greenhouse":
+		# Framed perimeter stone walk & rich central garden soil bed.
+		draw_rect(Rect2(14, 22, 132, 66), Color("67786a"))
+		draw_rect(Rect2(16, 24, 128, 62), Color("7a5332"))
 
 func _draw_room(scene: String) -> void:
-	draw_rect(Rect2(-160,-130,480,360),ROOM_BG)
-	draw_rect(Rect2(3,4,155,95),ROOM_SHADOW)
-	draw_rect(Rect2(4,3,152,94),TIMBER)
-	draw_rect(Rect2(8,16,144,77),ROOM_WALL_FILL)
-	for row: int in range(13):
-		var y: float = 16.0+float(row*6)
-		for col: int in range(8):
-			var x: float = 8.0+float(col*22-(row%2)*11)
-			var left: float = maxf(x,8)
-			var right: float = minf(x+21.5,152)
-			if right<=left: continue
-			var color: Color = ROOM_BOARDS[(row*7+col*3)%ROOM_BOARDS.size()]
-			draw_rect(Rect2(left,y,right-left,minf(5.5,93-y)),color)
-			draw_rect(Rect2(left,y,right-left,PIXEL),ROOM_PLANK_HI)
-			if right-left>7:
-				draw_rect(Rect2(left+3,y+2.5,3.5,PIXEL),ROOM_NAIL)
-				draw_rect(Rect2(left+7,y+3,1,PIXEL),ROOM_GRAIN)
-	draw_rect(Rect2(4,2,152,15),ROOM_TRIM_FILL)
-	draw_rect(Rect2(4,2,152,1.5),ROOM_TRIM_TOP)
-	draw_rect(Rect2(4,14,152,3),ROOM_TRIM_BOT)
-	draw_rect(Rect2(5,14,150,PIXEL),ROOM_TRIM_HI)
-	for x: float in [5.0,77.0,153.0]:
-		draw_rect(Rect2(x,2,2,15),ROOM_PILLAR)
-		draw_rect(Rect2(x,2,PIXEL,15),ROOM_PILLAR_HI)
-	for x: float in [25.0,113.0]:
-		draw_rect(Rect2(x-1,5,21,10),TIMBER)
-		draw_rect(Rect2(x+1,6,17,7),ROOM_WIN_GLASS)
-		draw_rect(Rect2(x+1,6,17,PIXEL),ROOM_WIN_HI)
-		draw_rect(Rect2(x+8.5,6,PIXEL,7),ROOM_WIN_FRAME)
-		draw_rect(Rect2(x+1,9.5,17,PIXEL),ROOM_WIN_FRAME)
+	var theme: Dictionary = _room_palette(scene)
+	var boards: Array = theme["boards"]
+	draw_rect(Rect2(-160, -130, 480, 360), theme["bg"])
+	draw_rect(Rect2(3, 4, 155, 95), ROOM_SHADOW)
+	draw_rect(Rect2(4, 3, 152, 94), TIMBER)
+	draw_rect(Rect2(8, 16, 144, 77), theme["wall_bot"])
+	if bool(theme["tile"]):
+		for ty: int in range(13):
+			var y: float = 16.0 + float(ty * 6)
+			var h: float = minf(6.0, 93.0 - y)
+			for tx: int in range(24):
+				var x: float = 8.0 + float(tx * 6)
+				var col: Color = boards[(ty + tx) % boards.size()]
+				draw_rect(Rect2(x, y, 5.5, minf(5.5, h)), col)
+				draw_rect(Rect2(x, y, 5.5, PIXEL), theme["hi"])
+	else:
+		for row: int in range(13):
+			var y: float = 16.0 + float(row * 6)
+			for col_i: int in range(8):
+				var x: float = 8.0 + float(col_i * 22 - (row % 2) * 11)
+				var left: float = maxf(x, 8)
+				var right: float = minf(x + 21.5, 152)
+				if right <= left: continue
+				var color: Color = boards[(row * 7 + col_i * 3) % boards.size()]
+				draw_rect(Rect2(left, y, right - left, minf(5.5, 93 - y)), color)
+				draw_rect(Rect2(left, y, right - left, PIXEL), theme["hi"])
+				if right - left > 7:
+					draw_rect(Rect2(left + 3, y + 2.5, 3.5, PIXEL), theme["nail"])
+					draw_rect(Rect2(left + 7, y + 3, 1, PIXEL), theme["hi"])
+	draw_rect(Rect2(4, 2, 152, 15), theme["wall"])
+	draw_rect(Rect2(4, 2, 152, 1.5), ROOM_TRIM_TOP)
+	draw_rect(Rect2(4, 14, 152, 3), theme["wall_bot"])
+	draw_rect(Rect2(5, 14, 150, PIXEL), ROOM_TRIM_HI)
+	for x: float in [5.0, 77.0, 153.0]:
+		draw_rect(Rect2(x, 2, 2, 15), ROOM_PILLAR)
+		draw_rect(Rect2(x, 2, PIXEL, 15), ROOM_PILLAR_HI)
+	for x: float in [25.0, 113.0]:
+		draw_rect(Rect2(x - 1, 5, 21, 10), TIMBER)
+		draw_rect(Rect2(x + 1, 6, 17, 7), ROOM_WIN_GLASS)
+		draw_rect(Rect2(x + 1, 6, 17, PIXEL), ROOM_WIN_HI)
+		draw_rect(Rect2(x + 8.5, 6, PIXEL, 7), ROOM_WIN_FRAME)
+		draw_rect(Rect2(x + 1, 9.5, 17, PIXEL), ROOM_WIN_FRAME)
 	# Subtle baseboard wall shadow + warm sunlit (or cool moonlit) window shafts on the floorboards.
-	draw_rect(Rect2(8, 16, 144, 2.0), Color(0.18, 0.11, 0.06, 0.22))
+	draw_rect(Rect2(8, 16, 144, 2.0), Color(0.14, 0.09, 0.05, 0.24))
 	var room_minute := float(_state.get("minute", 720.0))
 	var is_day := room_minute >= 380.0 and room_minute < 1090.0
 	var shaft_col := Color(1.0, 0.93, 0.70, 0.14) if is_day else Color(0.62, 0.78, 1.0, 0.11)
@@ -1951,6 +2125,7 @@ func _draw_room(scene: String) -> void:
 			Vector2(wx + 3.0, 17.0), Vector2(wx + 14.0, 17.0),
 			Vector2(wx + 18.0, 38.0), Vector2(wx + 6.0, 38.0)
 		]), shaft_core)
+	_draw_room_decor(scene)
 	if scene not in ["coop","barn","greenhouse"]:
 		_rug(Rect2(61,70,38,13))
 	if scene in ["coop","barn"]:
@@ -2313,20 +2488,32 @@ func _coastal_fish_cast(key: String) -> Variant:
 
 func _draw_mine() -> void:
 	var mine: Dictionary = _state.get("mine",{})
+	var is_skull := str(_state.get("scene_key", "")) == "skull"
 	var floor_number := int(mine.get("floor",1))
 	var depth := 0 if floor_number <= 40 else 1 if floor_number <= 80 else 2
-	var soil: Color = MINE_EARTH[depth]
-	var wall_col: Color = MINE_WALL[depth]
-	draw_rect(Rect2(-40,-16,240,144),wall_col.darkened(0.28))
+	var soil: Color = Color("a88459") if is_skull else Color("5c484b") if depth == 2 else MINE_EARTH[depth]
+	var wall_col: Color = Color("6b4933") if is_skull else Color("3b2429") if depth == 2 else MINE_WALL[depth]
+	draw_rect(Rect2(-120,-60,400,240),wall_col.darkened(0.30))
 	draw_rect(Rect2(16,24,128,64),soil)
-	# Random seams and clustered chips avoid a checkerboard floor. The continuous
-	# walk rectangle is the Core's exact room boundary, with crags outside it.
+	# Biome floor detail: sea-cave moss, frost crystal flecks, magma fissures, or sandstone ruins.
 	for i: int in range(125):
 		var h := _hash(i,floor_number,938)
 		var p := Vector2(18+(h%247)*0.5,26+(_hash(i,42,floor_number)%119)*0.5)
 		var size := Vector2(1+(h%5)*0.5,0.5)
-		draw_rect(Rect2(p,size),soil.lightened(0.07) if i%3 else soil.darkened(0.12))
-		if i%9==0: draw_rect(Rect2(p+Vector2(1,0.5),Vector2(2,0.5)),soil.darkened(0.09))
+		draw_rect(Rect2(p,size),soil.lightened(0.08) if i%3 else soil.darkened(0.14))
+		if is_skull and i % 11 == 0:
+			draw_rect(Rect2(p + Vector2(0.5, -0.5), Vector2(1.5, 1.0)), Color("b483de"))
+		elif not is_skull and depth == 1 and i % 10 == 0:
+			draw_rect(Rect2(p, Vector2(2.0, 1.0)), Color("90cde0"))
+		elif not is_skull and depth == 2 and i % 14 == 0:
+			draw_rect(Rect2(p, Vector2(3.5, 0.75)), Color("c94e22"))
+			draw_rect(Rect2(p + Vector2(1.0, 0.0), Vector2(1.5, 0.5)), Color("f6aa42"))
+		elif i%9==0:
+			draw_rect(Rect2(p+Vector2(1,0.5),Vector2(2,0.5)),soil.darkened(0.09))
+	# North-wall mine support timber columns framing the wall torches.
+	for sx: float in [21.0, 134.0]:
+		draw_rect(Rect2(sx, 16, 6, 8), Color("67432a"))
+		draw_rect(Rect2(sx + 1, 17, 2, 7), Color("8b5d3b"))
 	# Organic rocky-rimmed underground tide-pool marking the mine fishing spot (non-colliding shimmer).
 	if str(_state.get("scene_key", "")) == "mine":
 		var cast: Variant = _coastal_fish_cast("fish_mine")
@@ -2370,8 +2557,12 @@ func _draw_mine() -> void:
 		for i: int in range(6):
 			var p := Vector2(side,30.0+i*10+float(_hash(i,int(side),floor_number)%4))
 			_add_object(_art.mine_prop(3,32),p,16,12.0+float(i%3),0.5,false,i%2==0)
-	draw_rect(Rect2(16,88,128,5),wall_col)
-	draw_rect(Rect2(70,86,20,5),Color("543d31"))
+	draw_rect(Rect2(16, 88, 128, 5), wall_col)
+	# Framed stone-and-timber cave exit threshold at south center.
+	draw_rect(Rect2(68, 86, 24, 6), Color("3c2b23"))
+	draw_rect(Rect2(69.5, 86.5, 21, 4.5), Color("5b4436"))
+	draw_rect(Rect2(71, 87, 18, 3.5), Color("7c6b5a"))
+	draw_rect(Rect2(71, 87, 18, 0.75), Color("a79580"))
 	# North wall torches mount cleanly on the exposed north stone pillars (gaps left at i=0,9).
 	for p: Vector2 in [Vector2(24,25.5),Vector2(137,25.5)]:
 		_add_object(_art.mine_prop(10,24),p,100,12)
@@ -2450,6 +2641,9 @@ func _draw_mine_light() -> void:
 	# Single draw call covers the entire cave floor cleanly (replacing 512 per-frame sqrt rects!).
 	draw_texture_rect_region(mask_tex, Rect2(16, 24, 128, 64), Rect2(128.0 - (player.x - 16.0), 64.0 - (player.y - 24.0), 128.0, 64.0))
 	# Smooth radial warm flickering lantern glow around player and both north wall torches.
+	var mine_data := _state.get("mine", {}) as Dictionary
+	var fl := int(mine_data.get("floor", 1))
+	var torch_tint := Color(0.56, 0.86, 1.0, 0.34) if fl > 40 and fl <= 80 else Color(1.0, 0.58, 0.24, 0.38) if fl > 80 else Color(1.0, 0.72, 0.28, 0.34)
 	var glow := _ensure_glow_tex()
 	var flicker := 1.0 + sin(_time * 6.5) * 0.07
 	var pr := radius * 0.85 * flicker
@@ -2458,7 +2652,7 @@ func _draw_mine_light() -> void:
 		var tp := Vector2(24.0, 19.5) if i == 0 else Vector2(137.0, 19.5)
 		var tf := 1.0 + sin(_time * 7.2 + float(i) * 2.4) * 0.1
 		var tr := 16.0 * tf
-		draw_texture_rect(glow, Rect2(tp - Vector2(tr, tr), Vector2(tr * 2.0, tr * 2.0)), false, Color(1.0, 0.72, 0.28, 0.34))
+		draw_texture_rect(glow, Rect2(tp - Vector2(tr, tr), Vector2(tr * 2.0, tr * 2.0)), false, torch_tint)
 
 func _draw_mine_effect() -> void:
 	if _mine_effect_age>0.22 or _mine_effect not in ["attack","pick"]: return
