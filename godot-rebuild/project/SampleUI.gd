@@ -65,6 +65,7 @@ var _tide_bar: ProgressBar
 var _money: Label
 var _energy: Label
 var _energy_bar: ProgressBar
+var _scene_pill: PanelContainer
 var _scene_name: Label
 var _prompt: PanelContainer
 var _prompt_text: Label
@@ -490,6 +491,8 @@ func _box(fill: Color, stroke: Color = Color.TRANSPARENT, thickness: int = 0) ->
 		flat.bg_color = fill
 		flat.border_color = stroke
 		flat.set_border_width_all(thickness)
+		if thickness == 0:
+			flat.set_corner_radius_all(2)
 		flat.set_content_margin_all(0)
 		_box_cache[key] = flat
 		return flat
@@ -525,6 +528,18 @@ func _box(fill: Color, stroke: Color = Color.TRANSPARENT, thickness: int = 0) ->
 	box.content_margin_bottom = 8
 	_box_cache[key] = box
 	return box
+
+func _hud_pill_style() -> StyleBoxFlat:
+	var pill := StyleBoxFlat.new()
+	pill.bg_color = Color(0.14, 0.09, 0.05, 0.80)
+	pill.border_color = Color(0.58, 0.38, 0.21, 0.88)
+	pill.set_border_width_all(1)
+	pill.set_corner_radius_all(4)
+	pill.content_margin_left = 10
+	pill.content_margin_right = 10
+	pill.content_margin_top = 4
+	pill.content_margin_bottom = 4
+	return pill
 
 func _paper(at: Vector2, dimensions: Vector2, fill: Color = PAPER) -> PanelContainer:
 	var panel := PanelContainer.new()
@@ -602,7 +617,7 @@ func _build_hud() -> void:
 	_tide_bar.show_percentage = false
 	_tide_bar.max_value = 1.0
 	_tide_bar.custom_minimum_size = Vector2(204, 10)
-	_tide_bar.add_theme_stylebox_override("fill", _box(Color("749aa1")))
+	_tide_bar.add_theme_stylebox_override("fill", _box(Color("5b9ab3")))
 	tide_rows.add_child(_tide_bar)
 
 	var calendar := _paper(Vector2(972, 20), Vector2(284, 128))
@@ -633,14 +648,18 @@ func _build_hud() -> void:
 	_energy_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	energy_row.add_child(_energy_bar)
 
-	_scene_name = _label("", 17, PAPER_LIGHT)
-	_scene_name.add_theme_color_override("font_shadow_color", INK)
-	_scene_name.add_theme_constant_override("shadow_offset_y", 2)
-	_place(_scene_name, _hud, Vector2(24, 646), Vector2(300, 24))
+	_scene_pill = _paper(Vector2(266, 22), Vector2(0, 38), PAPER_LIGHT)
+	_scene_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scene_pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	_hud.add_child(_scene_pill)
+	_scene_name = _label("", 18, INK)
+	_scene_pill.add_child(_scene_name)
+	var controls_pill := PanelContainer.new()
+	controls_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	controls_pill.add_theme_stylebox_override("panel", _hud_pill_style())
+	_place(controls_pill, _hud, Vector2(24, 676), Vector2(0, 24))
 	var controls := _label("WASD 移动   E 互动   Tab 背包   Esc 暂停", 16, PAPER_LIGHT)
-	controls.add_theme_color_override("font_shadow_color", INK)
-	controls.add_theme_constant_override("shadow_offset_y", 2)
-	_place(controls, _hud, Vector2(24, 674), Vector2(390, 24))
+	controls_pill.add_child(controls)
 	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
 	_skills_badge = _button("P  选择专精", func() -> void: command.emit("skills", {}), true)
 	_skills_badge.focus_mode = Control.FOCUS_NONE
@@ -660,11 +679,16 @@ func _build_hud() -> void:
 		button.pressed.connect(func() -> void: command.emit("select_hotbar", {"slot": index}))
 		slots.add_child(button)
 		_hotbar.append(button)
+	var hotbar_wrap := CenterContainer.new()
+	hotbar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(hotbar_wrap, _hud, Vector2(372, 596), Vector2(536, 26))
+	var hotbar_pill := PanelContainer.new()
+	hotbar_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hotbar_pill.add_theme_stylebox_override("panel", _hud_pill_style())
+	hotbar_wrap.add_child(hotbar_pill)
 	_hotbar_names = _label("", 16, PAPER_LIGHT)
 	_hotbar_names.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hotbar_names.add_theme_color_override("font_shadow_color", INK)
-	_hotbar_names.add_theme_constant_override("shadow_offset_y", 2)
-	_place(_hotbar_names, _hud, Vector2(430, 600), Vector2(420, 24))
+	hotbar_pill.add_child(_hotbar_names)
 	_prompt = _paper(Vector2(950, 566), Vector2(306, 62), PAPER_LIGHT)
 	_prompt.custom_minimum_size = Vector2(306, 62)
 	_hud.add_child(_prompt)
@@ -902,7 +926,10 @@ func refresh(state: Dictionary) -> void:
 	if low_energy != _energy_bar_low_style:
 		_energy_bar_low_style = low_energy
 		_energy_bar.add_theme_stylebox_override("fill", _box(RUST if low_energy == 1 else Color("6b923a")))
-	_set_label_text(_scene_name, str(state.get("scene_name", "")))
+	var scene_label := str(state.get("scene_name", ""))
+	_set_label_text(_scene_name, scene_label)
+	if is_instance_valid(_scene_pill):
+		_scene_pill.visible = not scene_label.is_empty()
 	var prompt: Dictionary = state.get("prompt", {})
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not is_modal_open()

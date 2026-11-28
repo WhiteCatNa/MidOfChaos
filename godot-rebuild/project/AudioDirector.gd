@@ -190,6 +190,7 @@ func shutdown() -> void:
 	_recent_events.clear()
 	_recent_order.clear()
 	_loop_streams.clear()
+	_streams.clear()
 	set_process(false)
 	for ch: Dictionary in _channels.values():
 		var p: AudioStreamPlayer = ch.player

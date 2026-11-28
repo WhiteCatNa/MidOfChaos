@@ -95,10 +95,15 @@ func run() -> void:
 	game.ui.close_modal()
 	check(game.ui.modal_kind() == "", "Skills modal closes cleanly")
 
-	# Cleanup temp files
+	# Cleanup temp files & audio resources cleanly before exit
 	if FileAccess.file_exists(save_path): DirAccess.remove_absolute(save_path)
 	if FileAccess.file_exists(ui_save): DirAccess.remove_absolute(ui_save)
-	game.queue_free()
+	if is_instance_valid(game.get("_audio_director")):
+		game._audio_director.shutdown()
+	root.remove_child(game)
+	game.free()
+	noise = null
+	bridge = null
 	await process_frame
 	print("FARM_SKILL_PERF checks=", checks, " failures=", failures, " ground_ms=", snappedf(dt_ms, 0.1))
 	quit(1 if failures else 0)

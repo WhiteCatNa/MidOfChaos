@@ -1,3 +1,31 @@
+# 2026-11-28 路网重构、全量像素美术统一与室内/HUD 打磨（v0.2.0 – v0.6.0）
+
+- **v0.2.0 (`ee6b731`) · 城镇路网重构与五区广场**: `src/CoastalGeometry.inc` 与 `godot-rebuild/project/WorldView.gd` 将海滨村主干道与支线重构为 41 段直交规划路网（含 `main_street`、`sea_boardwalk`、`harbor_work_yard`、`civic_street`、`east_avenue` 等），并新增港口码头石板广场、镇中广场与荒滩车站广场及矿洞/采石场碎石铺装。
+- **v0.3.0 (`82e9391`) · 主角四向动画与 28 名村民立绘统一**: 在 `godot-rebuild/project/assets/art/coastal-unified-v1/chars/` 生成并校准 `player.png`（`1240×1200` 4×4 行走序列）及 `npc_0.png`–`npc_27.png`，接入 `Art.gd` Lanczos 像素量化与脚底对齐流水线。
+- **v0.4.0 (`452a3df`) · 四季草木、地标道具、冬日海堤积雪与平滑径向光晕**: 新增 `nature/` 6 项四季树/灌木及 `props/` 8 项地标（矿洞入口、巴士、告示牌、路灯、小船、稻草人、矿车、采石场石簇）；`Art.gd::draw_coastal_dike` 补齐冬季海堤冠顶积雪；`WorldView.gd` 使用缓存 64×64 `_glow_tex` 替代同心圆夜晚窗灯、路灯与矿洞火把光晕。
+- **v0.5.0 (`6959553`) · 全 10 间室内主题、3 生物群系矿洞与荒滩沙漠**: 保留 Core 房间与互动锚点不变，为 `home`、`shop`、`saloon`、`museum`、`smith`、`hall`、`joja`、`coop`、`barn`、`greenhouse` 绘制独立地板/墙面/陈设与采光；扩展 `mine` 浅层海蚀窟/中层寒晶/深层黑曜岩熔岩与 `skull` 砂岩群系及 `desert` 沙丘台阶与全屏外缘背景。
+- **v0.6.0（本提交）· HUD 可读性打磨与测试泄漏清理**: `SampleUI.gd` 为底栏操作提示与快捷栏物名加装半透明深木色胶囊底衬，并将原被手账按钮遮挡的 `_scene_name` 迁入汐位牌旁的 `_scene_pill`；`AudioDirector.gd::shutdown()` 与 `test_farm_layout_and_skills.gd` 释放音频缓冲引用，消除退出时 4 个 ObjectDB 泄漏警告。
+
+## 当前已核实结果（v0.6.0 代码后重跑）
+
+- **C++ Core / Art / Geometry CTest**：`44/44 passed`（100% 通过，`41.39s`，`build-ctest` 已清理；含 `geometry`、`coastal_world`、`art` 等全部 44 项）。
+- **Godot Headless & Metal 专项**：
+  - `test_art_contract.gd`：`1061 checks, 0 failures`
+  - `coastal_village_art/test_village.gd`：`6 checks, 0 failures`
+  - `test_chicken_motion_reader.gd`：`62 checks, 0 failures`
+  - `test_farm_layout_and_skills.gd`：`33 checks, 0 failures`（`ground_ms=1.1`，无 ObjectDB 泄漏警告）
+  - `test_mining.gd`：`739 checks, 7373 steps, 0 failures`
+  - `test_farming.gd`：`2413 checks, 16954 steps, 28 crops, 0 failures`
+  - `test_audio_ui.gd`：`69 checks, 0 failures`
+  - `test_progress_safety.gd`：`92 checks, 0 failures`（`MOC_PROGRESS_PHASE=suite`）
+  - `test_sale_ui.gd`（Metal）：`54 checks, 0 failures`
+  - `test_visual.gd`（Metal）：`4 captures, 0 failures`（昼/夜/晴/雨）
+- **已知既有基线范围说明（未改动冻结资源）**：
+  - `test_ui_flow.gd` 中仅 `Trade explanation overlaps sale buttons` 1 项失败（其余步行、对话、存读档与截图流程均完成；该旧断言仍检查 `_trade_summary` 而非已滚动包装后的 `_trade_scroll`，新版 `test_sale_ui.gd` 54/0 覆盖滚动交易框）。
+  - `test_husbandry_art.gd` 保留既有海滨布局 `coop` 门点差异（`577 checks, 4 failures`，因冻结 `livestock-v1/regions.json` 仍按旧陆地农舍坐标断言，未触碰冻结原图/JSON）。
+
+---
+
 # 2026-11-10 起钓前提示正式交付
 
 当前已安装20261110.9，生产为c8ea2a2（698主流程+UI152字体位置窄修），PCK6c1ac73f6935b3a5ed2c6c0861338da0c59defb96fc474ac4b7a2a01760bb9f0。独立45/0、实际.7新live27/modal11（末清理最终28/12）、旧Main183/quit11与P1 92/17/14/8/early4按各自范围保留；正常新档七阶段109/21图后发现小字，.8定向字号34/6图最终通过。字体包检直接使用实际PCK导入FontFile的数据，原空ENV错误保留，未依赖源字体或过滤诊断。
