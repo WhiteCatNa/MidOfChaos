@@ -19,7 +19,8 @@ const PIXEL_PALETTE: Array[String] = [
 	"6e3953","95526b","ba7686","da9c9d","f2c2ac","fcdfc6","313749","4b5364","65758a","8f9ca9","b6c2c4","efeee1",
 	"e8f1f5","cbdfea","a9c9e4","82a9d0","f8fbfc","d27833","a44731","1e713b","398b35",
 	"1a3147","234868","316288","4782a8","6ea7c7","9bc7dd","e8d8b5","d9c69e","c5b189","7d7261","542d1e","784126","a95d2d","cc7a38",
-	"f5b878","e09b5f","94332d","c84539","5d7c3e","2c446e","7e3256","d4a548"
+	"f5b878","e09b5f","94332d","c84539","5d7c3e","2c446e","7e3256","d4a548",
+	"14592b","348836","6cc438","9ee34e","b54c22","e37d2c","738fe0","d6ebf7"
 ]
 var _images: Dictionary = {}
 var _pieces: Dictionary = {}
@@ -607,7 +608,58 @@ func shipping_bin() -> Texture2D:
 	return furniture(3)
 
 func travel_bus() -> Texture2D:
+	var path := UNIFIED + "props/bus.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 56)
 	return _native(piece("landmarks-v3.png",4,2,2,1),56)
+
+func mine_entrance() -> Texture2D:
+	var path := UNIFIED + "props/mine-entrance.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 68)
+	return mine_prop(0, 64)
+
+func notice_board() -> Texture2D:
+	var path := UNIFIED + "props/notice-board.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 36)
+	return furniture(11)
+
+func lamp_post() -> Texture2D:
+	var path := UNIFIED + "props/lamp-post.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 34)
+	return prop(15)
+
+func moored_boat() -> Texture2D:
+	var path := UNIFIED + "props/boat.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 56)
+	return prop(9)
+
+func scarecrow() -> Texture2D:
+	var path := UNIFIED + "props/scarecrow.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 36)
+	return farm_prop(1, 34)
+
+func minecart_prop() -> Texture2D:
+	var path := UNIFIED + "props/minecart.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 28)
+	return null
+
+func quarry_prop() -> Texture2D:
+	var path := UNIFIED + "props/quarry-rocks.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 32)
+	return null
+
+func flower_bush() -> Texture2D:
+	var path := UNIFIED + "nature/flower-bush.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 20)
+	return prop(12)
 
 func deep_cave_entry() -> Texture2D:
 	return _native(piece("landmarks-v3.png",4,2,0,1),62)
@@ -709,12 +761,25 @@ func player(facing: float, frame: int) -> Dictionary:
 	return {"texture":texture, "mirror":false}
 
 func plant(id: int) -> Texture2D:
-	if id == 4:
-		return _farm_piece(_environment(), 3, 2, 0, 1, 64)
-	if id == 0 or id == 2:
-		return _farm_piece(_environment(), 3, 2, 2, 1, 14 if id == 0 else 12)
-	if id == 3:
-		return _farm_piece(_environment(), 3, 2, 1, 1, 64)
+	if id == 3 or id == 4:
+		var tree_file := "tree-spring.png"
+		if _season == 2:
+			tree_file = "tree-autumn.png"
+		elif _season == 3:
+			tree_file = "tree-winter.png"
+		elif id == 3:
+			tree_file = "tree-fruit.png"
+		var tree_path := UNIFIED + "nature/" + tree_file
+		if ResourceLoader.exists(tree_path):
+			return _native_smooth_from_path(tree_path, 64)
+		return _farm_piece(_environment(), 3, 2, 1 if id == 3 else 0, 1, 64)
+	if id == 0:
+		var bush_path := UNIFIED + "nature/bush.png"
+		if _season != 3 and ResourceLoader.exists(bush_path):
+			return _native_smooth_from_path(bush_path, 18)
+		return _farm_piece(_environment(), 3, 2, 2, 1, 14)
+	if id == 2:
+		return _farm_piece(_environment(), 3, 2, 2, 1, 12)
 	if _season == 3:
 		return _farm_piece(_environment(), 3, 2, 2, 1, 16)
 	return _piece_native("plants.png", 5, 2, clampi(id, 0, 4), 0, 16)
@@ -1078,6 +1143,10 @@ func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float) -
 		var cw := 13.0 + float(posmod(cap_i * 7, 6))
 		if cap_x + cw < width:
 			canvas.draw_rect(Rect2(cap_x + cw, sea_edge + 0.5, 0.5, maxf(0.5, crest - sea_edge - 0.5)), Color("7d8d7d"))
+		if _season == 3 and cap_i % 3 != 1:
+			var sw := maxf(3.0, cw - 2.0)
+			canvas.draw_rect(Rect2(cap_x + 1.0, sea_edge + 0.5, sw, 0.75), Color("d6ebf7"))
+			canvas.draw_rect(Rect2(cap_x + 1.5, sea_edge + 0.25, sw - 1.0, 0.5), Color("eef7fd"))
 		cap_x += cw + 0.5
 		cap_i += 1
 	# Recessed dark mortar backing for the vertical seawall face.
@@ -1275,6 +1344,16 @@ func draw_coastal_lake_details(canvas: CanvasItem, rows: Array) -> void:
 # All dimensions are in world units; the existing camera scales these 4x.
 func draw_community_minecart(canvas: CanvasItem, anchor: Vector2, unlocked: bool) -> void:
 	var p := anchor
+	var cart_tex := minecart_prop()
+	if cart_tex != null:
+		var cw := float(cart_tex.get_width()) * 0.48
+		var ch := float(cart_tex.get_height()) * 0.48
+		canvas.draw_rect(Rect2(p + Vector2(-cw * 0.44, -1.0), Vector2(cw * 0.88, 1.5)), Color(0.10, 0.14, 0.18, 0.28))
+		var tint := Color.WHITE if unlocked else Color(0.82, 0.80, 0.76, 0.90)
+		canvas.draw_texture_rect(cart_tex, Rect2(p + Vector2(-cw * 0.5, -ch + 1.0), Vector2(cw, ch)), false, tint)
+		if not unlocked:
+			canvas.draw_line(p + Vector2(-5.5, -8.5), p + Vector2(5.5, -2.5), Color("f4c66a"), 0.85)
+		return
 	# Wheels and rails sit on the same ground anchor as the original marker.
 	canvas.draw_rect(Rect2(p+Vector2(-6.5,-1.0),Vector2(13,0.5)),Color("80503d"))
 	canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-6,-7),p+Vector2(6,-7),p+Vector2(5,-2),p+Vector2(-5,-2)]),Color("80503d"))
@@ -1298,6 +1377,15 @@ func draw_community_minecart(canvas: CanvasItem, anchor: Vector2, unlocked: bool
 
 func draw_community_quarry(canvas: CanvasItem, anchor: Vector2, unlocked: bool) -> void:
 	var p := anchor
+	var q_tex := quarry_prop()
+	if q_tex != null:
+		# The central approach and quarry road stay clear between the two flanking boulders.
+		var tint := Color.WHITE if unlocked else Color(0.84, 0.80, 0.74, 0.92)
+		canvas.draw_texture_rect(q_tex, Rect2(p + Vector2(-12.5, -10.0), Vector2(9.0, 10.0)), false, tint)
+		canvas.draw_texture_rect(q_tex, Rect2(p + Vector2(11.5, -9.0), Vector2(-7.5, 9.0)), false, tint)
+		if not unlocked:
+			canvas.draw_line(p + Vector2(-10.5, -1.5), p + Vector2(-5.5, -6.5), Color("f4c66a"), 0.75)
+		return
 	var dark := Color("66605a") if unlocked else Color("80503d")
 	var stone := Color("aba38c") if unlocked else Color("8a8170")
 	# The central approach and quarry road stay clear of these two clusters.

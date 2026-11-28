@@ -91,6 +91,27 @@ var _cached_static_excl_valid: bool = false
 var _cached_static_excl_rects: Array = []
 var _cached_static_excl_shore: Array[Rect2] = []
 var _mine_light_cache: Dictionary = {}
+var _glow_tex: Texture2D
+
+func _ensure_glow_tex() -> Texture2D:
+	if _glow_tex != null: return _glow_tex
+	var size := 64
+	var data := PackedByteArray()
+	data.resize(size * size * 4)
+	var half := float(size) * 0.5
+	for y: int in range(size):
+		for x: int in range(size):
+			var d := Vector2(float(x) + 0.5 - half, float(y) + 0.5 - half).length() / (half - 0.5)
+			var fall := clampf(1.0 - d, 0.0, 1.0)
+			var a := fall * fall * (0.35 + 0.65 * fall)
+			var idx := (y * size + x) * 4
+			data[idx] = 255
+			data[idx + 1] = 255
+			data[idx + 2] = 255
+			data[idx + 3] = int(roundf(a * 255.0))
+	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, data)
+	_glow_tex = ImageTexture.create_from_image(img)
+	return _glow_tex
 const ROAD_DETAIL_COLORS := {
 	"village": [Color("9b8760"), Color("c2ab7f")],
 	"farm": [Color("a58c5f"), Color("c9b180")],
@@ -1270,14 +1291,14 @@ func _draw_outdoors() -> void:
 		if not _is_coastal_layout():
 			draw_string(_font,joja_door + Vector2(-6,-16),"潮贸",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("fff2cb"))
 		draw_string(_font,bus_stop + Vector2(-6,-8),"荒滩车",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("634626"))
-	_add_object(_art.mine_prop(0,64),_place("mine",Vector2(568,292)),100,32,0.5,true)
+	_add_object(_art.mine_entrance(), _place("mine", Vector2(568, 292)), 46.0, 34.0, 0.5, true)
 	if not _is_coastal_layout(): _draw_legacy_pier()
 	if bool(_state.get("has_boat",false)):
 		if _is_coastal_layout():
 			var dock_water: Variant = _coastal_moored_boat_position()
-			if dock_water is Vector2: _add_object(_art.prop(9),dock_water,21,32,0.5,true)
+			if dock_water is Vector2: _add_object(_art.moored_boat(), dock_water, 32.0, 26.0, 0.5, true)
 		else:
-			_add_object(_art.prop(9),_place("boat_dock",Vector2(112,224)),21,32,0.5,true)
+			_add_object(_art.moored_boat(), _place("boat_dock", Vector2(112, 224)), 32.0, 26.0, 0.5, true)
 	for entry: Array in [["home",Vector2(72,240),50.0,44.0,0.5],["shop",Vector2(160,232),54.0,44.0,0.80],["saloon",Vector2(232,228),64.0,55.0,0.5]]:
 		var feet: Vector2 = _place(str(entry[0]),entry[1])
 		_add_object(_art.building(str(entry[0])),feet,float(entry[2]),float(entry[3]),float(entry[4]),true)
@@ -1326,7 +1347,11 @@ func _draw_outdoors() -> void:
 		_add_object(ship_tex, _place("shipping", Vector2(20, 248)), 12.0, 11.0, 0.5, true)
 	else:
 		_furniture(3, _place("shipping", Vector2(20, 248)), 12, 11)
-	_furniture(11,_place("board",Vector2(188,214)),19,17)
+	var board_tex := _art.notice_board()
+	if board_tex != null:
+		_add_object(board_tex, _place("board", Vector2(188, 214)), 22.0, 19.0, 0.5, true)
+	else:
+		_furniture(11,_place("board",Vector2(188,214)),19,17)
 	if bool(_state.get("cart_today",false)):
 		_add_object(_art.farm_prop(0,56),_place("cart",Vector2(300,204)),100,28,0.5,true)
 	for plant: Dictionary in ([] if _is_coastal_layout() else _plants):
@@ -1660,7 +1685,7 @@ func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 		if not blocked:
 			_add_object(_art.plant(int(tree.id)), tree.pos, 32.0, float(tree.height), 0.5, true)
 	# Vintage harbor & village street lamp posts.
-	var lamp_tex := _art.prop(15)
+	var lamp_tex := _art.lamp_post()
 	if lamp_tex != null:
 		for lp: Vector2 in _coastal_lamps:
 			var blocked := false
@@ -1670,7 +1695,7 @@ func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 					blocked = true
 					break
 			if not blocked:
-				_add_object(lamp_tex, lp, 10.0, 14.5, 0.5, true)
+				_add_object(lamp_tex, lp, 11.0, 16.5, 0.5, true)
 	for plant: Dictionary in _coastal_plant_groups:
 		var blocked := false
 		for area: Rect2 in occupied:
@@ -1678,7 +1703,7 @@ func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 				blocked = true
 				break
 		if not blocked:
-			var tex: Texture2D = _art.prop(int(plant.id)) if bool(plant.get("prop", false)) else _art.plant(int(plant.id))
+			var tex: Texture2D = _art.flower_bush() if bool(plant.get("prop", false)) else _art.plant(int(plant.id))
 			_add_object(tex, plant.pos, 14.0, float(plant.height), 0.5, false, false, 1.0, Color.WHITE)
 	for point: Vector2 in _coastal_yard_candidates(mask):
 		var near_group := false
@@ -1835,7 +1860,7 @@ func _draw_farm() -> void:
 			for corner: Vector2 in [Vector2(-4,-4),Vector2(3,-4),Vector2(-4,3),Vector2(3,3)]:
 				draw_rect(Rect2(p+corner,Vector2(1,1)),FOCUS_CORNER)
 	if not greenhouse and bool(_state.get("scarecrow",false)):
-		_add_object(_art.farm_prop(1,34),_place("scarecrow",Vector2(20,268)),100,17)
+		_add_object(_art.scarecrow(), _place("scarecrow", Vector2(20, 268)), 18.0, 18.5)
 
 func _draw_machines() -> void:
 	for site: Dictionary in _state.get("machine_sites",[]):
@@ -2150,9 +2175,9 @@ func _optional_place(key: String) -> Variant:
 func _draw_lantern_halo(center: Vector2, intensity: float, pulse: float) -> void:
 	var p := _snap_point(center)
 	var s := 1.0 + pulse * 0.08
-	draw_circle(p, 16.0 * s, Color(1.0, 0.68, 0.24, 0.06 * intensity))
-	draw_circle(p, 10.0 * s, Color(1.0, 0.74, 0.30, 0.11 * intensity))
-	draw_circle(p, 5.0 * s, Color(1.0, 0.84, 0.44, 0.20 * intensity))
+	var r := 18.0 * s
+	var glow := _ensure_glow_tex()
+	draw_texture_rect(glow, Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), false, Color(1.0, 0.72, 0.28, 0.42 * intensity))
 	draw_rect(Rect2(p - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), Color(1.0, 0.93, 0.65, minf(1.0, 0.85 * intensity)))
 	draw_rect(Rect2(p - Vector2(0.5, 0.5), Vector2(1.0, 1.0)), Color(1.0, 0.98, 0.86, minf(1.0, intensity)))
 
@@ -2199,12 +2224,13 @@ func _draw_evening(scene: String) -> void:
 				lamps.append(lp + Vector2(0, -12.5))
 		else:
 			lamps = [Vector2(72,232), Vector2(147,226), Vector2(232,221)]
+		var glow := _ensure_glow_tex()
 		for i: int in range(window_glows.size()):
 			var wp := _snap_point(window_glows[i])
 			var pulse := 1.0 + sin(_time * 2.2 + float(i) * 1.3) * 0.06
-			draw_circle(wp, 11.0 * pulse, Color(1.0, 0.70, 0.25, 0.06 * lamp_power))
-			draw_circle(wp, 6.0 * pulse, Color(1.0, 0.78, 0.34, 0.12 * lamp_power))
-			draw_rect(Rect2(wp - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(1.0, 0.86, 0.48, 0.28 * lamp_power))
+			var wr := 12.5 * pulse
+			draw_texture_rect(glow, Rect2(wp - Vector2(wr, wr), Vector2(wr * 2.0, wr * 2.0)), false, Color(1.0, 0.74, 0.30, 0.34 * lamp_power))
+			draw_rect(Rect2(wp - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), Color(1.0, 0.88, 0.52, 0.28 * lamp_power))
 		for i: int in range(lamps.size()):
 			var pulse := sin(_time * 2.8 + float(i) * 1.7)
 			_draw_lantern_halo(lamps[i], lamp_power, pulse)
@@ -2423,14 +2449,16 @@ func _draw_mine_light() -> void:
 	var mask_tex := _get_mine_light_texture(radius)
 	# Single draw call covers the entire cave floor cleanly (replacing 512 per-frame sqrt rects!).
 	draw_texture_rect_region(mask_tex, Rect2(16, 24, 128, 64), Rect2(128.0 - (player.x - 16.0), 64.0 - (player.y - 24.0), 128.0, 64.0))
-	# Warm flickering lantern glow around player and both north wall torches.
+	# Smooth radial warm flickering lantern glow around player and both north wall torches.
+	var glow := _ensure_glow_tex()
 	var flicker := 1.0 + sin(_time * 6.5) * 0.07
-	draw_circle(player - Vector2(0, 4), radius * 0.65 * flicker, Color(1.0, 0.78, 0.36, 0.07))
+	var pr := radius * 0.85 * flicker
+	draw_texture_rect(glow, Rect2(player - Vector2(pr, pr + 4.0), Vector2(pr * 2.0, pr * 2.0)), false, Color(1.0, 0.78, 0.36, 0.18))
 	for i: int in range(2):
 		var tp := Vector2(24.0, 19.5) if i == 0 else Vector2(137.0, 19.5)
 		var tf := 1.0 + sin(_time * 7.2 + float(i) * 2.4) * 0.1
-		draw_circle(tp, 14.0 * tf, Color(1.0, 0.65, 0.22, 0.08))
-		draw_circle(tp, 7.0 * tf, Color(1.0, 0.80, 0.35, 0.14))
+		var tr := 16.0 * tf
+		draw_texture_rect(glow, Rect2(tp - Vector2(tr, tr), Vector2(tr * 2.0, tr * 2.0)), false, Color(1.0, 0.72, 0.28, 0.34))
 
 func _draw_mine_effect() -> void:
 	if _mine_effect_age>0.22 or _mine_effect not in ["attack","pick"]: return
