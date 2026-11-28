@@ -18,7 +18,8 @@ const PIXEL_PALETTE: Array[String] = [
 	"214354","2b5c70","397c94","4c9fb1","78bac7","b2d9da","f5dfb0","e8b780","cf925f","b2744c","963f39","c45139","e7743c","f39544",
 	"6e3953","95526b","ba7686","da9c9d","f2c2ac","fcdfc6","313749","4b5364","65758a","8f9ca9","b6c2c4","efeee1",
 	"e8f1f5","cbdfea","a9c9e4","82a9d0","f8fbfc","d27833","a44731","1e713b","398b35",
-	"1a3147","234868","316288","4782a8","6ea7c7","9bc7dd","e8d8b5","d9c69e","c5b189","7d7261","542d1e","784126","a95d2d","cc7a38"
+	"1a3147","234868","316288","4782a8","6ea7c7","9bc7dd","e8d8b5","d9c69e","c5b189","7d7261","542d1e","784126","a95d2d","cc7a38",
+	"f5b878","e09b5f","94332d","c84539","5d7c3e","2c446e","7e3256","d4a548"
 ]
 var _images: Dictionary = {}
 var _pieces: Dictionary = {}
@@ -640,13 +641,16 @@ func pet() -> Texture2D:
 	return _farm_piece("furniture.png", 4, 3, 3, 2, 22)
 
 func npc(id: int) -> Texture2D:
+	var safe_id: int = clampi(id, 0, 27)
+	var unified_path := UNIFIED + "chars/npc_%d.png" % safe_id
+	if ResourceLoader.exists(unified_path):
+		return _native_smooth_from_path(unified_path, 22 if safe_id == 21 else 28)
 	if id == 8:
 		return _farm_piece("mayor.png", 1, 1, 0, 0, 28)
 	if id >= 0 and id < 5:
 		return _farm_piece("villagers.png", 3, 2, id % 3, id / 3, 28)
 	if id == 21:
 		return _farm_piece("villagers.png", 3, 2, 2, 1, 22)
-	var safe_id: int = clampi(id, 0, 27)
 	return _piece_native("npc_%s.png" % ["a", "b", "c", "d"][safe_id / 7], 4, 2, (safe_id % 7) % 4, (safe_id % 7) / 4, 28)
 
 func player(facing: float, frame: int) -> Dictionary:
@@ -656,29 +660,50 @@ func player(facing: float, frame: int) -> Dictionary:
 	var cache_key := "actor:%d:%d" % [row, column]
 	if _native_cache.has(cache_key):
 		return {"texture":_native_cache[cache_key], "mirror":false}
+	var unified_player := UNIFIED + "chars/player.png"
+	var use_smooth := ResourceLoader.exists(unified_player)
 	# The generated sheet uses 300px spacing with a 40px left gutter. Uniform
 	# row crops preserve the same body axis and sole baseline for all four poses;
 	# independently fitting each pose to its opaque bounds causes visible wobble.
 	if not _actor_rows.has(row):
-		var original: Image = _source(FARM + "player.png")
+		var original: Image = _source(unified_player if use_smooth else FARM + "player.png")
 		if original == null:
 			return {"texture":null, "mirror":false}
 		var cells: Array[Image] = []
 		var shared: Rect2i = Rect2i()
 		for index: int in range(4):
-			var cell: Image = _hard_image(original.get_region(Rect2i(40 + index * 300, row * 300, 300, 300)))
-			cells.append(cell)
-			var used: Rect2i = cell.get_used_rect()
+			var raw_cell: Image = original.get_region(Rect2i(40 + index * 300, row * 300, 300, 300))
+			if raw_cell.get_format() != Image.FORMAT_RGBA8:
+				raw_cell.convert(Image.FORMAT_RGBA8)
+			var hard := _hard_image(raw_cell)
+			cells.append(raw_cell if use_smooth else hard)
+			var used: Rect2i = hard.get_used_rect()
 			shared = shared.merge(used) if shared.has_area() else used
-		_actor_rows[row] = {"cells":cells, "crop":shared}
+		_actor_rows[row] = {"cells":cells, "crop":shared, "smooth":use_smooth}
 	var definition: Dictionary = _actor_rows[row]
 	var pixels: Image = (definition["cells"][column] as Image).get_region(definition["crop"])
-	var width: int = maxi(1, roundi(float(pixels.get_width()) * 26.0 / float(pixels.get_height())))
-	pixels.resize(width, 26, Image.INTERPOLATE_NEAREST)
+	var scale := minf(26.0 / float(pixels.get_height()), 20.0 / float(pixels.get_width())) if bool(definition.get("smooth", false)) else (26.0 / float(pixels.get_height()))
+	var width: int = maxi(1, roundi(float(pixels.get_width()) * scale))
+	var height: int = maxi(1, roundi(float(pixels.get_height()) * scale))
+	pixels.resize(width, height, Image.INTERPOLATE_LANCZOS if bool(definition.get("smooth", false)) else Image.INTERPOLATE_NEAREST)
+	if bool(definition.get("smooth", false)):
+		var data: PackedByteArray = pixels.get_data()
+		for off: int in range(0, data.size(), 4):
+			if data[off + 3] < 115:
+				data[off] = 0
+				data[off + 1] = 0
+				data[off + 2] = 0
+				data[off + 3] = 0
+			elif data[off + 3] != 255:
+				data[off + 3] = 255
+		pixels.set_data(width, height, false, Image.FORMAT_RGBA8, data)
 	_palette_image(pixels)
+	var pose_used: Rect2i = pixels.get_used_rect()
 	var canvas: Image = Image.create(24, 28, false, Image.FORMAT_RGBA8)
 	canvas.fill(Color.TRANSPARENT)
-	canvas.blit_rect(pixels, Rect2i(0, 0, width, 26), Vector2i((24 - width) / 2, 2))
+	var dst_x: int = clampi((24 - width) / 2, 2 - pose_used.position.x, 22 - pose_used.end.x)
+	var dst_y: int = 28 - pose_used.end.y
+	canvas.blit_rect(pixels, Rect2i(0, 0, width, height), Vector2i(dst_x, dst_y))
 	var texture: ImageTexture = ImageTexture.create_from_image(canvas)
 	_native_cache[cache_key] = texture
 	return {"texture":texture, "mirror":false}
