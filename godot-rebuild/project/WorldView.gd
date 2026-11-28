@@ -1092,7 +1092,7 @@ func _draw_inland_water_above_tide(polygon: PackedVector2Array, lake: bool = fal
 			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("5ea7ab"), 1.0)
 		if span > 4.5:
 			draw_line(Vector2(a.x + 2.0, a.y), Vector2(b.x - 2.0, a.y), Color("428b9a"), 1.0)
-		if i < 3 and span > 2.5:
+		if not lake and i < 3 and span > 2.5:
 			# Frothy river-mouth foam where fresh water meets the tidal sea line.
 			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("d8f0ee") if i == 0 else Color("b2e0e0"), 0.5)
 		elif span >= 4.0 and i % 6 == 2:
@@ -1265,6 +1265,29 @@ func _draw_projected_water_and_paths(mask: Dictionary = {}) -> void:
 	_draw_coastal_access_thresholds(mask)
 
 func _draw_outdoors() -> void:
+	var s_idx := clampi(_season, 0, 3)
+	var meadow_bg := Color(COASTAL_GROUND_PALETTE[s_idx][0])
+	var beach_bg := Color(COASTAL_GROUND_PALETTE[s_idx][6])
+	var geom: Dictionary = _state.get("layout_geometry", {})
+	var dike_top_y := float(geom.get("dike_top", 180.0))
+	var village_top_y := float(geom.get("village_top", 186.0))
+	# Seamless horizon & margin extensions outside 0..640 x 0..360 so edge cameras show natural coast, never void.
+	draw_rect(Rect2(-180, -90, 1000, 560), meadow_bg)
+	var wl_l := _waterline(0.0)
+	var wl_r := _waterline(640.0)
+	for edge_x: Array in [[-180.0, 180.0, wl_l], [640.0, 180.0, wl_r]]:
+		var ex: float = edge_x[0]
+		var ew: float = edge_x[1]
+		var ewl: float = edge_x[2]
+		draw_rect(Rect2(ex, -90.0, ew, maxf(0.0, ewl - 12.0) + 90.0), SEA_BAND_COLORS[0])
+		draw_rect(Rect2(ex, ewl - 12.0, ew, 8.0), SEA_BAND_COLORS[1])
+		draw_rect(Rect2(ex, ewl - 4.0, ew, 4.0), SEA_BAND_COLORS[2])
+		if dike_top_y > ewl:
+			draw_rect(Rect2(ex, ewl, ew, dike_top_y - ewl), beach_bg)
+		if village_top_y > dike_top_y:
+			draw_rect(Rect2(ex, dike_top_y, ew, village_top_y - dike_top_y), DIKE_STONE)
+			draw_rect(Rect2(ex, dike_top_y, ew, 0.5), DIKE_HIGHLIGHT)
+			draw_rect(Rect2(ex, village_top_y - 0.5, ew, 0.5), Color("495c55"))
 	if _terrain != null:
 		draw_texture_rect(_terrain, Rect2(0,0,640,360),false)
 	var samples: Variant = _state.get("waterline_samples", [])
@@ -1280,6 +1303,20 @@ func _draw_outdoors() -> void:
 		_draw_projected_water_and_paths(mask)
 	else:
 		_draw_dike()
+	if _is_coastal_layout():
+		var mc_pos: Variant = _optional_place("minecart")
+		var mn_pos: Variant = _optional_place("mine")
+		if mc_pos is Vector2 and mn_pos is Vector2:
+			var mc: Vector2 = mc_pos
+			var mn: Vector2 = mn_pos
+			var spur_dir: Vector2 = (mn - mc).normalized()
+			var spur_end: Vector2 = mc + spur_dir * 18.0
+			var perp := Vector2(-spur_dir.y, spur_dir.x)
+			for ti: int in range(5):
+				var tp: Vector2 = mc.lerp(spur_end, float(ti) / 4.0)
+				draw_line(tp - perp * 3.5, tp + perp * 3.5, Color("6d4227"), 1.0)
+			for side: float in [-2.0, 2.0]:
+				draw_line(mc + perp * side, spur_end + perp * side, Color("6d7b8c"), 0.75)
 	_draw_community_rewards()
 	# Core/Bridge landmark coordinates are authoritative; these offsets only
 	# align the measured art threshold with that gameplay interaction point.
@@ -1294,11 +1331,12 @@ func _draw_outdoors() -> void:
 	_add_object(_art.mine_entrance(), _place("mine", Vector2(568, 292)), 46.0, 34.0, 0.5, true)
 	if not _is_coastal_layout(): _draw_legacy_pier()
 	if bool(_state.get("has_boat",false)):
+		var bob := Vector2(0, sin(_time * 2.2) * 0.45)
 		if _is_coastal_layout():
 			var dock_water: Variant = _coastal_moored_boat_position()
-			if dock_water is Vector2: _add_object(_art.moored_boat(), dock_water, 32.0, 26.0, 0.5, true)
+			if dock_water is Vector2: _add_object(_art.moored_boat(), dock_water + bob, 32.0, 26.0, 0.5, true)
 		else:
-			_add_object(_art.moored_boat(), _place("boat_dock", Vector2(112, 224)), 32.0, 26.0, 0.5, true)
+			_add_object(_art.moored_boat(), _place("boat_dock", Vector2(112, 224)) + bob, 32.0, 26.0, 0.5, true)
 	for entry: Array in [["home",Vector2(72,240),50.0,44.0,0.5],["shop",Vector2(160,232),54.0,44.0,0.80],["saloon",Vector2(232,228),64.0,55.0,0.5]]:
 		var feet: Vector2 = _place(str(entry[0]),entry[1])
 		_add_object(_art.building(str(entry[0])),feet,float(entry[2]),float(entry[3]),float(entry[4]),true)
@@ -1353,7 +1391,7 @@ func _draw_outdoors() -> void:
 	else:
 		_furniture(11,_place("board",Vector2(188,214)),19,17)
 	if bool(_state.get("cart_today",false)):
-		_add_object(_art.farm_prop(0,56),_place("cart",Vector2(300,204)),100,28,0.5,true)
+		_add_object(_art.travel_cart(), _place("cart", Vector2(300, 204)), 44.0, 30.0, 0.5, true)
 	for plant: Dictionary in ([] if _is_coastal_layout() else _plants):
 		_add_object(_art.plant(int(plant["id"])),plant["p"],100,32.0 if int(plant["id"])>=3 else (6.0 if int(plant["id"])==2 else 7.0),0.5,int(plant["id"])>=3)
 	for i: int in range(0 if _is_coastal_layout() else 19):
@@ -1374,11 +1412,11 @@ func _draw_outdoors() -> void:
 		if p.y < _waterline(p.x): continue
 		if _point_on_walk_surface(p): continue
 		var flipped := bool(rock.get("flipped",false))
-		var rock_tex := _art.prop(1 if flipped else 0)
+		var rock_tex := _art.tidal_rock(flipped)
 		if rock_tex != null:
 			# Subtle damp tidal sand ring grounding the boulder on the mudflat.
 			draw_rect(Rect2(p - Vector2(4.5, 1.0), Vector2(9.0, 2.0)), Color(0.55, 0.48, 0.34, 0.42))
-			_add_object(rock_tex, p + Vector2(0, 1.0), 10.0, 8.5, 0.5, false, false, 0.85 if flipped else 1.0)
+			_add_object(rock_tex, p + Vector2(0, 1.0), 12.0, 9.5, 0.5, false, flipped, 0.88 if flipped else 1.0)
 		else:
 			var base: Color = Color("7f877a") if flipped else Color("9b9a83")
 			draw_rect(Rect2(p-Vector2(3,1.5),Vector2(6,2)),Color("62705f"))
@@ -1401,9 +1439,9 @@ func _draw_outdoors() -> void:
 		var p: Vector2 = _snap_point(plot.get("pos",Vector2.ZERO))
 		if p.y < _waterline(p.x): continue
 		var occupied := bool(plot.get("occupied",false))
-		var rack_tex := _art.prop(5)
+		var rack_tex := _art.kelp_rack()
 		if rack_tex != null:
-			_add_object(rack_tex, p + Vector2(0, 2.5), 14.0, 10.0, 0.5, false, false, 1.0 if occupied else 0.72)
+			_add_object(rack_tex, p + Vector2(0, 2.5), 16.0, 11.5, 0.5, false, false, 1.0 if occupied else 0.78)
 		else:
 			_pixel_shadow(p,6,1,Color(0.35,0.27,0.12,0.18))
 			for offset: float in [-6.0,6.0]:
@@ -1912,11 +1950,17 @@ func _draw_desert() -> void:
 		var sy := 52.0 + float(step_i) * 3.5
 		draw_rect(Rect2(111.0 - float(step_i), sy, 18.0 + float(step_i) * 2.0, 2.5), Color("a77f52"))
 		draw_rect(Rect2(111.5 - float(step_i), sy, 17.0 + float(step_i) * 2.0, 1.5), Color("caa06c"))
-	# Decorative coastal desert scrub palms cleanly outside the walkable rect.
-	for sp: Vector2 in [Vector2(8, 36), Vector2(150, 42), Vector2(9, 72), Vector2(151, 76)]:
-		draw_rect(Rect2(sp + Vector2(-1.0, -3.0), Vector2(2.0, 5.0)), Color("754e31"))
-		draw_rect(Rect2(sp + Vector2(-4.5, -5.5), Vector2(9.0, 3.0)), Color("4f7f42"))
-		draw_rect(Rect2(sp + Vector2(-3.0, -7.0), Vector2(6.0, 2.0)), Color("76a850"))
+	# Decorative coastal desert date palms cleanly outside the walkable rect.
+	var palm_tex := _art.desert_palm()
+	var palm_spots: Array[Vector2] = [Vector2(7, 36), Vector2(152, 42), Vector2(7, 74), Vector2(152, 78)]
+	for idx: int in range(palm_spots.size()):
+		var sp: Vector2 = palm_spots[idx]
+		if palm_tex != null:
+			_add_object(palm_tex, sp + Vector2(0, 2.0), 16.0, 21.0, 0.52, false, false)
+		else:
+			draw_rect(Rect2(sp + Vector2(-1.0, -3.0), Vector2(2.0, 5.0)), Color("754e31"))
+			draw_rect(Rect2(sp + Vector2(-4.5, -5.5), Vector2(9.0, 3.0)), Color("4f7f42"))
+			draw_rect(Rect2(sp + Vector2(-3.0, -7.0), Vector2(6.0, 2.0)), Color("76a850"))
 	# The plaque tracks the projected interaction point; offset keeps it
 	# visible beside the actor and creates no additional collision or target.
 	var board: Variant = _optional_place("desert_qi_board")
@@ -2409,8 +2453,22 @@ func _draw_evening(scene: String) -> void:
 		for i: int in range(lamps.size()):
 			var pulse := sin(_time * 2.8 + float(i) * 1.7)
 			_draw_lantern_halo(lamps[i], lamp_power, pulse)
-	# 3. Living seasonal ambient atmosphere (petals / fireflies / leaves / snowflakes / distant seabirds).
+	# 3. Living chimney wisps & seasonal ambient atmosphere (petals / fireflies / leaves / snowflakes / distant seabirds).
 	if not rainy:
+		if _is_coastal_layout():
+			for cspec: Array in [["home", Vector2(14, -35), false], ["saloon", Vector2(16, -42), false], ["smith", Vector2(-10, -36), true]]:
+				var cbase: Variant = _optional_place(cspec[0])
+				if not cbase is Vector2: continue
+				var origin: Vector2 = cbase + cspec[1]
+				var forge: bool = bool(cspec[2])
+				for pi: int in range(4):
+					var age := fposmod(_time * 0.55 + float(pi) * 0.25, 1.0)
+					var sx := origin.x + age * 7.0 + sin(_time * 1.8 + float(pi) * 1.5) * 1.2
+					var sy := origin.y - age * 12.0
+					var sa := (1.0 - age) * (0.36 if forge else 0.28)
+					var sz := 1.5 + age * 2.0
+					var scol := Color(0.82, 0.72, 0.66, sa) if forge else Color(0.92, 0.94, 0.96, sa)
+					draw_rect(Rect2(_snap_point(Vector2(sx, sy)), Vector2(sz, sz * 0.8)), scol)
 		var wl_mid := _waterline(320.0)
 		if night < 0.25 and wl_mid > 36.0:
 			# Three distant sunlit coastal gulls gliding gently above the open sea.
@@ -2432,13 +2490,14 @@ func _draw_evening(scene: String) -> void:
 				draw_rect(Rect2(_snap_point(Vector2(px, py)), Vector2(1.0, 0.5)), pcol)
 		elif _season == 1 and lamp_power > 0.25:
 			# Summer evening coastal fireflies twinkling softly across the village meadow.
+			var fglow := _ensure_glow_tex()
 			for i: int in range(18):
 				var glow := 0.5 + 0.5 * sin(_time * 2.4 + float(i) * 2.3)
 				if glow < 0.2: continue
 				var fx := 24.0 + float((i * 113 + 37) % 590) + sin(_time * 0.7 + float(i)) * 6.0
 				var fy := 206.0 + float((i * 53 + 17) % 138) + cos(_time * 0.9 + float(i) * 1.3) * 4.0
 				var fp := _snap_point(Vector2(fx, fy))
-				draw_circle(fp, 2.5, Color(0.95, 0.92, 0.42, 0.14 * glow * lamp_power))
+				draw_texture_rect(fglow, Rect2(fp - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), false, Color(0.96, 0.94, 0.45, 0.42 * glow * lamp_power))
 				draw_rect(Rect2(fp, Vector2(0.5, 0.5)), Color(1.0, 0.97, 0.68, glow * lamp_power))
 		elif _season == 2:
 			# Autumn drifting amber & rust leaves.

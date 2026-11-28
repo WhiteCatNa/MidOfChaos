@@ -662,7 +662,34 @@ func flower_bush() -> Texture2D:
 	return prop(12)
 
 func deep_cave_entry() -> Texture2D:
+	var path := UNIFIED + "props/deep-cave.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 64)
 	return _native(piece("landmarks-v3.png",4,2,0,1),62)
+
+func desert_palm() -> Texture2D:
+	var path := UNIFIED + "props/desert-palm.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 48)
+	return null
+
+func travel_cart() -> Texture2D:
+	var path := UNIFIED + "props/travel-cart.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 56)
+	return farm_prop(0, 56)
+
+func tidal_rock(flipped: bool = false) -> Texture2D:
+	var path := UNIFIED + "props/tidal-rock.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 22)
+	return prop(1 if flipped else 0)
+
+func kelp_rack() -> Texture2D:
+	var path := UNIFIED + "props/kelp-rack.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 26)
+	return prop(5)
 
 func furniture(id: int) -> Texture2D:
 	var rebuilt: Dictionary = {0:0, 1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 10:8, 11:9}
@@ -1339,6 +1366,21 @@ func draw_coastal_lake_details(canvas: CanvasItem, rows: Array) -> void:
 	for mark: Dictionary in coastal_lake_marks(rows):
 		var color := Color("9abca6") if int(mark.kind)==0 else Color("a5ccc0")
 		canvas.draw_line(mark.a,mark.b,color,0.5)
+	if _season == 3 or rows.size() < 8:
+		return
+	var pad_count := 0
+	for i: int in range(2, rows.size() - 2, maxi(3, rows.size() / 4)):
+		var span: PackedVector2Array = rows[i]
+		var w := span[1].x - span[0].x
+		if w < 10.0: continue
+		var px := span[0].x + w * (0.28 if pad_count % 2 == 0 else 0.72)
+		var py := span[0].y
+		canvas.draw_rect(Rect2(px - 1.5, py - 0.5, 3.0, 1.5), Color("3c703b"))
+		canvas.draw_rect(Rect2(px - 1.0, py - 0.5, 2.0, 1.0), Color("5da34a"))
+		if _season < 2 and pad_count % 2 == 0:
+			canvas.draw_rect(Rect2(px - 0.5, py - 1.0, 1.0, 1.0), Color("f5b6c8"))
+		pad_count += 1
+		if pad_count >= 4: break
 
 # Presentation-only helpers. Anchors and state come exclusively from Core.
 # All dimensions are in world units; the existing camera scales these 4x.
@@ -1352,7 +1394,11 @@ func draw_community_minecart(canvas: CanvasItem, anchor: Vector2, unlocked: bool
 		var tint := Color.WHITE if unlocked else Color(0.82, 0.80, 0.76, 0.90)
 		canvas.draw_texture_rect(cart_tex, Rect2(p + Vector2(-cw * 0.5, -ch + 1.0), Vector2(cw, ch)), false, tint)
 		if not unlocked:
-			canvas.draw_line(p + Vector2(-5.5, -8.5), p + Vector2(5.5, -2.5), Color("f4c66a"), 0.85)
+			# Grounded wooden wheel-chock barricade + amber lock seal instead of a diagonal scar line.
+			canvas.draw_rect(Rect2(p + Vector2(-7.0, -2.5), Vector2(14.0, 1.5)), Color("6d4227"))
+			canvas.draw_rect(Rect2(p + Vector2(-6.5, -2.0), Vector2(13.0, 0.75)), Color("b57842"))
+			canvas.draw_rect(Rect2(p + Vector2(-1.5, -3.5), Vector2(3.0, 2.5)), Color("f4c66a"))
+			canvas.draw_rect(Rect2(p + Vector2(-0.5, -2.5), Vector2(1.0, 1.0)), Color("443039"))
 		return
 	# Wheels and rails sit on the same ground anchor as the original marker.
 	canvas.draw_rect(Rect2(p+Vector2(-6.5,-1.0),Vector2(13,0.5)),Color("80503d"))
@@ -1384,7 +1430,10 @@ func draw_community_quarry(canvas: CanvasItem, anchor: Vector2, unlocked: bool) 
 		canvas.draw_texture_rect(q_tex, Rect2(p + Vector2(-12.5, -10.0), Vector2(9.0, 10.0)), false, tint)
 		canvas.draw_texture_rect(q_tex, Rect2(p + Vector2(11.5, -9.0), Vector2(-7.5, 9.0)), false, tint)
 		if not unlocked:
-			canvas.draw_line(p + Vector2(-10.5, -1.5), p + Vector2(-5.5, -6.5), Color("f4c66a"), 0.75)
+			# Small wooden survey post & amber seal beside the quarry boulders.
+			canvas.draw_rect(Rect2(p + Vector2(-9.5, -5.0), Vector2(1.5, 5.0)), Color("6d4227"))
+			canvas.draw_rect(Rect2(p + Vector2(-11.0, -6.0), Vector2(4.5, 2.5)), Color("f4c66a"))
+			canvas.draw_rect(Rect2(p + Vector2(-9.5, -5.0), Vector2(1.5, 0.75)), Color("784126"))
 		return
 	var dark := Color("66605a") if unlocked else Color("80503d")
 	var stone := Color("aba38c") if unlocked else Color("8a8170")
