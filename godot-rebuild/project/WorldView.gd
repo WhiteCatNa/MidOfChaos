@@ -333,15 +333,30 @@ func _make_ground(world_seed: int) -> void:
 func _coastal_ground_regions(landmarks: Dictionary, roads: Array, geometry: Dictionary) -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	for row: Array in [
-		["coop", Vector2(18,-6), Vector2(34,24), "farm"],
-		["barn", Vector2(11,20), Vector2(33,14), "farm"],
-		["minecart", Vector2(9,-8), Vector2(33,19), "mine"],
-		["mine", Vector2(-3,-13), Vector2(38,24), "mine"],
-		["quarry", Vector2(-5,7), Vector2(30,17), "mine"]
+		["coop", Vector2(12, 4), Vector2(26, 16), "farm"],
+		["barn", Vector2(0, 12), Vector2(28, 12), "farm"],
+		["minecart", Vector2(6, 4), Vector2(28, 16), "mine"],
+		["mine", Vector2(0, -6), Vector2(36, 22), "mine"],
+		["quarry", Vector2(-2, 4), Vector2(26, 16), "mine"]
 	]:
 		var anchor: Variant = landmarks.get(row[0])
 		if anchor is Vector2:
 			regions.append({"center":anchor + row[1], "radius":row[2], "kind":row[3]})
+	# Harbor Quay & Central Town Square cobblestone plazas built strictly inside clear town blocks.
+	regions.append({
+		"outline": PackedVector2Array([Vector2(104, 214), Vector2(146, 214), Vector2(146, 250), Vector2(104, 250)]),
+		"kind": "village", "stone": true
+	})
+	regions.append({
+		"outline": PackedVector2Array([Vector2(242, 252), Vector2(298, 252), Vector2(298, 288), Vector2(242, 288)]),
+		"kind": "village", "stone": true, "clear_center": Vector2(265, 268), "clear_radius": 8.0
+	})
+	if landmarks.get("bus") is Vector2:
+		var bp: Vector2 = landmarks["bus"]
+		regions.append({
+			"outline": PackedVector2Array([bp + Vector2(-18, -6), bp + Vector2(16, -6), bp + Vector2(16, 7), bp + Vector2(-18, 7)]),
+			"kind": "village", "stone": true
+		})
 	var market := _market_forecourt(roads,geometry)
 	if not market.is_empty():
 		regions.append(market)
@@ -506,7 +521,7 @@ func _market_forecourt(roads: Array, geometry: Dictionary) -> Dictionary:
 		PackedVector2Array([south_outer.lerp(north_outer,0.1),south_outer.lerp(north_outer,0.42)]),
 		PackedVector2Array([south_outer.lerp(north_outer,0.53),south_outer.lerp(north_outer,0.8)])
 	]
-	return {"outline":outline,"kind":"village","stone":true,"edges":curb,"clear_center":gate,"clear_radius":clearance}
+	return {"outline":outline,"kind":"village","stone":true,"edges":[],"clear_center":gate,"clear_radius":clearance}
 
 func _market_court_outline(roads: Array) -> PackedVector2Array:
 	var inner := PackedVector2Array()
@@ -865,23 +880,34 @@ func _paint_coastal_ground_patch(image: Image, mask: Image, broad: FastNoiseLite
 	var radius: Vector2 = region.radius
 	var start := Vector2i(((center-radius*1.18)/PIXEL).floor()).max(Vector2i.ZERO)
 	var finish := Vector2i(((center+radius*1.18)/PIXEL).ceil()).min(image.get_size())
+	var is_mine := str(region.kind) == "mine"
 	for y in range(start.y,finish.y):
 		for x in range(start.x,finish.x):
 			if mask.get_pixel(x,y).r > 0.5: continue
 			var at := Vector2(x,y)*PIXEL
 			var shape := ((at-center)/radius).length()
 			var irregularity := broad.get_noise_2d(at.x*3.0+78.0,at.y*3.0)
-			var margin := 1.0-shape+irregularity*0.12
+			var margin := 1.0-shape+irregularity*0.14
 			if margin <= 0.0: continue
-			var base: Color = colors[0]
-			var tone := base.lerp(colors[1],clampf(irregularity*0.45+0.5,0.0,1.0)*0.55)
-			if region.kind == "farm":
-				tone = tone.lerp(_grass[0],0.35)
-			var paint := image.get_pixel(x,y).lerp(tone,smoothstep(0.0,0.43,margin)*0.8)
 			var grain := _hash(x,y,world_seed)
-			if margin > 0.25 and grain%61 == 0: paint = paint.lerp(colors[2],0.55)
-			elif margin > 0.25 and grain%103 == 0: paint = paint.lerp(colors[1],0.55)
-			image.set_pixel(x,y,paint)
+			if is_mine:
+				# Crisp pixel-art limestone gravel & scree (no blurry fog smudge).
+				if margin < 0.22 and (grain % 3) != 0: continue
+				var stone_c := Color("b4aa92") if (grain % 5) == 0 else Color("9e957f") if (grain % 2) == 0 else Color("8b8370")
+				image.set_pixel(x,y,stone_c)
+				if margin > 0.28 and grain % 79 == 0:
+					image.set_pixel(x,y,Color("d5ccb0"))
+				elif margin > 0.25 and grain % 97 == 0:
+					image.set_pixel(x,y,Color("6e6758"))
+			else:
+				var base: Color = colors[0]
+				var tone := base.lerp(colors[1],clampf(irregularity*0.45+0.5,0.0,1.0)*0.55)
+				if region.kind == "farm":
+					tone = tone.lerp(_grass[0],0.45)
+				var paint := image.get_pixel(x,y).lerp(tone,smoothstep(0.0,0.43,margin)*0.72)
+				if margin > 0.25 and grain%61 == 0: paint = paint.lerp(colors[2],0.55)
+				elif margin > 0.25 and grain%103 == 0: paint = paint.lerp(colors[1],0.55)
+				image.set_pixel(x,y,paint)
 
 func _seed_coastal_plant_groups(mask: Image, broad: FastNoiseLite, land_y: float, world_seed: int, landmarks: Dictionary) -> void:
 	# 1. Lush seasonal coastal shade trees in verified clear meadow pockets (never over bases, roads, farm, or landmarks).
@@ -909,11 +935,12 @@ func _seed_coastal_plant_groups(mask: Image, broad: FastNoiseLite, land_y: float
 		_coastal_trees.append({"pos": pt, "id": tree_id, "height": tree_h, "footprint": base_fp})
 		# Mark the tree base so shrubs/lamps stay cleanly beside it.
 		_mark_ground_rect(mask, Rect2(pt - Vector2(6, 5), Vector2(12, 7)))
-	# 2. Vintage coastal harbor & village lamp posts in clear lane-side spots (glow warmly at dusk/night).
+	# 2. Vintage coastal harbor & village lamp posts cleanly framing the boulevards (glow warmly at dusk/night).
 	var lamp_anchors: Array = [
-		["home", Vector2(20, 12)], ["boatyard", Vector2(-16, 18)], ["shop", Vector2(-24, 10)],
-		["saloon", Vector2(-24, 10)], ["board", Vector2(-12, 8)], ["hall", Vector2(-22, 12)],
-		["museum", Vector2(-22, 6)], ["smith", Vector2(-22, 10)], ["joja", Vector2(-22, 8)]
+		["home", Vector2(22, 14)], ["boatyard", Vector2(-24, 18)], ["shop", Vector2(-24, 10)],
+		["saloon", Vector2(-24, 12)], ["board", Vector2(-12, 10)], ["hall", Vector2(-24, 12)],
+		["museum", Vector2(-24, 8)], ["smith", Vector2(-24, 12)], ["joja", Vector2(-24, 10)],
+		["bus", Vector2(-18, -10)]
 	]
 	for entry: Array in lamp_anchors:
 		var anchor: Variant = landmarks.get(entry[0])
@@ -1087,9 +1114,9 @@ func _coastal_road_marks(points: PackedVector2Array, width: float, seed_value: i
 # village treatment and are still drawn with their projected point and width.
 func _road_style(road_id: String) -> String:
 	match road_id:
-		"farm_gate_link","western_daily_loop","home_front_link","greenhouse_link","coop_front_link","barn_front_link":
+		"farm_gate_link","western_daily_loop","home_front_link","home_door_link","greenhouse_link","coop_front_link","coop_door_link","barn_front_link","barn_door_link":
 			return "farm"
-		"east_mountain","mine_service_yard","minecart_service_link","quarry_link","dike_service_lane":
+		"east_mountain","mine_service_yard","minecart_service_link","quarry_link":
 			return "mine"
 		_:
 			return "village"
