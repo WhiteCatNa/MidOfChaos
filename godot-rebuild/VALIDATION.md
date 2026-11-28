@@ -1,3 +1,32 @@
+# 2026-11-28 递归视觉/立绘/四季生态深化与全量复验（v0.7.0 – v0.9.0）
+
+- **v0.7.0 (`0f65faf`) · 遗留道具替换、无缝海陆边缘延伸、南湖浪花修正与生态动态**:
+  - 生成并导入 `godot-rebuild/project/assets/art/coastal-unified-v1/props/` 5 项统一道具（`deep-cave.png`、`desert-palm.png`、`travel-cart.png`、`tidal-rock.png`、`kelp-rack.png`），经 [Art.gd](project/Art.gd) 接入矿车锁封木栓、采石场界桩、睡莲与荷花点缀。
+  - 在 [WorldView.gd](project/WorldView.gd) 补齐 `0..640×0..360` 四周海洋三层波带、沙滩、海堤石线与四季草地外延；修正南湖（`lake == true`）不再误绘河口白浪条；补充东山矿车枕木铁轨、渔船轻晃、炊烟袅袅与平滑萤火虫光晕。
+- **v0.8.0 (`5d94b10`) · 64px 高清村民半身立绘（对话侧边栏与手账名录）**:
+  - `Art.gd::npc_portrait(id)` 裁切村民上半身半身像并量化为居中 `64×64` 立绘纹理；`WorldView.gd::portrait(id)` 与 [Main.gd](project/Main.gd) 将其注入 [SampleUI.gd](project/SampleUI.gd)，在 `show_dialog()` 左侧显示独立镶边立绘牌（保持既有对话按键与文本排版区不变）并同步升级手账名录人物立绘。
+- **v0.9.0（本提交）· 四季/风雨实机核查与全套回归同步**:
+  - 在 Apple M4 Metal 实机抓取并逐张目检夏暮萤火、金秋落叶、冬日飘雪海堤积雪及雨天涟漪 4 组截图，全部构图/过渡/HUD 对比度正常。
+
+## 当前已核实结果（v0.9.0 代码定稿后重跑）
+
+- **C++ Core / Geometry / Art CTest**：`44/44 passed`（100% 通过，`37.10s`，`build-ctest` 已清理）。
+- **Godot Headless & Metal 专项**：
+  - `test_art_contract.gd`：`1061 checks, 0 failures`
+  - `coastal_village_art/test_village.gd`：`6 checks, 0 failures`
+  - `test_chicken_motion_reader.gd`：`62 checks, 0 failures`
+  - `test_farm_layout_and_skills.gd`：`33 checks, 0 failures`（`ground_ms=1.1`，无 ObjectDB 泄漏）
+  - `test_mining.gd`：`739 checks, 7373 steps, 0 failures`
+  - `test_farming.gd`：`2413 checks, 16954 steps, 28 crops, 0 failures`
+  - `test_audio_ui.gd`：`69 checks, 0 failures`
+  - `test_progress_safety.gd`：`92 checks, 0 failures`（`MOC_PROGRESS_PHASE=suite`）
+  - `test_sale_ui.gd`（Metal）：`54 checks, 0 failures`
+  - `test_visual.gd`（Metal）：`4 captures, 0 failures`（晴/雨昼夜）
+- **既有外部/历史基线脚本记录（未修改冻结源码或配置）**：
+  - `test_social_dialog_ui.gd` 因内置旧 `Content.cpp` 哈希锁（期望 `0a16fd9…`，当前 `Content.cpp` 为 `32b58d3…`）提前退出；`test_seasons_journal.gd` 因既有密函/图鉴前置锁记录 47 项非 UI 失败（四季截图均正常生成）；`test_ui_flow.gd` 与 `test_husbandry_art.gd` 既有说明见下节 `v0.6.0` 记录。
+
+---
+
 # 2026-11-28 路网重构、全量像素美术统一与室内/HUD 打磨（v0.2.0 – v0.6.0）
 
 - **v0.2.0 (`ee6b731`) · 城镇路网重构与五区广场**: `src/CoastalGeometry.inc` 与 `godot-rebuild/project/WorldView.gd` 将海滨村主干道与支线重构为 41 段直交规划路网（含 `main_street`、`sea_boardwalk`、`harbor_work_yard`、`civic_street`、`east_avenue` 等），并新增港口码头石板广场、镇中广场与荒滩车站广场及矿洞/采石场碎石铺装。
