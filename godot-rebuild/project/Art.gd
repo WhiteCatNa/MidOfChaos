@@ -732,6 +732,35 @@ func npc(id: int) -> Texture2D:
 		return _farm_piece("villagers.png", 3, 2, 2, 1, 22)
 	return _piece_native("npc_%s.png" % ["a", "b", "c", "d"][safe_id / 7], 4, 2, (safe_id % 7) % 4, (safe_id % 7) / 4, 28)
 
+func npc_portrait(id: int) -> Texture2D:
+	var safe_id: int = clampi(id, 0, 27)
+	var key := "portrait:%d" % safe_id
+	if _native_cache.has(key):
+		return _native_cache[key] as Texture2D
+	var unified_path := UNIFIED + "chars/npc_%d.png" % safe_id
+	if ResourceLoader.exists(unified_path):
+		var src: Image = _source(unified_path)
+		if src != null:
+			var rgba: Image = src.duplicate()
+			if rgba.get_format() != Image.FORMAT_RGBA8:
+				rgba.convert(Image.FORMAT_RGBA8)
+			var used: Rect2i = _hard_image(rgba).get_used_rect()
+			if used.has_area():
+				var bust_h := maxi(1, roundi(float(used.size.y) * 0.72))
+				var bust: Image = rgba.get_region(Rect2i(used.position, Vector2i(used.size.x, bust_h)))
+				var scale_factor := minf(56.0 / float(bust.get_width()), 58.0 / float(bust.get_height()))
+				var fw := maxi(1, roundi(float(bust.get_width()) * scale_factor))
+				var fh := maxi(1, roundi(float(bust.get_height()) * scale_factor))
+				var smooth: Image = _native_smooth_pixels(bust, fw, fh)
+				if smooth != null:
+					var canvas := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+					canvas.fill(Color.TRANSPARENT)
+					canvas.blit_rect(smooth, Rect2i(Vector2i.ZERO, Vector2i(fw, fh)), Vector2i((64 - fw) / 2, 64 - fh))
+					var tex := ImageTexture.create_from_image(canvas)
+					_native_cache[key] = tex
+					return tex
+	return npc(id)
+
 func player(facing: float, frame: int) -> Dictionary:
 	var side: bool = absf(cos(facing)) > absf(sin(facing))
 	var row: int = (2 if cos(facing) > 0.0 else 1) if side else (0 if sin(facing) >= 0.0 else 3)

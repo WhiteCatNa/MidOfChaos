@@ -263,7 +263,7 @@ func icon(id: int) -> Texture2D:
 	return _art.item(id)
 
 func portrait(id: int) -> Texture2D:
-	return _art.npc(id)
+	return _art.npc_portrait(id)
 
 func _draw() -> void:
 	if _state.is_empty():

@@ -1396,6 +1396,9 @@ func _activate_selected() -> void:
 		return
 	command.emit("swap", {"slot": _selected})
 
+func set_portrait_provider(provider: Callable) -> void:
+	_portraits = provider
+
 func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
 	_dialog_social_panel = null
@@ -1405,6 +1408,31 @@ func show_dialog(data: Dictionary) -> void:
 	var at := Vector2(180, 380)
 	var dimensions := Vector2(920, 260)
 	var frame := _modal_frame(str(data.get("name", "村里人")), str(data.get("role", "")), at, dimensions)
+	if _portraits.is_valid() and data.get("npc") is int and int(data["npc"]) >= 0:
+		var ptex: Texture2D = _portraits.call(int(data["npc"])) as Texture2D
+		if ptex != null:
+			var pcard := _paper(Vector2(54, 380), Vector2(118, 144), PAPER_LIGHT)
+			pcard.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_modal_layer.add_child(pcard)
+			var pcontent := Control.new()
+			pcontent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pcontent.custom_minimum_size = Vector2(94, 128)
+			pcard.add_child(pcontent)
+			var backdrop := ColorRect.new()
+			backdrop.color = PAPER_DARK
+			backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_place(backdrop, pcontent, Vector2(4, 4), Vector2(86, 92))
+			var pic := TextureRect.new()
+			pic.texture = ptex
+			pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_place(pic, pcontent, Vector2(7, 8), Vector2(80, 84))
+			var plabel := _label(str(data.get("name", "")), 18, INK)
+			plabel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			plabel.clip_text = true
+			_place(plabel, pcontent, Vector2(0, 100), Vector2(94, 24))
 	_dialog_text = _label("", 23)
 	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_place(_dialog_text, frame, Vector2(22, 106), Vector2(836, 68))

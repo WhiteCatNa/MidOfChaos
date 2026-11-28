@@ -66,6 +66,7 @@ func _ready() -> void:
 	ui = UISource.new()
 	add_child(ui)
 	ui.build_ui(font, world_view.icon)
+	ui.set_portrait_provider(world_view.portrait)
 	ui.command.connect(_command)
 	_setup_audio()
 	_refresh()
