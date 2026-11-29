@@ -1,3 +1,14 @@
+# 2026-11-29 生态动态特效、海图与UI模态总览（v1.0.0 – v1.2.0）
+
+- **v1.0.0 (`36826e9`) · 海岸生态动态细节（行人步态、脚印水波、作物/加工机提示、海面反光）**:
+  - 在 [WorldView.gd](project/WorldView.gd) 补充 `_npc_motion` 行人步态弹跳与朝向镜像、主角脚印与浅滩水波纹、成熟作物金光闪烁、加工机就绪气泡与轻微上下浮动、分时段海面日光/暮光碎光，并通过 `01` / `03` / `07` / `v090-01` Metal 实机截图核查。
+- **v1.1.0 (`7710cfe`) · 潮汐海图总览 (`CoastalMapView`) 与快捷开关**:
+  - 新增 [CoastalMapView.gd](project/CoastalMapView.gd) 并接入 [SampleUI.gd](project/SampleUI.gd) 的 `M` 快捷键与 `show_map()` 面板切换；完成 `v110-01-map-overworld.png` / `v110-02-map-indoors.png` Metal 核查，`test_audio_ui.gd`（69/0）与 `test_sale_ui.gd`（54/0）全部通过。
+- **v1.2.0（本提交）· UI 模态实机视觉审查与 C++ / Godot 全量回归**:
+  - **Metal 实机模态抽检（4/4 通过）**: 核查 `v120-01-bag.png`、`v120-02-pause.png`、`v120-03-skills.png`、`v120-04-map.png`，文字层级、奶油暖框与海图坐标显示正常。
+  - **C++ CTest 全套**: `44/44 passed`（`21.86 sec`）。
+  - **Godot 自动化全套**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures`，`ground_ms=1.2`，0 ObjectDB leaks）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、Metal `test_sale_ui.gd`（`54 checks, 0 failures`）、Metal `test_visual.gd`（`4 captures, 0 failures`）。
+
 # 2026-11-28 递归视觉/立绘/四季生态深化与全量复验（v0.7.0 – v0.9.0）
 
 - **v0.7.0 (`0f65faf`) · 遗留道具替换、无缝海陆边缘延伸、南湖浪花修正与生态动态**:
