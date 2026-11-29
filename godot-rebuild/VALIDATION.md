@@ -1,3 +1,14 @@
+# 2026-11-29 全场景像素画风统一补完（v1.3.0 – v1.5.0）
+
+- **v1.3.0 (`157ae4c`) · 矿洞 12 种生物与 11 种洞内矿石/设施画风重塑**:
+  - 在 `godot-rebuild/project/assets/art/coastal-unified-v1/mine/` 下重绘全部 12 种矿洞生物（`creature_0..11.png`）与 11 种洞内道具（`prop_1..11.png`），消除卡通厚描边与萌系贴纸风，并为下层竖井梯 `prop_2.png` 做外部洪泛填充闭合洞底深影；在 [Art.gd](project/Art.gd) 的 `PIXEL_PALETTE` 补充紫晶与海晶矿石色阶，接入 `mine_prop()` / `mine_creature()`，并通过 `v130-01..04`（含冰窟、熔岩层、沙漠骷髅洞）Metal 实机截屏、`test_art_contract.gd`（`1061/0`）与 `test_mining.gd`（`739 checks, 7373 steps, 0 failures`）。
+- **v1.4.0 (`dedcd50`) · 室内家具、展柜、黑铁砧、工作台与小猫正交统一**:
+  - 在 `godot-rebuild/project/assets/art/coastal-unified-v1/interiors/` 下重绘 10 件家具（`furn_{0..7,10,11}.png`）、`workbench.png`、`pet.png`、`anvil.png`、`artifact-case.png`、`mineral-case.png`，严格采用正交平视 3/4 视角并清理半透明地面杂边；接入 [Art.gd](project/Art.gd) 的 `furniture()` / `museum_case()` / `anvil()` / `workbench()` / `pet()`，并通过农舍、餐厅、博物馆、铁匠铺与公所 5 组真实室内 Metal 截屏（`v140-01..05`）及 `test_village.gd`（`6/0`）。
+- **v1.5.0（本提交）· 冬季覆雪灌木、野外草药、农场加工机与矿洞武器收官与全量回归**:
+  - 生成并接入 `nature/bush-winter.png`、`nature/forage-herb.png`、`farm/machine_0..6.png` 与 `mine/weapon_0..11.png`（共 21 枚），全量更新 [Art.gd](project/Art.gd) 的 `plant()` / `machine()` / `mine_weapon()`；完成冬雪与村落矿洞 Metal 实机重拍（`v090-03-winter-snow.png`、`01-home-farm-prompt.png`、`06-mine-torchlight.png`）。
+  - **C++ CTest 全套**: `44/44 passed`（`22.41 sec`）。
+  - **Godot 自动化全套**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures`，`ground_ms=1.2`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、Metal `test_sale_ui.gd`（`54 checks, 0 failures`）、Metal `test_visual.gd`（`4 captures, 0 failures`）。
+
 # 2026-11-29 生态动态特效、海图与UI模态总览（v1.0.0 – v1.2.0）
 
 - **v1.0.0 (`36826e9`) · 海岸生态动态细节（行人步态、脚印水波、作物/加工机提示、海面反光）**:

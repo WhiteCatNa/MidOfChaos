@@ -501,6 +501,9 @@ func mine_creature(index: int, height: int = 24) -> Texture2D:
 
 func mine_weapon(index: int, height: int = 24) -> Texture2D:
 	if index < 0 or index > 11: return null
+	var path := UNIFIED + "mine/weapon_%d.png" % index
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, height)
 	return _farm_piece("mine-weapons-v1.png",4,3,index%4,index/4,height)
 
 func crop(id: int, height: int = 24) -> Texture2D:
@@ -514,6 +517,10 @@ func farm_prop(index: int, height: int = 24) -> Texture2D:
 
 func machine(index: int, height: int = 24) -> Texture2D:
 	if index < 0 or index > 14: return null
+	if index <= 6:
+		var path := UNIFIED + "farm/machine_%d.png" % index
+		if ResourceLoader.exists(path):
+			return _native_smooth_from_path(path, height)
 	return _farm_piece("farm-machines-v1.png",5,3,index%5,index/5,height)
 
 func seed_packet(crop_id: int) -> Texture2D:
@@ -855,14 +862,23 @@ func plant(id: int) -> Texture2D:
 			return _native_smooth_from_path(tree_path, 64)
 		return _farm_piece(_environment(), 3, 2, 1 if id == 3 else 0, 1, 64)
 	if id == 0:
-		var bush_path := UNIFIED + "nature/bush.png"
-		if _season != 3 and ResourceLoader.exists(bush_path):
+		var bush_path := UNIFIED + ("nature/bush-winter.png" if _season == 3 else "nature/bush.png")
+		if ResourceLoader.exists(bush_path):
 			return _native_smooth_from_path(bush_path, 18)
 		return _farm_piece(_environment(), 3, 2, 2, 1, 14)
 	if id == 2:
+		var small_bush_path := UNIFIED + ("nature/bush-winter.png" if _season == 3 else "nature/bush.png")
+		if ResourceLoader.exists(small_bush_path):
+			return _native_smooth_from_path(small_bush_path, 13)
 		return _farm_piece(_environment(), 3, 2, 2, 1, 12)
 	if _season == 3:
+		var winter_path := UNIFIED + "nature/bush-winter.png"
+		if ResourceLoader.exists(winter_path):
+			return _native_smooth_from_path(winter_path, 15)
 		return _farm_piece(_environment(), 3, 2, 2, 1, 16)
+	var herb_path := UNIFIED + "nature/forage-herb.png"
+	if ResourceLoader.exists(herb_path):
+		return _native_smooth_from_path(herb_path, 16)
 	return _piece_native("plants.png", 5, 2, clampi(id, 0, 4), 0, 16)
 
 func prop(id: int) -> Texture2D:
