@@ -127,10 +127,10 @@ const COASTAL_GROUNDCOVER_TINT := Color("eef4e4")
 # 5:shore_lip, 6:sand_dry, 7:sand_mid, 8:sand_damp, 9:sand_hi, 10:sand_speck,
 # 11:flower_a, 12:flower_b, 13:flower_c
 const COASTAL_GROUND_PALETTE: Array = [
-	["619744","71a750","52853a","3f6e2d","8ebf58","477634","e3ca97","d3b885","bea273","f2e0b6","9c8259","f8fbfc","f4c66a","f2c2ac"],
-	["528e3d","629f46","437d35","32652a","80b652","396a2f","e5cb97","d5ba86","c0a474","f3e2b8","9e835a","f8dc93","f2c2ac","fff5d8"],
-	["be984b","cea957","aa853f","8d6a32","e2c271","8a6b35","d8be8e","c7ad7e","b49b6f","e8d4a7","917b56","d47c3e","e8ac50","ab5434"],
-	["dae6ee","eaf2f7","c5d7e3","a5bdd0","f7fbfc","98b2c4","d2cab7","c3baa6","b0a794","e6e1d3","8e8779","f8fbfc","bcd3e3","d0e2ee"]
+	["659b46","70a650","5a8f40","467432","89ba58","4b7b37","e3ca97","d3b885","bea273","f2e0b6","9c8259","f8fbfc","f4c66a","f2c2ac"],
+	["55903f","609b46","4b8338","3a6c2e","7cb250","3e7032","e5cb97","d5ba86","c0a474","f3e2b8","9e835a","f8dc93","f2c2ac","fff5d8"],
+	["be984b","c8a355","b08b42","967336","e0be6e","917038","d8be8e","c7ad7e","b49b6f","e8d4a7","917b56","d47c3e","e8ac50","ab5434"],
+	["dce7ef","e7f0f6","cedde7","afc5d6","f7fbfc","9db6c8","d2cab7","c3baa6","b0a794","e6e1d3","8e8779","f8fbfc","bcd3e3","d0e2ee"]
 ]
 const ROAD_PAINT_WARM: Array[String] = [
 	"cbb88e","e0cfab","b49f76","8d7a58","8f744c",
@@ -445,10 +445,10 @@ func _coastal_ground_regions(landmarks: Dictionary, roads: Array, geometry: Dict
 		var anchor: Variant = landmarks.get(row[0])
 		if anchor is Vector2:
 			regions.append({"center":anchor + row[1], "radius":row[2], "kind":row[3]})
-	# Harbor Quay & Central Town Square ashlar plazas with framed stone curbs and coastal medallions.
+	# Harbor Quay & Central Town Square ashlar plazas with framed stone curbs (compass medallion on Saloon Square).
 	regions.append({
 		"outline": PackedVector2Array([Vector2(104, 214), Vector2(146, 214), Vector2(146, 250), Vector2(104, 250)]),
-		"kind": "village", "stone": true, "medallion": Vector2(125, 232), "medallion_r": 7.5
+		"kind": "village", "stone": true
 	})
 	regions.append({
 		"outline": PackedVector2Array([Vector2(242, 252), Vector2(298, 252), Vector2(298, 288), Vector2(242, 288)]),
@@ -1092,11 +1092,12 @@ func _seed_coastal_plant_groups(mask: Image, broad: FastNoiseLite, land_y: float
 		Vector2(394, 214), Vector2(466, 214), Vector2(496, 246), Vector2(514, 314),
 		Vector2(560, 226), Vector2(604, 248), Vector2(618, 326), Vector2(78, 344),
 		Vector2(174, 344), Vector2(268, 346), Vector2(448, 336), Vector2(382, 334),
-		Vector2(18, 304), Vector2(152, 286), Vector2(236, 212), Vector2(344, 242)
+		Vector2(18, 304), Vector2(152, 286), Vector2(236, 212), Vector2(344, 242),
+		Vector2(14, 260), Vector2(14, 338), Vector2(122, 346), Vector2(328, 346)
 	]
 	for idx: int in range(tree_candidates.size()):
 		var pt := _snap_point(tree_candidates[idx])
-		if pt.y < land_y + 10.0 or pt.x < 14.0 or pt.x > 626.0 or pt.y > 350.0: continue
+		if pt.y < land_y + 10.0 or pt.x < 12.0 or pt.x > 628.0 or pt.y > 352.0: continue
 		var base_fp := Rect2(pt - Vector2(9, 10), Vector2(18, 12))
 		if not _ground_clear(mask, base_fp): continue
 		var too_close := false
@@ -1106,7 +1107,7 @@ func _seed_coastal_plant_groups(mask: Image, broad: FastNoiseLite, land_y: float
 				break
 		if too_close: continue
 		var tree_id := 3 if idx % 3 == 0 else 4
-		var tree_h := 20.5 + float(posmod(_hash(idx, 53, world_seed), 5))
+		var tree_h := 38.0 + float(posmod(_hash(idx, 53, world_seed), 8))
 		_coastal_trees.append({"pos": pt, "id": tree_id, "height": tree_h, "footprint": base_fp})
 		# Mark the tree base so shrubs/lamps stay cleanly beside it.
 		_mark_ground_rect(mask, Rect2(pt - Vector2(6, 5), Vector2(12, 7)))
@@ -1276,27 +1277,41 @@ func _draw_inland_water_above_tide(polygon: PackedVector2Array, lake: bool = fal
 		rows = _inland_water_row_segments(polygon)
 		_inland_water_cache[key] = rows
 	var shimmer_tick := int(_time * 2.5)
+	var geom: Dictionary = _state.get("layout_geometry", {})
+	var village_y := float(geom.get("village_top", 186.0))
+	# Pass 1: Organic grassy/sandy overhanging banks so water sits naturally recessed in the earth.
 	for i: int in range(rows.size()):
 		var row: PackedVector2Array = rows[i]
 		var a := row[0]
 		var b := row[1]
 		var span := b.x - a.x
-		# Mossy shaded bank edge + translucent aqua shallows + deeper coastal teal center.
-		draw_line(a, b, Color("3c6e68"), 1.0)
+		var bulge := 1.5 + sin(float(i) * 0.72) * 0.65
+		var on_sand := a.y < village_y + 2.0
+		var bank_col := Color("a58e64") if on_sand else Color("4a7a38")
+		draw_line(Vector2(a.x - bulge, a.y), Vector2(b.x + bulge, a.y), bank_col, 1.5)
 		if span > 1.5:
-			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("5ea7ab"), 1.0)
-		if span > 4.5:
-			draw_line(Vector2(a.x + 2.0, a.y), Vector2(b.x - 2.0, a.y), Color("428b9a"), 1.0)
+			draw_line(Vector2(a.x - 0.5, a.y), Vector2(b.x + 0.5, a.y), Color("294b45"), 1.0)
+	# Pass 2: Layered translucent turquoise shallows + coastal mid-teal + deep center channel.
+	for i: int in range(rows.size()):
+		var row: PackedVector2Array = rows[i]
+		var a := row[0]
+		var b := row[1]
+		var span := b.x - a.x
+		if span > 1.5:
+			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("67b8b6"), 1.0)
+		if span > 4.0:
+			draw_line(Vector2(a.x + 1.5, a.y), Vector2(b.x - 1.5, a.y), Color("4392a0"), 1.0)
+		if span > 7.5:
+			draw_line(Vector2(a.x + 3.0, a.y), Vector2(b.x - 3.0, a.y), Color("32778c"), 1.0)
 		if not lake and i < 3 and span > 2.5:
-			# Frothy river-mouth foam where fresh water meets the tidal sea line.
 			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("d8f0ee") if i == 0 else Color("b2e0e0"), 0.5)
-		elif span >= 4.0 and i % 6 == 2:
-			# Sparse bankside mossy reeds & pebbles anchoring the riverbanks.
-			draw_rect(Rect2(a.x - 0.5, a.y - 0.5, 1.0, 1.0), Color("4b7a42"))
-			draw_rect(Rect2(b.x, a.y - 0.5, 1.0, 0.5), Color("8a8170"))
-		if span >= 7.0 and posmod(i + shimmer_tick, 9) == 0:
-			var gx := a.x + 2.5 + float(posmod(i * 11, maxi(1, int(span - 5.0))))
-			draw_rect(Rect2(gx, a.y - 0.25, minf(2.5, b.x - gx - 1.5), 0.5), Color("bce4df"))
+		elif span >= 4.0 and i % 5 == 2:
+			draw_rect(Rect2(a.x - 1.5, a.y - 1.0, 1.0, 1.5), Color("43773c"))
+			draw_rect(Rect2(a.x - 1.0, a.y - 1.5, 0.5, 1.0), Color("74ab4f"))
+			draw_rect(Rect2(b.x + 0.5, a.y - 0.5, 1.5, 1.0), Color("9a917d"))
+		if span >= 6.5 and posmod(i + shimmer_tick, 8) == 0:
+			var gx := a.x + 2.0 + float(posmod(i * 11, maxi(1, int(span - 4.5))))
+			draw_rect(Rect2(gx, a.y - 0.25, minf(2.5, b.x - gx - 1.5), 0.5), Color("c5ece6"))
 	if lake: _art.draw_coastal_lake_details(self, rows)
 
 # Small deterministic worn and grass-coloured marks remain inside each
@@ -1508,9 +1523,43 @@ func _draw_outdoors() -> void:
 		if village_top_y > dike_top_y:
 			draw_rect(Rect2(ex, dike_top_y, ew, village_top_y - dike_top_y), DIKE_STONE)
 			draw_rect(Rect2(ex, dike_top_y, ew, 0.5), DIKE_HIGHLIGHT)
+			draw_rect(Rect2(ex, dike_top_y + 3.0, ew, 0.5), Color("677068"))
 			draw_rect(Rect2(ex, village_top_y - 0.5, ew, 0.5), Color("495c55"))
+			var mx := ex + 4.0
+			while mx < ex + ew:
+				draw_rect(Rect2(mx, dike_top_y + 0.5, 0.5, 2.5), Color("677068"))
+				draw_rect(Rect2(mx + 6.0, dike_top_y + 3.5, 0.5, maxf(1.0, village_top_y - dike_top_y - 4.0)), Color("677068"))
+				mx += 14.0
 	if _terrain != null:
+		# Seamlessly extend textured grass/beach margins outside 0..640 using positive dest rects (no negative scale).
+		var strip_w := 32.0
+		var sx := -192.0
+		while sx < 0.0:
+			draw_texture_rect_region(_terrain, Rect2(sx, 0.0, strip_w, 360.0), Rect2(0.0, 0.0, strip_w * 2.0, 720.0))
+			sx += strip_w
 		draw_texture_rect(_terrain, Rect2(0,0,640,360),false)
+		sx = 640.0
+		while sx < 832.0:
+			draw_texture_rect_region(_terrain, Rect2(sx, 0.0, strip_w, 360.0), Rect2(1280.0 - strip_w * 2.0, 0.0, strip_w * 2.0, 720.0))
+			sx += strip_w
+	# Continue coastal water bands & surf line seamlessly outside 0..640 matching Art.draw_coastal_water.
+	for ext: Array in [[-180.0, 180.0, wl_l], [640.0, 180.0, wl_r]]:
+		var ex: float = ext[0]
+		var ew: float = ext[1]
+		var ewl: float = roundf(maxf(0.0, float(ext[2])) * 2.0) * 0.5
+		if _art.has_method("coastal_water_bands"):
+			var bands: Array = _art.coastal_water_bands(ewl, 0.0 if ex < 0.0 else 640.0, floorf(_time * 4.0) * 0.25)
+			var prev_top := -90.0
+			for b: int in range(mini(5, bands.size())):
+				var b_bot := roundf(float(bands[b]) * 2.0) * 0.5
+				if b_bot > prev_top:
+					draw_rect(Rect2(ex, prev_top, ew, b_bot - prev_top), _art.WATER_BAND_COLORS[b])
+				prev_top = b_bot
+		if ewl > 0.0:
+			draw_rect(Rect2(ex, ewl, ew, 1.5), _art.WATER_WET_INNER)
+			draw_rect(Rect2(ex, ewl + 1.5, ew, 1.0), _art.WATER_WET_OUTER)
+			draw_rect(Rect2(ex, maxf(0.0, ewl - 1.0), ew, 1.0), _art.WATER_FOAM_SOFT)
+			draw_rect(Rect2(ex, maxf(0.0, ewl - 0.5), ew, 0.5), _art.WATER_FOAM_CREST)
 	var samples: Variant = _state.get("waterline_samples", [])
 	if samples is Array and samples.size() > 1 and _art.has_method("draw_coastal_water"):
 		_art.draw_coastal_water(self, samples, float(_state.get("waterline", 130.0)), _time, 640.0)
@@ -1944,7 +1993,7 @@ func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 				blocked = true
 				break
 		if not blocked:
-			_add_object(_art.plant(int(tree.id)), tree.pos, 32.0, float(tree.height), 0.5, true)
+			_add_object(_art.plant(int(tree.id)), tree.pos, 56.0, float(tree.height), 0.5, true)
 	# Vintage harbor & village street lamp posts.
 	var lamp_tex := _art.lamp_post()
 	if lamp_tex != null:
@@ -1971,16 +2020,16 @@ func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 		match kind:
 			"signpost":
 				rtex = _art.road_signpost()
-				rh = 13.5
+				rh = 11.0
 			"bollard":
 				rtex = _art.mooring_bollard()
-				rh = 9.5
+				rh = 6.5
 			"bench":
 				rtex = _art.road_bench()
-				rh = 9.5
+				rh = 7.5
 			"planter":
 				rtex = _art.road_planter()
-				rh = 8.5
+				rh = 6.5
 		if rtex != null:
 			_add_object(rtex, rp.pos, rh, rh, 0.5, kind != "planter")
 	for plant: Dictionary in _coastal_plant_groups:
@@ -2052,6 +2101,10 @@ func _coastal_farm_boundary() -> Array[PackedVector2Array]:
 	return edges
 
 func _draw_coastal_farm_boundary() -> void:
+	var corners := _coastal_farm_corners()
+	if corners.size() == 4:
+		var yard := Rect2(corners[0] + Vector2(1.0, 1.0), corners[3] - corners[0] - Vector2(2.0, 2.0))
+		draw_rect(yard, Color(0.70, 0.57, 0.34, 0.14))
 	var edges := _coastal_farm_boundary()
 	if edges.is_empty(): return
 	var post_shadow := Color(0.14, 0.21, 0.11, 0.26)
@@ -2772,7 +2825,8 @@ func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height
 	var size: Vector2 = Vector2(_snap(float(texture.get_width())*ratio),_snap(float(texture.get_height())*ratio))
 	var position: Vector2 = _snap_point(feet)
 	_objects.append({"texture":texture,"feet":position,"size":size,"anchor":anchor,"occludes":occludes,"mirror":mirror,"opacity":opacity,"tint":tint})
-	_pixel_shadow(position,minf(size.x*0.40,25),minf(2,size.y*0.06),Color(SHADOW.r,SHADOW.g,SHADOW.b,SHADOW.a*opacity))
+	var is_big := size.x >= 38.0
+	_pixel_shadow(position,minf(size.x*(0.45 if is_big else 0.40),29.0 if is_big else 25.0),minf(3.0 if is_big else 2.0,size.y*(0.08 if is_big else 0.06)),Color(SHADOW.r,SHADOW.g,SHADOW.b,SHADOW.a*opacity))
 
 func _pixel_shadow(feet: Vector2, half_width: float, height: float, color: Color) -> void:
 	var width: float = maxf(2.0,_snap(half_width*2.0))

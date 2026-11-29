@@ -91,6 +91,7 @@ var _dialog_social_date: Button
 var _dialog_social_propose: Button
 var _message_age := 99.0
 var _message_duration := 5.0
+var _notice_compact := false
 var _inventory_signature := ""
 var _last_inv_ref: Array = []
 var _last_inv_hotbar := -1
@@ -463,7 +464,7 @@ func _process(delta: float) -> void:
 	_message_age += delta
 	_notice.visible = _message_age < _message_duration
 	if _notice.visible:
-		_notice.position.y = DESIGN.y - _notice.size.y - 8.0 if is_modal_open() else 158.0
+		_notice.position.y = DESIGN.y - _notice.size.y - 8.0 if is_modal_open() else (20.0 if _notice_compact else 158.0)
 		_notice.modulate.a = minf(1.0, (_message_duration - _message_age) / 0.45)
 	if is_instance_valid(_celebration_panel):
 		_celebration_age += delta
@@ -751,14 +752,14 @@ func _build_hud() -> void:
 	_hotbar_names = _label("", 16, PAPER_LIGHT)
 	_hotbar_names.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hotbar_pill.add_child(_hotbar_names)
-	_prompt = _paper(Vector2(950, 566), Vector2(306, 62), PAPER_LIGHT)
-	_prompt.custom_minimum_size = Vector2(306, 62)
+	_prompt = _paper(Vector2(950, 574), Vector2(306, 48), PAPER_LIGHT)
+	_prompt.custom_minimum_size = Vector2(306, 48)
 	_hud.add_child(_prompt)
 	var prompt_box := Control.new()
 	prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	prompt_box.custom_minimum_size = Vector2(282, 46)
+	prompt_box.custom_minimum_size = Vector2(282, 32)
 	_prompt.add_child(prompt_box)
-	_prompt_text = _label("", 24)
+	_prompt_text = _label("", 18)
 	_prompt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prompt_text.clip_text = true
 	_prompt_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -995,7 +996,7 @@ func refresh(state: Dictionary) -> void:
 	var prompt: Dictionary = state.get("prompt", {})
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not is_modal_open()
-	_set_label_text(_prompt_text, "E  %s  ·  %s" % [str(prompt.get("verb", "互动")), prompt_title])
+	_set_label_text(_prompt_text, "E %s · %s" % [str(prompt.get("verb", "互动")), prompt_title])
 	_position_world_prompt(state)
 	_refresh_precast(state)
 	_refresh_objectives(state)
@@ -1190,10 +1191,23 @@ func show_message(text: String, compact: bool = false) -> void:
 	if text.is_empty():
 		return
 	_message_age = 0.0
-	_message_duration = 3.0 if compact else 5.0
+	_message_duration = 2.4 if compact else 5.0
+	_notice_compact = compact
 	if is_instance_valid(_notice_text):
-		_notice.size.x = 520.0 if compact else 620.0
-		_notice.position.x = (DESIGN.x-_notice.size.x)*0.5
+		if compact:
+			_notice.add_theme_stylebox_override("panel", _hud_pill_style())
+			_notice_text.add_theme_color_override("font_color", PAPER_LIGHT)
+			_notice.size = Vector2(300.0, 32.0)
+			if _notice.get_child_count() > 0:
+				(_notice.get_child(0) as Control).custom_minimum_size.y = 24.0
+		else:
+			_notice.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 3))
+			_notice_text.add_theme_color_override("font_color", INK)
+			_notice.size = Vector2(620.0, 48.0)
+			if _notice.get_child_count() > 0:
+				(_notice.get_child(0) as Control).custom_minimum_size.y = 32.0
+		_notice.position.x = (DESIGN.x - _notice.size.x) * 0.5
+		_notice.position.y = DESIGN.y - _notice.size.y - 8.0 if is_modal_open() else (20.0 if compact else 158.0)
 		_notice_text.text = text
 		_notice.visible = true
 		_notice.modulate.a = 1.0
