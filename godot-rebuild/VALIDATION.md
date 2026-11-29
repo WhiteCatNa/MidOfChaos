@@ -1,3 +1,12 @@
+# 2026-11-29 室内建筑质感升级与全量回归收官（v1.9.0）
+
+- **v1.9.0（本提交）· 室内建筑细节、时辰感应窗景与编织海浪地毯收官**:
+  - **室内建筑与光影升级 ([WorldView.gd](project/WorldView.gd))**: 在 `_draw_room()` 中为北墙补齐护墙板竖槽与腰线压条、实木凸出窗台、昼夜/暮光/雨天实时感应窗景（含晨曦/星夜/雨丝）以及日间阳光光束内飘浮微尘与傍晚黄铜壁灯暖晕；升级砖石/木地板倒角明暗与门口黄铜门槛；在 `_rug()` 中增加上下流苏、海浪纹饰与中央海岸菱格徽记。
+  - **全套实机与自动化最终回归**:
+    - **C++ CTest 全套**: `44/44 passed`（`21.02 sec`）。
+    - **Godot 自动化全套（10 项全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures`, `ground_ms=1.4`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、Metal `test_sale_ui.gd`（`54 checks, 0 failures`）、Metal `test_visual.gd`（`4 captures, 0 failures`）。
+    - **Metal 实机室内复检**: 完成小屋、餐厅、博物馆、铁匠铺与公所 5 组实机截屏（`v140-01..05`）视觉审查。
+
 # 2026-11-29 农牧道具、洒水器、加工制品与 30 种作物像素图标统一（v1.8.0）
 
 - **v1.8.0（本提交）· 农牧道具、加工品与四季作物全套重绘（47 枚）**:

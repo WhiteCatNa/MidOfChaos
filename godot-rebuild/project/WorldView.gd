@@ -2322,44 +2322,83 @@ func _draw_room(scene: String) -> void:
 		for ty: int in range(13):
 			var y: float = 16.0 + float(ty * 6)
 			var h: float = minf(6.0, 93.0 - y)
+			var tile_h := minf(5.5, h)
 			for tx: int in range(24):
 				var x: float = 8.0 + float(tx * 6)
 				var col: Color = boards[(ty + tx) % boards.size()]
-				draw_rect(Rect2(x, y, 5.5, minf(5.5, h)), col)
+				draw_rect(Rect2(x, y, 5.5, tile_h), col)
 				draw_rect(Rect2(x, y, 5.5, PIXEL), theme["hi"])
+				draw_rect(Rect2(x, y + tile_h - PIXEL, 5.5, PIXEL), col.darkened(0.10))
+				draw_rect(Rect2(x + 5.0, y, PIXEL, tile_h), col.darkened(0.10))
+				if (ty + tx) % 2 == 0 and tile_h > 2.5:
+					draw_rect(Rect2(x + 1.0, y + 1.0, 1.0, PIXEL), theme["hi"].lightened(0.08))
 	else:
 		for row: int in range(13):
 			var y: float = 16.0 + float(row * 6)
+			var ph := minf(5.5, 93 - y)
 			for col_i: int in range(8):
 				var x: float = 8.0 + float(col_i * 22 - (row % 2) * 11)
 				var left: float = maxf(x, 8)
 				var right: float = minf(x + 21.5, 152)
 				if right <= left: continue
 				var color: Color = boards[(row * 7 + col_i * 3) % boards.size()]
-				draw_rect(Rect2(left, y, right - left, minf(5.5, 93 - y)), color)
+				draw_rect(Rect2(left, y, right - left, ph), color)
 				draw_rect(Rect2(left, y, right - left, PIXEL), theme["hi"])
+				draw_rect(Rect2(left, y + ph - PIXEL, right - left, PIXEL), color.darkened(0.12))
 				if right - left > 7:
 					draw_rect(Rect2(left + 3, y + 2.5, 3.5, PIXEL), theme["nail"])
 					draw_rect(Rect2(left + 7, y + 3, 1, PIXEL), theme["hi"])
 	draw_rect(Rect2(4, 2, 152, 15), theme["wall"])
 	draw_rect(Rect2(4, 2, 152, 1.5), ROOM_TRIM_TOP)
+	# Subtle timber wainscot chair-rail & fluted vertical grooves along lower north wall.
+	draw_rect(Rect2(5, 10.5, 150, PIXEL), theme["wall"].darkened(0.16))
+	draw_rect(Rect2(5, 11.0, 150, 3.0), theme["wall"].darkened(0.07))
+	for gx: int in range(10, 152, 6):
+		draw_rect(Rect2(float(gx), 11.0, PIXEL, 3.0), theme["wall"].darkened(0.14))
 	draw_rect(Rect2(4, 14, 152, 3), theme["wall_bot"])
 	draw_rect(Rect2(5, 14, 150, PIXEL), ROOM_TRIM_HI)
 	for x: float in [5.0, 77.0, 153.0]:
 		draw_rect(Rect2(x, 2, 2, 15), ROOM_PILLAR)
 		draw_rect(Rect2(x, 2, PIXEL, 15), ROOM_PILLAR_HI)
+	var room_minute := float(_state.get("minute", 720.0))
+	var room_weather := str(_state.get("weather", "晴"))
+	var is_rainy := room_weather.contains("雨") or room_weather.contains("风")
+	var is_day := room_minute >= 380.0 and room_minute < 1090.0
+	var is_twilight := (room_minute >= 340.0 and room_minute < 430.0) or (room_minute >= 1040.0 and room_minute < 1160.0)
 	for x: float in [25.0, 113.0]:
 		draw_rect(Rect2(x - 1, 5, 21, 10), TIMBER)
-		draw_rect(Rect2(x + 1, 6, 17, 7), ROOM_WIN_GLASS)
-		draw_rect(Rect2(x + 1, 6, 17, PIXEL), ROOM_WIN_HI)
+		var sky_hi := Color("6f8fa4") if is_rainy else Color("e8a87c") if is_twilight else Color("79bed6") if is_day else Color("1e3452")
+		var sky_lo := Color("5e7e92") if is_rainy else Color("f6d49b") if is_twilight else Color("9cd5e3") if is_day else Color("2c476b")
+		draw_rect(Rect2(x + 1, 6, 17, 4), sky_hi)
+		draw_rect(Rect2(x + 1, 10, 17, 3), sky_lo)
+		if is_rainy:
+			for rx: float in [x + 3.0, x + 10.0, x + 15.0]:
+				draw_rect(Rect2(rx, 7.0, PIXEL, 2.0), Color("c8dfe8"))
+				draw_rect(Rect2(rx - 0.5, 10.0, PIXEL, 2.0), Color("c8dfe8"))
+		elif is_day:
+			draw_rect(Rect2(x + 3.0, 7.5, 4.0, 1.5), Color("edf7fa"))
+			draw_rect(Rect2(x + 12.0, 8.5, 3.5, 1.0), Color("edf7fa"))
+			draw_rect(Rect2(x + 1, 12.0, 17, 1.0), Color("45899e") if not is_twilight else Color("857c96"))
+		else:
+			draw_rect(Rect2(x + 4.0, 7.5, PIXEL, PIXEL), Color("eef7fd"))
+			draw_rect(Rect2(x + 14.0, 8.5, PIXEL, PIXEL), Color("f8dc93"))
+		draw_rect(Rect2(x + 1, 6, 17, PIXEL), Color(1.0, 1.0, 1.0, 0.25))
 		draw_rect(Rect2(x + 8.5, 6, PIXEL, 7), ROOM_WIN_FRAME)
 		draw_rect(Rect2(x + 1, 9.5, 17, PIXEL), ROOM_WIN_FRAME)
+		# Projecting sunlit wooden windowsill with subtle shadow underneath.
+		draw_rect(Rect2(x - 1.5, 13.5, 22, 1.5), ROOM_TRIM_HI)
+		draw_rect(Rect2(x - 1.5, 15.0, 22, PIXEL), Color(0.14, 0.09, 0.05, 0.30))
+	# Warm glowing brass wall sconces framing outer north wall cleanly at twilight/evening/night.
+	if not is_day or is_twilight:
+		var sglow := _ensure_glow_tex()
+		for sx: float in [13.0, 146.0]:
+			draw_rect(Rect2(sx - 1.0, 7.5, 2.0, 3.0), Color("6b4428"))
+			draw_rect(Rect2(sx - 0.5, 7.0, 1.0, 1.5), Color("ffdf7a"))
+			draw_texture_rect(sglow, Rect2(sx - 12.0, -2.0, 24.0, 24.0), false, Color(1.0, 0.72, 0.28, 0.24))
 	# Subtle baseboard wall shadow + warm sunlit (or cool moonlit) window shafts on the floorboards.
 	draw_rect(Rect2(8, 16, 144, 2.0), Color(0.14, 0.09, 0.05, 0.24))
-	var room_minute := float(_state.get("minute", 720.0))
-	var is_day := room_minute >= 380.0 and room_minute < 1090.0
-	var shaft_col := Color(1.0, 0.93, 0.70, 0.14) if is_day else Color(0.62, 0.78, 1.0, 0.11)
-	var shaft_core := Color(1.0, 0.96, 0.80, 0.08) if is_day else Color(0.75, 0.88, 1.0, 0.07)
+	var shaft_col := Color(0.70, 0.80, 0.90, 0.08) if is_rainy else Color(1.0, 0.93, 0.70, 0.14) if is_day else Color(0.62, 0.78, 1.0, 0.11)
+	var shaft_core := Color(0.75, 0.85, 0.95, 0.04) if is_rainy else Color(1.0, 0.96, 0.80, 0.08) if is_day else Color(0.75, 0.88, 1.0, 0.07)
 	for wx: float in [26.0, 114.0]:
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(wx, 17.0), Vector2(wx + 17.0, 17.0),
@@ -2369,6 +2408,11 @@ func _draw_room(scene: String) -> void:
 			Vector2(wx + 3.0, 17.0), Vector2(wx + 14.0, 17.0),
 			Vector2(wx + 18.0, 38.0), Vector2(wx + 6.0, 38.0)
 		]), shaft_core)
+		if is_day and not is_rainy:
+			for mi: int in range(3):
+				var mx := wx + 5.0 + float(mi * 4) + sin(_time * 0.9 + float(mi) * 1.7 + wx) * 1.2
+				var my := 22.0 + float(mi * 5) + cos(_time * 1.1 + float(mi) * 2.1) * 1.5
+				draw_rect(Rect2(_snap_point(Vector2(mx, my)), Vector2(PIXEL, PIXEL)), Color(1.0, 0.96, 0.80, 0.45))
 	_draw_room_decor(scene)
 	if scene not in ["coop","barn","greenhouse"]:
 		_rug(Rect2(61,70,38,13))
@@ -2420,9 +2464,11 @@ func _draw_room(scene: String) -> void:
 	var door: Variant = _optional_place("interior_door") if scene in ["hall", "greenhouse"] else Vector2(80,94)
 	if door is Vector2:
 		var door_top: Vector2 = _snap_point(door)-Vector2(11,7)
+		draw_rect(Rect2(door_top-Vector2(1.0, 1.0), Vector2(24, 8)), TIMBER)
 		draw_rect(Rect2(door_top,Vector2(22,7)),ROOM_DOOR_OUTER)
 		draw_rect(Rect2(door_top+Vector2(2,0),Vector2(18,3.5)),ROOM_DOOR_FILL)
 		draw_rect(Rect2(door_top+Vector2(2,3.5),Vector2(18,PIXEL)),ROOM_DOOR_HI)
+		draw_rect(Rect2(door_top+Vector2(3,1),Vector2(16,PIXEL)),Color("f4c66a"))
 
 func _draw_husbandry_contents() -> void:
 	var data: Dictionary = _state.get("husbandry",{})
@@ -2507,11 +2553,21 @@ func _draw_animal_label(text: String, rect: Rect2) -> void:
 	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
 
 func _rug(rect: Rect2) -> void:
+	draw_rect(Rect2(rect.position + Vector2(0.5, 1.0), rect.size), Color(0.12, 0.08, 0.05, 0.22))
 	draw_rect(rect,RUG_OUTER)
 	draw_rect(rect.grow(-PIXEL),RUG_TRIM)
 	draw_rect(rect.grow(-1.5),RUG_INNER)
 	draw_rect(rect.grow(-2.5),RUG_LINE,false,PIXEL)
+	if rect.size.x >= 24.0 and rect.size.y >= 11.0:
+		for wx: int in range(int(rect.position.x) + 3, int(rect.end.x) - 4, 4):
+			draw_rect(Rect2(float(wx), rect.position.y + 3.0, 2.0, PIXEL), RUG_TRIM)
+			draw_rect(Rect2(float(wx), rect.end.y - 3.5, 2.0, PIXEL), RUG_TRIM)
+	if rect.size.x >= 34.0 and rect.size.y >= 13.0:
+		var rc := _snap_point(rect.get_center())
+		draw_rect(Rect2(rc - Vector2(3.5, 1.5), Vector2(7.0, 3.0)), RUG_TRIM)
+		draw_rect(Rect2(rc - Vector2(2.0, 1.0), Vector2(4.0, 2.0)), RUG_LINE)
 	for x: int in range(int(rect.position.x)+1,int(rect.end.x)-1,2):
+		draw_rect(Rect2(x,rect.position.y-1.0,PIXEL,1),RUG_FRINGE)
 		draw_rect(Rect2(x,rect.end.y,PIXEL,1),RUG_FRINGE)
 
 func _furniture(id: int, feet: Vector2, _width: float, _height: float) -> void:
