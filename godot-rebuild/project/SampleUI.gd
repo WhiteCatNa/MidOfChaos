@@ -6,6 +6,7 @@ class_name SampleUI
 signal command(action: String, payload: Dictionary)
 
 const DESIGN := Vector2(1280, 720)
+const CoastalMapSource = preload("res://CoastalMapView.gd")
 const INK := Color("512e1c")
 const MUTED := Color("956443")
 const PAPER := Color("f6d79b")
@@ -235,6 +236,7 @@ var _restart_layout_desc: Label
 var _skills_badge: Button
 var _skills_data: Dictionary = {}
 var _skills_controls: Array[Control] = []
+var _map_view: CoastalMapSource
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 const DEFAULT_FARM_LAYOUTS: Array = [
 	{"id":0,"name":"标准农场","allows_sprinkler":true,"desc":"地势平展，耕作均衡，适合稳妥经营菜畦与潮灌。"},
@@ -658,7 +660,7 @@ func _build_hud() -> void:
 	controls_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	controls_pill.add_theme_stylebox_override("panel", _hud_pill_style())
 	_place(controls_pill, _hud, Vector2(24, 676), Vector2(0, 24))
-	var controls := _label("WASD 移动   E 互动   Tab 背包   Esc 暂停", 16, PAPER_LIGHT)
+	var controls := _label("WASD 移动   E 互动   Tab 背包   M 地图   Esc 暂停", 16, PAPER_LIGHT)
 	controls_pill.add_child(controls)
 	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
 	_skills_badge = _button("P  选择专精", func() -> void: command.emit("skills", {}), true)
@@ -990,6 +992,8 @@ func refresh(state: Dictionary) -> void:
 			_trade_summary.text = description
 			_trade_scroll.scroll_vertical = 0
 		_trade_scroll_hint.visible = is_zhen or not result_lines.is_empty()
+	if _modal == "map" and is_instance_valid(_map_view):
+		_map_view.set_state(state)
 	if _modal == "pause" and is_instance_valid(_load_button):
 		_load_button.disabled = not bool(state.get("has_save", false))
 
@@ -1398,6 +1402,17 @@ func _activate_selected() -> void:
 
 func set_portrait_provider(provider: Callable) -> void:
 	_portraits = provider
+
+func show_map() -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("map")
+	var frame := _modal_frame("潮间村海图", "红点：当前位置  ·  青点：乡邻位置  ·  M / Esc 返回", Vector2(140, 48), Vector2(1000, 628))
+	_map_view = CoastalMapSource.new()
+	_map_view.setup(_font)
+	_place(_map_view, frame, Vector2(24, 108), Vector2(928, 466))
+	_map_view.set_state(_state)
+	var legend := _label("海岸潮线与路网随潮汐实时变化，显示村中重要地标与此刻乡邻所在。", 16, MUTED)
+	_place(legend, frame, Vector2(24, 582), Vector2(928, 24))
 
 func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
@@ -2902,6 +2917,13 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_RIGHT: _step_farm_layout(1)
 		elif key == KEY_ESCAPE: close_modal()
 		return true
+	if key == KEY_M:
+		if _modal == "map":
+			close_modal()
+			return true
+		elif _modal.is_empty():
+			show_map()
+			return true
 	if key == KEY_P:
 		if _modal == "pause":
 			command.emit("skills", {})
