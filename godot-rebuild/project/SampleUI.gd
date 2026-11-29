@@ -237,6 +237,21 @@ var _skills_badge: Button
 var _skills_data: Dictionary = {}
 var _skills_controls: Array[Control] = []
 var _map_view: CoastalMapSource
+var _objective_panel: PanelContainer
+var _objective_lines: Array[Label] = []
+var _objective_enabled := true
+var _objective_quests: Array = []
+var _objective_sig := ""
+var _celebration_panel: PanelContainer
+var _celebration_title: Label
+var _celebration_detail: Label
+var _celebration_age := 99.0
+var _money_pulse_age := 99.0
+var _fish_zone_tint := -1
+var _fish_progress_gold := -1
+var _fish_icon_badge: TextureRect
+var _fish_last_pos := 0.5
+const RETRY_CONTROLS_TEXT := "WASD/左键 移动  E/右键 互动  滚轮 切换"
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 const DEFAULT_FARM_LAYOUTS: Array = [
 	{"id":0,"name":"标准农场","allows_sprinkler":true,"desc":"地势平展，耕作均衡，适合稳妥经营菜畦与潮灌。"},
@@ -450,6 +465,17 @@ func _process(delta: float) -> void:
 	if _notice.visible:
 		_notice.position.y = DESIGN.y - _notice.size.y - 8.0 if is_modal_open() else 158.0
 		_notice.modulate.a = minf(1.0, (_message_duration - _message_age) / 0.45)
+	if is_instance_valid(_celebration_panel):
+		_celebration_age += delta
+		_celebration_panel.visible = _celebration_age < 3.6 and _progress_guard_kind.is_empty()
+		if _celebration_panel.visible:
+			_celebration_panel.modulate.a = minf(1.0, (3.6 - _celebration_age) / 0.5)
+	if is_instance_valid(_money):
+		if _money_pulse_age < 0.45:
+			_money_pulse_age += delta
+			_money.add_theme_color_override("font_color", GOLD.darkened(0.05) if _money_pulse_age < 0.30 else INK)
+		else:
+			_money.add_theme_color_override("font_color", INK)
 
 func _make_theme() -> Theme:
 	var result := Theme.new()
@@ -660,8 +686,42 @@ func _build_hud() -> void:
 	controls_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	controls_pill.add_theme_stylebox_override("panel", _hud_pill_style())
 	_place(controls_pill, _hud, Vector2(24, 676), Vector2(0, 24))
-	var controls := _label("WASD 移动   E 互动   Tab 背包   M 地图   Esc 暂停", 16, PAPER_LIGHT)
+	var controls := _label(RETRY_CONTROLS_TEXT, 13, PAPER_LIGHT)
 	controls_pill.add_child(controls)
+	_objective_panel = _paper(Vector2(972, 158), Vector2(284, 0), PAPER_LIGHT)
+	_objective_panel.custom_minimum_size = Vector2(284, 0)
+	_objective_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_objective_panel.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	_hud.add_child(_objective_panel)
+	var obj_rows := VBoxContainer.new()
+	obj_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	obj_rows.add_theme_constant_override("separation", 4)
+	_objective_panel.add_child(obj_rows)
+	var obj_head := _label("今日目标  (O 隐藏)", 16, ACCENT)
+	obj_rows.add_child(obj_head)
+	_objective_lines.clear()
+	for i: int in range(3):
+		var line := _label("", 12, INK)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		obj_rows.add_child(line)
+		_objective_lines.append(line)
+	_objective_panel.visible = false
+	_celebration_panel = _paper(Vector2(360, 74), Vector2(560, 70), PAPER_LIGHT)
+	_celebration_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_celebration_panel.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 3))
+	_hud.add_child(_celebration_panel)
+	var cel_rows := VBoxContainer.new()
+	cel_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cel_rows.add_theme_constant_override("separation", 3)
+	_celebration_panel.add_child(cel_rows)
+	_celebration_title = _label("", 20, RUST)
+	_celebration_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cel_rows.add_child(_celebration_title)
+	_celebration_detail = _label("", 14, INK)
+	_celebration_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cel_rows.add_child(_celebration_detail)
+	_celebration_panel.visible = false
 	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
 	_skills_badge = _button("P  选择专精", func() -> void: command.emit("skills", {}), true)
 	_skills_badge.focus_mode = Control.FOCUS_NONE
@@ -938,6 +998,7 @@ func refresh(state: Dictionary) -> void:
 	_set_label_text(_prompt_text, "E  %s  ·  %s" % [str(prompt.get("verb", "互动")), prompt_title])
 	_position_world_prompt(state)
 	_refresh_precast(state)
+	_refresh_objectives(state)
 	var inventory: Array = state.get("inventory", [])
 	var hotbar_sel := int(state.get("hotbar", 0))
 	var inv_day := int(state.get("day", 0))
@@ -1046,6 +1107,85 @@ func _icon(id: int) -> Texture2D:
 		return _icons.call(id) as Texture2D
 	return null
 
+func show_celebration(title: String, detail: String = "") -> void:
+	if title.is_empty() or not is_instance_valid(_celebration_panel):
+		return
+	_celebration_title.text = title
+	_celebration_detail.text = detail
+	_celebration_detail.visible = not detail.is_empty()
+	_celebration_age = 0.0
+	_celebration_panel.visible = _progress_guard_kind.is_empty()
+	_celebration_panel.modulate.a = 1.0
+
+func pulse_money() -> void:
+	_money_pulse_age = 0.0
+
+func set_quests_summary(quests: Array) -> void:
+	_objective_quests = quests.duplicate(true)
+	_objective_sig = ""
+	if not _state.is_empty():
+		_refresh_objectives(_state)
+
+func _refresh_objectives(state: Dictionary) -> void:
+	if not is_instance_valid(_objective_panel):
+		return
+	if not _objective_enabled or is_modal_open() or not _progress_guard_kind.is_empty():
+		_objective_panel.visible = false
+		return
+	var tips: Array[String] = []
+	for q: Variant in _objective_quests:
+		if not q is Dictionary: continue
+		if bool(q.get("accepted", false)) and not bool(q.get("completed", false)):
+			tips.append("委托 · %s（%d金）" % [str(q.get("name", "")), int(q.get("reward", 0))])
+			break
+	var pending_skill := int(state.get("pending_profession_skill", -1))
+	if pending_skill >= 0:
+		tips.append("按 P 选择 %d 级海岸专精" % int(state.get("pending_profession_tier", 5)))
+	if bool(state.get("flats_walkable", false)):
+		tips.append("正在退潮 · 去北滩赶海拾贝")
+	if bool(state.get("cart_today", false)):
+		tips.append("货郎今日到访村口（可购种/渔具）")
+	var mature := 0
+	var dry := 0
+	var farm_arr: Variant = state.get("greenhouse_farm", []) if str(state.get("scene_key", "")) == "greenhouse" else state.get("farm", [])
+	if farm_arr is Array:
+		for tile: Variant in farm_arr:
+			if not tile is Dictionary: continue
+			var crop := int(tile.get("crop", 0))
+			if crop <= 0: continue
+			if int(tile.get("stage", 0)) >= int(tile.get("need", 1)):
+				mature += 1
+			elif not bool(tile.get("watered", false)):
+				dry += 1
+	if mature > 0:
+		tips.append("菜畦 %d 株已成熟待收获" % mature)
+	elif dry > 0 and str(state.get("scene_key", "")) in ["overworld", "greenhouse"]:
+		tips.append("菜畦还有 %d 株今日待浇水" % dry)
+	var m_ready := 0
+	for m: Variant in state.get("machines", []):
+		if m is Dictionary and bool(m.get("ready", false)):
+			m_ready += 1
+	if m_ready > 0:
+		tips.append("加工机 %d 件成品可收取" % m_ready)
+	if tips.is_empty():
+		tips.append("去主街告示板接委托，或西码头抛竿垂钓")
+	var shown: Array[String] = []
+	for i: int in range(mini(3, tips.size())):
+		shown.append("• " + tips[i])
+	var sig := "|".join(shown)
+	if sig != _objective_sig:
+		_objective_sig = sig
+		for i: int in range(_objective_lines.size()):
+			var lbl := _objective_lines[i]
+			if i < shown.size():
+				lbl.text = shown[i]
+				lbl.visible = true
+			else:
+				lbl.text = ""
+				lbl.visible = false
+		_objective_panel.reset_size()
+	_objective_panel.visible = true
+
 func show_message(text: String, compact: bool = false) -> void:
 	if text.is_empty():
 		return
@@ -1098,6 +1238,7 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	_startup_layout_name = null
 	_startup_layout_desc = null
 	if is_instance_valid(_note_feedback_panel) and _note_feedback_panel.visible: _close_note_feedback(false)
+	if is_instance_valid(_objective_panel): _objective_panel.visible = false
 	var selected_choice := ""
 	if _progress_guard_kind.is_empty():
 		_progress_guard_previous_focus = get_viewport().gui_get_focus_owner()
@@ -1278,6 +1419,7 @@ func close_modal() -> void:
 		if focus != null:
 			focus.release_focus()
 	_refresh_precast(_state)
+	_refresh_objectives(_state)
 
 func _start_modal(kind: String) -> void:
 	close_modal()
@@ -1286,6 +1428,8 @@ func _start_modal(kind: String) -> void:
 	_shade.visible = true
 	_prompt.visible = false
 	_precast_panel.visible = false
+	if is_instance_valid(_objective_panel):
+		_objective_panel.visible = false
 
 func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64), dimensions: Vector2 = Vector2(1024, 588), close_action: Callable = Callable()) -> Control:
 	var panel := _paper(at, dimensions)
@@ -2353,12 +2497,27 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_track = Control.new()
 	_fish_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_fish_track, frame, Vector2(55, 215), Vector2(820, 38))
+	_fish_zone_tint = -1
+	_fish_progress_gold = -1
+	_fish_last_pos = 0.5
+	var rim := ColorRect.new()
+	rim.color = Color("4f3422")
+	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(rim, _fish_track, Vector2(-3, -3), _fish_track.size + Vector2(6, 6))
 	var background := ColorRect.new()
-	background.color = Color("725943")
+	background.color = Color("1c5875")
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(background, _fish_track, Vector2.ZERO, _fish_track.size)
+	var mid_band := ColorRect.new()
+	mid_band.color = Color("2e7b98")
+	mid_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(mid_band, _fish_track, Vector2(0, 6), Vector2(_fish_track.size.x, 18))
+	var surf_rim := ColorRect.new()
+	surf_rim.color = Color("79c2d4")
+	surf_rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(surf_rim, _fish_track, Vector2.ZERO, Vector2(_fish_track.size.x, 4))
 	_fish_zone = ColorRect.new()
-	_fish_zone.color = Color("729752")
+	_fish_zone.color = Color("5dd174")
 	_fish_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_fish_zone, _fish_track, Vector2.ZERO, Vector2.ZERO)
 	_fish_marker_outline = ColorRect.new()
@@ -2369,6 +2528,15 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_marker.color = Color("f4cf69")
 	_fish_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_fish_marker, _fish_track, Vector2.ZERO, Vector2(8, 38))
+	_fish_icon_badge = null
+	var fish_tex: Texture2D = _icon(8)
+	if fish_tex != null:
+		_fish_icon_badge = TextureRect.new()
+		_fish_icon_badge.texture = fish_tex
+		_fish_icon_badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_fish_icon_badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_fish_icon_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place(_fish_icon_badge, _fish_track, Vector2(0, 5), Vector2(28, 28))
 	_fish_progress = ProgressBar.new()
 	_fish_progress.min_value = 0.0
 	_fish_progress.max_value = 1.0
@@ -2431,6 +2599,19 @@ func update_fishing_state(state: Dictionary) -> void:
 		_fish_marker.position = Vector2(clampf(float(fish) * width - 4.0, 0.0, width - 8.0), 0)
 		_fish_marker_outline.position = Vector2(clampf(_fish_marker.position.x - 2.0, 0.0, width - 12.0), 0)
 		_fish_progress.value = float(progress)
+		var inside_i := 1 if state.get("inside") == true else 0
+		if inside_i != _fish_zone_tint:
+			_fish_zone_tint = inside_i
+			_fish_zone.color = Color("5dd174") if inside_i == 1 else Color("c78846")
+		var gold_i := 1 if state.get("can_confirm") == true else 0
+		if gold_i != _fish_progress_gold:
+			_fish_progress_gold = gold_i
+			_fish_progress.add_theme_stylebox_override("fill", _box(GOLD if gold_i == 1 else Color("5b9c54")))
+		if is_instance_valid(_fish_icon_badge):
+			_fish_icon_badge.position = Vector2(clampf(_fish_marker.position.x - 10.0, 0.0, width - 28.0), 5.0)
+			if absf(float(fish) - _fish_last_pos) > 0.002:
+				_fish_icon_badge.flip_h = float(fish) < _fish_last_pos
+			_fish_last_pos = float(fish)
 	_fish_state = state.duplicate(true)
 	var paused: bool = state.get("paused") == true
 	var active: bool = state.get("active") == true
@@ -2936,6 +3117,10 @@ func handle_key(event: InputEvent) -> bool:
 			close_modal()
 		elif _modal.is_empty():
 			command.emit("journal",{})
+		return true
+	if key == KEY_O and _modal.is_empty():
+		_objective_enabled = not _objective_enabled
+		_refresh_objectives(_state)
 		return true
 	if _modal == "journal":
 		if key >= KEY_1 and key <= KEY_3:

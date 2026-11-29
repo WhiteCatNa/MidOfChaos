@@ -1,3 +1,16 @@
+# 2026-11-29 游玩手感、全动作音效、现代操控与海浪钓鱼重塑（v2.4.0 – v2.5.0）
+
+- **v2.5.0（本提交）· 现代零阻力操控、实时目标追踪 HUD 与海浪钓鱼视觉重塑**:
+  - **现代双键操控与连作手顺 ([Main.gd](project/Main.gd), [SampleUI.gd](project/SampleUI.gd))**: 新增鼠标滚轮循环切换快捷栏、右键直接互动、左键点击地面扩散光圈波纹并在点击农田/矿石/NPC/采集点时自动寻路并触发互动（纯空地点击保持纯粹寻路）；新增按住 `E` / `Space` 0.24s 连贯翻土/浇水/收获/敲矿/采贝节拍，以及 `O` 键开关实时 `今日目标` 右侧悬浮看板、金币到账金色脉冲 (`pulse_money()`) 与升级/委托横幅提示 (`show_celebration()`)。
+  - **海浪钓鱼面板视觉升级 ([SampleUI.gd](project/SampleUI.gd))**: 将钓鱼追踪条重制为深海三层浪花木框水槽，保留核心判定区坐标与快捷键文案契约的同时，接入海鱼像素图标 (`_icon(8)`) 随动翻转、入栏亮翠绿/出栏暖琥珀动态变色与 `可起网` 金色充能条。
+- **v2.4.0（提交 `ea7a024`）· 全动作海岸音效、世界粒子、飘字反馈、交互准星与矿洞打击震动**:
+  - 在 `godot-rebuild/project/assets/audio/sfx-v1/` 下新增 8 枚 16-bit 22050Hz 音效（`water.wav`、`harvest.wav`、`coin.wav`、`swing.wav`、`hit.wav`、`hurt.wav`、`levelup.wav`、`ui_tick.wav`），经 [AudioDirector.gd](project/AudioDirector.gd) 与 [Main.gd](project/Main.gd) 全面接入日常劳作、收金、砍击、受伤、升级、赠礼、宠物与节庆行为（保持 `SFX_VOICES = 4`、`SFX_TRIM_DB = -16.0` 与矿洞静音上下文不变）。
+  - 在 [WorldView.gd](project/WorldView.gd) 新增世界浮动飘字（`+金` / `+物品` / `-伤害` / `♥` / `技能升级！`）、8 种粒子爆散（翻土土块、水花、收获金星、敲矿火星、击倒星芒、好感红心、金币飞溅、地面点击波纹）、四角金色脉冲交互准星 (`_draw_target_reticle`)、矿洞武器挥砍弧光与轻量镜震 (`trigger_shake`)。
+- **全套实机与自动化最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`19.56 sec`）。
+  - **Godot 自动化全套（13 项全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=1.1`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、Metal `test_sale_ui.gd`（`54 checks, 0 failures`）、Metal `test_visual.gd`（`4 captures, 0 failures`）。
+  - **Metal 实机截屏复检**: 完成 `v250-01-hud-reticle-fx.png` 与 `v250-02-fishing-ui.png` 视觉审查，确认准星、目标面板、底部操作栏与海浪钓鱼条零遮挡。
+
 # 2026-11-29 荒漠绿洲遗迹与玻璃花房升级及全量回归（v2.3.0）
 
 - **v2.3.0（本提交）· 荒漠绿洲遗迹群、温室植物园架构与全量回归**:

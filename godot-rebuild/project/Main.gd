@@ -49,6 +49,10 @@ var _fx_farm: Dictionary = {}
 var _fx_mobs: Dictionary = {}
 var _fx_rocks_broken := 0
 var _fx_pending_prof := -1
+var _pending_click_interact := false
+var _hold_interact_timer := 0.0
+var _quest_sync_day := -1
+var _quest_sync_scene := ""
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
@@ -281,6 +285,30 @@ func _clear_route() -> void:
 	route.clear()
 	_route_blocked_time = 0.0
 	_route_replanned = false
+	_pending_click_interact = false
+
+func _click_hits_interactable(world_pt: Vector2) -> bool:
+	var prompt: Variant = state.get("prompt", {})
+	if prompt is Dictionary and not str(prompt.get("title", "")).is_empty() and prompt.get("pos") is Vector2:
+		if (prompt.pos as Vector2).distance_to(world_pt) <= 10.0:
+			return true
+	var scene := str(state.get("scene_key", "overworld"))
+	if scene in ["overworld", "greenhouse"]:
+		var farm_key := "greenhouse_farm" if scene == "greenhouse" else "farm"
+		for tile: Variant in state.get(farm_key, []):
+			if tile is Dictionary and tile.get("pos") is Vector2 and (tile.pos as Vector2).distance_to(world_pt) <= 9.0:
+				return true
+	for group: String in ["rocks", "bubbles", "drift", "plots", "npcs", "machines"]:
+		for row: Variant in state.get(group, []):
+			if row is Dictionary and row.get("pos") is Vector2 and (row.pos as Vector2).distance_to(world_pt) <= 11.0:
+				return true
+	var mine: Variant = state.get("mine", {})
+	if mine is Dictionary and scene in ["mine", "skull"]:
+		for key: String in ["rocks", "mobs"]:
+			for row: Variant in mine.get(key, []):
+				if row is Dictionary and row.get("pos") is Vector2 and (row.pos as Vector2).distance_to(world_pt) <= 11.0:
+					return true
+	return false
 
 func _follow_route(delta: float) -> void:
 	if route.is_empty():
@@ -298,7 +326,14 @@ func _follow_route(delta: float) -> void:
 		else:
 			break
 	if route.is_empty():
+		var do_interact := _pending_click_interact
+		_pending_click_interact = false
 		bridge.move(Vector2.ZERO,delta)
+		if do_interact and _session_started and ui != null and not ui.is_modal_open():
+			_refresh(true)
+			var prompt: Variant = state.get("prompt", {})
+			if prompt is Dictionary and not str(prompt.get("title", "")).is_empty():
+				_apply_result(_interact_with_audio())
 
 # A live fishing cast owns world time; never run the ordinary tick/movement path.
 func _fish_has_api() -> bool:
@@ -485,6 +520,15 @@ func _physics_process(delta: float) -> void:
 					ui.show_message("前面的路暂时走不通，换一处落脚点吧。")
 		else:
 			_route_blocked_time = 0.0
+	if Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE):
+		_hold_interact_timer += delta
+		if _hold_interact_timer >= 0.24:
+			_hold_interact_timer = 0.0
+			var pkind := int((state.get("prompt", {}) as Dictionary).get("kind", -1))
+			if pkind in [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 41, 56, 57, 58, 59, 60, 72, 74]:
+				_apply_result(_interact_with_audio())
+	else:
+		_hold_interact_timer = 0.0
 
 func _play_sfx(event_key: String) -> void:
 	if not is_instance_valid(_audio_director) or event_key.is_empty():
@@ -715,6 +759,11 @@ func _refresh(check_disk: bool = true) -> void:
 	ui.refresh(state)
 	world_view.update_state(state,0)
 	_process_state_feedback(state)
+	var qday := int(state.get("day", -1))
+	if _session_started and (qday != _quest_sync_day or scene != _quest_sync_scene) and ui.has_method("set_quests_summary"):
+		_quest_sync_day = qday
+		_quest_sync_scene = scene
+		ui.call("set_quests_summary", bridge.quest_list())
 
 func _queue_mine_story_pages(pages: Array, fresh: int) -> void:
 	var chapters: Dictionary = {}
@@ -756,11 +805,36 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
-		if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
+		if not mouse_event.pressed:
+			return
+		if mouse_event.button_index == MOUSE_BUTTON_WHEEL_UP or mouse_event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			var step_dir := -1 if mouse_event.button_index == MOUSE_BUTTON_WHEEL_UP else 1
+			var cur_slot := int(state.get("hotbar", 0))
+			_command("select_hotbar", {"slot": (cur_slot + step_dir + 9) % 9})
+			get_viewport().set_input_as_handled()
+			return
+		if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
 			_clear_route()
-			route = bridge.path_to(get_viewport().get_canvas_transform().affine_inverse() * mouse_event.position)
-			if route.is_empty():
-				ui.show_message("暂时走不过去，沿路再靠近一点。")
+			_apply_result(_interact_with_audio())
+			get_viewport().set_input_as_handled()
+			return
+		if mouse_event.button_index == MOUSE_BUTTON_LEFT:
+			var world_pt := get_viewport().get_canvas_transform().affine_inverse() * mouse_event.position
+			if world_view != null:
+				world_view.spawn_burst(world_pt, "click")
+			var hits := _click_hits_interactable(world_pt)
+			var ppos: Vector2 = state.get("player", Vector2.ZERO)
+			var cur_prompt: Variant = state.get("prompt", {})
+			if hits and ppos.distance_to(world_pt) <= 16.0 and cur_prompt is Dictionary and not str(cur_prompt.get("title", "")).is_empty():
+				_clear_route()
+				_apply_result(_interact_with_audio())
+			else:
+				_clear_route()
+				route = bridge.path_to(world_pt)
+				if route.is_empty():
+					ui.show_message("暂时走不过去，沿路再靠近一点。")
+				else:
+					_pending_click_interact = hits
 			get_viewport().set_input_as_handled()
 
 func _is_successful_minecart(result: Dictionary) -> bool:
@@ -1121,13 +1195,18 @@ func _command(action: String,payload: Dictionary) -> void:
 			return
 		"quest":
 			result = bridge.quest_action(int(payload.get("index",0)))
+			var qlist: Array = bridge.quest_list()
+			if ui.has_method("set_quests_summary"):
+				ui.call("set_quests_summary", qlist)
 			if bool(result.get("ok", false)):
 				var qmsg := str(result.get("message", ""))
 				if qmsg.contains("完成") or qmsg.contains("报酬"):
 					_play_sfx("levelup")
+					if ui.has_method("show_celebration"):
+						ui.call("show_celebration", "委托完成！", qmsg)
 				else:
 					_play_sfx("ui_tick")
-			ui.show_quests(bridge.quest_list())
+			ui.show_quests(qlist)
 		"save":
 			_request_save("stay")
 			return
