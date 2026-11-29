@@ -167,6 +167,9 @@ var _last_hp := 100.0
 var _hurt_age := 1.0
 var _animal_positions: Dictionary = {}
 var _animal_moving: Dictionary = {}
+var _npc_motion: Dictionary = {}
+var _footsteps: Array[Dictionary] = []
+var _step_emit_accum: float = 0.0
 
 static func _sort_objects_by_y(a: Dictionary, b: Dictionary) -> bool:
 	return float(a["feet"].y) < float(b["feet"].y)
@@ -183,6 +186,32 @@ func advance_time(delta: float) -> void:
 	_time += dt
 	_mine_effect_age += dt
 	_hurt_age += dt
+	for nid: Variant in _npc_motion:
+		var m: Dictionary = _npc_motion[nid]
+		var mt := float(m.get("move_timer", 0.0))
+		if mt > 0.0:
+			m["move_timer"] = maxf(0.0, mt - dt)
+	var kept_steps: Array[Dictionary] = []
+	for step: Dictionary in _footsteps:
+		var age := float(step.get("age", 0.0)) + dt
+		if age < 0.55:
+			step["age"] = age
+			kept_steps.append(step)
+	_footsteps = kept_steps
+	var scene_k := str(_state.get("scene_key", ""))
+	if bool(_state.get("moving", false)) and scene_k in ["overworld", "desert"] and _state.get("player") is Vector2:
+		_step_emit_accum += dt
+		if _step_emit_accum >= 0.18:
+			_step_emit_accum = 0.0
+			var p: Vector2 = _state.get("player", Vector2.ZERO)
+			var geom: Dictionary = _state.get("layout_geometry", {})
+			var dike_y := float(geom.get("dike_top", 180.0))
+			var wet := scene_k == "overworld" and p.y < dike_y and p.y >= _waterline(p.x) - 1.5
+			if _footsteps.size() >= 16:
+				_footsteps.pop_front()
+			_footsteps.append({"pos": p, "age": 0.0, "wet": wet})
+	else:
+		_step_emit_accum = 0.12
 	queue_redraw()
 
 func _sync_places(state: Dictionary) -> void:
@@ -206,6 +235,21 @@ func update_state(state: Dictionary, delta: float) -> void:
 			_animal_moving[key] = true
 		current_positions[key] = position
 	_animal_positions = current_positions
+	for npc_row: Variant in state.get("npcs", []):
+		if not npc_row is Dictionary or not npc_row.get("pos") is Vector2: continue
+		var nid := int(npc_row.get("id", -1))
+		var np: Vector2 = npc_row.pos
+		var prev: Dictionary = _npc_motion.get(nid, {})
+		if prev.is_empty():
+			_npc_motion[nid] = {"pos": np, "facing_left": false, "move_timer": 0.0}
+		else:
+			var delta_v: Vector2 = np - (prev["pos"] as Vector2)
+			var moved := delta_v.length_squared() > 0.008
+			if moved:
+				prev["pos"] = np
+				prev["move_timer"] = 0.28
+				if absf(delta_v.x) > 0.015:
+					prev["facing_left"] = delta_v.x < 0.0
 	_state = state
 	_sync_places(state)
 	var dt := maxf(delta, 0.0)
@@ -280,6 +324,7 @@ func _draw() -> void:
 		_draw_desert()
 	else:
 		_draw_room(scene)
+	_draw_footsteps(scene)
 	_draw_people(scene)
 	_objects.sort_custom(_sort_objects_by_y)
 	for object: Dictionary in _objects:
@@ -1295,6 +1340,7 @@ func _draw_outdoors() -> void:
 		_art.draw_coastal_water(self, samples, float(_state.get("waterline", 130.0)), _time, 640.0)
 	else:
 		_draw_sea()
+	_draw_sea_shimmer()
 	var mask := _coastal_decoration_exclusions()
 	if _is_coastal_layout() and mask.get("valid", false) and samples is Array and samples.size() > 1:
 		var geometry: Dictionary = _state.get("layout_geometry",{})
@@ -1883,6 +1929,11 @@ func _draw_farm() -> void:
 				if bool(tile.get("ready",false)):
 					var native_height := 28 if bool(tile.get("giant",false)) else 14
 					_add_object(_art.crop(crop_id,native_height),p+Vector2(0,1),100,float(native_height)*PIXEL)
+					var glint := sin(_time * 3.6 + float(tile.get("index", 0)) * 1.9)
+					if glint > 0.42:
+						var gp := _snap_point(p + Vector2(-2.5 + float(int(tile.get("index", 0)) % 3) * 2.0, -7.5 - glint * 1.5))
+						draw_rect(Rect2(gp - Vector2(0.5, 0), Vector2(1.5, 0.5)), Color("fff6c7"))
+						draw_rect(Rect2(gp - Vector2(0, 0.5), Vector2(0.5, 1.5)), Color("ffd966"))
 				elif ratio>=0.65:
 					_add_object(_art.crop(crop_id,10),p+Vector2(0,1),100,5)
 				else:
@@ -1916,8 +1967,12 @@ func _draw_machines() -> void:
 		var p: Vector2 = machine.get("pos",Vector2.ZERO)
 		_add_object(_art.machine(int(machine.get("kind",0)),28),p,100,14,0.5,true)
 		if bool(machine.get("ready",false)):
+			var mbob := _snap(sin(_time * 3.2 + p.x * 0.25) * 0.75)
+			var bp := _snap_point(p - Vector2(0, 17.0 - mbob))
+			draw_rect(Rect2(bp - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color("81472c"))
+			draw_rect(Rect2(bp - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color("fff2cb"))
 			var icon := _art._native(_art.item(int(machine.get("output_icon",-1))),10)
-			_add_object(icon,p-Vector2(0,15),100,5)
+			_add_object(icon, p - Vector2(0, 14.5 - mbob), 100, 5)
 		elif int(machine.get("output",0))>0:
 			draw_rect(Rect2(_snap_point(p+Vector2(-2,1)),Vector2(4,PIXEL)),Color("e7a94f"))
 
@@ -2319,6 +2374,46 @@ func _furniture(id: int, feet: Vector2, _width: float, _height: float) -> void:
 	if texture != null:
 		_add_object(texture,feet,float(texture.get_width())*PIXEL,float(texture.get_height())*PIXEL,0.5,true)
 
+func _draw_sea_shimmer() -> void:
+	var weather: String = str(_state.get("weather", "晴"))
+	if weather.contains("雨") or weather.contains("风"):
+		return
+	var minute: float = float(_state.get("minute", 720.0))
+	var wl_mid := _waterline(320.0)
+	if wl_mid < 20.0:
+		return
+	var sunset := maxf(smoothstep(300.0, 420.0, minute) * (1.0 - smoothstep(440.0, 520.0, minute)), smoothstep(960.0, 1080.0, minute) * (1.0 - smoothstep(1120.0, 1210.0, minute)))
+	var night := maxf(smoothstep(1060.0, 1240.0, minute), 1.0 - smoothstep(300.0, 390.0, minute))
+	var shimmer_col := Color("ffd494") if sunset > 0.2 else Color("d6ecfa") if night > 0.35 else Color("eef9f6")
+	var base_alpha := 0.26 + sunset * 0.16 + night * 0.10
+	var cx := 310.0 + sin(minute * 0.004) * 38.0
+	var y := 6.0
+	var row_i := 0
+	while y < wl_mid - 6.0:
+		var t := y / maxf(1.0, wl_mid)
+		var width := (4.0 + t * 14.0) * (0.75 + 0.25 * sin(_time * 2.2 + float(row_i) * 1.1))
+		var drift := sin(_time * 1.7 + float(row_i) * 1.6) * 2.0
+		var rx := _snap(cx - width * 0.5 + drift)
+		draw_rect(Rect2(rx, _snap(y), _snap(width), 0.5), Color(shimmer_col.r, shimmer_col.g, shimmer_col.b, base_alpha * (1.0 - t * 0.35)))
+		y += 3.5
+		row_i += 1
+
+func _draw_footsteps(scene: String) -> void:
+	if scene not in ["overworld", "desert"]:
+		return
+	for step: Dictionary in _footsteps:
+		var p: Vector2 = _snap_point(step.get("pos", Vector2.ZERO))
+		var age := float(step.get("age", 0.0))
+		var k := clampf(age / 0.55, 0.0, 1.0)
+		var alpha := (1.0 - k) * 0.55
+		if bool(step.get("wet", false)):
+			var rw := 2.0 + k * 4.5
+			draw_rect(Rect2(p - Vector2(rw * 0.5, 0.5), Vector2(rw, 1.0)), Color(0.84, 0.96, 0.96, alpha), false, PIXEL)
+		else:
+			var dx := k * 1.5
+			draw_rect(Rect2(p + Vector2(-1.5 - dx, -0.5 - k * 1.5), Vector2(1.0, 1.0)), Color(0.92, 0.87, 0.72, alpha))
+			draw_rect(Rect2(p + Vector2(0.5 + dx, -0.5 - k * 1.2), Vector2(1.0, 1.0)), Color(0.84, 0.78, 0.64, alpha))
+
 func _draw_people(scene: String) -> void:
 	for npc_data: Dictionary in _state.get("npcs",[]):
 		var feet: Vector2 = npc_data.get("pos",Vector2(-999,-999))
@@ -2327,7 +2422,10 @@ func _draw_people(scene: String) -> void:
 		elif feet.x<8 or feet.x>152 or feet.y<18 or feet.y>92:
 			continue
 		var id: int = int(npc_data.get("id",0))
-		_add_object(_art.npc(id),feet,24,11.0 if id==21 else 14.0)
+		var m: Dictionary = _npc_motion.get(id, {})
+		var moving := float(m.get("move_timer", 0.0)) > 0.0
+		var hop := Vector2(0, _snap(absf(sin(_time * 10.5 + float(id))) * 0.75)) if moving else Vector2.ZERO
+		_add_object(_art.npc(id), feet - hop, 24, 11.0 if id == 21 else 14.0, 0.5, false, bool(m.get("facing_left", false)))
 	var player_pos: Vector2 = _snap_point(_state.get("player",Vector2(160,236)))
 	var frame: int = int(_time*8.0)%8 if bool(_state.get("moving",false)) else 0
 	var sprite: Dictionary = _art.player(float(_state.get("facing",PI*0.5)),frame)
