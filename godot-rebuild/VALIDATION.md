@@ -1,3 +1,13 @@
+# 2026-11-29 荒漠绿洲遗迹与玻璃花房升级及全量回归（v2.3.0）
+
+- **v2.3.0（本提交）· 荒漠绿洲遗迹群、温室植物园架构与全量回归**:
+  - **荒漠绿洲与砂岩遗迹升级 ([Art.gd](project/Art.gd), [WorldView.gd](project/WorldView.gd))**: 新绘 `props/desert-cactus.png` 仙人掌簇并接入 `desert_cactus()`；在 `_draw_desert()` 中增设西南崖边松石绿洲泉眼（分层砂岩岸堤、波光水面及礁石）、北崖砂岩断柱遗迹、巴士点通往深穴阶梯的错落砂岩踏步石、漂浮风沙微尘及 4 处外围仙人掌，移除旧版 5px 粗糙文字标注。
+  - **玻璃花房温室重构 ([Art.gd](project/Art.gd), [WorldView.gd](project/WorldView.gd))**: 新绘 `props/greenhouse-fern.png` 陶盆肾蕨并接入 `greenhouse_fern()`；在 `_draw_room_decor("greenhouse")` 中新增北墙锻铁天窗桁架与玻璃采光斜纹、石砌流水灌溉水槽、耐候雪松木边框与富殖黑土种植床纹理，并在步道四角点缀 4 盆观叶蕨类（全不遮挡核心耕地与南侧门洞）。
+  - **全套实机与自动化最终回归（零失败）**:
+    - **C++ CTest 全套**: `44/44 passed`（`18.87 sec`）。
+    - **Godot 自动化全套（10 项全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=1.4`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、Metal `test_sale_ui.gd`（`54 checks, 0 failures`）、Metal `test_visual.gd`（`4 captures, 0 failures`）。
+    - **Metal 实机截屏复检**: 完成 `v050-07-desert.png` 与 `v050-09-greenhouse.png` 实机审查，构图与边界无遮挡、光影协调。
+
 # 2026-11-29 快捷栏、工具、海产、渔具与馆藏像素图标全统（v2.2.0）
 
 - **v2.2.0（本提交）· 27 枚高频 UI/背包/快捷栏像素图标重绘与无阴影清理**:

@@ -2162,6 +2162,37 @@ func _draw_desert() -> void:
 	draw_rect(Rect2(11, 24, 5, 65), Color("8d663f"))
 	draw_rect(Rect2(144, 24, 5, 65), Color("8d663f"))
 	draw_rect(Rect2(12, 88, 136, 6), Color("7a5735"))
+	# Turquoise desert oasis spring pool outside the southwest cliff rim (strictly outside 16..144, 24..88).
+	var oasis_c := Vector2(1.5, 56.0)
+	for layer: Array in [
+		[9.0, 11.0, Vector2.ZERO, Color("8d663f")],
+		[7.8, 9.6, Vector2.ZERO, Color("c49b66")],
+		[6.4, 8.0, Vector2(0.0, 0.4), Color("2f7e8e")],
+		[5.0, 6.4, Vector2(-0.4, 0.0), Color("54b5be")]
+	]:
+		var poly := PackedVector2Array()
+		var rx := float(layer[0])
+		var ry := float(layer[1])
+		var off: Vector2 = layer[2]
+		for k: int in range(12):
+			var ang := TAU * float(k) / 12.0
+			poly.append(oasis_c + off + Vector2(cos(ang) * rx, sin(ang) * ry))
+		draw_colored_polygon(poly, layer[3])
+	var oasis_shimmer := 0.5 + 0.5 * sin(_time * 2.2)
+	draw_rect(Rect2(-1.5 + oasis_shimmer * 2.0, 53.0, 3.0, 1.0), Color("a7e8ee"))
+	draw_rect(Rect2(0.5 - oasis_shimmer * 1.0, 59.0, 3.5, 1.0), Color("a7e8ee"))
+	# Stepped sandstone boulders beside the organic oasis shoreline.
+	draw_rect(Rect2(6.0, 45.5, 4.0, 3.0), Color("7a5735"))
+	draw_rect(Rect2(6.5, 45.5, 3.0, 2.0), Color("b88b58"))
+	draw_rect(Rect2(5.5, 64.5, 4.5, 3.0), Color("7a5735"))
+	draw_rect(Rect2(6.0, 64.5, 3.5, 2.0), Color("c49b66"))
+	# Weathered sandstone ruin column stumps flanking the north mesa ridge (north of y=24).
+	for col_x: float in [22.0, 136.0]:
+		draw_rect(Rect2(col_x - 2.5, 19.5, 6.0, 2.0), Color("67472e"))
+		draw_rect(Rect2(col_x - 2.0, 13.0, 4.0, 7.0), Color("a77f52"))
+		draw_rect(Rect2(col_x - 1.5, 13.0, 3.0, 6.5), Color("caa06c"))
+		draw_rect(Rect2(col_x - 0.5, 14.5, 1.0, 4.5), Color("8d663f"))
+		draw_rect(Rect2(col_x - 2.5, 12.5, 5.0, 1.5), Color("dcb77d"))
 	# Walkable sun-baked desert plateau (Core rect: 16, 24, 128, 64).
 	draw_rect(Rect2(16, 24, 128, 64), Color("eccd96"))
 	draw_rect(Rect2(16, 24, 128, 2.0), Color(0.55, 0.38, 0.21, 0.24))
@@ -2170,12 +2201,29 @@ func _draw_desert() -> void:
 		var point := Vector2(18 + (h % 244) * 0.5, 26 + (_hash(i, 19, 338) % 118) * 0.5)
 		var len_w := 2.0 + float(h % 4)
 		draw_rect(Rect2(point, Vector2(len_w, 0.5)), Color("d6b57e") if i % 3 != 0 else Color("f6dda8"))
+	# Weathered sandstone flagstone stepping pavers connecting the bus pad (80,84) to cave steps (120,64).
+	var paver_pts: Array[Vector2] = [
+		Vector2(82.0, 81.5), Vector2(88.5, 78.5), Vector2(95.0, 75.5),
+		Vector2(101.5, 72.5), Vector2(108.0, 69.5), Vector2(114.5, 67.0), Vector2(119.0, 64.5)
+	]
+	for idx: int in range(paver_pts.size()):
+		var pp: Vector2 = paver_pts[idx]
+		var pw := 5.5 if idx % 2 == 0 else 4.5
+		var ph := 3.0 if idx % 2 == 0 else 2.5
+		draw_rect(Rect2(pp - Vector2(pw * 0.5, ph * 0.5) + Vector2(0.0, 0.5), Vector2(pw, ph)), Color("8d663f"))
+		draw_rect(Rect2(pp - Vector2(pw * 0.5, ph * 0.5), Vector2(pw, ph - 0.5)), Color("caa06c"))
+		draw_rect(Rect2(pp - Vector2(pw * 0.5 - 0.5, ph * 0.5), Vector2(pw - 1.0, 1.0)), Color("e0ba82"))
+	# Subtle drifting warm desert sand-dust motes across the plateau.
+	for i: int in range(10):
+		var dx := fmod(18.0 + float(_hash(i, 31, 409) % 124) + _time * (2.5 + float(i % 3) * 0.8), 124.0) + 18.0
+		var dy := 28.0 + float(_hash(i, 53, 419) % 54) + sin(_time * 1.4 + float(i)) * 1.2
+		draw_rect(Rect2(dx, dy, 1.5, PIXEL), Color(1.0, 0.94, 0.78, 0.35))
 	# Carved sandstone path & steps leading up to the Deep Cave entrance at (120, 49).
 	for step_i: int in range(4):
 		var sy := 52.0 + float(step_i) * 3.5
 		draw_rect(Rect2(111.0 - float(step_i), sy, 18.0 + float(step_i) * 2.0, 2.5), Color("a77f52"))
 		draw_rect(Rect2(111.5 - float(step_i), sy, 17.0 + float(step_i) * 2.0, 1.5), Color("caa06c"))
-	# Decorative coastal desert date palms cleanly outside the walkable rect.
+	# Decorative coastal desert date palms & cactus clusters cleanly outside the walkable rect.
 	var palm_tex := _art.desert_palm()
 	var palm_spots: Array[Vector2] = [Vector2(7, 36), Vector2(152, 42), Vector2(7, 74), Vector2(152, 78)]
 	for idx: int in range(palm_spots.size()):
@@ -2186,6 +2234,10 @@ func _draw_desert() -> void:
 			draw_rect(Rect2(sp + Vector2(-1.0, -3.0), Vector2(2.0, 5.0)), Color("754e31"))
 			draw_rect(Rect2(sp + Vector2(-4.5, -5.5), Vector2(9.0, 3.0)), Color("4f7f42"))
 			draw_rect(Rect2(sp + Vector2(-3.0, -7.0), Vector2(6.0, 2.0)), Color("76a850"))
+	var cactus_tex := _art.desert_cactus()
+	if cactus_tex != null:
+		for cpos: Vector2 in [Vector2(1.5, 43.0), Vector2(152, 56), Vector2(34, 19.5), Vector2(142, 92.5)]:
+			_add_object(cactus_tex, cpos, 14.0, 14.0, 0.50, false, false)
 	# The plaque tracks the projected interaction point; offset keeps it
 	# visible beside the actor and creates no additional collision or target.
 	var board: Variant = _optional_place("desert_qi_board")
@@ -2200,9 +2252,6 @@ func _draw_desert() -> void:
 	draw_rect(Rect2(68, 85, 24, 5), Color("67472e"))
 	draw_rect(Rect2(70, 86, 20, 3.5), Color("9b774f"))
 	draw_rect(Rect2(72, 86, 16, 3), Color("b88f5e"))
-	if _font != null:
-		draw_string(_font, Vector2(112, 34), "深穴", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color("4a3826"))
-		draw_string(_font, Vector2(72, 84), "回村", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color("4a3826"))
 
 func _room_palette(scene: String) -> Dictionary:
 	match scene:
@@ -2332,9 +2381,33 @@ func _draw_room_decor(scene: String) -> void:
 			var sy := 24.0 + float(_hash(i, 43, 79) % 62)
 			draw_rect(Rect2(sx, sy, 3.0 + float(i % 3), 0.75), Color("e4c062") if i % 2 == 0 else Color("c99e44"))
 	elif scene == "greenhouse":
-		# Framed perimeter stone walk & rich central garden soil bed.
-		draw_rect(Rect2(14, 22, 132, 66), Color("67786a"))
+		# Arched wrought-iron conservatory skylight mullions & diagonal glass sheen along north glass wall.
+		for mx: float in [24.0, 52.0, 80.0, 108.0, 136.0]:
+			draw_rect(Rect2(mx - 0.5, 4.0, 1.5, 11.0), Color("3c5458"))
+			draw_rect(Rect2(mx, 4.0, PIXEL, 11.0), Color("6a8a8e"))
+			draw_line(Vector2(mx + 2.0, 5.0), Vector2(mx + 10.0, 12.5), Color(0.84, 0.96, 1.0, 0.22), 1.0)
+		# Carved stone irrigation water trough against the north baseboard above the planting bed.
+		draw_rect(Rect2(66, 16.5, 28, 4.5), Color("788580"))
+		draw_rect(Rect2(66.5, 16.5, 27.0, 1.0), Color("a5b5ae"))
+		draw_rect(Rect2(67.5, 17.5, 25.0, 2.5), Color("489ea8"))
+		var trough_glint := fmod(_time * 6.0, 18.0)
+		draw_rect(Rect2(69.0 + trough_glint, 18.0, 4.0, PIXEL), Color("98dfe2"))
+		# Raised weathered cedar planting bed frame with sunlit bevel & inner shadow.
+		draw_rect(Rect2(14, 22, 132, 66), Color("6e4b2c"))
+		draw_rect(Rect2(14, 22, 132, 1.5), Color("9c7148"))
+		draw_rect(Rect2(14, 22, 1.5, 66), Color("9c7148"))
+		draw_rect(Rect2(15.5, 23.5, 129, 63), Color("4b311b"))
+		# Textured central dark loam bed (Core planting area: 16, 24, 128, 62).
 		draw_rect(Rect2(16, 24, 128, 62), Color("7a5332"))
+		for i: int in range(64):
+			var sx := 18.0 + float(_hash(i, 23, 503) % 122)
+			var sy := 26.0 + float(_hash(i, 41, 509) % 58)
+			draw_rect(Rect2(sx, sy, 2.0 + float(i % 3), 0.75), Color("644225") if i % 3 != 0 else Color("8f643e"))
+		# Four potted conservatory ferns tucked into the stone walkway corners.
+		var fern_tex := _art.greenhouse_fern()
+		if fern_tex != null:
+			for fpos: Vector2 in [Vector2(11.5, 22.5), Vector2(148.5, 22.5), Vector2(11.5, 87.5), Vector2(148.5, 87.5)]:
+				_add_object(fern_tex, fpos, 10.0, 10.5, 0.50, false, false)
 
 func _draw_room(scene: String) -> void:
 	var theme: Dictionary = _room_palette(scene)

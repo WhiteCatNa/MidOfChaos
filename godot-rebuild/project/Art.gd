@@ -755,6 +755,18 @@ func desert_palm() -> Texture2D:
 		return _native_smooth_from_path(path, 48)
 	return null
 
+func desert_cactus() -> Texture2D:
+	var path := UNIFIED + "props/desert-cactus.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 24)
+	return null
+
+func greenhouse_fern() -> Texture2D:
+	var path := UNIFIED + "props/greenhouse-fern.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 20)
+	return null
+
 func travel_cart() -> Texture2D:
 	var path := UNIFIED + "props/travel-cart.png"
 	if ResourceLoader.exists(path):
