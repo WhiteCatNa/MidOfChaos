@@ -1,3 +1,10 @@
+# 2026-11-29 荷花锦鲤池、海堤排水孔、栈桥木纹与浪花反光（v1.7.0）
+
+- **v1.7.0（本提交）· 岸线基础设施与农庄池塘精细化**:
+  - **荷花锦鲤池材质重绘 ([Art.gd](project/Art.gd))**: 新绘 `props/lily-pond.png`（青苔卵石池沿、分层碧水、浮萍嫩荷）与 `props/lily-pond-winter.png`（覆雪池沿、微冰湖面与枯苇），接入 `community_pond_tex()` 与 `draw_community_pond()`，完整保留活体锦鲤与收成鱼卵金光反馈。
+  - **海堤、栈桥与浪花强化**: 在 `draw_coastal_dike()` 增加海面石砌排水孔、苔痕与浪脚藤壶青苔点缀；在 `draw_coastal_walk_surface()` 补充桥面木纹纹理与南端石木衔接门槛；在 `draw_coastal_water()` 为湿沙岸线增加碎波微光。
+  - **验证与实机核查**: `test_art_contract.gd`（`1061/0`）、`test_village.gd`（`6/0`）、`test_farm_layout_and_skills.gd`（`33/0`, `ground_ms=1.2`）、Metal `test_visual.gd`（`4 captures, 0 failures`）全部通过，并完成 `01`/`02`/`04`/`07`/`v090-03` 实机截屏核查。
+
 # 2026-11-29 路网四级材质体系、广场罗盘镶嵌与街景设施重塑（v1.6.0）
 
 - **v1.6.0（本提交）· 四级海岸路网重构、石砌广场罗盘与路边街景生态**:

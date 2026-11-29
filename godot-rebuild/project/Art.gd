@@ -669,6 +669,12 @@ func mooring_bollard() -> Texture2D:
 		return _native_smooth_from_path(path, 20)
 	return null
 
+func community_pond_tex(winter: bool = false) -> Texture2D:
+	var path := UNIFIED + ("props/lily-pond-winter.png" if winter else "props/lily-pond.png")
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 28)
+	return null
+
 func moored_boat() -> Texture2D:
 	var path := UNIFIED + "props/boat.png"
 	if ResourceLoader.exists(path):
@@ -1161,6 +1167,8 @@ func draw_coastal_water(canvas: CanvasItem, samples: Array, fallback: float, tim
 				canvas.draw_rect(Rect2(fx, maxf(0.0, ry - 0.5), seg, 0.5), WATER_FOAM_CREST)
 				if phase == 1 or phase == 2:
 					canvas.draw_rect(Rect2(fx + 0.5, maxf(0.0, ry - 1.5), maxf(0.5, seg - 1.0), 0.5), WATER_FOAM_CREST)
+			if posmod(int(fx * 0.25) + int(foam_shift), 11) == 0:
+				canvas.draw_rect(Rect2(fx + 0.5, ry + 0.75, 1.0, 0.5), WATER_GLINT)
 			fx += 4.0
 
 	# Layered drifting coastal wavelets and sunlit glints inside the real sea.
@@ -1270,6 +1278,13 @@ func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float) -
 			canvas.draw_rect(Rect2(cap_x + 1.5, sea_edge + 0.25, sw - 1.0, 0.5), Color("eef7fd"))
 		cap_x += cw + 0.5
 		cap_i += 1
+	# Tidewater barnacle & wet-moss flecks clinging cleanly along sea-facing granite toe.
+	var moss_x := 14.0
+	var moss_i := 0
+	while moss_x < width - 8.0:
+		canvas.draw_rect(Rect2(moss_x, sea_edge + 0.25, 2.5, 0.5), Color("5d7b54") if moss_i % 2 == 0 else Color("779164"))
+		moss_x += 19.0 + float(posmod(moss_i * 11, 13))
+		moss_i += 1
 	# Recessed dark mortar backing for the vertical seawall face.
 	canvas.draw_rect(Rect2(0,crest,width,toe-crest),Color("596b63"))
 	var row_y := crest+0.5
@@ -1294,6 +1309,13 @@ func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float) -
 			index += 1
 		row_y += 2.5
 		row += 1
+	# Carved stone drainage scuppers spaced cleanly along seawall masonry.
+	if toe - crest >= 3.5:
+		for sx: float in [46.0, 118.0, 190.0, 262.0, 334.0, 406.0, 478.0, 550.0, 618.0]:
+			if sx + 3.0 < width:
+				canvas.draw_rect(Rect2(sx, crest + 1.0, 3.0, 2.0), Color("46544e"))
+				canvas.draw_rect(Rect2(sx + 0.5, crest + 1.5, 2.0, 1.0), Color("283432"))
+				canvas.draw_rect(Rect2(sx + 0.5, crest + 3.0, 2.0, minf(2.0, toe - crest - 3.5)), Color("5c7853"))
 	canvas.draw_rect(Rect2(0,toe-0.5,width,0.5),Color("495c55"))
 
 # Horizontal hatch segments are clipped to the supplied polygon. Concave shapes
@@ -1394,10 +1416,13 @@ func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array) 
 			row += 1
 			continue
 		var plank_col := Color("be935e") if row % 3 == 0 else Color("b38754") if row % 3 == 1 else Color("c89d68")
-		# Individual weathered timber plank with crisp sunlit top rim and dark gap below.
+		# Individual weathered timber plank with crisp sunlit top rim, subtle salt grain & dark gap below.
 		canvas.draw_rect(Rect2(left.x, left.y - 1.0, span, 2.0), plank_col)
 		canvas.draw_rect(Rect2(left.x, left.y - 1.0, span, 0.5), Color("dfc28d") if row % 2 == 0 else Color("d1b17a"))
 		canvas.draw_rect(Rect2(left.x, left.y + 1.0, span, 0.5), Color("7a5234"))
+		if span > 5.0 and row % 4 != 3:
+			var gx := left.x + 1.5 + float(posmod(row * 7, maxi(1, int(span - 4.0))))
+			canvas.draw_rect(Rect2(gx, left.y, minf(2.0, right.x - gx - 1.0), 0.5), Color("966d43") if row % 2 == 0 else Color("d7b884"))
 		# Side edge beams + iron bolt heads + periodic pier mooring posts.
 		if span > 3.5:
 			canvas.draw_rect(Rect2(left.x, left.y - 1.0, 1.0, 2.5), Color("8d603b"))
@@ -1411,6 +1436,14 @@ func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array) 
 					canvas.draw_rect(Rect2(px, left.y - 2.0, 1.5, 2.5), Color("5b3926"))
 					canvas.draw_rect(Rect2(px, left.y - 2.0, 1.5, 0.5), Color("d5b37c"))
 		row += 1
+	# Grounded stone-and-timber landing threshold beam at the south entrance of each boardwalk.
+	if not planks_list.is_empty():
+		var south: PackedVector2Array = planks_list[-1]
+		var sx0 := south[0].x + 0.5
+		var sspan := (south[1].x - 0.5) - sx0
+		if sspan > 3.0:
+			canvas.draw_rect(Rect2(sx0, south[0].y + 1.5, sspan, 1.5), Color("9a8d73"))
+			canvas.draw_rect(Rect2(sx0 + 0.5, south[0].y + 1.5, sspan - 1.0, 0.5), Color("c5ba9b"))
 	# Low weathered timber side handrails leaving north/south entries open.
 	for rail: PackedVector2Array in cached["rails"]:
 		canvas.draw_line(rail[0], rail[1], Color("6d4429"), 1.0)
@@ -1542,6 +1575,21 @@ func draw_community_quarry(canvas: CanvasItem, anchor: Vector2, unlocked: bool) 
 
 func draw_community_pond(canvas: CanvasItem, anchor: Vector2, fish_id: int, ready: bool, upgraded: bool) -> void:
 	var p := anchor
+	var pond_tex := community_pond_tex(_season == 3)
+	if pond_tex != null:
+		var pw := float(pond_tex.get_width()) * 0.5
+		var ph := float(pond_tex.get_height()) * 0.5
+		canvas.draw_rect(Rect2(p + Vector2(-pw * 0.44, -1.5), Vector2(pw * 0.88, 2.0)), Color(0.14, 0.20, 0.12, 0.22))
+		var pond_tint := Color("f5fbfd") if upgraded and _season != 3 else Color.WHITE
+		canvas.draw_texture_rect(pond_tex, Rect2(p + Vector2(-pw * 0.5, -ph + 2.0), Vector2(pw, ph)), false, pond_tint)
+		if fish_id > 0:
+			canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-6.5,-5.5),p+Vector2(-5.5,-6.2),p+Vector2(-3.5,-6.2),p+Vector2(-2.5,-5.2),p+Vector2(-3.5,-4.2),p+Vector2(-5.5,-4.2)]),Color("fff0bb"))
+			canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-6.5,-5.2),p+Vector2(-7.5,-6.0),p+Vector2(-7.5,-4.4)]),Color("f4c66a"))
+			canvas.draw_rect(Rect2(p+Vector2(-3.5,-5.7),Vector2(0.5,0.5)),Color("214354"))
+		if ready:
+			canvas.draw_rect(Rect2(p+Vector2(6.5,-5.5),Vector2(1.5,1.5)),Color("f4c66a"))
+			canvas.draw_rect(Rect2(p+Vector2(7.0,-5.5),Vector2(0.5,0.5)),Color("fff5d8"))
+		return
 	# Soft outer ground shadow & weathered rounded granite/mossy stone rim.
 	canvas.draw_colored_polygon(PackedVector2Array([
 		p+Vector2(-15.5,-5.5), p+Vector2(-12.5,-9.5), p+Vector2(-2.5,-10.0), p+Vector2(6.5,-8.5),
