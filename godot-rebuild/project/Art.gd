@@ -355,10 +355,19 @@ func item(id: int) -> Texture2D:
 
 func _item_uncached(id: int) -> Texture2D:
 	if id >= 161 and id <= 213:
+		var apath := UNIFIED + "ui/artifact-category.png"
+		if ResourceLoader.exists(apath):
+			return _native_smooth_from_path(apath, 24)
 		return _native_from_path("res://assets/art/museum-category-v1/artifact-category.png", 24)
 	if id == 152:
+		var bpath := UNIFIED + "ui/tackle-barbed.png"
+		if ResourceLoader.exists(bpath):
+			return _native_smooth_from_path(bpath, 24)
 		return _native_from_path("res://assets/art/fishing-tackle-v1/barbed.png", 24)
 	if id == 153:
+		var qpath := UNIFIED + "ui/tackle-quality.png"
+		if ResourceLoader.exists(qpath):
+			return _native_smooth_from_path(qpath, 24)
 		return _native_from_path("res://assets/art/fishing-tackle-v1/quality.png", 24)
 	var animal_product := livestock_product(id)
 	if animal_product != null: return animal_product
@@ -374,17 +383,29 @@ func _item_uncached(id: int) -> Texture2D:
 	if id == 3010: return _native(furniture(3),24)
 	if id >= 4000 and id <= 4014: return machine(id-4000)
 	if id >= 0 and id < 12:
+		var ipath := UNIFIED + "ui/item_%d.png" % id
+		if ResourceLoader.exists(ipath):
+			return _native_smooth_from_path(ipath, 24)
 		return _piece_native("res://assets/art/ui-v3/items.png", 4, 3, id % 4, id / 4, 24)
 	# Tool IDs 12..15 are presentation-only; 81 is 20 + ItemId::WeaponPole.
 	# Core stores tool tiers independently of inventory, so callers may also use
 	# these IDs for a tool HUD without inventing item stacks.
 	if id >= 12 and id <= 15:
 		var tool_index: int = id - 12
+		var tpath := UNIFIED + "ui/tool_%d.png" % tool_index
+		if ResourceLoader.exists(tpath):
+			return _native_smooth_from_path(tpath, 24)
 		return _piece_native("res://assets/art/ui-v3/tools.png", 2, 2, tool_index % 2, tool_index / 2, 24)
 	if id >= 16 and id <= 23:
 		var seafood_index: int = id - 16
+		var spath := UNIFIED + "ui/seafood_%d.png" % seafood_index
+		if ResourceLoader.exists(spath):
+			return _native_smooth_from_path(spath, 24)
 		return _piece_native("res://assets/art/ui-v3/seafood.png", 4, 2, seafood_index % 4, seafood_index / 4, 24)
 	if id == 81:
+		var pole_path := UNIFIED + "ui/tool_0.png"
+		if ResourceLoader.exists(pole_path):
+			return _native_smooth_from_path(pole_path, 24)
 		return _piece_native("res://assets/art/ui-v3/tools.png", 2, 2, 0, 0, 24)
 	# Bridge reserves 20 + ItemId for named items outside the new common set.
 	# Only use a legacy cell when its actual silhouette depicts that item.

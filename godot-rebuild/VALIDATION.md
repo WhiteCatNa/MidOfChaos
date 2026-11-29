@@ -1,3 +1,9 @@
+# 2026-11-29 快捷栏、工具、海产、渔具与馆藏像素图标全统（v2.2.0）
+
+- **v2.2.0（本提交）· 27 枚高频 UI/背包/快捷栏像素图标重绘与无阴影清理**:
+  - 在 `godot-rebuild/project/assets/art/coastal-unified-v1/ui/` 下新绘 12 枚基础物品（`item_0..11.png`：文蛤、鱼饵、扇贝、种子袋图标、木柴、碎石、木板、海带、海鱼、腌菜坛、海浪茶杯、古铜币）、4 枚农渔工具（`tool_0..3.png`：赶海竿、竹钓竿、铁锄头、铜绿海浪浇水壶）、8 枚潮间带海产（`seafood_0..7.png`：海星、海蟹、珍珠牡蛎、海螺、紫海胆、章鱼、蛏子、花蛤）及 3 枚渔具/文物分类徽记（`artifact-category.png`、`tackle-barbed.png`、`tackle-quality.png`），全面接入 [Art.gd](project/Art.gd) 的 `_item_uncached()`。
+  - **测试与实机核查**: `test_art_contract.gd`（`1061/0`）与 Metal `test_sale_ui.gd`（`54/0`）全部通过；核查 `01-home-farm-prompt.png` 与 `v180-02-bag-hotbar.png`，快捷栏与随身竹筐所有格子无旧版灰影残留。
+
 # 2026-11-29 航海实景海图重制（v2.1.0）
 
 - **v2.1.0（本提交）· 航海海图视觉升级 ([CoastalMapView.gd](project/CoastalMapView.gd))**:
