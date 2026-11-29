@@ -20,7 +20,8 @@ const PIXEL_PALETTE: Array[String] = [
 	"e8f1f5","cbdfea","a9c9e4","82a9d0","f8fbfc","d27833","a44731","1e713b","398b35",
 	"1a3147","234868","316288","4782a8","6ea7c7","9bc7dd","e8d8b5","d9c69e","c5b189","7d7261","542d1e","784126","a95d2d","cc7a38",
 	"f5b878","e09b5f","94332d","c84539","5d7c3e","2c446e","7e3256","d4a548",
-	"14592b","348836","6cc438","9ee34e","b54c22","e37d2c","738fe0","d6ebf7"
+	"14592b","348836","6cc438","9ee34e","b54c22","e37d2c","738fe0","d6ebf7",
+	"52377c","805ac2","2fa69a","6ad6c7"
 ]
 var _images: Dictionary = {}
 var _pieces: Dictionary = {}
@@ -486,10 +487,16 @@ func livestock_product(icon: int) -> Texture2D:
 
 func mine_prop(index: int, height: int = 24) -> Texture2D:
 	if index < 0 or index > 11: return null
+	var path := UNIFIED + ("props/mine-entrance.png" if index == 0 else "mine/prop_%d.png" % index)
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, height)
 	return _farm_piece("mine-props-v1.png",4,3,index%4,index/4,height)
 
 func mine_creature(index: int, height: int = 24) -> Texture2D:
 	if index < 0 or index > 11: return null
+	var path := UNIFIED + "mine/creature_%d.png" % index
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, height)
 	return _farm_piece("mine-creatures-v1.png",4,3,index%4,index/4,height)
 
 func mine_weapon(index: int, height: int = 24) -> Texture2D:
