@@ -73,6 +73,7 @@ var _terrain_has_greenhouse := false
 var _coastal_plant_groups: Array[Dictionary] = []
 var _coastal_trees: Array[Dictionary] = []
 var _coastal_lamps: Array[Vector2] = []
+var _coastal_road_props: Array[Dictionary] = []
 var _village_stone_rows: Array[PackedVector2Array] = []
 var _village_harbor_sites: Array[Dictionary] = []
 var _village_harbor_selected_anchor: Variant
@@ -283,6 +284,7 @@ func update_state(state: Dictionary, delta: float) -> void:
 			_coastal_plant_groups = cached["plants"]
 			_coastal_trees = cached["trees"]
 			_coastal_lamps = cached["lamps"]
+			_coastal_road_props = cached["road_props"]
 			_village_stone_rows = cached["stone"]
 			_village_harbor_sites = cached["harbor"]
 			_coastal_access_rows = cached["access"]
@@ -294,6 +296,7 @@ func update_state(state: Dictionary, delta: float) -> void:
 				"plants": _coastal_plant_groups,
 				"trees": _coastal_trees,
 				"lamps": _coastal_lamps,
+				"road_props": _coastal_road_props,
 				"stone": _village_stone_rows,
 				"harbor": _village_harbor_sites,
 				"access": _coastal_access_rows,
@@ -366,6 +369,7 @@ func _make_ground(world_seed: int) -> void:
 	_coastal_plant_groups = []
 	_coastal_trees = []
 	_coastal_lamps = []
+	_coastal_road_props = []
 	_village_stone_rows = []
 	_village_harbor_sites = []
 	_coastal_access_rows = []
@@ -408,14 +412,14 @@ func _coastal_ground_regions(landmarks: Dictionary, roads: Array, geometry: Dict
 		var anchor: Variant = landmarks.get(row[0])
 		if anchor is Vector2:
 			regions.append({"center":anchor + row[1], "radius":row[2], "kind":row[3]})
-	# Harbor Quay & Central Town Square cobblestone plazas built strictly inside clear town blocks.
+	# Harbor Quay & Central Town Square ashlar plazas with framed stone curbs and coastal medallions.
 	regions.append({
 		"outline": PackedVector2Array([Vector2(104, 214), Vector2(146, 214), Vector2(146, 250), Vector2(104, 250)]),
-		"kind": "village", "stone": true
+		"kind": "village", "stone": true, "medallion": Vector2(125, 232), "medallion_r": 7.5
 	})
 	regions.append({
 		"outline": PackedVector2Array([Vector2(242, 252), Vector2(298, 252), Vector2(298, 288), Vector2(242, 288)]),
-		"kind": "village", "stone": true, "clear_center": Vector2(265, 268), "clear_radius": 8.0
+		"kind": "village", "stone": true, "medallion": Vector2(268, 281), "medallion_r": 6.0
 	})
 	if landmarks.get("bus") is Vector2:
 		var bp: Vector2 = landmarks["bus"]
@@ -423,13 +427,6 @@ func _coastal_ground_regions(landmarks: Dictionary, roads: Array, geometry: Dict
 			"outline": PackedVector2Array([bp + Vector2(-18, -6), bp + Vector2(16, -6), bp + Vector2(16, 7), bp + Vector2(-18, 7)]),
 			"kind": "village", "stone": true
 		})
-	var market := _market_forecourt(roads,geometry)
-	if not market.is_empty():
-		regions.append(market)
-	else:
-		var outline := _market_court_outline(roads)
-		if not outline.is_empty():
-			regions.append({"outline":outline,"kind":"village"})
 	return regions
 
 func _village_door_aprons(geometry: Dictionary) -> Array[Dictionary]:
@@ -825,13 +822,19 @@ func _make_coastal_ground(geometry: Dictionary, broad: FastNoiseLite, world_seed
 	if roads is Array:
 		var seg_floats := PackedFloat32Array()
 		for seg: Dictionary in _road_segments(roads):
-			var st: float = 0.0 if seg.style == "village" else 1.0 if seg.style == "farm" else 2.0
+			var st: float = 0.0 if seg.style == "village" else 1.0 if seg.style == "farm" else 2.0 if seg.style == "mine" else 3.0
 			seg_floats.append(float(seg.a.x))
 			seg_floats.append(float(seg.a.y))
 			seg_floats.append(float(seg.b.x))
 			seg_floats.append(float(seg.b.y))
 			seg_floats.append(float(seg.width) * 0.5)
 			seg_floats.append(st)
+		# Visual-only outbound eastern coastal highway behind the bus stop to the map border.
+		for lm: Variant in geometry.get("landmarks", []):
+			if lm is Dictionary and str(lm.get("id", "")) == "bus" and lm.get("pos") is Vector2:
+				var bp: Vector2 = lm.pos
+				seg_floats.append_array([bp.x, bp.y, 644.0, bp.y, 3.5, 0.0])
+				break
 		rgb = TideGameBridge.paint_coastal_roads_rgb8(rgb, seg_floats, world_seed, _season, _coastal_road_palette_bytes(_season))
 	var image: Image = Image.create_from_data(1280, 720, false, Image.FORMAT_RGB8, rgb)
 	# Earth color reaches under the road. Only solid-looking plants need
@@ -863,6 +866,7 @@ func _make_coastal_ground(geometry: Dictionary, broad: FastNoiseLite, world_seed
 		else:
 			_paint_coastal_ground_patch(image,mask,broad,region,colors,world_seed)
 	if roads is Array: _exclude_coastal_roads(mask,roads)
+	_paint_coastal_stepping_trails(image, mask, landmarks, world_seed)
 	for point: Vector2 in landmarks.values():
 		_mark_ground_rect(mask,Rect2(point-Vector2(8,8),Vector2(16,16)))
 	if landmarks.get("pond") is Vector2:
@@ -880,10 +884,14 @@ func _paint_coastal_court(image: Image, mask: Image, broad: FastNoiseLite, regio
 	var stone_hi := Color(pal[1])
 	var stone_dark := Color(pal[2])
 	var mortar := Color(pal[3])
+	var curb_col := Color(pal[4])
 	var dark := stone_mid if stone else earth
 	var light := stone_hi if stone else Color("c9ae85")
 	var bounds := Rect2(outline[0],Vector2.ZERO)
 	for point: Vector2 in outline: bounds = bounds.expand(point)
+	var has_medallion := stone and region.has("medallion")
+	var med_center: Vector2 = region.get("medallion", Vector2.ZERO)
+	var med_r: float = float(region.get("medallion_r", 8.0))
 	var start := Vector2i((bounds.position/PIXEL).floor()).max(Vector2i.ZERO)
 	var finish := Vector2i((bounds.end/PIXEL).ceil()).min(image.get_size())
 	for y in range(start.y,finish.y):
@@ -896,27 +904,95 @@ func _paint_coastal_court(image: Image, mask: Image, broad: FastNoiseLite, regio
 			if Geometry2D.is_point_in_polygon(at,outline):
 				var tone: Color
 				if stone:
-					# Exact same 8x5 staggered coastal sandstone paver grid as paint_coastal_roads_rgb8.
+					var on_frame := (
+						at.x < bounds.position.x + 1.25 or at.x > bounds.end.x - 1.5 or
+						at.y < bounds.position.y + 1.25 or at.y > bounds.end.y - 1.5
+					)
 					var bx := x + ((brick_row & 1) * 4)
 					var brick_col := bx / 8
 					var lx := bx % 8
 					var bh := _hash(brick_col, brick_row, _terrain_seed + 17)
-					if ly == 4 or lx == 7:
-						tone = stone_dark if bh % 6 == 0 else mortar
-					elif ly == 0:
-						tone = stone_hi
-					elif bh % 4 == 0:
-						tone = stone_hi
-					elif bh % 5 == 1:
-						tone = stone_dark
+					if on_frame:
+						tone = mortar if (x + y) % 9 == 0 else curb_col
+					elif has_medallion:
+						var md := at.distance_to(med_center)
+						var adx := absf(at.x - med_center.x)
+						var ady := absf(at.y - med_center.y)
+						if absf(md - med_r) <= 0.75:
+							tone = mortar
+						elif absf(md - (med_r - 1.2)) <= 0.55 or (md < med_r and (adx <= 0.65 or ady <= 0.65)):
+							tone = stone_hi
+						elif md <= 2.2:
+							tone = stone_dark if md > 1.2 else stone_hi
+						elif ly == 4 or lx == 7:
+							tone = stone_dark if bh % 6 == 0 else mortar
+						elif ly == 0:
+							tone = stone_hi
+						elif bh % 4 == 0:
+							tone = stone_hi
+						elif bh % 5 == 1:
+							tone = stone_dark
+						else:
+							tone = stone_mid
 					else:
-						tone = stone_mid
+						# Exact same 8x5 staggered coastal sandstone paver grid as paint_coastal_roads_rgb8.
+						if ly == 4 or lx == 7:
+							tone = stone_dark if bh % 6 == 0 else mortar
+						elif ly == 0:
+							tone = stone_hi
+						elif bh % 4 == 0:
+							tone = stone_hi
+						elif bh % 5 == 1:
+							tone = stone_dark
+						else:
+							tone = stone_mid
 				else:
 					var variation := clampf(broad.get_noise_2d(at.x,at.y)*0.45+0.5,0.0,1.0)
 					tone = dark.lerp(light,variation*0.8)
 				image.set_pixel(x,y,tone)
 				# Keep the centre of the shared court clear of decorative plants.
 				mask.set_pixel(x,y,Color.WHITE)
+
+func _paint_coastal_stepping_trails(image: Image, mask: Image, landmarks: Dictionary, world_seed: int) -> void:
+	var pal: Array[String] = ROAD_PAINT_WINTER if _season == 3 else ROAD_PAINT_WARM
+	var stone_mid := Color(pal[0])
+	var stone_hi := Color(pal[1])
+	var stone_rim := Color(pal[3])
+	var tracks: Array = []
+	if landmarks.get("pond") is Vector2:
+		var pp: Vector2 = landmarks["pond"]
+		tracks.append([pp + Vector2(0.0, -8.0), Vector2(pp.x, 253.0), 4.2])
+		tracks.append([pp + Vector2(-12.0, 8.0), Vector2(124.0, 287.0), 4.8])
+	if landmarks.get("barn") is Vector2:
+		tracks.append([Vector2(138.0, 324.0), Vector2(120.0, 331.0), 4.5])
+		tracks.append([Vector2(142.0, 329.0), Vector2(232.0, 331.0), 5.0])
+	var img_size := image.get_size()
+	for tr: Array in tracks:
+		var a: Vector2 = tr[0]
+		var b: Vector2 = tr[1]
+		var spacing: float = float(tr[2])
+		var total := a.distance_to(b)
+		var steps := maxi(2, int(total / spacing))
+		for s: int in range(steps + 1):
+			var t := float(s) / float(steps)
+			var h := _hash(s, int(a.x + b.y), world_seed + 313)
+			var perp := (b - a).normalized().orthogonal() * (float(h % 5 - 2) * 0.45)
+			var center := a.lerp(b, t) + perp
+			var rx := 1.45 if (h % 2 == 0) else 1.25
+			var ry := 1.15 if (h % 3 == 0) else 0.95
+			var cx0 := maxi(0, floori((center.x - rx - 0.5) / PIXEL))
+			var cx1 := mini(img_size.x - 1, ceili((center.x + rx + 0.5) / PIXEL))
+			var cy0 := maxi(0, floori((center.y - ry - 0.5) / PIXEL))
+			var cy1 := mini(img_size.y - 1, ceili((center.y + ry + 0.5) / PIXEL))
+			for py in range(cy0, cy1 + 1):
+				for px in range(cx0, cx1 + 1):
+					if mask.get_pixel(px, py).r > 0.5: continue
+					var wpt := Vector2(px, py) * PIXEL
+					var d := pow((wpt.x - center.x) / rx, 2.0) + pow((wpt.y - center.y) / ry, 2.0)
+					if d <= 0.72:
+						image.set_pixel(px, py, stone_hi if wpt.y < center.y - 0.25 else stone_mid)
+					elif d <= 1.05:
+						image.set_pixel(px, py, stone_rim)
 
 func _paint_village_edges(image: Image, mask: Image, region: Dictionary) -> void:
 	var clear_center: Vector2 = region.get("clear_center",Vector2.ZERO)
@@ -1001,29 +1077,70 @@ func _seed_coastal_plant_groups(mask: Image, broad: FastNoiseLite, land_y: float
 		_coastal_trees.append({"pos": pt, "id": tree_id, "height": tree_h, "footprint": base_fp})
 		# Mark the tree base so shrubs/lamps stay cleanly beside it.
 		_mark_ground_rect(mask, Rect2(pt - Vector2(6, 5), Vector2(12, 7)))
-	# 2. Vintage coastal harbor & village lamp posts cleanly framing the boulevards (glow warmly at dusk/night).
-	var lamp_anchors: Array = [
-		["home", Vector2(22, 14)], ["boatyard", Vector2(-24, 18)], ["shop", Vector2(-24, 10)],
-		["saloon", Vector2(-24, 12)], ["board", Vector2(-12, 10)], ["hall", Vector2(-24, 12)],
-		["museum", Vector2(-24, 8)], ["smith", Vector2(-24, 12)], ["joja", Vector2(-24, 10)],
-		["bus", Vector2(-18, -10)]
+	# 2. Vintage coastal harbor & village street lamp posts cleanly framing boulevards & plazas (glow warmly at dusk/night).
+	var lamp_spots: Array[Vector2] = [
+		Vector2(90, 243), Vector2(99, 207), Vector2(150, 243), Vector2(193, 243),
+		Vector2(234, 243), Vector2(235, 292), Vector2(298, 243), Vector2(342, 230),
+		Vector2(348, 276), Vector2(354, 317), Vector2(420, 232), Vector2(445, 277),
+		Vector2(522, 277), Vector2(598, 279)
 	]
-	for entry: Array in lamp_anchors:
-		var anchor: Variant = landmarks.get(entry[0])
-		if not anchor is Vector2: continue
-		for nudge: Vector2 in [Vector2.ZERO, Vector2(4, 0), Vector2(-4, 0), Vector2(0, 4), Vector2(0, -4)]:
-			var lp := _snap_point(anchor + entry[1] + nudge)
-			if lp.y < land_y + 6.0 or lp.x < 12.0 or lp.x > 628.0 or lp.y > 348.0: continue
-			if not _ground_clear(mask, Rect2(lp - Vector2(3, 5), Vector2(6, 7))): continue
+	var spiral: Array[Vector2] = [
+		Vector2.ZERO, Vector2(0, -4), Vector2(0, 4), Vector2(-4, 0), Vector2(4, 0),
+		Vector2(-7, -4), Vector2(7, -4), Vector2(-7, 4), Vector2(7, 4), Vector2(0, -8), Vector2(0, 8)
+	]
+	for base_lp: Vector2 in lamp_spots:
+		for nudge: Vector2 in spiral:
+			var lp := _snap_point(base_lp + nudge)
+			if lp.y < land_y + 5.0 or lp.x < 12.0 or lp.x > 628.0 or lp.y > 348.0: continue
+			if not _ground_clear(mask, Rect2(lp - Vector2(2, 2), Vector2(4, 4))): continue
 			var near_lamp := false
 			for other: Vector2 in _coastal_lamps:
-				if lp.distance_squared_to(other) < 1200.0:
+				if lp.distance_squared_to(other) < 576.0:
 					near_lamp = true
 					break
 			if not near_lamp:
 				_coastal_lamps.append(lp)
 				_mark_ground_rect(mask, Rect2(lp - Vector2(3, 4), Vector2(6, 5)))
 				break
+	# 2b. Storytelling roadside props: wayfinding signposts, mooring bollards, benches & flower planters.
+	var prop_candidates: Array = [
+		["signpost", Vector2(97, 243), Vector2(4, 4)],
+		["signpost", Vector2(234, 258), Vector2(4, 4)],
+		["signpost", Vector2(444, 290), Vector2(4, 4)],
+		["signpost", Vector2(524, 290), Vector2(4, 4)],
+		["bollard", Vector2(96, 205), Vector2(3, 3)],
+		["bollard", Vector2(111, 205), Vector2(3, 3)],
+		["bollard", Vector2(150, 208), Vector2(3, 3)],
+		["bollard", Vector2(224, 233), Vector2(3, 3)],
+		["bench", Vector2(272, 198), Vector2(8, 4)],
+		["bench", Vector2(126, 208), Vector2(8, 4)],
+		["bench", Vector2(256, 244), Vector2(8, 4)],
+		["bench", Vector2(342, 231), Vector2(8, 4)],
+		["bench", Vector2(376, 318), Vector2(8, 4)],
+		["planter", Vector2(180, 244), Vector2(7, 3.5)],
+		["planter", Vector2(342, 277), Vector2(7, 3.5)],
+		["planter", Vector2(316, 319), Vector2(7, 3.5)],
+		["planter", Vector2(422, 296), Vector2(7, 3.5)]
+	]
+	for item: Array in prop_candidates:
+		var kind: String = str(item[0])
+		var target: Vector2 = item[1]
+		var sz: Vector2 = item[2]
+		for nudge: Vector2 in spiral:
+			var pt := _snap_point(target + nudge)
+			if pt.y < land_y + 5.0 or pt.x < 12.0 or pt.x > 628.0 or pt.y > 348.0: continue
+			var fp := Rect2(pt - Vector2(sz.x * 0.5, sz.y * 0.75), sz)
+			if not _ground_clear(mask, fp): continue
+			var too_close := false
+			for existing: Dictionary in _coastal_road_props:
+				var min_d := 36.0 if kind == "signpost" and existing.kind == "signpost" else 10.0
+				if pt.distance_squared_to(existing.pos) < min_d * min_d:
+					too_close = true
+					break
+			if too_close: continue
+			_coastal_road_props.append({"kind": kind, "pos": pt, "footprint": fp})
+			_mark_ground_rect(mask, fp.grow(1.5))
+			break
 	# 3. Flowering coastal bushes, purple shore blossoms, and sea-oats clusters.
 	for row: Array in [
 		["boatyard",Vector2(39,6)],["boatyard",Vector2(-27,20)],
@@ -1180,12 +1297,14 @@ func _coastal_road_marks(points: PackedVector2Array, width: float, seed_value: i
 # village treatment and are still drawn with their projected point and width.
 func _road_style(road_id: String) -> String:
 	match road_id:
+		"main_street","sea_boardwalk","harbor_work_yard","market_approach","market_south","market_lane","civic_connector","civic_street","east_avenue","joja_front_link":
+			return "village"
 		"farm_gate_link","western_daily_loop","home_front_link","home_door_link","greenhouse_link","coop_front_link","coop_door_link","barn_front_link","barn_door_link":
 			return "farm"
 		"east_mountain","mine_service_yard","minecart_service_link","quarry_link":
 			return "mine"
 		_:
-			return "village"
+			return "footpath"
 
 func _road_segments(roads: Array) -> Array[Dictionary]:
 	var segments: Array[Dictionary] = []
@@ -1780,6 +1899,32 @@ func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 					break
 			if not blocked:
 				_add_object(lamp_tex, lp, 11.0, 16.5, 0.5, true)
+	# Roadside wayfinding signposts, mooring bollards, benches & flower planters.
+	for rp: Dictionary in _coastal_road_props:
+		var blocked := false
+		for area: Rect2 in occupied:
+			if area.intersects(rp.footprint):
+				blocked = true
+				break
+		if blocked: continue
+		var kind: String = str(rp.kind)
+		var rtex: Texture2D = null
+		var rh := 10.0
+		match kind:
+			"signpost":
+				rtex = _art.road_signpost()
+				rh = 13.5
+			"bollard":
+				rtex = _art.mooring_bollard()
+				rh = 9.5
+			"bench":
+				rtex = _art.road_bench()
+				rh = 9.5
+			"planter":
+				rtex = _art.road_planter()
+				rh = 8.5
+		if rtex != null:
+			_add_object(rtex, rp.pos, rh, rh, 0.5, kind != "planter")
 	for plant: Dictionary in _coastal_plant_groups:
 		var blocked := false
 		for area: Rect2 in occupied:

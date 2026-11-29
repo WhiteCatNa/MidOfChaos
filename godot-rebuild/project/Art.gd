@@ -645,6 +645,30 @@ func lamp_post() -> Texture2D:
 		return _native_smooth_from_path(path, 34)
 	return prop(15)
 
+func road_signpost() -> Texture2D:
+	var path := UNIFIED + "props/signpost.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 28)
+	return null
+
+func road_bench() -> Texture2D:
+	var path := UNIFIED + "props/road-bench.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 18)
+	return null
+
+func road_planter() -> Texture2D:
+	var path := UNIFIED + "props/planter-box.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 16)
+	return null
+
+func mooring_bollard() -> Texture2D:
+	var path := UNIFIED + "props/mooring-bollard.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 20)
+	return null
+
 func moored_boat() -> Texture2D:
 	var path := UNIFIED + "props/boat.png"
 	if ResourceLoader.exists(path):

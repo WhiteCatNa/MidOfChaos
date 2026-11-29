@@ -1,3 +1,11 @@
+# 2026-11-29 路网四级材质体系、广场罗盘镶嵌与街景设施重塑（v1.6.0）
+
+- **v1.6.0（本提交）· 四级海岸路网重构、石砌广场罗盘与路边街景生态**:
+  - **C++ 四级路网光栅器 ([tide_game_bridge.cpp](bridge/tide_game_bridge.cpp))**: 升级 `paint_coastal_roads_rgb8` 支持 4 级材质并重编 `libtide_game.dylib`——主干石板大道（青苔缝、1px 路缘石与下方草地微阴影）、农庄双辙土路、山矿砾石路、以及全新海岸景致汀步小径（彻底消除海堤环道/南湖小径/影院小巷的 45° 斜切砖块锯齿）。
+  - **广场镶嵌、出村公路与庭院汀步 ([WorldView.gd](project/WorldView.gd))**: 去除餐厅广场斜穿暗线，为渔港码头与餐厅广场增补双圈石缘边框及居中海岸罗盘镶嵌；补齐荒滩巴士站东向出村公路（延伸至地图右缘）及池塘/牛棚/南部加工机汀步小道。
+  - **街灯修复与 4 类全新街景道具 ([Art.gd](project/Art.gd))**: 新绘并接入 `signpost.png`（路口指路牌）、`road-bench.png`（海岸木长椅）、`planter-box.png`（街边花箱）、`mooring-bollard.png`（码头系船桩）；修复路灯掩码校验使全村 10+ 盏复古路灯夜间点亮。
+  - **全套实机与测试回归**: C++ CTest `44/44 passed`（`19.70 sec`）；Godot 全套 10 项测试全部 0 失败（`test_art_contract.gd` `1061/0`、`test_village.gd` `6/0`、`test_chicken_motion_reader.gd` `62/0`、`test_farm_layout_and_skills.gd` `33/0`, `ground_ms=1.1`、`test_mining.gd` `739/0`、`test_farming.gd` `2413/0`、`test_audio_ui.gd` `69/0`、`test_progress_safety.gd` `92/0`、Metal `test_sale_ui.gd` `54/0`、Metal `test_visual.gd` `4 captures, 0 failures`）；逐张核查昼夜/四季/东村/码头 Metal 截屏确认无遮挡与错位。
+
 # 2026-11-29 全场景像素画风统一补完（v1.3.0 – v1.5.0）
 
 - **v1.3.0 (`157ae4c`) · 矿洞 12 种生物与 11 种洞内矿石/设施画风重塑**:

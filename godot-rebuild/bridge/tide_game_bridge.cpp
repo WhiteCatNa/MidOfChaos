@@ -535,7 +535,7 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
     const float bx = segs[i * 6 + 2];
     const float by = segs[i * 6 + 3];
     const float half_w = segs[i * 6 + 4];
-    const uint8_t style = static_cast<uint8_t>(std::clamp(int(segs[i * 6 + 5] + 0.5f), 0, 2));
+    const uint8_t style = static_cast<uint8_t>(std::clamp(int(segs[i * 6 + 5] + 0.5f), 0, 3));
     if (!std::isfinite(ax) || !std::isfinite(ay) || !std::isfinite(bx) ||
         !std::isfinite(by) || !std::isfinite(half_w) || half_w <= 0.0f) {
       continue;
@@ -649,24 +649,34 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
       const int64_t h = hash_xy(x, y, world_seed + season * 97);
       const float n = smooth_noise(wx * 0.42f, wy * 0.42f);
       const float n_fine = smooth_noise(wx * 1.15f + 13.0f, wy * 1.15f - 7.0f);
-      const float wobble = (st == 0) ? (n * 0.30f) : (st == 1) ? (n * 0.68f + n_fine * 0.16f) : (n * 0.78f + n_fine * 0.22f);
+      const float wobble = (st == 0) ? (n * 0.24f) : (st == 1) ? (n * 0.65f + n_fine * 0.16f) : (st == 3) ? (n * 0.45f + n_fine * 0.12f) : (n * 0.78f + n_fine * 0.22f);
       const float eff = dist_in + wobble;
       const size_t rgb_off = idx * 3;
 
-      if (eff < -0.55f) {
+      if (eff < -0.62f) {
         continue;
       } else if (eff < 0.0f) {
-        // Organic grassy shoulder blending cleanly with surrounding turf.
-        const int rim_idx = (st == 0) ? 4 : (st == 1) ? 7 : 12;
-        blend_pal(rgb_off, rim_idx, (st == 0) ? 0.48f : 0.34f);
+        // Organic grassy shoulder & subtle 1px architectural shadow lip for raised village curb.
+        if (st == 0) {
+          out[rgb_off + 0] = static_cast<uint8_t>(out[rgb_off + 0] * 0.84f);
+          out[rgb_off + 1] = static_cast<uint8_t>(out[rgb_off + 1] * 0.84f);
+          out[rgb_off + 2] = static_cast<uint8_t>(out[rgb_off + 2] * 0.84f);
+          blend_pal(rgb_off, 4, 0.36f);
+        } else {
+          const int rim_idx = (st == 1) ? 7 : (st == 3) ? 8 : 12;
+          blend_pal(rgb_off, rim_idx, (st == 3) ? 0.38f : 0.34f);
+        }
         if ((h % 9) == 0) set_pal(rgb_off, 13);
         else if ((h % 13) == 0 && st != 2) set_pal(rgb_off, 14);
-      } else if (eff < 0.55f) {
+      } else if (eff < 0.62f) {
         if (st == 0) {
-          set_pal(rgb_off, ((h % 11) == 0) ? 2 : 4);
+          set_pal(rgb_off, ((h % 11) == 0) ? 2 : ((h % 19) == 0 ? 3 : 4));
         } else if (st == 1) {
           blend_pal(rgb_off, 7, 0.72f);
           if ((h % 17) == 0) set_pal(rgb_off, 13);
+        } else if (st == 3) {
+          blend_pal(rgb_off, 12, 0.56f);
+          if ((h % 13) == 0) set_pal(rgb_off, 13);
         } else {
           // Soft gravel shoulder fades naturally into dike grass.
           blend_pal(rgb_off, 12, 0.52f + n_fine * 0.15f);
@@ -674,7 +684,7 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
         }
       } else {
         if (st == 0) {
-          // Staggered 16-bit sunlit coastal sandstone flagstones.
+          // Staggered 16-bit sunlit coastal ashlar pavers with rare mossy joints.
           const int brick_row = y / 5;
           const int bx = x + ((brick_row & 1) * 4);
           const int brick_col = bx / 8;
@@ -682,25 +692,51 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
           const int ly = y % 5;
           const int64_t bh = hash_xy(brick_col, brick_row, world_seed + 17);
           if (ly == 4 || lx == 7) {
-            set_pal(rgb_off, ((bh % 6) == 0) ? 2 : 3);
+            if ((h % 15) == 0) set_pal(rgb_off, 13);
+            else set_pal(rgb_off, ((bh % 6) == 0) ? 2 : 3);
           } else if (ly == 0) {
-            set_pal(rgb_off, 1);
+            set_pal(rgb_off, ((bh % 7) == 0) ? 0 : 1);
           } else {
             int stone_idx = 0;
             if ((bh % 4) == 0) stone_idx = 1;
             else if ((bh % 5) == 1) stone_idx = 2;
-            if ((h % 47) == 0) stone_idx = 2;
+            if ((h % 41) == 0) stone_idx = 2;
             set_pal(rgb_off, stone_idx);
           }
         } else if (st == 1) {
-          // Warm golden-tan sandy loam country farm track with pebbles.
+          // Warm golden-tan sandy loam farm track with twin subtle worn ruts & pebbles.
           int farm_idx = 5;
-          if (eff > 1.55f && (n + n_fine * 0.4f) > -0.08f) farm_idx = 6;
-          else if ((n < -0.25f) || ((h % 23) == 0 && eff < 1.1f)) farm_idx = 7;
+          const float rut_band = std::abs(dist_in - 1.15f);
+          if (rut_band < 0.42f && n_fine < 0.35f) farm_idx = 7;
+          else if (eff > 1.75f && (n + n_fine * 0.4f) > -0.10f) farm_idx = 6;
+          else if ((n < -0.28f) || ((h % 23) == 0 && eff < 1.1f)) farm_idx = 7;
           set_pal(rgb_off, farm_idx);
           if ((h % 97) == 0 && eff > 0.8f) {
             set_pal(rgb_off, 8);
             if (x + 1 < W) set_pal(rgb_off + 3, 8);
+          }
+        } else if (st == 3) {
+          // Organic coastal flagstone footpath: compacted sandy gravel inlaid with rounded flagstones.
+          const int cw = 6, ch = 5;
+          const int fy = y / ch;
+          const int sx = x + ((fy & 1) * 3);
+          const int fx = sx / cw;
+          const int64_t fh = hash_xy(fx, fy, world_seed + 71);
+          const float jx = (float(fh & 7) - 3.5f) * 0.14f;
+          const float jy = (float((fh >> 3) & 7) - 3.5f) * 0.14f;
+          const float u = (float(sx % cw) + 0.5f) / float(cw) - 0.5f + jx;
+          const float v = (float(y % ch) + 0.5f) / float(ch) - 0.5f + jy;
+          const float r2 = u * u * 1.15f + v * v * 1.45f;
+          if ((fh % 9) != 0 && r2 < 0.17f) {
+            if (v < -0.15f && (fh % 3) == 0) set_pal(rgb_off, 1);
+            else if ((fh % 4) == 1) set_pal(rgb_off, 2);
+            else set_pal(rgb_off, 0);
+          } else if ((fh % 9) != 0 && r2 < 0.24f) {
+            set_pal(rgb_off, 3);
+          } else {
+            int grv = ((h % 7) == 0) ? 8 : ((n > 0.0f) ? 6 : 5);
+            if ((h % 29) == 0) grv = 11;
+            set_pal(rgb_off, grv);
           }
         } else {
           // Weathered limestone gravel track softly integrated into coastal grass.
