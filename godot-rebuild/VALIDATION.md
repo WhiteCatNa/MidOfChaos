@@ -1,3 +1,10 @@
+# 2026-11-29 四季植物生态补齐与雨天地面积水涟漪（v2.0.0）
+
+- **v2.0.0（本提交）· 秋冬全套生态素材与雨天动态水洼**:
+  - **秋冬季植被与池塘补完 ([Art.gd](project/Art.gd))**: 新绘并接入 `nature/bush-autumn.png`、`nature/flower-autumn.png`、`props/lily-pond-autumn.png`、`props/planter-box-autumn.png` 与 `props/planter-box-winter.png`（含红冬果松枝与积雪），确保秋/冬两季灌木、菊花丛、荷塘与街边花箱完全随季节切换，不再出现错季绿叶。
+  - **雨天地面积水与落雨涟漪 ([WorldView.gd](project/WorldView.gd))**: 新增 `_draw_rain_puddles()`，在阴雨/风暴天气时于村道、港口广场与村口石路渲染 14 处折射天光的湿滑水洼及实时扩散的像素雨滴涟漪圈。
+  - **实机与回归验证**: `test_art_contract.gd`（`1061/0`）、`test_village.gd`（`6/0`）、`test_farm_layout_and_skills.gd`（`33/0`, `ground_ms=1.1`）、Metal `test_visual.gd`（`4 captures, 0 failures`）全部通过，完成秋日、冬雪与暴雨 3 组 Metal 截屏（`v090-02/03/04`）核查。
+
 # 2026-11-29 室内建筑质感升级与全量回归收官（v1.9.0）
 
 - **v1.9.0（本提交）· 室内建筑细节、时辰感应窗景与编织海浪地毯收官**:

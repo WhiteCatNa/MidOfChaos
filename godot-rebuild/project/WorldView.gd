@@ -1428,6 +1428,30 @@ func _draw_projected_water_and_paths(mask: Dictionary = {}) -> void:
 		if polygon.size() >= 3: _art.draw_coastal_walk_surface(self, polygon)
 	_draw_coastal_access_thresholds(mask)
 
+func _draw_rain_puddles() -> void:
+	var weather := str(_state.get("weather", "晴"))
+	if not (weather.contains("雨") or weather.contains("风")):
+		return
+	var puddles: Array[Vector3] = [
+		Vector3(64, 249, 4.5), Vector3(114, 224, 5.5), Vector3(136, 240, 5.0),
+		Vector3(172, 249, 5.0), Vector3(212, 250, 4.5), Vector3(250, 276, 5.5),
+		Vector3(282, 282, 5.0), Vector3(316, 236, 4.5), Vector3(368, 282, 5.0),
+		Vector3(414, 236, 4.5), Vector3(458, 284, 5.5), Vector3(506, 284, 4.5),
+		Vector3(266, 204, 4.0), Vector3(94, 278, 4.5)
+	]
+	for i: int in range(puddles.size()):
+		var spec := puddles[i]
+		var p := _snap_point(Vector2(spec.x, spec.y))
+		var rx := spec.z
+		var ry := rx * 0.45
+		draw_rect(Rect2(p - Vector2(rx, ry), Vector2(rx * 2.0, ry * 2.0)), Color(0.28, 0.44, 0.58, 0.36))
+		draw_rect(Rect2(p - Vector2(rx * 0.72, ry * 0.65), Vector2(rx * 1.44, ry * 1.30)), Color(0.56, 0.76, 0.88, 0.38))
+		draw_rect(Rect2(p - Vector2(rx * 0.45, ry * 0.35), Vector2(rx * 0.65, PIXEL)), Color(0.84, 0.94, 0.98, 0.42))
+		var rphase := fposmod(_time * 2.4 + float(i) * 0.37, 1.0)
+		var ring_r := 1.0 + rphase * (rx * 0.75)
+		var alpha := (1.0 - rphase) * 0.52
+		draw_rect(Rect2(_snap_point(p - Vector2(ring_r, ring_r * 0.45)), Vector2(ring_r * 2.0, ring_r * 0.90)), Color(0.84, 0.95, 0.99, alpha), false, PIXEL)
+
 func _draw_outdoors() -> void:
 	var s_idx := clampi(_season, 0, 3)
 	var meadow_bg := Color(COASTAL_GROUND_PALETTE[s_idx][0])
@@ -1466,6 +1490,7 @@ func _draw_outdoors() -> void:
 		_art.draw_coastal_flats(self, samples, float(_state.get("waterline",130.0)), int(_state.get("seed",0)), float(geometry.get("dike_top",NAN)), 640.0, mask.rects, true)
 	if _is_coastal_layout():
 		_draw_projected_water_and_paths(mask)
+		_draw_rain_puddles()
 	else:
 		_draw_dike()
 	if _is_coastal_layout():

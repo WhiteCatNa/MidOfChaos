@@ -663,9 +663,13 @@ func road_bench() -> Texture2D:
 	return null
 
 func road_planter() -> Texture2D:
-	var path := UNIFIED + "props/planter-box.png"
+	var file := "props/planter-box-winter.png" if _season == 3 else "props/planter-box-autumn.png" if _season == 2 else "props/planter-box.png"
+	var path := UNIFIED + file
 	if ResourceLoader.exists(path):
 		return _native_smooth_from_path(path, 16)
+	var fallback := UNIFIED + "props/planter-box.png"
+	if ResourceLoader.exists(fallback):
+		return _native_smooth_from_path(fallback, 16)
 	return null
 
 func mooring_bollard() -> Texture2D:
@@ -675,9 +679,13 @@ func mooring_bollard() -> Texture2D:
 	return null
 
 func community_pond_tex(winter: bool = false) -> Texture2D:
-	var path := UNIFIED + ("props/lily-pond-winter.png" if winter else "props/lily-pond.png")
+	var file := "props/lily-pond-winter.png" if (winter or _season == 3) else "props/lily-pond-autumn.png" if _season == 2 else "props/lily-pond.png"
+	var path := UNIFIED + file
 	if ResourceLoader.exists(path):
 		return _native_smooth_from_path(path, 28)
+	var fallback := UNIFIED + "props/lily-pond.png"
+	if ResourceLoader.exists(fallback):
+		return _native_smooth_from_path(fallback, 28)
 	return null
 
 func moored_boat() -> Texture2D:
@@ -705,6 +713,10 @@ func quarry_prop() -> Texture2D:
 	return null
 
 func flower_bush() -> Texture2D:
+	if _season == 2:
+		var apath := UNIFIED + "nature/flower-autumn.png"
+		if ResourceLoader.exists(apath):
+			return _native_smooth_from_path(apath, 20)
 	var path := UNIFIED + "nature/flower-bush.png"
 	if ResourceLoader.exists(path):
 		return _native_smooth_from_path(path, 20)
@@ -897,12 +909,14 @@ func plant(id: int) -> Texture2D:
 			return _native_smooth_from_path(tree_path, 64)
 		return _farm_piece(_environment(), 3, 2, 1 if id == 3 else 0, 1, 64)
 	if id == 0:
-		var bush_path := UNIFIED + ("nature/bush-winter.png" if _season == 3 else "nature/bush.png")
+		var bfile := "nature/bush-winter.png" if _season == 3 else "nature/bush-autumn.png" if _season == 2 else "nature/bush.png"
+		var bush_path := UNIFIED + bfile
 		if ResourceLoader.exists(bush_path):
 			return _native_smooth_from_path(bush_path, 18)
 		return _farm_piece(_environment(), 3, 2, 2, 1, 14)
 	if id == 2:
-		var small_bush_path := UNIFIED + ("nature/bush-winter.png" if _season == 3 else "nature/bush.png")
+		var sbfile := "nature/bush-winter.png" if _season == 3 else "nature/bush-autumn.png" if _season == 2 else "nature/bush.png"
+		var small_bush_path := UNIFIED + sbfile
 		if ResourceLoader.exists(small_bush_path):
 			return _native_smooth_from_path(small_bush_path, 13)
 		return _farm_piece(_environment(), 3, 2, 2, 1, 12)
