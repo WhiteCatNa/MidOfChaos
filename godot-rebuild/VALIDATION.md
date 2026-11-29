@@ -1,3 +1,9 @@
+# 2026-11-29 农牧道具、洒水器、加工制品与 30 种作物像素图标统一（v1.8.0）
+
+- **v1.8.0（本提交）· 农牧道具、加工品与四季作物全套重绘（47 枚）**:
+  - 在 `godot-rebuild/project/assets/art/coastal-unified-v1/farm/` 下新绘 9 枚农牧道具（`prop_0..8.png`：海村种子摊、草帽稻草人、无图案空白牛皮纸种子信封、三级铜/铁/海晶洒水器、三级肥料袋/海藻肥）、8 枚加工制品（`artisan_0..7.png`：果酒、腌菜罐、蜂蜜罐、香菇丛、枫糖浆、浆果酱、松焦油、橡树树脂）与全部 30 种四季作物（`crop_1..30.png`），全面接入 [Art.gd](project/Art.gd) 的 `crop()`、`farm_prop()` 与 `machine()`（7..14）。
+  - **实机视觉与回归验证**: `test_art_contract.gd`（`1061/0`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、Metal `test_sale_ui.gd`（`54/0`）与 Metal `test_visual.gd`（`4 captures, 0 failures`）全部通过；核查 `01-home-farm-prompt.png`、`v180-01-farm-crops-machines.png` 与 `v180-02-bag-hotbar.png`，确认快捷栏种子袋徽章、加工机就绪产物气泡与随身竹筐竹矛图标清晰无杂边。
+
 # 2026-11-29 荷花锦鲤池、海堤排水孔、栈桥木纹与浪花反光（v1.7.0）
 
 - **v1.7.0（本提交）· 岸线基础设施与农庄池塘精细化**:

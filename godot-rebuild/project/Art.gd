@@ -508,19 +508,24 @@ func mine_weapon(index: int, height: int = 24) -> Texture2D:
 
 func crop(id: int, height: int = 24) -> Texture2D:
 	if id < 1 or id > 30: return null
+	var path := UNIFIED + "farm/crop_%d.png" % id
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, height)
 	var index := id-1
 	return _farm_piece("crops-v1.png",6,5,index%6,index/6,height)
 
 func farm_prop(index: int, height: int = 24) -> Texture2D:
 	if index < 0 or index > 8: return null
+	var path := UNIFIED + "farm/prop_%d.png" % index
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, height)
 	return _farm_piece("farm-props-v1.png",3,3,index%3,index/3,height)
 
 func machine(index: int, height: int = 24) -> Texture2D:
 	if index < 0 or index > 14: return null
-	if index <= 6:
-		var path := UNIFIED + "farm/machine_%d.png" % index
-		if ResourceLoader.exists(path):
-			return _native_smooth_from_path(path, height)
+	var path := UNIFIED + ("farm/machine_%d.png" % index if index <= 6 else "farm/artisan_%d.png" % (index - 7))
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, height)
 	return _farm_piece("farm-machines-v1.png",5,3,index%5,index/5,height)
 
 func seed_packet(crop_id: int) -> Texture2D:
