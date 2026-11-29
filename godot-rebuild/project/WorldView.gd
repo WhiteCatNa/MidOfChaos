@@ -171,6 +171,12 @@ var _animal_moving: Dictionary = {}
 var _npc_motion: Dictionary = {}
 var _footsteps: Array[Dictionary] = []
 var _step_emit_accum: float = 0.0
+var _popups: Array[Dictionary] = []
+var _particles: Array[Dictionary] = []
+var _shake_time: float = 0.0
+var _shake_duration: float = 0.0
+var _shake_strength: float = 0.0
+var _fx_seq: int = 0
 
 static func _sort_objects_by_y(a: Dictionary, b: Dictionary) -> bool:
 	return float(a["feet"].y) < float(b["feet"].y)
@@ -192,6 +198,30 @@ func advance_time(delta: float) -> void:
 		var mt := float(m.get("move_timer", 0.0))
 		if mt > 0.0:
 			m["move_timer"] = maxf(0.0, mt - dt)
+	if _shake_time > 0.0:
+		_shake_time = maxf(0.0, _shake_time - dt)
+	var kept_popups: Array[Dictionary] = []
+	for pop: Dictionary in _popups:
+		var age := float(pop.get("age", 0.0)) + dt
+		if age < float(pop.get("ttl", 1.05)):
+			pop["age"] = age
+			kept_popups.append(pop)
+	_popups = kept_popups
+	var kept_particles: Array[Dictionary] = []
+	for pt: Dictionary in _particles:
+		var age := float(pt.get("age", 0.0)) + dt
+		var ttl := float(pt.get("ttl", 0.45))
+		if age < ttl:
+			pt["age"] = age
+			var pos: Vector2 = pt.get("pos", Vector2.ZERO)
+			var vel: Vector2 = pt.get("vel", Vector2.ZERO)
+			var grav := float(pt.get("grav", 0.0))
+			pos += vel * dt
+			vel.y += grav * dt
+			pt["pos"] = pos
+			pt["vel"] = vel
+			kept_particles.append(pt)
+	_particles = kept_particles
 	var kept_steps: Array[Dictionary] = []
 	for step: Dictionary in _footsteps:
 		var age := float(step.get("age", 0.0)) + dt
@@ -328,16 +358,19 @@ func _draw() -> void:
 	else:
 		_draw_room(scene)
 	_draw_footsteps(scene)
+	_draw_target_reticle(scene)
 	_draw_people(scene)
 	_objects.sort_custom(_sort_objects_by_y)
 	for object: Dictionary in _objects:
 		_paint_object(object)
+	_draw_particles()
 	if scene in ["overworld","coop","barn"]:
 		_draw_husbandry_badges()
 	if scene in ["mine", "skull"]:
 		_draw_mine_light()
 		_draw_mine_effect()
 	_draw_evening(scene)
+	_draw_popups()
 
 func _snap(value: float) -> float:
 	return roundf(value / PIXEL) * PIXEL
@@ -3111,13 +3144,173 @@ func _draw_mine_light() -> void:
 		draw_texture_rect(glow, Rect2(tp - Vector2(tr, tr), Vector2(tr * 2.0, tr * 2.0)), false, torch_tint)
 
 func _draw_mine_effect() -> void:
-	if _mine_effect_age>0.22 or _mine_effect not in ["attack","pick"]: return
+	if _mine_effect_age > 0.26 or _mine_effect not in ["attack", "pick"]:
+		return
 	var p := _snap_point(_mine_effect_at)
-	var step := int(_mine_effect_age*30)
-	var ink := Color("fff0bb") if _mine_effect=="attack" else Color("f4c66a")
-	for i: int in range(4):
-		var at := p+Vector2(-5+i*3,-12+abs(2-i)*2+step)
-		draw_rect(Rect2(at,Vector2(3,1)),ink)
-	var icon: Texture2D = _art.item(int((_state.get("mine",{}) as Dictionary).get("weapon_icon",6011)))
-	if _mine_effect=="attack" and icon!=null:
-		draw_texture_rect(icon,Rect2(p+Vector2(3,-11),Vector2(icon.get_width()*0.3,7)),false)
+	var u := clampf(_mine_effect_age / 0.26, 0.0, 1.0)
+	var alpha := 1.0 - u * u
+	var is_atk := _mine_effect == "attack"
+	var ink := Color(1.0, 0.94, 0.72, alpha) if is_atk else Color(0.96, 0.78, 0.42, alpha)
+	var flash_r := (5.0 + u * 5.0) if is_atk else (3.5 + u * 3.5)
+	draw_rect(Rect2(p - Vector2(flash_r * 0.5, 0.5), Vector2(flash_r, 1.0)), ink)
+	draw_rect(Rect2(p - Vector2(0.5, flash_r * 0.5), Vector2(1.0, flash_r)), ink)
+	# Crisp swinging arc across 5 pixel steps.
+	for i: int in range(6):
+		var a := -1.35 + float(i) * 0.52 + u * 0.65
+		var rad := 7.0 if is_atk else 5.5
+		var ap := _snap_point(p + Vector2(0, -4) + Vector2(cos(a) * rad, sin(a) * rad * 0.72))
+		draw_rect(Rect2(ap, Vector2(1.5, 1.0)), ink)
+	var icon: Texture2D = _art.item(int((_state.get("mine", {}) as Dictionary).get("weapon_icon", 6011)))
+	if is_atk and icon != null:
+		draw_texture_rect(icon, Rect2(_snap_point(p + Vector2(3, -11 + u * 4.0)), Vector2(icon.get_width() * 0.3, 7)), false, Color(1, 1, 1, alpha))
+
+func trigger_shake(strength: float = 1.6, duration: float = 0.14) -> void:
+	_shake_strength = maxf(_shake_strength if _shake_time > 0.0 else 0.0, strength)
+	_shake_duration = maxf(0.05, duration)
+	_shake_time = _shake_duration
+
+func get_shake_offset() -> Vector2:
+	if _shake_time <= 0.0 or _shake_duration <= 0.0:
+		return Vector2.ZERO
+	var k := clampf(_shake_time / _shake_duration, 0.0, 1.0)
+	var mag := _shake_strength * k
+	return Vector2(sin(_time * 95.0) * mag, cos(_time * 118.0) * mag * 0.75)
+
+func spawn_popup(world_pos: Vector2, text: String, color: Color = Color("fff4d6"), big: bool = false) -> void:
+	if text.is_empty():
+		return
+	if _popups.size() >= 18:
+		_popups.pop_front()
+	_fx_seq += 1
+	var jitter_x := float((_fx_seq % 5) - 2) * 1.5
+	_popups.append({
+		"pos": world_pos + Vector2(jitter_x, 0.0),
+		"text": text,
+		"color": color,
+		"big": big,
+		"age": 0.0,
+		"ttl": 1.05
+	})
+
+func spawn_burst(world_pos: Vector2, style: String) -> void:
+	_fx_seq += 1
+	var count := 8
+	if style in ["water", "harvest", "pickup", "hit", "rock"]:
+		count = 10
+	elif style == "ko":
+		count = 14
+	elif style == "heart":
+		count = 5
+	elif style == "click":
+		count = 1
+	for i: int in range(count):
+		if _particles.size() >= 96:
+			_particles.pop_front()
+		var h := _hash(i + _fx_seq * 13, 37, 911)
+		if style == "click":
+			_particles.append({"style": "click", "pos": world_pos, "vel": Vector2.ZERO, "grav": 0.0, "color": Color("ffefc2"), "age": 0.0, "ttl": 0.36, "size": 1.0})
+			continue
+		var angle := (float(h % 360) / 180.0) * PI
+		var speed := 12.0 + float((h >> 4) % 18)
+		var vel := Vector2(cos(angle) * speed, sin(angle) * speed * 0.55 - 16.0)
+		var grav := 58.0
+		var ttl := 0.44 + float((h >> 7) % 15) * 0.015
+		var sz := 1.0 if (i % 3 != 0) else 1.5
+		var col := Color("c4925a")
+		if style == "till":
+			col = Color("8c5d36") if i % 2 == 0 else Color("c4925a")
+		elif style == "water":
+			col = Color("76d7ea") if i % 2 == 0 else Color("edfaff")
+			vel.y -= 6.0
+		elif style in ["harvest", "pickup"]:
+			col = Color("ffe680") if i % 2 == 0 else Color("a8e274")
+			grav = 24.0
+			vel.y -= 8.0
+		elif style in ["hit", "rock"]:
+			col = Color("ffd573") if i % 3 == 0 else (Color("f48844") if style == "hit" else Color("a69e94"))
+		elif style == "ko":
+			col = Color("fff2a6") if i % 2 == 0 else Color("ff7b3b")
+			speed += 8.0
+			vel = Vector2(cos(angle) * speed, sin(angle) * speed * 0.7 - 20.0)
+			ttl = 0.55
+		elif style == "heart":
+			col = Color("ff7fa0") if i % 2 == 0 else Color("ffb4c6")
+			vel = Vector2(float((i % 3) - 1) * 6.5, -14.0 - float(i % 2) * 5.0)
+			grav = -4.0
+			ttl = 0.75
+		elif style == "coin":
+			col = Color("ffd859") if i % 2 == 0 else Color("fff4b0")
+			vel = Vector2(cos(angle) * 14.0, -24.0 - float(h % 10))
+			grav = 68.0
+			ttl = 0.48
+		_particles.append({"style": style, "pos": world_pos, "vel": vel, "grav": grav, "color": col, "age": 0.0, "ttl": ttl, "size": sz})
+
+func _draw_particles() -> void:
+	for pt: Dictionary in _particles:
+		var p: Vector2 = _snap_point(pt.get("pos", Vector2.ZERO))
+		var age := float(pt.get("age", 0.0))
+		var ttl := maxf(0.01, float(pt.get("ttl", 0.45)))
+		var k := clampf(age / ttl, 0.0, 1.0)
+		var alpha := clampf(1.0 - maxf(0.0, (k - 0.55) / 0.45), 0.0, 1.0)
+		var col: Color = pt.get("color", Color.WHITE)
+		col.a *= alpha
+		var style := str(pt.get("style", ""))
+		if style == "click":
+			var r := 2.0 + k * 6.5
+			draw_rect(Rect2(_snap_point(p - Vector2(r, r * 0.55)), Vector2(_snap(r * 2.0), _snap(r * 1.1))), col, false, PIXEL)
+		elif style == "heart":
+			draw_rect(Rect2(p + Vector2(-1.5, -1.0), Vector2(1.0, 1.0)), col)
+			draw_rect(Rect2(p + Vector2(0.5, -1.0), Vector2(1.0, 1.0)), col)
+			draw_rect(Rect2(p + Vector2(-1.5, 0.0), Vector2(3.0, 1.0)), col)
+			draw_rect(Rect2(p + Vector2(-0.5, 1.0), Vector2(1.0, 1.0)), col)
+		else:
+			var sz := float(pt.get("size", 1.0))
+			draw_rect(Rect2(p, Vector2(sz, sz)), col)
+
+func _draw_popups() -> void:
+	if _font == null:
+		return
+	for pop: Dictionary in _popups:
+		var age := float(pop.get("age", 0.0))
+		var ttl := maxf(0.01, float(pop.get("ttl", 1.05)))
+		var k := clampf(age / ttl, 0.0, 1.0)
+		var lift := (1.0 - (1.0 - k) * (1.0 - k)) * 13.0
+		var alpha := clampf(1.0 - maxf(0.0, (k - 0.65) / 0.35), 0.0, 1.0)
+		var p: Vector2 = _snap_point((pop.get("pos", Vector2.ZERO) as Vector2) - Vector2(0.0, lift))
+		var txt := str(pop.get("text", ""))
+		var fsize := 7 if bool(pop.get("big", false)) else 6
+		var col: Color = pop.get("color", Color("fff4d6"))
+		col.a *= alpha
+		var shadow := Color(0.16, 0.09, 0.05, alpha * 0.85)
+		draw_string(_font, p + Vector2(-8.0, 0.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, shadow)
+		draw_string(_font, p + Vector2(-8.5, 0.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)
+
+func _draw_target_reticle(scene: String) -> void:
+	var prompt: Variant = _state.get("prompt", {})
+	if not prompt is Dictionary:
+		return
+	var title := str(prompt.get("title", ""))
+	if title.is_empty():
+		return
+	var tpos: Variant = prompt.get("pos")
+	if not tpos is Vector2 or not is_finite((tpos as Vector2).x) or not is_finite((tpos as Vector2).y):
+		return
+	var p := _snap_point(tpos as Vector2)
+	if scene == "overworld" and (p.x < 0.0 or p.x > 640.0 or p.y < 10.0 or p.y > 360.0):
+		return
+	var pulse := 0.5 + 0.5 * sin(_time * 5.2)
+	var col := Color(1.0, 0.89, 0.45, 0.55 + pulse * 0.35)
+	var kind := int(prompt.get("kind", -1))
+	var compact := kind in [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 56, 57, 58, 59, 60, 72, 74]
+	var rx := 6.5 if compact else 8.5
+	var ry := 4.5 if compact else 6.0
+	var arm := 2.5
+	# Four crisp pixel corner brackets around interactive focus.
+	draw_rect(Rect2(p + Vector2(-rx, -ry), Vector2(arm, PIXEL)), col)
+	draw_rect(Rect2(p + Vector2(-rx, -ry), Vector2(PIXEL, arm)), col)
+	draw_rect(Rect2(p + Vector2(rx - arm, -ry), Vector2(arm, PIXEL)), col)
+	draw_rect(Rect2(p + Vector2(rx - PIXEL, -ry), Vector2(PIXEL, arm)), col)
+	draw_rect(Rect2(p + Vector2(-rx, ry - PIXEL), Vector2(arm, PIXEL)), col)
+	draw_rect(Rect2(p + Vector2(-rx, ry - arm), Vector2(PIXEL, arm)), col)
+	draw_rect(Rect2(p + Vector2(rx - arm, ry - PIXEL), Vector2(arm, PIXEL)), col)
+	draw_rect(Rect2(p + Vector2(rx - PIXEL, ry - arm), Vector2(PIXEL, arm)), col)

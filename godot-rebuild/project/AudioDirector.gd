@@ -3,6 +3,8 @@ extends Node
 ## update_context takes semantic keys, not game state. Empty key means silence.
 const BUS_NAMES := {"master":"Master", "music":"Music", "ambience":"Ambience", "sfx":"SFX"}
 const EVENT_KEYS := {"pickup":"pickup", "door":"door", "till":"till", "fest":"fest",
+	"water":"water", "harvest":"harvest", "coin":"coin", "swing":"swing",
+	"hit":"hit", "hurt":"hurt", "levelup":"levelup", "ui_tick":"ui_tick",
 	"fish_cast_water":"fish_cast_water", "fish_caught":"fish_caught",
 	"fish_escaped":"fish_escaped", "fish_cancel":"fish_cancel"}
 enum FishingSound { CAST_WATER, CAUGHT, ESCAPED, CANCEL }

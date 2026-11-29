@@ -39,6 +39,16 @@ var _fish_paused := false
 var _fish_pause_owned := false
 var _journal_epoch := 0
 var _note_event_seq := 0
+var _sfx_serial := 0
+var _fx_initialized := false
+var _fx_scene := ""
+var _fx_money := 0
+var _fx_hp := 100.0
+var _fx_inv: Dictionary = {}
+var _fx_farm: Dictionary = {}
+var _fx_mobs: Dictionary = {}
+var _fx_rocks_broken := 0
+var _fx_pending_prof := -1
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
@@ -125,9 +135,27 @@ func _setup_audio() -> void:
 	if is_instance_valid(_audio_director): return
 	_load_audio_settings()
 	var streams: Dictionary = {}
-	var resources := {"day":"natural-v2/coastal_guitar_light_v2.wav", "night":"natural-v2/coastal_piano_gentle_v2.wav", "sea":"natural-sea-v1/shore_real_loop.wav", "door":"door.ogg",
-		"fish_cast_water":"fishing-v1/cast_water.wav", "fish_caught":"fishing-v1/caught.wav",
-		"fish_escaped":"fishing-v1/escaped.wav", "fish_cancel":"fishing-v1/cancel.wav"}
+	var resources := {
+		"day":"natural-v2/coastal_guitar_light_v2.wav",
+		"night":"natural-v2/coastal_piano_gentle_v2.wav",
+		"sea":"natural-sea-v1/shore_real_loop.wav",
+		"door":"door.ogg",
+		"pickup":"pickup.ogg",
+		"till":"till.ogg",
+		"fest":"fest.ogg",
+		"water":"sfx-v1/water.wav",
+		"harvest":"sfx-v1/harvest.wav",
+		"coin":"sfx-v1/coin.wav",
+		"swing":"sfx-v1/swing.wav",
+		"hit":"sfx-v1/hit.wav",
+		"hurt":"sfx-v1/hurt.wav",
+		"levelup":"sfx-v1/levelup.wav",
+		"ui_tick":"sfx-v1/ui_tick.wav",
+		"fish_cast_water":"fishing-v1/cast_water.wav",
+		"fish_caught":"fishing-v1/caught.wav",
+		"fish_escaped":"fishing-v1/escaped.wav",
+		"fish_cancel":"fishing-v1/cancel.wav"
+	}
 	for key: String in resources:
 		var path: String = "res://assets/audio/" + str(resources[key])
 		if ResourceLoader.exists(path):
@@ -458,9 +486,190 @@ func _physics_process(delta: float) -> void:
 		else:
 			_route_blocked_time = 0.0
 
+func _play_sfx(event_key: String) -> void:
+	if not is_instance_valid(_audio_director) or event_key.is_empty():
+		return
+	_sfx_serial += 1
+	_audio_director.handle_event(event_key, true, event_key + ":" + str(_sfx_serial))
+
+func _snapshot_inv_map(inv: Array) -> Dictionary:
+	var counts: Dictionary = {}
+	for row: Variant in inv:
+		if not row is Dictionary: continue
+		var cnt := int(row.get("count", 0))
+		var iid := int(row.get("id", 0))
+		if cnt <= 0 or iid <= 0: continue
+		if counts.has(iid):
+			counts[iid]["count"] = int(counts[iid]["count"]) + cnt
+		else:
+			counts[iid] = {"count": cnt, "name": str(row.get("name", ""))}
+	return counts
+
+func _snapshot_farm_map(s: Dictionary, scene: String) -> Dictionary:
+	var arr: Variant = s.get("greenhouse_farm", []) if scene == "greenhouse" else s.get("farm", [])
+	var map: Dictionary = {}
+	if not arr is Array: return map
+	for row: Variant in arr:
+		if not row is Dictionary: continue
+		var idx := int(row.get("index", -1))
+		if idx < 0: continue
+		map[idx] = {
+			"tilled": bool(row.get("tilled", false)),
+			"watered": bool(row.get("watered", false)),
+			"crop": int(row.get("crop", 0)),
+			"stage": int(row.get("stage", 0)),
+			"pos": row.get("pos", Vector2.ZERO)
+		}
+	return map
+
+func _snapshot_mine_state(s: Dictionary) -> Dictionary:
+	var mine: Variant = s.get("mine", {})
+	var mob_map: Dictionary = {}
+	var broken := 0
+	if mine is Dictionary:
+		for rock: Variant in mine.get("rocks", []):
+			if rock is Dictionary and bool(rock.get("broken", false)):
+				broken += 1
+		for mob: Variant in mine.get("mobs", []):
+			if not mob is Dictionary: continue
+			var idx := int(mob.get("index", -1))
+			if idx < 0: continue
+			mob_map[idx] = {
+				"hp": float(mob.get("hp", 0.0)),
+				"dead": bool(mob.get("dead", false)),
+				"pos": mob.get("pos", Vector2.ZERO)
+			}
+	return {"mobs": mob_map, "broken": broken}
+
+func _reset_fx_baseline(s: Dictionary) -> void:
+	var scene := str(s.get("scene_key", "overworld"))
+	_fx_scene = scene
+	_fx_money = int(s.get("money", 0))
+	_fx_hp = float(s.get("hp", 100.0))
+	_fx_inv = _snapshot_inv_map(s.get("inventory", []))
+	_fx_farm = _snapshot_farm_map(s, scene)
+	var mine_info := _snapshot_mine_state(s)
+	_fx_mobs = mine_info["mobs"]
+	_fx_rocks_broken = int(mine_info["broken"])
+	_fx_pending_prof = int(s.get("pending_profession_skill", -1))
+	_fx_initialized = true
+
+func _process_state_feedback(s: Dictionary) -> void:
+	if not _session_started or world_view == null:
+		return
+	if not _fx_initialized:
+		_reset_fx_baseline(s)
+		return
+	var scene := str(s.get("scene_key", "overworld"))
+	var player: Vector2 = s.get("player", Vector2.ZERO)
+	var money := int(s.get("money", 0))
+	var gained_money := money > _fx_money
+	if gained_money:
+		var gained := money - _fx_money
+		_play_sfx("coin")
+		world_view.spawn_popup(player + Vector2(0, -16), "+%d 金" % gained, Color("ffe27a"), gained >= 50)
+		world_view.spawn_burst(player + Vector2(0, -8), "coin")
+		if ui != null and ui.has_method("pulse_money"):
+			ui.call("pulse_money")
+	_fx_money = money
+	var hp := float(s.get("hp", 100.0))
+	if hp < _fx_hp - 0.1 and scene == _fx_scene:
+		var dmg := maxi(1, roundi(_fx_hp - hp))
+		_play_sfx("hurt")
+		world_view.spawn_popup(player + Vector2(0, -14), "-%d" % dmg, Color("ff6b6b"), true)
+		world_view.trigger_shake(2.4, 0.16)
+	_fx_hp = hp
+	var prof_skill := int(s.get("pending_profession_skill", -1))
+	if prof_skill >= 0 and _fx_pending_prof < 0:
+		_play_sfx("levelup")
+		world_view.spawn_popup(player + Vector2(0, -20), "技能升级！", Color("ffe87c"), true)
+		if ui != null and ui.has_method("show_celebration"):
+			ui.call("show_celebration", "技能达到专精门槛", "按 P 选择你的海岸专精路线！")
+	_fx_pending_prof = prof_skill
+	var farm_harvested := false
+	if scene != _fx_scene:
+		_fx_scene = scene
+		_fx_farm = _snapshot_farm_map(s, scene)
+		var ms := _snapshot_mine_state(s)
+		_fx_mobs = ms["mobs"]
+		_fx_rocks_broken = int(ms["broken"])
+	else:
+		var cur_farm := _snapshot_farm_map(s, scene)
+		for idx: Variant in cur_farm:
+			if not _fx_farm.has(idx): continue
+			var prev: Dictionary = _fx_farm[idx]
+			var cur: Dictionary = cur_farm[idx]
+			var pos: Vector2 = cur.get("pos", player)
+			var prev_crop := int(prev.get("crop", 0))
+			var cur_crop := int(cur.get("crop", 0))
+			if (prev_crop > 0 and cur_crop == 0) or (prev_crop > 0 and prev_crop == cur_crop and int(cur.get("stage", 0)) < int(prev.get("stage", 0))):
+				farm_harvested = true
+				_play_sfx("harvest")
+				world_view.spawn_burst(pos, "harvest")
+			elif not bool(prev.get("tilled", false)) and bool(cur.get("tilled", false)):
+				_play_sfx("till")
+				world_view.spawn_burst(pos, "till")
+			elif prev_crop == 0 and cur_crop > 0:
+				_play_sfx("till")
+				world_view.spawn_burst(pos, "till")
+			elif not bool(prev.get("watered", false)) and bool(cur.get("watered", false)):
+				_play_sfx("water")
+				world_view.spawn_burst(pos, "water")
+		_fx_farm = cur_farm
+		if scene in ["mine", "skull"]:
+			var ms := _snapshot_mine_state(s)
+			var cur_broken := int(ms["broken"])
+			if cur_broken > _fx_rocks_broken:
+				var mine_dict: Dictionary = s.get("mine", {})
+				var broken_pos := player
+				for rock: Variant in mine_dict.get("rocks", []):
+					if rock is Dictionary and bool(rock.get("broken", false)):
+						broken_pos = rock.get("pos", broken_pos)
+						if broken_pos.distance_to(player) < 28.0:
+							break
+				_play_sfx("hit")
+				world_view.spawn_burst(broken_pos, "rock")
+				world_view.trigger_shake(1.4, 0.11)
+			_fx_rocks_broken = cur_broken
+			var cur_mobs: Dictionary = ms["mobs"]
+			for idx: Variant in cur_mobs:
+				if not _fx_mobs.has(idx): continue
+				var pm: Dictionary = _fx_mobs[idx]
+				var cm: Dictionary = cur_mobs[idx]
+				var mpos: Vector2 = cm.get("pos", player)
+				var prev_hp := float(pm.get("hp", 0.0))
+				var cur_hp := float(cm.get("hp", 0.0))
+				var died := bool(cm.get("dead", false)) and not bool(pm.get("dead", false))
+				if died or cur_hp < prev_hp - 0.1:
+					var mdmg := maxi(1, roundi(prev_hp - maxf(0.0, cur_hp)))
+					_play_sfx("hit")
+					world_view.spawn_popup(mpos + Vector2(0, -12), "-%d" % mdmg, Color("ffbe6b"), died or mdmg >= 15)
+					world_view.spawn_burst(mpos + Vector2(0, -4), "ko" if died else "hit")
+					world_view.trigger_shake(1.9 if died else 1.3, 0.13)
+			_fx_mobs = cur_mobs
+	var cur_inv := _snapshot_inv_map(s.get("inventory", []))
+	var gained_items: Array[String] = []
+	for iid: Variant in cur_inv:
+		var prev_cnt := int(_fx_inv[iid]["count"]) if _fx_inv.has(iid) else 0
+		var diff := int(cur_inv[iid]["count"]) - prev_cnt
+		if diff > 0:
+			var iname := str(cur_inv[iid].get("name", ""))
+			if not iname.is_empty():
+				gained_items.append("+%d %s" % [diff, iname])
+	_fx_inv = cur_inv
+	if not gained_items.is_empty():
+		var shown := mini(2, gained_items.size())
+		for i: int in range(shown):
+			world_view.spawn_popup(player + Vector2(0, -14 - i * 8), gained_items[i], Color("f6f1d1"), false)
+		if not farm_harvested and not gained_money:
+			_play_sfx("pickup")
+			world_view.spawn_burst(player + Vector2(0, -6), "pickup")
+
 func _process(delta: float) -> void:
 	if world_view != null and not state.is_empty():
 		world_view.advance_time(delta)
+		if camera != null:
+			camera.offset = world_view.get_shake_offset()
 
 func _refresh(check_disk: bool = true) -> void:
 	# Some commands close a modal and refresh immediately (for example load).
@@ -505,6 +714,7 @@ func _refresh(check_disk: bool = true) -> void:
 	camera.force_update_scroll()
 	ui.refresh(state)
 	world_view.update_state(state,0)
+	_process_state_feedback(state)
 
 func _queue_mine_story_pages(pages: Array, fresh: int) -> void:
 	var chapters: Dictionary = {}
@@ -585,7 +795,25 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 				ui.call("show_skills", result.get("data", bridge.call("skills_data")))
 		"journal": _show_journal()
 		"elevator": ui.show_elevator(bridge.elevator_data())
-		"mine_action": world_view.play_mine_effect(str(result.get("effect","")),result.get("at",Vector2.ZERO))
+		"mine_action":
+			var eff := str(result.get("effect",""))
+			var at_pos: Vector2 = result.get("at",Vector2.ZERO)
+			world_view.play_mine_effect(eff, at_pos)
+			if eff == "attack":
+				_play_sfx("swing")
+			elif eff == "pick":
+				_play_sfx("swing")
+	if bool(result.get("ok", false)):
+		var rkind := str(result.get("kind", ""))
+		var rmsg := str(result.get("message", ""))
+		if rkind == "festival" or rmsg.contains("纪念") or rmsg.contains("蹭") or rmsg.contains("呼噜"):
+			var p_pos: Vector2 = state.get("player", Vector2.ZERO)
+			if rmsg.contains("蹭") or rmsg.contains("呼噜"):
+				world_view.spawn_burst(p_pos + Vector2(0, -6), "heart")
+				world_view.spawn_popup(p_pos + Vector2(0, -16), "♥", Color("ff8aa8"), false)
+				_play_sfx("pickup")
+			else:
+				_play_sfx("fest")
 	if refresh_state and ui.is_modal_open():
 		ui.refresh(state)
 	# Minecart travel stays in the overworld, so scene-change handling alone
@@ -797,19 +1025,32 @@ func _command(action: String,payload: Dictionary) -> void:
 			return
 		"journal":
 			_show_journal()
-		"select_hotbar": result = bridge.select_hotbar(int(payload.get("slot",0)))
+		"select_hotbar":
+			result = bridge.select_hotbar(int(payload.get("slot",0)))
+			if bool(result.get("ok", false)): _play_sfx("ui_tick")
 		"equip": result = bridge.equip_slot(int(payload.get("slot",0)))
 		"elevator":
 			result = bridge.take_elevator(int(payload.get("floor",0)))
 			if bool(result.get("ok",false)): ui.close_modal()
 		"swap": result = bridge.swap_slot(int(payload.get("slot",0)))
 		"sell": result = bridge.sell(int(payload.get("kind",0)))
-		"gift": result = bridge.gift(int(payload.get("npc",-1)))
+		"gift":
+			result = bridge.gift(int(payload.get("npc",-1)))
+			if bool(result.get("ok", false)) and world_view != null:
+				var gp: Vector2 = state.get("player", Vector2.ZERO)
+				world_view.spawn_burst(gp + Vector2(0, -10), "heart")
+				world_view.spawn_popup(gp + Vector2(0, -18), "♥", Color("ff8aa8"), false)
+				_play_sfx("pickup")
 		"date", "propose":
 			var npc := int(payload.get("npc", -1))
 			result = bridge.date(npc) if action == "date" else bridge.propose(npc)
 			# Refresh world first, then update the existing dialog without retalking.
 			_refresh()
+			if bool(result.get("ok", false)) and world_view != null:
+				var sp: Vector2 = state.get("player", Vector2.ZERO)
+				world_view.spawn_burst(sp + Vector2(0, -10), "heart")
+				world_view.spawn_popup(sp + Vector2(0, -18), "♥", Color("ff8aa8"), true)
+				_play_sfx("levelup" if action == "propose" else "fest")
 			ui.update_dialog_social(result)
 			# A moved NPC may invalidate further actions; keep unread dialogue visible.
 			return
@@ -824,6 +1065,11 @@ func _command(action: String,payload: Dictionary) -> void:
 		"animal_action":
 			result = bridge.animal_action(int(payload.get("area", -1)), int(payload.get("index", -1)), int(payload.get("epoch", -1)), str(payload.get("action", "")))
 			_refresh()
+			if bool(result.get("ok", false)) and world_view != null:
+				var ap: Vector2 = state.get("player", Vector2.ZERO)
+				world_view.spawn_burst(ap + Vector2(0, -8), "heart")
+				world_view.spawn_popup(ap + Vector2(0, -16), "♥", Color("ff8aa8"), false)
+				_play_sfx("pickup")
 			ui.update_animal_action(result)
 			_note_feedback(result)
 			return
@@ -875,6 +1121,12 @@ func _command(action: String,payload: Dictionary) -> void:
 			return
 		"quest":
 			result = bridge.quest_action(int(payload.get("index",0)))
+			if bool(result.get("ok", false)):
+				var qmsg := str(result.get("message", ""))
+				if qmsg.contains("完成") or qmsg.contains("报酬"):
+					_play_sfx("levelup")
+				else:
+					_play_sfx("ui_tick")
 			ui.show_quests(bridge.quest_list())
 		"save":
 			_request_save("stay")
@@ -886,6 +1138,7 @@ func _command(action: String,payload: Dictionary) -> void:
 				ui.close_modal()
 			result = bridge.load_game()
 			if bool(result.get("ok",false)):
+				_fx_initialized = false
 				if ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 				_mine_story_seen = int(bridge.snapshot().get("mine_story_seen",0))
 				ui.clear_battle_stories()
@@ -938,6 +1191,7 @@ func _start_new_life(farm_layout: int = 0) -> void:
 	else:
 		bridge.new_game(20261106)
 	_session_started = true
+	_fx_initialized = false
 	_progress_kind = ""
 	_save_intent = ""
 	_pending_save_token = 0
@@ -987,6 +1241,7 @@ func _progress_choice(choice: String, payload: Dictionary = {}) -> void:
 						return
 					if ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 					_session_started = true
+					_fx_initialized = false
 					_progress_kind = ""
 					_mine_story_seen = int(bridge.snapshot().get("mine_story_seen",0))
 					ui.close_progress_guard()
