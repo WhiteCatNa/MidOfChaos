@@ -703,6 +703,9 @@ func furniture(id: int) -> Texture2D:
 	if rebuilt.has(id):
 		var index: int = int(rebuilt[id])
 		var heights: Array[int] = [54,42,32,30,46,50,26,22,26,34,30,22]
+		var path := UNIFIED + "interiors/furn_%d.png" % id
+		if ResourceLoader.exists(path):
+			return _native_smooth_from_path(path, heights[index])
 		return _farm_piece("furniture.png", 4, 3, index % 4, index / 4, heights[index])
 	var definitions: Array = [["props_c.png", 1, 1], ["props_c.png", 2, 1], ["props_c.png", 3, 1], ["props_d.png", 0, 0], ["props_e.png", 2, 0], ["props_e.png", 3, 0], ["props_e.png", 1, 0], ["props_e.png", 0, 0], ["props_f.png", 0, 1], ["props_f.png", 3, 0], ["props_d.png", 3, 1], ["props_d.png", 1, 0], ["props_f.png", 2, 1], ["props_f.png", 3, 1], ["props_d.png", 2, 0]]
 	if id < 0 or id >= definitions.size():
@@ -712,18 +715,33 @@ func furniture(id: int) -> Texture2D:
 
 func museum_case(cabinet: int) -> Texture2D:
 	if cabinet == 0:
+		var path := UNIFIED + "interiors/artifact-case.png"
+		if ResourceLoader.exists(path):
+			return _native_smooth_from_path(path, 46)
 		return _native_from_path("res://assets/art/museum-smith-v1/artifact-case.png", 46)
 	if cabinet == 1:
+		var path := UNIFIED + "interiors/mineral-case.png"
+		if ResourceLoader.exists(path):
+			return _native_smooth_from_path(path, 46)
 		return _native_from_path("res://assets/art/museum-smith-v1/mineral-case.png", 46)
 	return null
 
 func anvil() -> Texture2D:
+	var path := UNIFIED + "interiors/anvil.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 30)
 	return _native_from_path("res://assets/art/museum-smith-v1/anvil.png", 30)
 
 func workbench() -> Texture2D:
+	var path := UNIFIED + "interiors/workbench.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 30)
 	return _farm_piece("furniture.png", 4, 3, 2, 2, 30)
 
 func pet() -> Texture2D:
+	var path := UNIFIED + "interiors/pet.png"
+	if ResourceLoader.exists(path):
+		return _native_smooth_from_path(path, 22)
 	return _farm_piece("furniture.png", 4, 3, 3, 2, 22)
 
 func npc(id: int) -> Texture2D:
