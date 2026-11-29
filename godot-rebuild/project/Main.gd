@@ -53,6 +53,12 @@ var _pending_click_interact := false
 var _hold_interact_timer := 0.0
 var _quest_sync_day := -1
 var _quest_sync_scene := ""
+var _dash_timer := 0.0
+var _dash_cooldown := 0.0
+var _dash_dir := Vector2.ZERO
+var _talked_npcs_today: Dictionary = {}
+var _talked_day := -1
+var _has_quest_beacon := false
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
@@ -489,10 +495,18 @@ func _physics_process(delta: float) -> void:
 			_refresh_time = 0.0
 			_refresh()
 		return
+	if _dash_cooldown > 0.0:
+		_dash_cooldown = maxf(0.0, _dash_cooldown - delta)
 	var direction: Vector2 = Input.get_vector("left","right","up","down")
-	var following_route := not route.is_empty() and direction.length_squared() <= 0.01
+	if direction.length_squared() > 0.01 and ui.has_method("dismiss_day_summary"):
+		ui.call("dismiss_day_summary")
+	var following_route := not route.is_empty() and direction.length_squared() <= 0.01 and _dash_timer <= 0.0
 	var previous_player: Vector2 = state.get("player",Vector2.ZERO)
-	if direction.length_squared() > 0.01:
+	if _dash_timer > 0.0:
+		_dash_timer = maxf(0.0, _dash_timer - delta)
+		_clear_route()
+		bridge.move(_dash_dir, minf(delta, 0.05) * 1.95)
+	elif direction.length_squared() > 0.01:
 		_clear_route()
 		bridge.move(direction,delta)
 	elif following_route:
@@ -529,6 +543,23 @@ func _physics_process(delta: float) -> void:
 				_apply_result(_interact_with_audio())
 	else:
 		_hold_interact_timer = 0.0
+
+func _sync_world_hints() -> void:
+	if world_view != null and world_view.has_method("set_world_hints"):
+		world_view.call("set_world_hints", {
+			"talked_npcs": _talked_npcs_today,
+			"has_quest_beacon": _has_quest_beacon
+		})
+
+func _update_quest_state(qlist: Array) -> void:
+	_has_quest_beacon = false
+	for q: Variant in qlist:
+		if q is Dictionary and not bool(q.get("completed", false)):
+			_has_quest_beacon = true
+			break
+	if ui != null and ui.has_method("set_quests_summary"):
+		ui.call("set_quests_summary", qlist)
+	_sync_world_hints()
 
 func _play_sfx(event_key: String) -> void:
 	if not is_instance_valid(_audio_director) or event_key.is_empty():
@@ -687,6 +718,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 				if died or cur_hp < prev_hp - 0.1:
 					var mdmg := maxi(1, roundi(prev_hp - maxf(0.0, cur_hp)))
 					_play_sfx("hit")
+					if world_view.has_method("flash_mob"):
+						world_view.call("flash_mob", int(idx))
 					world_view.spawn_popup(mpos + Vector2(0, -12), "-%d" % mdmg, Color("ffbe6b"), died or mdmg >= 15)
 					world_view.spawn_burst(mpos + Vector2(0, -4), "ko" if died else "hit")
 					world_view.trigger_shake(1.9 if died else 1.3, 0.13)
@@ -760,10 +793,14 @@ func _refresh(check_disk: bool = true) -> void:
 	world_view.update_state(state,0)
 	_process_state_feedback(state)
 	var qday := int(state.get("day", -1))
-	if _session_started and (qday != _quest_sync_day or scene != _quest_sync_scene) and ui.has_method("set_quests_summary"):
+	if qday != _talked_day:
+		_talked_day = qday
+		_talked_npcs_today.clear()
+		_sync_world_hints()
+	if _session_started and (qday != _quest_sync_day or scene != _quest_sync_scene):
 		_quest_sync_day = qday
 		_quest_sync_scene = scene
-		ui.call("set_quests_summary", bridge.quest_list())
+		_update_quest_state(bridge.quest_list())
 
 func _queue_mine_story_pages(pages: Array, fresh: int) -> void:
 	var chapters: Dictionary = {}
@@ -796,6 +833,22 @@ func _input(event: InputEvent) -> void:
 	if not key_event.pressed or key_event.echo:
 		return
 	var key: int = key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
+	if key == KEY_SHIFT and not _fish_active and not ui.is_modal_open() and _dash_cooldown <= 0.0:
+		var dir := Input.get_vector("left", "right", "up", "down")
+		if dir.length_squared() <= 0.01:
+			var ang := float(state.get("facing", PI * 0.5))
+			dir = Vector2(cos(ang), sin(ang))
+		_dash_dir = dir.normalized()
+		_dash_timer = 0.16
+		_dash_cooldown = 1.15
+		_clear_route()
+		_play_sfx("swing")
+		if world_view != null:
+			world_view.spawn_burst(state.get("player", Vector2.ZERO), "till")
+		if ui.has_method("dismiss_day_summary"):
+			ui.call("dismiss_day_summary")
+		get_viewport().set_input_as_handled()
+		return
 	if key == KEY_E or key == KEY_SPACE:
 		_apply_result(_interact_with_audio())
 		get_viewport().set_input_as_handled()
@@ -851,7 +904,12 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 		"museum": _museum_page(result.get("data", {}), str(result.get("message", "")), true)
 		"joja": _joja_page(result.get("data", {}), str(result.get("message", "")), true)
 		"geode": _geode_page(result.get("data", {}), str(result.get("message", "")), true)
-		"dialog": ui.show_dialog(result)
+		"dialog":
+			var did := int(result.get("npc_id", result.get("npc", -1)))
+			if did >= 0:
+				_talked_npcs_today[did] = true
+				_sync_world_hints()
+			ui.show_dialog(result)
 		"sleep": _show_sleep_previews()
 		"trade": ui.show_trade()
 		"trade_result": ui.set_trade_result(result)
@@ -1154,10 +1212,40 @@ func _command(action: String,payload: Dictionary) -> void:
 			_note_feedback(result)
 			return
 		"sleep":
+			var before_day := int(state.get("day", 0))
+			var before_money := int(state.get("money", 0))
 			result = bridge.sleep(int(payload.get("kind",0)))
 			if bool(result.get("ok",false)):
 				_sleep_previews.clear()
 				ui.close_modal()
+				_refresh(true)
+				if int(state.get("day", 0)) > before_day:
+					var earned := maxi(0, int(state.get("money", 0)) - before_money)
+					var mature := 0
+					var dry := 0
+					for t: Variant in state.get("farm", []):
+						if t is Dictionary and int(t.get("crop", 0)) > 0:
+							if int(t.get("stage", 0)) >= int(t.get("need", 1)): mature += 1
+							elif not bool(t.get("watered", false)): dry += 1
+					var mready := 0
+					for m: Variant in state.get("machines", []):
+						if m is Dictionary and bool(m.get("ready", false)): mready += 1
+					var notes: Array[String] = []
+					if mature > 0: notes.append("菜畦有 %d 株作物成熟，可以收获了" % mature)
+					if dry > 0: notes.append("户外菜畦共有 %d 株等待浇水" % dry)
+					if mready > 0: notes.append("加工机有 %d 件成品已酿造完成" % mready)
+					if bool(state.get("cart_today", false)): notes.append("货郎今日摆摊到访村口")
+					if ui.has_method("show_day_summary"):
+						ui.call("show_day_summary", {
+							"clock": str(state.get("clock", "")),
+							"earned": earned,
+							"money": int(state.get("money", 0)),
+							"weather": str(state.get("weather", "晴")),
+							"tide": str(state.get("tide_phase", "")),
+							"notes": notes
+						})
+					_play_sfx("levelup" if earned > 0 else "fest")
+				return
 			else:
 				# Keep the same preview data and let the sleep UI retain its focus.
 				ui.show_sleep_error(int(payload.get("kind", 0)), str(result.get("message", "")))
@@ -1196,8 +1284,7 @@ func _command(action: String,payload: Dictionary) -> void:
 		"quest":
 			result = bridge.quest_action(int(payload.get("index",0)))
 			var qlist: Array = bridge.quest_list()
-			if ui.has_method("set_quests_summary"):
-				ui.call("set_quests_summary", qlist)
+			_update_quest_state(qlist)
 			if bool(result.get("ok", false)):
 				var qmsg := str(result.get("message", ""))
 				if qmsg.contains("完成") or qmsg.contains("报酬"):
@@ -1218,6 +1305,11 @@ func _command(action: String,payload: Dictionary) -> void:
 			result = bridge.load_game()
 			if bool(result.get("ok",false)):
 				_fx_initialized = false
+				_talked_npcs_today.clear()
+				_talked_day = -1
+				_quest_sync_day = -1
+				_sync_world_hints()
+				if ui.has_method("dismiss_day_summary"): ui.call("dismiss_day_summary")
 				if ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 				_mine_story_seen = int(bridge.snapshot().get("mine_story_seen",0))
 				ui.clear_battle_stories()
@@ -1271,6 +1363,11 @@ func _start_new_life(farm_layout: int = 0) -> void:
 		bridge.new_game(20261106)
 	_session_started = true
 	_fx_initialized = false
+	_talked_npcs_today.clear()
+	_talked_day = -1
+	_quest_sync_day = -1
+	_sync_world_hints()
+	if ui.has_method("dismiss_day_summary"): ui.call("dismiss_day_summary")
 	_progress_kind = ""
 	_save_intent = ""
 	_pending_save_token = 0
@@ -1321,6 +1418,11 @@ func _progress_choice(choice: String, payload: Dictionary = {}) -> void:
 					if ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 					_session_started = true
 					_fx_initialized = false
+					_talked_npcs_today.clear()
+					_talked_day = -1
+					_quest_sync_day = -1
+					_sync_world_hints()
+					if ui.has_method("dismiss_day_summary"): ui.call("dismiss_day_summary")
 					_progress_kind = ""
 					_mine_story_seen = int(bridge.snapshot().get("mine_story_seen",0))
 					ui.close_progress_guard()

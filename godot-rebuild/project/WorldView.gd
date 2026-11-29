@@ -177,6 +177,8 @@ var _shake_time: float = 0.0
 var _shake_duration: float = 0.0
 var _shake_strength: float = 0.0
 var _fx_seq: int = 0
+var _world_hints: Dictionary = {}
+var _mob_flash: Dictionary = {}
 
 static func _sort_objects_by_y(a: Dictionary, b: Dictionary) -> bool:
 	return float(a["feet"].y) < float(b["feet"].y)
@@ -200,6 +202,16 @@ func advance_time(delta: float) -> void:
 			m["move_timer"] = maxf(0.0, mt - dt)
 	if _shake_time > 0.0:
 		_shake_time = maxf(0.0, _shake_time - dt)
+	if not _mob_flash.is_empty():
+		var expired_mobs: Array = []
+		for mk: Variant in _mob_flash:
+			var rem := float(_mob_flash[mk]) - dt
+			if rem <= 0.0:
+				expired_mobs.append(mk)
+			else:
+				_mob_flash[mk] = rem
+		for ek: Variant in expired_mobs:
+			_mob_flash.erase(ek)
 	var kept_popups: Array[Dictionary] = []
 	for pop: Dictionary in _popups:
 		var age := float(pop.get("age", 0.0)) + dt
@@ -364,6 +376,7 @@ func _draw() -> void:
 	for object: Dictionary in _objects:
 		_paint_object(object)
 	_draw_particles()
+	_draw_world_bubbles(scene)
 	if scene in ["overworld","coop","barn"]:
 		_draw_husbandry_badges()
 	if scene in ["mine", "skull"]:
@@ -3127,10 +3140,13 @@ func _draw_mine() -> void:
 	for mob: Dictionary in mine.get("mobs",[]):
 		if bool(mob.get("dead",false)) or bool(mob.get("fled",false)): continue
 		var p: Vector2 = mob.get("pos",Vector2.ZERO)
+		var idx := int(mob.get("index", -1))
 		var kind := int(mob.get("kind",0))
 		var phase := float(mob.get("phase",0.0))
-		var lift := 0.5 if kind>=5 and int(phase*5)%2 else 0.0
-		_add_object(_art.mine_creature(kind,24),p-Vector2(0,lift),100,12,0.5,true,p.x>float((_state.get("player",Vector2.ZERO) as Vector2).x))
+		var flashing := float(_mob_flash.get(idx, 0.0)) > 0.0
+		var lift := (0.5 if kind>=5 and int(phase*5)%2 else 0.0) + (1.5 if flashing else 0.0)
+		var mtint := Color(1.85, 1.75, 1.45, 1.0) if flashing else Color.WHITE
+		_add_object(_art.mine_creature(kind,24),p-Vector2(0,lift),100,12,0.5,true,p.x>float((_state.get("player",Vector2.ZERO) as Vector2).x),1.0,mtint)
 		if float(mob.get("windup",0))>0:
 			var aim: Vector2 = _snap_point(mob.get("attack_target",p))
 			draw_rect(Rect2(aim-Vector2(6,3),Vector2(12,6)),Color(0.92,0.49,0.22,0.24))
@@ -3368,3 +3384,43 @@ func _draw_target_reticle(scene: String) -> void:
 	draw_rect(Rect2(p + Vector2(-rx, ry - arm), Vector2(PIXEL, arm)), col)
 	draw_rect(Rect2(p + Vector2(rx - arm, ry - PIXEL), Vector2(arm, PIXEL)), col)
 	draw_rect(Rect2(p + Vector2(rx - PIXEL, ry - arm), Vector2(PIXEL, arm)), col)
+
+func set_world_hints(hints: Dictionary) -> void:
+	_world_hints = hints.duplicate(true)
+
+func flash_mob(mob_index: int) -> void:
+	_mob_flash[mob_index] = 0.14
+
+func _draw_world_bubbles(scene: String) -> void:
+	var bob := _snap(sin(_time * 3.6) * 0.75)
+	if scene == "overworld" and bool(_world_hints.get("has_quest_beacon", false)):
+		var bpos: Vector2 = _snap_point(_place("board", Vector2(304, 252)) + Vector2(0.0, -21.0 + bob))
+		draw_rect(Rect2(bpos + Vector2(-3.0, -4.0), Vector2(6.0, 7.0)), Color("4a2a14"))
+		draw_rect(Rect2(bpos + Vector2(-2.5, -3.5), Vector2(5.0, 6.0)), Color("ffd35c"))
+		draw_rect(Rect2(bpos + Vector2(-0.5, -2.5), Vector2(1.0, 2.5)), Color("512e1c"))
+		draw_rect(Rect2(bpos + Vector2(-0.5, 1.0), Vector2(1.0, 1.0)), Color("512e1c"))
+	if _world_hints.is_empty():
+		return
+	var talked: Dictionary = _world_hints.get("talked_npcs", {})
+	var player: Vector2 = _state.get("player", Vector2.ZERO)
+	for npc_data: Variant in _state.get("npcs", []):
+		if not npc_data is Dictionary: continue
+		var feet: Vector2 = npc_data.get("pos", Vector2(-999, -999))
+		if scene == "overworld":
+			if feet.x < 0 or feet.x > 640 or feet.y < 24 or feet.y > 360: continue
+		elif feet.x < 8 or feet.x > 152 or feet.y < 18 or feet.y > 92:
+			continue
+		if feet.distance_to(player) > 88.0: continue
+		var nid := int(npc_data.get("id", -1))
+		if talked.has(nid): continue
+		var bp := _snap_point(feet + Vector2(0.0, -17.5 + bob))
+		draw_rect(Rect2(bp + Vector2(-3.5, -2.5), Vector2(7.0, 5.0)), Color("4a2a14"))
+		draw_rect(Rect2(bp + Vector2(-3.0, -2.0), Vector2(6.0, 4.0)), Color("fff4d6"))
+		draw_rect(Rect2(bp + Vector2(-0.5, 2.5), Vector2(1.0, 1.0)), Color("4a2a14"))
+		if int(npc_data.get("relation", 0)) >= 60:
+			draw_rect(Rect2(bp + Vector2(-1.5, -1.0), Vector2(1.0, 1.0)), Color("e3567a"))
+			draw_rect(Rect2(bp + Vector2(0.5, -1.0), Vector2(1.0, 1.0)), Color("e3567a"))
+			draw_rect(Rect2(bp + Vector2(-1.0, 0.0), Vector2(2.0, 1.0)), Color("e3567a"))
+		else:
+			for dx: float in [-2.0, 0.0, 2.0]:
+				draw_rect(Rect2(bp + Vector2(dx - 0.5, -0.5), Vector2(1.0, 1.0)), Color("6d472b"))

@@ -252,6 +252,10 @@ var _fish_zone_tint := -1
 var _fish_progress_gold := -1
 var _fish_icon_badge: TextureRect
 var _fish_last_pos := 0.5
+var _day_summary_panel: PanelContainer
+var _day_summary_title: Label
+var _day_summary_body: Label
+var _day_summary_age := 99.0
 const RETRY_CONTROLS_TEXT := "WASD/左键 移动  E/右键 互动  滚轮 切换"
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 const DEFAULT_FARM_LAYOUTS: Array = [
@@ -471,6 +475,11 @@ func _process(delta: float) -> void:
 		_celebration_panel.visible = _celebration_age < 3.6 and _progress_guard_kind.is_empty()
 		if _celebration_panel.visible:
 			_celebration_panel.modulate.a = minf(1.0, (3.6 - _celebration_age) / 0.5)
+	if is_instance_valid(_day_summary_panel):
+		_day_summary_age += delta
+		_day_summary_panel.visible = _day_summary_age < 8.5 and not is_modal_open() and _progress_guard_kind.is_empty()
+		if _day_summary_panel.visible:
+			_day_summary_panel.modulate.a = minf(1.0, (8.5 - _day_summary_age) / 0.6)
 	if is_instance_valid(_money):
 		if _money_pulse_age < 0.45:
 			_money_pulse_age += delta
@@ -723,6 +732,26 @@ func _build_hud() -> void:
 	_celebration_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cel_rows.add_child(_celebration_detail)
 	_celebration_panel.visible = false
+	_day_summary_panel = _paper(Vector2(365, 118), Vector2(550, 175), PAPER_LIGHT)
+	_day_summary_panel.custom_minimum_size = Vector2(550, 0)
+	_day_summary_panel.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 3))
+	_hud.add_child(_day_summary_panel)
+	var sum_rows := VBoxContainer.new()
+	sum_rows.custom_minimum_size = Vector2(520, 0)
+	sum_rows.add_theme_constant_override("separation", 5)
+	_day_summary_panel.add_child(sum_rows)
+	_day_summary_title = _label("", 22, RUST)
+	_day_summary_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sum_rows.add_child(_day_summary_title)
+	_day_summary_body = _label("", 15, INK)
+	_day_summary_body.custom_minimum_size = Vector2(520, 0)
+	_day_summary_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sum_rows.add_child(_day_summary_body)
+	var sum_close := _button("收起（移动即可关闭）", dismiss_day_summary, true)
+	sum_close.focus_mode = Control.FOCUS_NONE
+	sum_close.custom_minimum_size.y = 38
+	sum_rows.add_child(sum_close)
+	_day_summary_panel.visible = false
 	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
 	_skills_badge = _button("P  选择专精", func() -> void: command.emit("skills", {}), true)
 	_skills_badge.focus_mode = Control.FOCUS_NONE
@@ -1117,6 +1146,37 @@ func show_celebration(title: String, detail: String = "") -> void:
 	_celebration_age = 0.0
 	_celebration_panel.visible = _progress_guard_kind.is_empty()
 	_celebration_panel.modulate.a = 1.0
+
+func show_day_summary(summary: Dictionary) -> void:
+	if not is_instance_valid(_day_summary_panel):
+		return
+	var clock := str(summary.get("clock", "新的一天"))
+	var earned := int(summary.get("earned", 0))
+	var money := int(summary.get("money", 0))
+	var weather := str(summary.get("weather", "晴"))
+	var tide := str(summary.get("tide", ""))
+	var notes: Array = summary.get("notes", [])
+	_day_summary_title.text = "海风晨报 · %s" % clock
+	var lines: Array[String] = []
+	if earned > 0:
+		lines.append("昨日出货结算：+%d 金   （当前零钱 %d 金）" % [earned, money])
+	else:
+		lines.append("新的一天开始了   ·   当前零钱 %d 金" % money)
+	lines.append("今日天时：%s   ·   %s" % [weather, tide])
+	for note: Variant in notes:
+		var s := str(note)
+		if not s.is_empty():
+			lines.append("• " + s)
+	_day_summary_body.text = "\n".join(lines)
+	_day_summary_age = 0.0
+	_day_summary_panel.reset_size()
+	_day_summary_panel.visible = not is_modal_open() and _progress_guard_kind.is_empty()
+	_day_summary_panel.modulate.a = 1.0
+
+func dismiss_day_summary() -> void:
+	_day_summary_age = 99.0
+	if is_instance_valid(_day_summary_panel):
+		_day_summary_panel.visible = false
 
 func pulse_money() -> void:
 	_money_pulse_age = 0.0

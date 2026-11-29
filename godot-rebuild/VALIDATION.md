@@ -1,3 +1,16 @@
+# 2026-11-29 视觉协调重构、世界动态气泡、冲刺闪避与海风晨报（v2.6.0 – v2.7.0）
+
+- **v2.7.0（本提交）· 世界交互气泡、`Shift` 冲刺闪避、受击白闪与非阻塞《海风晨报》**:
+  - **世界动态气泡与受击反馈 ([WorldView.gd](project/WorldView.gd), [Main.gd](project/Main.gd))**: 在 `_draw_world_bubbles()` 中为告示板（有未完成委托时显示金色 `!` 信标）与玩家 `88` 单位内今日未交谈的村民绘制轻盈呼吸感像素气泡（`...` 对话或好感 ≥ 60 的 `♥`）；在矿洞怪物受击时触发 `flash_mob()` 白闪加轻微浮空退缩；在 `Main.gd` 新增 `Shift` 冲刺位移（合法 C++ 碰撞推进、1.15s 冷却、挥风音效与足底尘粒）。
+  - **《海风晨报》每日晨间结算卡 ([SampleUI.gd](project/SampleUI.gd), [Main.gd](project/Main.gd))**: 仅在真实过夜跨天睡眠后于中上方弹出金边非阻塞简报卡（汇总昨日出货结算、当前天时潮汐、待收/待浇作物、成品机具与货郎提示），任意移动或 8.5s 自动收起，不阻断 `test_farming.gd` 等自动化睡眠流程。
+- **v2.6.0（提交 `f69a823`）· 画面和谐度与边界无缝化大修**:
+  - **无接缝海岸拓展与有机河岸 ([WorldView.gd](project/WorldView.gd))**: 在 `0..640` 左右两侧使用正矩形 `_terrain` 延展及 `Art.WATER_BAND_COLORS` / 浪花 / 堤岸石缝匹配，消除镜头贴边时出现的纯色块断层（复核 `01-home-farm-prompt.png`、`04-harbor-boatyard-pier.png`）；升级 `_draw_inland_water_above_tide()` 为外凸苔藓/沙岸缘 + 3 层渐深水色 + 芦苇卵石岸线；收敛草地暗斑对比度，放大海岸遮荫树体比例（高度 `38..45`）并按人体比例校准系泊桩/长椅/路牌；移除船坞石板广场下重影罗盘，补充农舍围栏柔和耕地底色。
+  - **轻量化 HUD 提示 ([SampleUI.gd](project/SampleUI.gd))**: 农事紧凑提示切换为顶部居中小号深琥珀胶囊（`y=20`，不再遮挡城镇中央视线），微调右下交互栏留白确保 `E 进屋 · 外婆的小屋` 完整显示。
+- **全套实机与自动化最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`20.13 sec`）。
+  - **Godot 自动化全套（15 项全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=1.9`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、Metal `test_sale_ui.gd`（`54 checks, 0 failures`）、Metal `test_visual.gd`（`4 captures, 0 failures`）。
+  - **Metal 实机截屏复检**: 完成 `v270-01-world-bubbles.png` 与 `v270-02-morning-postcard.png` 实机审查，气泡与晨报版面清晰无遮挡。
+
 # 2026-11-29 游玩手感、全动作音效、现代操控与海浪钓鱼重塑（v2.4.0 – v2.5.0）
 
 - **v2.5.0（本提交）· 现代零阻力操控、实时目标追踪 HUD 与海浪钓鱼视觉重塑**:
