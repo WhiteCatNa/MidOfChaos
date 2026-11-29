@@ -1,13 +1,16 @@
 extends Control
 class_name CoastalMapView
-## Read-only hand-crafted parchment village map visualizing Core layout_geometry,
-## live tide shoreline, buildings, NPC positions, and player location.
+## Hand-crafted nautical parchment village chart visualizing Core layout_geometry,
+## seasonal terrain, bathymetric tide contours, 4-tier roads, miniature coastal roofs,
+## live villager positions, and player locator.
 
 var _state: Dictionary = {}
 var _font: Font
 
-const SEASON_MEADOW := [Color("8bb967"), Color("7dae57"), Color("cfa85d"), Color("dae7ef")]
-const SEASON_SAND := [Color("e6cf9b"), Color("e7d09c"), Color("dcc391"), Color("d7d0be")]
+const SEASON_MEADOW := [Color("88b764"), Color("78aa55"), Color("cca357"), Color("d7e5ee")]
+const SEASON_MEADOW_HI := [Color("99c774"), Color("88ba64"), Color("dab569"), Color("e7f1f7")]
+const SEASON_SAND := [Color("e6cf9b"), Color("e7d09c"), Color("dcc391"), Color("d6cebc")]
+const SEASON_PLAZA := [Color("d2c29d"), Color("d2c29d"), Color("c8b68e"), Color("bcc6cf")]
 
 func setup(font: Font) -> void:
 	_font = font
@@ -29,6 +32,35 @@ func _place_lookup() -> Dictionary:
 				out[str(lm["id"])] = lm["pos"]
 	return out
 
+func _road_tier(road_id: String, style_fallback: String) -> String:
+	match road_id:
+		"main_street","sea_boardwalk","harbor_work_yard","market_approach","market_south","market_lane","civic_connector","civic_street","east_avenue","joja_front_link":
+			return "village"
+		"farm_gate_link","western_daily_loop","home_front_link","home_door_link","greenhouse_link","coop_front_link","coop_door_link","barn_front_link","barn_door_link":
+			return "farm"
+		"east_mountain","mine_service_yard","minecart_service_link","quarry_link":
+			return "mine"
+		_:
+			return "footpath" if not road_id.is_empty() else style_fallback
+
+func _draw_roof_icon(mp: Vector2, kind: String) -> void:
+	if kind == "mine":
+		draw_circle(mp + Vector2(0, 1), 5.5, Color("49433d"))
+		draw_circle(mp + Vector2(0, 1), 4.0, Color("6c665a"))
+		draw_rect(Rect2(mp + Vector2(-2, -1), Vector2(4, 4)), Color("261d1c"))
+		return
+	if kind == "bus":
+		draw_rect(Rect2(mp - Vector2(6, 4), Vector2(12, 7)), Color("512e1c"))
+		draw_rect(Rect2(mp - Vector2(5, 3), Vector2(10, 5)), Color("e6b858"))
+		draw_rect(Rect2(mp - Vector2(4, 2), Vector2(8, 2)), Color("5c9cb4"))
+		return
+	var rw := 10.0 if kind in ["boatyard", "hall", "museum", "saloon", "joja"] else 8.0
+	var rh := 5.0
+	draw_rect(Rect2(mp - Vector2(rw * 0.5 + 1.0, rh * 0.5), Vector2(rw + 2.0, rh + 3.0)), Color("4e2e1d"))
+	draw_rect(Rect2(mp - Vector2(rw * 0.5, rh * 0.5 - 2.0), Vector2(rw, 4.0)), Color("ead7b0"))
+	draw_rect(Rect2(mp - Vector2(rw * 0.5 + 0.5, rh * 0.5 + 0.5), Vector2(rw + 1.0, 3.0)), Color("2d628c"))
+	draw_rect(Rect2(mp - Vector2(rw * 0.5 - 1.0, rh * 0.5 + 0.5), Vector2(rw - 2.0, 1.0)), Color("5ea0c9"))
+
 func _draw() -> void:
 	var aspect := 16.0 / 9.0
 	var map_h := size.y - 8.0
@@ -41,18 +73,24 @@ func _draw() -> void:
 	var to_map := func(wpos: Vector2) -> Vector2:
 		return Vector2(ox + wpos.x * sx, oy + wpos.y * sy)
 
-	# 1. Parchment frame & seasonal meadow background.
+	# 1. Nautical parchment frame & seasonal meadow background.
 	var s_idx := clampi(int(_state.get("season", 0)), 0, 3)
-	draw_rect(Rect2(ox - 3, oy - 3, map_w + 6, map_h + 6), Color("81472c"))
-	draw_rect(Rect2(ox - 1, oy - 1, map_w + 2, map_h + 2), Color("eabd7e"))
+	draw_rect(Rect2(ox - 4, oy - 4, map_w + 8, map_h + 8), Color("6e3b24"))
+	draw_rect(Rect2(ox - 2, oy - 2, map_w + 4, map_h + 4), Color("eabd7e"))
 	draw_rect(Rect2(ox, oy, map_w, map_h), SEASON_MEADOW[s_idx])
+	# Subtle organic sunlit meadow glades over land (instead of hard rectangular stripes).
+	for glade: Array in [
+		[Vector2(64, 290), 28.0], [Vector2(204, 296), 24.0],
+		[Vector2(376, 260), 26.0], [Vector2(560, 265), 32.0]
+	]:
+		draw_circle(to_map.call(glade[0] as Vector2), float(glade[1]) * sx, SEASON_MEADOW_HI[s_idx])
 
 	var geom: Dictionary = _state.get("layout_geometry", {}) if _state.get("layout_geometry") is Dictionary else {}
 	var dike_top := float(geom.get("dike_top", 180.0))
 	var samples: Array = _state.get("waterline_samples", []) if _state.get("waterline_samples") is Array else []
 	var fallback_wl := float(_state.get("waterline", 130.0))
 
-	# 2. Beach strip down to dike_top, inland river & south lake, then live ocean above waterline.
+	# 2. Beach strip, inland streams, farm lily pond & multi-band bathymetric ocean.
 	draw_rect(Rect2(ox, oy, map_w, dike_top * sy), SEASON_SAND[s_idx])
 	for body: Variant in geom.get("water_bodies", []):
 		if not body is Dictionary or int(body.get("kind", -1)) not in [1, 2]: continue
@@ -60,62 +98,124 @@ func _draw() -> void:
 		for pt: Variant in body.get("polygon", []):
 			if pt is Vector2: pts.append(to_map.call(pt))
 		if pts.size() >= 3:
-			draw_colored_polygon(pts, Color("4d97ac"))
-	var sea_poly := PackedVector2Array()
-	sea_poly.append(Vector2(ox, oy))
-	sea_poly.append(Vector2(ox + map_w, oy))
+			draw_colored_polygon(pts, Color("3c7c93"))
+			draw_polyline(pts, Color("86c6c4"), 1.5, true)
+
+	var make_sea_poly := func(depth_ratio: float) -> PackedVector2Array:
+		var poly := PackedVector2Array()
+		poly.append(Vector2(ox, oy))
+		poly.append(Vector2(ox + map_w, oy))
+		if samples.size() > 1:
+			for i: int in range(samples.size() - 1, -1, -1):
+				var wx := 640.0 * float(i) / float(samples.size() - 1)
+				var wy := clampf(float(samples[i]) * depth_ratio, 0.0, dike_top)
+				poly.append(Vector2(ox + wx * sx, oy + wy * sy))
+		else:
+			var wy := clampf(fallback_wl * depth_ratio, 0.0, dike_top)
+			poly.append(Vector2(ox + map_w, oy + wy * sy))
+			poly.append(Vector2(ox, oy + wy * sy))
+		return poly
+
+	draw_colored_polygon(make_sea_poly.call(1.0), Color("62a9b5"))
+	draw_colored_polygon(make_sea_poly.call(0.80), Color("448ba3"))
+	draw_colored_polygon(make_sea_poly.call(0.45), Color("2f6e88"))
+	# Surf foam contour line & gentle nautical sea wave chevrons.
+	var surf_pts := PackedVector2Array()
 	if samples.size() > 1:
-		for i: int in range(samples.size() - 1, -1, -1):
+		for i: int in range(0, samples.size(), 4):
 			var wx := 640.0 * float(i) / float(samples.size() - 1)
 			var wy := clampf(float(samples[i]), 0.0, dike_top)
-			sea_poly.append(Vector2(ox + wx * sx, oy + wy * sy))
+			surf_pts.append(Vector2(ox + wx * sx, oy + wy * sy))
 	else:
-		var wy := clampf(fallback_wl, 0.0, dike_top)
-		sea_poly.append(Vector2(ox + map_w, oy + wy * sy))
-		sea_poly.append(Vector2(ox, oy + wy * sy))
-	draw_colored_polygon(sea_poly, Color("488fa8"))
+		var sy_wl := oy + clampf(fallback_wl, 0.0, dike_top) * sy
+		surf_pts.append(Vector2(ox, sy_wl))
+		surf_pts.append(Vector2(ox + map_w, sy_wl))
+	if surf_pts.size() >= 2:
+		draw_polyline(surf_pts, Color("e3f5f1"), 2.0)
+	for wi: int in range(9):
+		var wxp := ox + (52.0 + float(wi) * 64.0) * sx
+		var wyp := oy + (26.0 + float((wi * 19) % 44)) * sy
+		draw_line(Vector2(wxp - 5.0, wyp), Vector2(wxp, wyp - 2.0), Color("8ccad1"), 1.2)
+		draw_line(Vector2(wxp, wyp - 2.0), Vector2(wxp + 5.0, wyp), Color("8ccad1"), 1.2)
 
-	# Seawall dike coping line.
-	draw_line(Vector2(ox, oy + dike_top * sy), Vector2(ox + map_w, oy + dike_top * sy), Color("7d8d7d"), 3.0)
+	# 3. Seawall dike line, Harbor Quay & Saloon Square plazas, farm paddock & pond oval.
+	draw_line(Vector2(ox, oy + dike_top * sy), Vector2(ox + map_w, oy + dike_top * sy), Color("6d7d74"), 3.5)
+	draw_line(Vector2(ox, oy + dike_top * sy - 1.0), Vector2(ox + map_w, oy + dike_top * sy - 1.0), Color("d5d3b5"), 1.0)
+	for plaza: Rect2 in [Rect2(104, 214, 42, 36), Rect2(242, 252, 56, 36)]:
+		var pm := Rect2(ox + plaza.position.x * sx, oy + plaza.position.y * sy, plaza.size.x * sx, plaza.size.y * sy)
+		draw_rect(pm, SEASON_PLAZA[s_idx])
+		draw_rect(pm, Color("8d7a58"), false, 1.5)
+	var pad := Rect2(ox + 24.0 * sx, oy + 262.0 * sy, 64.0 * sx, 48.0 * sy)
+	draw_rect(pad, Color("7b5230"), false, 1.5)
 
-	# 4. Planned coastal road network + piers.
-	for road: Variant in geom.get("roads", []):
+	# 4. 4-tier coastal road network + outbound highway + planked piers.
+	var road_list: Array = geom.get("roads", []).duplicate()
+	road_list.append({"id": "bus_outbound", "points": [Vector2(612, 286), Vector2(640, 286)], "width": 7.0})
+	for road: Variant in road_list:
 		if not road is Dictionary: continue
 		var pts: Variant = road.get("points", [])
 		if not pts is Array or pts.size() < 2: continue
-		var style := str(road.get("style", "village"))
-		var rw := maxf(2.0, float(road.get("width", 10.0)) * sx * 0.72)
-		var col := Color("dfd2b5") if style == "village" else Color("c9b186") if style == "farm" else Color("b4b0a4")
+		var tier := _road_tier(str(road.get("id", "")), str(road.get("style", "village")))
+		var rw := maxf(2.0, float(road.get("width", 6.0)) * sx * 0.72)
+		var col := Color("e2d3b3") if tier == "village" else Color("d1b480") if tier == "farm" else Color("bab29d") if tier == "mine" else Color("d6c9a9")
+		var rim := Color("7e6343") if tier == "village" else Color("8a6a44")
 		for i: int in range(pts.size() - 1):
 			if pts[i] is Vector2 and pts[i + 1] is Vector2:
-				draw_line(to_map.call(pts[i]), to_map.call(pts[i + 1]), Color("8a6a44"), rw + 1.5)
+				draw_line(to_map.call(pts[i]), to_map.call(pts[i + 1]), rim, rw + 1.6)
 				draw_line(to_map.call(pts[i]), to_map.call(pts[i + 1]), col, rw)
 
 	for surf: Variant in geom.get("walk_surfaces", []):
 		if not surf is Dictionary: continue
 		var pts := PackedVector2Array()
+		var min_y := INF
+		var max_y := -INF
+		var avg_x := 0.0
 		for pt: Variant in surf.get("polygon", []):
-			if pt is Vector2: pts.append(to_map.call(pt))
+			if pt is Vector2:
+				var mpt: Vector2 = to_map.call(pt)
+				pts.append(mpt)
+				min_y = minf(min_y, mpt.y)
+				max_y = maxf(max_y, mpt.y)
+				avg_x += mpt.x
 		if pts.size() >= 3:
-			draw_colored_polygon(pts, Color("a96a38"))
+			avg_x /= float(pts.size())
+			draw_colored_polygon(pts, Color("b87b44"))
+			draw_polyline(pts, Color("61391f"), 1.5, true)
+			var py := min_y + 3.0
+			while py < max_y - 2.0:
+				draw_line(Vector2(avg_x - 3.5, py), Vector2(avg_x + 3.5, py), Color("7d4d2a"), 1.0)
+				py += 4.5
 
-	# 5. Buildings / landmarks + non-overlapping pill tags.
+	# Subtle nautical chart latitude/longitude gridlines across the canvas.
+	var grid_col := Color(0.28, 0.22, 0.14, 0.13)
+	for gx: int in range(1, 8):
+		var lx := ox + map_w * (float(gx) / 8.0)
+		draw_line(Vector2(lx, oy), Vector2(lx, oy + map_h), grid_col, 1.0)
+	for gy: int in range(1, 5):
+		var ly := oy + map_h * (float(gy) / 5.0)
+		draw_line(Vector2(ox, ly), Vector2(ox + map_w, ly), grid_col, 1.0)
+
+	# 5. Buildings / landmarks with miniature pixel roofs + non-overlapping pill tags.
 	var places := _place_lookup()
+	if places.has("pond") and places["pond"] is Vector2:
+		var pp: Vector2 = to_map.call(places["pond"])
+		draw_circle(pp, 6.0, Color("6e6759"))
+		draw_circle(pp, 4.5, Color("4795a8"))
 	var has_gh := bool(_state.get("has_greenhouse", false))
 	var pins: Array = [
-		["home", "外婆小屋", Vector2(0, -14)],
+		["home", "外婆小屋", Vector2(0, -15)],
 		["coop", "鸡舍", Vector2(-18, 15)],
-		["barn", "牲口棚", Vector2(16, 16)],
-		["boatyard", "船坞", Vector2(0, -15)],
-		["shop", "渔具铺", Vector2(0, -14)],
-		["saloon", "海盐酒馆", Vector2(0, 17)],
-		["hall", "市政厅", Vector2(0, -14)],
-		["movie", "影院", Vector2(0, 17)],
-		["museum", "博物馆", Vector2(0, 17)],
-		["smith", "铁匠铺", Vector2(0, -14)],
-		["joja", "潮贸", Vector2(0, 17)],
+		["barn", "牲口棚", Vector2(18, 16)],
+		["boatyard", "船坞", Vector2(0, -16)],
+		["shop", "渔具铺", Vector2(0, -15)],
+		["saloon", "海盐酒馆", Vector2(0, 18)],
+		["hall", "市政厅", Vector2(0, -15)],
+		["movie", "影院", Vector2(0, 18)],
+		["museum", "博物馆", Vector2(0, 18)],
+		["smith", "铁匠铺", Vector2(0, -15)],
+		["joja", "潮贸", Vector2(0, 18)],
 		["mine", "潮窟", Vector2(-6, -15)],
-		["bus", "荒滩车", Vector2(-14, 17)],
+		["bus", "荒滩车", Vector2(-14, 18)],
 	]
 	if has_gh:
 		pins.append(["greenhouse", "暖棚", Vector2(18, -12)])
@@ -124,8 +224,7 @@ func _draw() -> void:
 		var k: String = spec[0]
 		if not places.has(k): continue
 		var mp: Vector2 = to_map.call(places[k])
-		draw_rect(Rect2(mp - Vector2(4, 4), Vector2(8, 8)), Color("512e1c"))
-		draw_rect(Rect2(mp - Vector2(3, 3), Vector2(6, 6)), Color("f6d79b"))
+		_draw_roof_icon(mp, k)
 		if _font != null:
 			var label: String = spec[1]
 			var sz := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
@@ -133,8 +232,8 @@ func _draw() -> void:
 			lp.x = clampf(lp.x, ox + 4.0, ox + map_w - sz.x - 6.0)
 			lp.y = clampf(lp.y, oy + sz.y + 2.0, oy + map_h - 4.0)
 			var pill := Rect2(Vector2(lp.x - 3, lp.y - sz.y + 1), Vector2(sz.x + 6, sz.y + 2))
-			draw_rect(pill, Color(0.98, 0.92, 0.78, 0.90))
-			draw_rect(pill, Color(0.51, 0.28, 0.17, 0.65), false, 1.0)
+			draw_rect(pill, Color(0.98, 0.92, 0.78, 0.92))
+			draw_rect(pill, Color(0.51, 0.28, 0.17, 0.72), false, 1.0)
 			draw_string(_font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
 
 	# 6. Live villager pins (coastal teal).
@@ -154,20 +253,27 @@ func _draw() -> void:
 		if places.has(mapped_key):
 			p_world = places[mapped_key]
 	var p_map: Vector2 = to_map.call(p_world)
-	draw_circle(p_map, 6.5, Color("fff0bb"))
-	draw_circle(p_map, 5.0, Color("c84539"))
+	draw_circle(p_map, 7.0, Color("fff0bb"))
+	draw_circle(p_map, 5.2, Color("c84539"))
 	draw_circle(p_map, 2.0, Color("fff6c7"))
 	if _font != null:
 		var tag := "我在这里" if scene == "overworld" else "室内：%s" % str(_state.get("scene_name", scene))
 		var tsz := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-		var tp := Vector2(clampf(p_map.x - tsz.x * 0.5, ox + 6.0, ox + map_w - tsz.x - 8.0), maxf(oy + 18.0, p_map.y - 10.0))
+		var tp := Vector2(clampf(p_map.x - tsz.x * 0.5, ox + 6.0, ox + map_w - tsz.x - 8.0), maxf(oy + 18.0, p_map.y - 11.0))
 		draw_rect(Rect2(Vector2(tp.x - 4, tp.y - tsz.y), Vector2(tsz.x + 8, tsz.y + 4)), Color("c84539"))
 		draw_string(_font, tp, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("fff6c7"))
 
-	# 8. Miniature compass rose in top-right of map.
-	var cx := ox + map_w - 22.0
-	var cy := oy + 22.0
-	draw_circle(Vector2(cx, cy), 14.0, Color(0.96, 0.85, 0.62, 0.88))
-	draw_circle(Vector2(cx, cy), 14.0, Color("81472c"), false, 1.5)
+	# 8. Ornate nautical compass rose in top-right corner of chart.
+	var center := Vector2(ox + map_w - 28.0, oy + 34.0)
+	draw_circle(center, 18.0, Color(0.96, 0.87, 0.66, 0.90))
+	draw_circle(center, 18.0, Color("6e3b24"), false, 1.5)
+	draw_circle(center, 14.0, Color(0.51, 0.28, 0.17, 0.45), false, 1.0)
+	for angle_idx: int in range(4):
+		var a := float(angle_idx) * PI * 0.5
+		var dir := Vector2(cos(a), sin(a))
+		var side := Vector2(-dir.y, dir.x) * 3.0
+		var poly := PackedVector2Array([center + dir * 13.0, center + side, center - dir * 2.0, center - side])
+		draw_colored_polygon(poly, Color("c84539") if angle_idx == 3 else Color("81472c"))
+	draw_circle(center, 3.0, Color("f6d79b"))
 	if _font != null:
-		draw_string(_font, Vector2(cx - 6, cy + 5), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
+		draw_string(_font, center + Vector2(-4.5, -19.5), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("512e1c"))
