@@ -265,6 +265,7 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary elevator_data() const;
   godot::Dictionary take_elevator(int64_t floor);
   godot::Dictionary equip_slot(int64_t slot);
+  godot::Dictionary eat_slot(int64_t slot);
   godot::Array quest_list() const;
   godot::Dictionary journal_data() const;
   godot::Dictionary journal_begin();

@@ -68,6 +68,8 @@ var _energy: Label
 var _energy_bar: ProgressBar
 var _scene_pill: PanelContainer
 var _scene_name: Label
+var _buff_pill: PanelContainer
+var _buff_label: Label
 var _prompt: PanelContainer
 var _prompt_text: Label
 var _precast_panel: PanelContainer
@@ -692,6 +694,13 @@ func _build_hud() -> void:
 	_hud.add_child(_scene_pill)
 	_scene_name = _label("", 18, INK)
 	_scene_pill.add_child(_scene_name)
+	_buff_pill = _paper(Vector2(266, 64), Vector2(0, 32), PAPER_LIGHT)
+	_buff_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_buff_pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 2))
+	_hud.add_child(_buff_pill)
+	_buff_label = _label("", 14, ACCENT)
+	_buff_pill.add_child(_buff_label)
+	_buff_pill.visible = false
 	var controls_pill := PanelContainer.new()
 	controls_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	controls_pill.add_theme_stylebox_override("panel", _hud_pill_style())
@@ -1022,6 +1031,13 @@ func refresh(state: Dictionary) -> void:
 	_set_label_text(_scene_name, scene_label)
 	if is_instance_valid(_scene_pill):
 		_scene_pill.visible = not scene_label.is_empty()
+	if is_instance_valid(_buff_pill):
+		var b_id := int(state.get("food_buff", 0))
+		var b_name := str(state.get("food_buff_name", ""))
+		var b_days := int(state.get("food_buff_days", 0))
+		_buff_pill.visible = b_id > 0 and not b_name.is_empty() and not is_modal_open()
+		if _buff_pill.visible:
+			_set_label_text(_buff_label, "食效 · %s (%d天)" % [b_name, maxi(1, b_days)])
 	var prompt: Dictionary = state.get("prompt", {})
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not is_modal_open()
@@ -1607,6 +1623,9 @@ func _refresh_bag() -> void:
 		var equip := _button("已装备" if bool(item.get("equipped",false)) else "R  装备",func() -> void: command.emit("equip",{"slot":_selected}))
 		equip.disabled = bool(item.get("equipped",false))
 		_detail.add_child(equip)
+	if bool(item.get("edible",false)):
+		var eat_btn := _button("F  食用",func() -> void: command.emit("eat",{"slot":_selected}),true)
+		_detail.add_child(eat_btn)
 	var action_text := "E  选为手持物品" if _selected < 9 else "E  与快捷栏 %d 交换" % (int(_state.get("hotbar", 0)) + 1)
 	_swap_button = _button(action_text, _activate_selected, true)
 	_detail.add_child(_swap_button)
@@ -3219,6 +3238,8 @@ func handle_key(event: InputEvent) -> bool:
 			command.emit("sell", {"kind": 1})
 		elif key == KEY_R:
 			command.emit("equip",{"slot":_selected})
+		elif key == KEY_F:
+			command.emit("eat",{"slot":_selected})
 		return true
 	if _modal == "elevator":
 		if not _elevator_buttons.is_empty():

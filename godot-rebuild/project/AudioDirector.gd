@@ -84,7 +84,7 @@ func update_context(context: Dictionary) -> bool:
 		_channels[kind]["target"] = key
 	return true
 
-func handle_event(event: String, succeeded: bool, event_id: String = "") -> bool:
+func handle_event(event: String, succeeded: bool, event_id: String = "", pitch: float = 1.0) -> bool:
 	if _closed or not _configured or not succeeded or not EVENT_KEYS.has(event): return false
 	if not event_id.is_empty() and _recent_events.has(event_id): return false
 	var stream: Variant = _streams.get(EVENT_KEYS[event])
@@ -98,6 +98,7 @@ func handle_event(event: String, succeeded: bool, event_id: String = "") -> bool
 	_voice_index = (_voice_index + 1) % _voices.size()
 	player.stop()
 	player.stream = stream
+	player.pitch_scale = clampf(pitch, 0.75, 1.55)
 	player.play()
 	return true
 

@@ -107,6 +107,29 @@ bool equipable(ItemId id) {
   return tide::WeaponKindOf(id)!=tide::WeaponKind::None || id==ItemId::ShoeLeather || id==ItemId::ShoeTide || id==ItemId::ShoeMine ||
     id==ItemId::RingAtk || id==ItemId::RingDef || id==ItemId::RingMagnet || id==ItemId::RingGlow;
 }
+bool edible(ItemId id) {
+  if (id == ItemId::None) return false;
+  if (tide::IsCookFood(id)) return true;
+  const int raw = int(id);
+  if (raw >= int(ItemId::FoodFirst) && raw < int(ItemId::FishFirst)) return true;
+  int recipeN = 0;
+  const tide::Recipe* recipes = tide::Recipes(&recipeN);
+  for (int i = 0; i < recipeN; ++i) {
+    if (recipes[i].result == id) return true;
+  }
+  return false;
+}
+const char* buff_name(tide::BuffId b) {
+  switch (b) {
+    case tide::BuffId::Attack: return "攻势";
+    case tide::BuffId::Defense: return "铁壁";
+    case tide::BuffId::Speed: return "步履轻快";
+    case tide::BuffId::Fishing: return "垂钓手感";
+    case tide::BuffId::Mining: return "采矿利手";
+    case tide::BuffId::Luck: return "海运亨通";
+    default: return "";
+  }
+}
 int mine_prop_for(ItemId id) {
   switch(id){
     case ItemId::CopperOre:return 4;case ItemId::IronOre:return 5;case ItemId::GoldOre:return 6;
@@ -205,6 +228,7 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("elevator_data"),&TideGameBridge::elevator_data);
   ClassDB::bind_method(D_METHOD("take_elevator","floor"),&TideGameBridge::take_elevator);
   ClassDB::bind_method(D_METHOD("equip_slot","slot"),&TideGameBridge::equip_slot);
+  ClassDB::bind_method(D_METHOD("eat_slot","slot"),&TideGameBridge::eat_slot);
   ClassDB::bind_method(D_METHOD("quest_list"),&TideGameBridge::quest_list);
   ClassDB::bind_method(D_METHOD("journal_data"),&TideGameBridge::journal_data);
   ClassDB::bind_method(D_METHOD("journal_begin"),&TideGameBridge::journal_begin);
@@ -1507,6 +1531,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   }
   s["waterline_samples"]=cached_waterline_samples_;
   s["has_boat"]=world_.hasBoat;s["has_bus"]=tide::HasFlag(world_.flags,tide::Flag::HasBus);s["has_greenhouse"]=tide::HasFlag(world_.flags,tide::Flag::HasGreenhouse);s["money"]=world_.money;s["stamina"]=world_.stamina;s["hp"]=world_.hp;s["hp_max"]=world_.hpMax;
+  s["food_buff"]=int(world_.foodBuff);s["food_buff_name"]=str(buff_name(world_.foodBuff));s["food_buff_days"]=world_.foodBuffDays;
   s["farm_layout"]=int(world_.farmLayout);s["farm_layout_name"]=str(tide::FarmLayoutName(world_.farmLayout));s["farm_allows_sprinkler"]=tide::FarmLayoutAllowsSprinkler(world_.farmLayout);
   bool pending_ten=false;const int pending_skill=world_.PendingProfession(&pending_ten);
   s["pending_profession_skill"]=pending_skill;s["pending_profession_tier"]=pending_skill>=0?(pending_ten?10:5):0;
@@ -1560,7 +1585,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
       const auto sale_status=tide::ZhenSaleStatusFor(item.id,item.day,abs_day,item.count);
       d["zhen_sale_status"]=str(tide::ZhenSaleStatusKey(sale_status));
       d["zhen_sale_text"]=str(tide::ZhenSaleStatusText(sale_status));
-      d["equipable"]=item.count>0&&equipable(item.id);d["equipped"]=item.id!=ItemId::None&&(item.id==world_.weaponEq||item.id==world_.shoes||item.id==world_.rings[0]||item.id==world_.rings[1]);
+      d["equipable"]=item.count>0&&equipable(item.id);d["edible"]=item.count>0&&edible(item.id);d["equipped"]=item.id!=ItemId::None&&(item.id==world_.weaponEq||item.id==world_.shoes||item.id==world_.rings[0]||item.id==world_.rings[1]);
       d["category"]=str(tide::IsSeafood(item.id)?"赶海与渔获":tide::CropFromSeed(item.id)!=tide::CropId::None?"田间种苗":tide::IsCookFood(item.id)?"料理与饮品":"材料与用品");
       const auto seed=tide::CropFromSeed(item.id);
       if(seed!=tide::CropId::None){
@@ -2622,6 +2647,23 @@ Dictionary TideGameBridge::equip_slot(int64_t slot) {
   if(slot<tide::kHotbarSlots)world_.hotbarSel=int(slot);
   else std::swap(world_.inv[size_t(slot)],world_.inv[size_t(world_.hotbarSel)]);
   std::string message;const bool ok=world_.TryEquipSelected(&message);return result(ok,message);
+}
+Dictionary TideGameBridge::eat_slot(int64_t slot) {
+  if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
+  if(slot<0||slot>=tide::kInvSlots||world_.inv[size_t(slot)].count<=0||!edible(world_.inv[size_t(slot)].id))
+    return result(false,"这一格不能食用。");
+  if(slot<tide::kHotbarSlots)world_.hotbarSel=int(slot);
+  else std::swap(world_.inv[size_t(slot)],world_.inv[size_t(world_.hotbarSel)]);
+  const float before_stamina=world_.stamina;
+  const tide::BuffId before_buff=world_.foodBuff;
+  std::string message;
+  const bool ok=world_.TryEatSelected(&message);
+  Dictionary d=result(ok,message);
+  d["kind"]="eat";
+  d["stamina_gain"]=int(std::round(std::max(0.0f,world_.stamina-before_stamina)));
+  d["buff_name"]=str(buff_name(world_.foodBuff));
+  d["buff_applied"]=ok&&world_.foodBuff!=tide::BuffId::None&&world_.foodBuff!=before_buff;
+  return d;
 }
 Array TideGameBridge::quest_list() const {
   Array list;for(int i=0;i<int(world_.quests.size());++i){const auto& q=world_.quests[i];if(q.kind==tide::QuestKind::None)continue;Dictionary d;d["index"]=i;d["name"]=str(tide::QuestKindName(q.kind))+str(" · ")+str(tide::NpcName(q.from));d["accepted"]=q.accepted;d["completed"]=q.completed;d["reward"]=q.reward;

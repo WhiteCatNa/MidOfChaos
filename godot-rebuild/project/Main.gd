@@ -59,6 +59,8 @@ var _dash_dir := Vector2.ZERO
 var _talked_npcs_today: Dictionary = {}
 var _talked_day := -1
 var _has_quest_beacon := false
+var _action_combo := 0
+var _action_combo_timer := 0.0
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
@@ -561,11 +563,18 @@ func _update_quest_state(qlist: Array) -> void:
 		ui.call("set_quests_summary", qlist)
 	_sync_world_hints()
 
-func _play_sfx(event_key: String) -> void:
+func _play_sfx(event_key: String, pitch: float = 1.0) -> void:
 	if not is_instance_valid(_audio_director) or event_key.is_empty():
 		return
 	_sfx_serial += 1
-	_audio_director.handle_event(event_key, true, event_key + ":" + str(_sfx_serial))
+	_audio_director.handle_event(event_key, true, event_key + ":" + str(_sfx_serial), pitch)
+
+func _bump_combo(world_pos: Vector2, label: String = "") -> float:
+	_action_combo = mini(12, _action_combo + 1)
+	_action_combo_timer = 0.0
+	if _action_combo >= 3 and not label.is_empty() and world_view != null:
+		world_view.spawn_popup(world_pos + Vector2(0, -21), "%dx %s!" % [_action_combo, label], Color("ffe27a"), true)
+	return 1.0 + float(mini(_action_combo - 1, 7)) * 0.055
 
 func _snapshot_inv_map(inv: Array) -> Dictionary:
 	var counts: Dictionary = {}
@@ -679,16 +688,16 @@ func _process_state_feedback(s: Dictionary) -> void:
 			var cur_crop := int(cur.get("crop", 0))
 			if (prev_crop > 0 and cur_crop == 0) or (prev_crop > 0 and prev_crop == cur_crop and int(cur.get("stage", 0)) < int(prev.get("stage", 0))):
 				farm_harvested = true
-				_play_sfx("harvest")
+				_play_sfx("harvest", _bump_combo(pos, "丰收"))
 				world_view.spawn_burst(pos, "harvest")
 			elif not bool(prev.get("tilled", false)) and bool(cur.get("tilled", false)):
-				_play_sfx("till")
+				_play_sfx("till", _bump_combo(pos, "连翻"))
 				world_view.spawn_burst(pos, "till")
 			elif prev_crop == 0 and cur_crop > 0:
-				_play_sfx("till")
+				_play_sfx("till", _bump_combo(pos, "连种"))
 				world_view.spawn_burst(pos, "till")
 			elif not bool(prev.get("watered", false)) and bool(cur.get("watered", false)):
-				_play_sfx("water")
+				_play_sfx("water", _bump_combo(pos, "连浇"))
 				world_view.spawn_burst(pos, "water")
 		_fx_farm = cur_farm
 		if scene in ["mine", "skull"]:
@@ -702,7 +711,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 						broken_pos = rock.get("pos", broken_pos)
 						if broken_pos.distance_to(player) < 28.0:
 							break
-				_play_sfx("hit")
+				_play_sfx("hit", _bump_combo(broken_pos, "连凿"))
 				world_view.spawn_burst(broken_pos, "rock")
 				world_view.trigger_shake(1.4, 0.11)
 			_fx_rocks_broken = cur_broken
@@ -717,7 +726,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 				var died := bool(cm.get("dead", false)) and not bool(pm.get("dead", false))
 				if died or cur_hp < prev_hp - 0.1:
 					var mdmg := maxi(1, roundi(prev_hp - maxf(0.0, cur_hp)))
-					_play_sfx("hit")
+					_play_sfx("hit", _bump_combo(mpos, "连击"))
 					if world_view.has_method("flash_mob"):
 						world_view.call("flash_mob", int(idx))
 					world_view.spawn_popup(mpos + Vector2(0, -12), "-%d" % mdmg, Color("ffbe6b"), died or mdmg >= 15)
@@ -739,10 +748,15 @@ func _process_state_feedback(s: Dictionary) -> void:
 		for i: int in range(shown):
 			world_view.spawn_popup(player + Vector2(0, -14 - i * 8), gained_items[i], Color("f6f1d1"), false)
 		if not farm_harvested and not gained_money:
-			_play_sfx("pickup")
+			_play_sfx("pickup", _bump_combo(player, "连拾"))
 			world_view.spawn_burst(player + Vector2(0, -6), "pickup")
 
 func _process(delta: float) -> void:
+	if _action_combo > 0:
+		_action_combo_timer += maxf(delta, 0.0)
+		if _action_combo_timer >= 1.8:
+			_action_combo = 0
+			_action_combo_timer = 0.0
 	if world_view != null and not state.is_empty():
 		world_view.advance_time(delta)
 		if camera != null:
@@ -847,6 +861,10 @@ func _input(event: InputEvent) -> void:
 			world_view.spawn_burst(state.get("player", Vector2.ZERO), "till")
 		if ui.has_method("dismiss_day_summary"):
 			ui.call("dismiss_day_summary")
+		get_viewport().set_input_as_handled()
+		return
+	if key == KEY_F and not _fish_active and not ui.is_modal_open():
+		_command("eat", {"slot": int(state.get("hotbar", 0))})
 		get_viewport().set_input_as_handled()
 		return
 	if key == KEY_E or key == KEY_SPACE:
@@ -1161,6 +1179,27 @@ func _command(action: String,payload: Dictionary) -> void:
 			result = bridge.select_hotbar(int(payload.get("slot",0)))
 			if bool(result.get("ok", false)): _play_sfx("ui_tick")
 		"equip": result = bridge.equip_slot(int(payload.get("slot",0)))
+		"eat":
+			if not bridge.has_method("eat_slot"): return
+			result = bridge.call("eat_slot", int(payload.get("slot", 0)))
+			_refresh(true)
+			if bool(result.get("ok", false)) and world_view != null:
+				var ep: Vector2 = state.get("player", Vector2.ZERO)
+				var gain := int(result.get("stamina_gain", 0))
+				var bname := str(result.get("buff_name", ""))
+				var bapplied := bool(result.get("buff_applied", false))
+				_play_sfx("levelup" if bapplied else "harvest")
+				world_view.spawn_burst(ep + Vector2(0, -8), "heart" if bapplied else "harvest")
+				if gain > 0:
+					world_view.spawn_popup(ep + Vector2(0, -16), "+%d 体力" % gain, Color("9ef08a"), false)
+				if bapplied and not bname.is_empty():
+					world_view.spawn_popup(ep + Vector2(0, -24), bname + "增益!", Color("ffe27a"), true)
+					if ui.has_method("show_celebration"):
+						ui.call("show_celebration", "触发饮食增益：" + bname, str(result.get("message", "")))
+			var emsg := str(result.get("message", ""))
+			if not emsg.is_empty():
+				ui.show_message(emsg, true)
+			return
 		"elevator":
 			result = bridge.take_elevator(int(payload.get("floor",0)))
 			if bool(result.get("ok",false)): ui.close_modal()
