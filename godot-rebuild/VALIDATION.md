@@ -1,3 +1,17 @@
+# 2026-12-01 画面合理性重塑、3D 路缘石与四季抬升花圃（v3.0.0）
+
+- **v3.0.0（本提交）· 立体路缘石、广场无缝衔接、四季抬升花圃与草地/阴影调优**:
+  - **立体分级路缘石与均匀草地 ([tide_game_bridge.cpp](bridge/tide_game_bridge.cpp))**:
+    - 在 `paint_coastal_roads_rgb8()` 通过边沿法向梯度识别道路方向并按不同材质生成立体路缘：城镇主石板道（`st=0`）具备草地外侧 1px 压暗接触影、立面暗色倒角、逐块分隔的受光石质路缘石顶面与内侧灰缝沟槽；村落便道（`st=3`）沿两侧铺设圆润鹅卵石镶边；农舍土路（`st=1`）点缀嵌草质朴田埂石；矿区碎石路（`st=2`）配粗粝灰岩路缘石。
+    - 收敛 `generate_coastal_ground_rgb8()` 的草地暗斑对比度并增加至 `2050` 簇草叶与 `240` 处微花点缀，消除旧版草坪“大块污渍感”。
+  - **道路层级统一、无割裂广场与立体花圃 ([WorldView.gd](project/WorldView.gd))**:
+    - 在 `_road_style()` 中将船坞联络道、商店/酒馆/公所/铁匠/博物馆/潮贸门前路统一升为城镇青石板层级；重写 `_paint_coastal_court()` 仅在非道路接驳的裸露广场边缘绘制路缘石并柔化酒馆广场罗盘浮雕，彻底消除广场与道路相交时的断层线。
+    - 提亮春夏海岸草地与温暖砂岩色板；在 `_seed_coastal_plant_groups()` 与 `_draw_coastal_flowerbeds()` 中避开建筑基座、道路与农田格子后铺设 **14 处** 石砌圆坛/石框/原木框四季花圃（随春/夏/秋/冬自动切换绣球樱花、海蓝金盏、秋菊枫华与冬青雪松并带微风摇曳效果）；同步优化树木/物件阶梯椭圆形接触投影 (`_pixel_shadow`)、内陆溪流/池塘自然收口以及未建机具木牌阴影。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`21.04 sec`）。
+  - **Godot 无头自动化全套（13 项全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=10.6`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）。
+  - **无头专项自测与 CPU 地面贴图核验**: `test_v300_headless.gd`（`7 checks, 0 failures, flowerbeds=14`），在无头模式下导出并核验 `1280x720` 烘培地面的小镇广场与农场边缘路缘石样本，季节 `0..3` 均无异常。
+
 # 2026-12-01 游玩手感升级、食效养成、连击音高与海岸生灵互动（v2.8.0 – v2.9.0）
 
 - **v2.9.0（本提交）· 角色动作律动、举物欢呼、冲刺残影与可惊扰海岸生态**:

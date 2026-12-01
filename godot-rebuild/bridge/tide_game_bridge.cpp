@@ -420,8 +420,8 @@ PackedByteArray TideGameBridge::generate_coastal_ground_rgb8(
       const float edge = edges[x];
       const float n = float(noise[row_off + x]) * (2.0f / 255.0f) - 1.0f;
       const int64_t h = (x_hashes[x] ^ y_hash) & 0x7fffffffLL;
-      const float org_dither = (float(h & 255) * (1.0f / 255.0f) - 0.5f) * 0.24f;
-      const float dither = bayer_row[x & 3] * 0.08f + org_dither * 0.65f;
+      const float org_dither = (float(h & 255) * (1.0f / 255.0f) - 0.5f) * 0.20f;
+      const float dither = bayer_row[x & 3] * 0.06f + org_dither * 0.55f;
       int idx;
       if (wy < edge - 0.5f) {
         // Beach & tidal flats: organic layered sand zones without regular checkerboard bands.
@@ -442,8 +442,8 @@ PackedByteArray TideGameBridge::generate_coastal_ground_rgb8(
       } else {
         // Layered 16-bit coastal meadow turf with subtle sunlit/dappled variation.
         const float v = n + dither;
-        if (v > 0.22f) idx = 1;
-        else if (v < -0.22f) idx = 2;
+        if (v > 0.34f) idx = 1;
+        else if (v < -0.34f) idx = 2;
         else idx = 0;
       }
       const int p = idx * 3;
@@ -455,7 +455,7 @@ PackedByteArray TideGameBridge::generate_coastal_ground_rgb8(
   // Handcrafted pixel grass tufts across the coastal meadow.
   const int grass_min_y = std::clamp(int(std::ceil(land_y * 2.0f)) + 6, 12, H - 10);
   const int grass_span = std::max(1, H - 10 - grass_min_y);
-  for (int i = 0; i < 1650; ++i) {
+  for (int i = 0; i < 2050; ++i) {
     const int x = 10 + int(hash_xy(i, 83, world_seed) % (W - 20));
     const int y = grass_min_y + int(hash_xy(i, 137, world_seed) % grass_span);
     const float wy = float(y) * PIXEL;
@@ -477,7 +477,7 @@ PackedByteArray TideGameBridge::generate_coastal_ground_rgb8(
   }
 
   // Subtle seasonal meadow accents (daisies/blossoms in spring/summer, fallen leaves in autumn, frost in winter).
-  const int accent_count = (season == 3) ? 140 : 190;
+  const int accent_count = (season == 3) ? 140 : 240;
   for (int i = 0; i < accent_count; ++i) {
     const int x = 14 + int(hash_xy(i, 211, world_seed + 7) % (W - 28));
     const int y = grass_min_y + 4 + int(hash_xy(i, 269, world_seed + 11) % std::max(1, grass_span - 8));
@@ -567,7 +567,7 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
     const float abx = bx - ax;
     const float aby = by - ay;
     const float len2 = abx * abx + aby * aby;
-    const float pad = half_w + 2.5f;
+    const float pad = half_w + 3.0f;
     const int x0 = std::clamp(int(std::floor((std::min(ax, bx) - pad) / PIXEL)), 0, W - 1);
     const int x1 = std::clamp(int(std::ceil((std::max(ax, bx) + pad) / PIXEL)), 0, W - 1);
     const int y0 = std::clamp(int(std::floor((std::min(ay, by) - pad) / PIXEL)), 0, H - 1);
@@ -593,7 +593,7 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
         const float dy = wy - cy;
         const float dist = std::sqrt(dx * dx + dy * dy);
         const float signed_in = half_w - dist;
-        if (signed_in <= -2.0f) continue;
+        if (signed_in <= -2.5f) continue;
 
         const size_t idx = row_off + size_t(x);
         const uint8_t cur_st = best_style[idx];
@@ -658,6 +658,20 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
     out[rgb_off + 1] = pal[p + 1];
     out[rgb_off + 2] = pal[p + 2];
   };
+  auto mix_pal = [&](size_t rgb_off, int pal_a, int pal_b, float t) {
+    const int pa = pal_a * 3;
+    const int pb = pal_b * 3;
+    const float inv = 1.0f - t;
+    out[rgb_off + 0] = static_cast<uint8_t>(std::clamp(int(std::round(pal[pa + 0] * inv + pal[pb + 0] * t)), 0, 255));
+    out[rgb_off + 1] = static_cast<uint8_t>(std::clamp(int(std::round(pal[pa + 1] * inv + pal[pb + 1] * t)), 0, 255));
+    out[rgb_off + 2] = static_cast<uint8_t>(std::clamp(int(std::round(pal[pa + 2] * inv + pal[pb + 2] * t)), 0, 255));
+  };
+  auto scale_set_pal = [&](size_t rgb_off, int pal_idx, float mul) {
+    const int p = pal_idx * 3;
+    out[rgb_off + 0] = static_cast<uint8_t>(std::clamp(int(std::round(pal[p + 0] * mul)), 0, 255));
+    out[rgb_off + 1] = static_cast<uint8_t>(std::clamp(int(std::round(pal[p + 1] * mul)), 0, 255));
+    out[rgb_off + 2] = static_cast<uint8_t>(std::clamp(int(std::round(pal[p + 2] * mul)), 0, 255));
+  };
 
   for (int y = g_y0; y <= g_y1; ++y) {
     const float wy = float(y) * PIXEL;
@@ -667,47 +681,48 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
       const uint8_t st = best_style[idx];
       if (st == 255) continue;
       const float dist_in = best_in[idx];
-      if (dist_in < -1.5f) continue;
+      if (dist_in < -2.1f) continue;
 
       const float wx = float(x) * PIXEL;
       const int64_t h = hash_xy(x, y, world_seed + season * 97);
       const float n = smooth_noise(wx * 0.42f, wy * 0.42f);
       const float n_fine = smooth_noise(wx * 1.15f + 13.0f, wy * 1.15f - 7.0f);
-      const float wobble = (st == 0) ? (n * 0.24f) : (st == 1) ? (n * 0.65f + n_fine * 0.16f) : (st == 3) ? (n * 0.45f + n_fine * 0.12f) : (n * 0.78f + n_fine * 0.22f);
+      const float wobble = (st == 0) ? (n * 0.14f) : (st == 1) ? (n * 0.52f + n_fine * 0.14f) : (st == 3) ? (n * 0.34f + n_fine * 0.10f) : (n * 0.65f + n_fine * 0.18f);
       const float eff = dist_in + wobble;
       const size_t rgb_off = idx * 3;
+      const float gx = (x > 0 && x + 1 < W) ? (best_in[idx + 1] - best_in[idx - 1]) : 0.0f;
+      const float gy = (y > 0 && y + 1 < H) ? (best_in[idx + W] - best_in[idx - W]) : 0.0f;
+      const bool horiz_edge = std::abs(gy) >= std::abs(gx);
+      const int along_px = horiz_edge ? x : y;
 
-      if (eff < -0.62f) {
-        continue;
-      } else if (eff < 0.0f) {
-        // Organic grassy shoulder & subtle 1px architectural shadow lip for raised village curb.
-        if (st == 0) {
-          out[rgb_off + 0] = static_cast<uint8_t>(out[rgb_off + 0] * 0.84f);
-          out[rgb_off + 1] = static_cast<uint8_t>(out[rgb_off + 1] * 0.84f);
-          out[rgb_off + 2] = static_cast<uint8_t>(out[rgb_off + 2] * 0.84f);
-          blend_pal(rgb_off, 4, 0.36f);
+      if (st == 0) {
+        // Coastal stone boulevard with raised segmented 3D curbstones & outer grass contact shadow.
+        if (eff < -1.32f) {
+          continue;
+        } else if (eff < -0.78f) {
+          out[rgb_off + 0] = static_cast<uint8_t>(out[rgb_off + 0] * 0.78f);
+          out[rgb_off + 1] = static_cast<uint8_t>(out[rgb_off + 1] * 0.78f);
+          out[rgb_off + 2] = static_cast<uint8_t>(out[rgb_off + 2] * 0.78f);
+          if ((h % 8) == 0) blend_pal(rgb_off, 13, 0.55f);
+        } else if (eff < -0.32f) {
+          const bool is_joint = (along_px % 7) == 0;
+          if (is_joint) scale_set_pal(rgb_off, 3, 0.78f);
+          else mix_pal(rgb_off, 3, 4, 0.45f);
+        } else if (eff < 0.62f) {
+          const int block_idx = along_px / 7;
+          const bool is_joint = (along_px % 7) == 0;
+          const int64_t ch = hash_xy(block_idx, horiz_edge ? 11 : 29, world_seed + season * 31);
+          if (is_joint) {
+            scale_set_pal(rgb_off, 3, 0.88f);
+          } else if (eff < 0.05f) {
+            mix_pal(rgb_off, 1, 0, (ch % 3 == 0) ? 0.20f : 0.45f);
+          } else {
+            mix_pal(rgb_off, 0, 1, (ch % 3 == 0) ? 0.55f : 0.18f);
+          }
+        } else if (eff < 0.92f) {
+          if ((h % 19) == 0) set_pal(rgb_off, 13);
+          else set_pal(rgb_off, 3);
         } else {
-          const int rim_idx = (st == 1) ? 7 : (st == 3) ? 8 : 12;
-          blend_pal(rgb_off, rim_idx, (st == 3) ? 0.38f : 0.34f);
-        }
-        if ((h % 9) == 0) set_pal(rgb_off, 13);
-        else if ((h % 13) == 0 && st != 2) set_pal(rgb_off, 14);
-      } else if (eff < 0.62f) {
-        if (st == 0) {
-          set_pal(rgb_off, ((h % 11) == 0) ? 2 : ((h % 19) == 0 ? 3 : 4));
-        } else if (st == 1) {
-          blend_pal(rgb_off, 7, 0.72f);
-          if ((h % 17) == 0) set_pal(rgb_off, 13);
-        } else if (st == 3) {
-          blend_pal(rgb_off, 12, 0.56f);
-          if ((h % 13) == 0) set_pal(rgb_off, 13);
-        } else {
-          // Soft gravel shoulder fades naturally into dike grass.
-          blend_pal(rgb_off, 12, 0.52f + n_fine * 0.15f);
-          if ((h % 7) == 0) blend_pal(rgb_off, 13, 0.55f);
-        }
-      } else {
-        if (st == 0) {
           // Staggered 16-bit sunlit coastal ashlar pavers with rare mossy joints.
           const int brick_row = y / 5;
           const int bx = x + ((brick_row & 1) * 4);
@@ -716,7 +731,7 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
           const int ly = y % 5;
           const int64_t bh = hash_xy(brick_col, brick_row, world_seed + 17);
           if (ly == 4 || lx == 7) {
-            if ((h % 15) == 0) set_pal(rgb_off, 13);
+            if ((h % 17) == 0) set_pal(rgb_off, 13);
             else set_pal(rgb_off, ((bh % 6) == 0) ? 2 : 3);
           } else if (ly == 0) {
             set_pal(rgb_off, ((bh % 7) == 0) ? 0 : 1);
@@ -727,20 +742,30 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
             if ((h % 41) == 0) stone_idx = 2;
             set_pal(rgb_off, stone_idx);
           }
-        } else if (st == 1) {
-          // Warm golden-tan sandy loam farm track with twin subtle worn ruts & pebbles.
-          int farm_idx = 5;
-          const float rut_band = std::abs(dist_in - 1.15f);
-          if (rut_band < 0.42f && n_fine < 0.35f) farm_idx = 7;
-          else if (eff > 1.75f && (n + n_fine * 0.4f) > -0.10f) farm_idx = 6;
-          else if ((n < -0.28f) || ((h % 23) == 0 && eff < 1.1f)) farm_idx = 7;
-          set_pal(rgb_off, farm_idx);
-          if ((h % 97) == 0 && eff > 0.8f) {
-            set_pal(rgb_off, 8);
-            if (x + 1 < W) set_pal(rgb_off + 3, 8);
+        }
+      } else if (st == 3) {
+        // Village footpaths: rhythmic cobblestone curbstones framing inlaid flagstones & gravel.
+        if (eff < -0.95f) {
+          continue;
+        } else if (eff < -0.45f) {
+          out[rgb_off + 0] = static_cast<uint8_t>(out[rgb_off + 0] * 0.84f);
+          out[rgb_off + 1] = static_cast<uint8_t>(out[rgb_off + 1] * 0.84f);
+          out[rgb_off + 2] = static_cast<uint8_t>(out[rgb_off + 2] * 0.84f);
+          if ((h % 9) == 0) blend_pal(rgb_off, 13, 0.55f);
+        } else if (eff < 0.55f) {
+          const int cobble_pos = along_px % 5;
+          const int c_id = along_px / 5;
+          const int64_t ch = hash_xy(c_id, horiz_edge ? 17 : 41, world_seed + season * 19);
+          if (cobble_pos == 0) {
+            blend_pal(rgb_off, 3, 0.68f);
+          } else if (eff < 0.0f) {
+            set_pal(rgb_off, 2);
+          } else if (eff < 0.30f) {
+            set_pal(rgb_off, (ch % 3 == 0) ? 1 : 0);
+          } else {
+            blend_pal(rgb_off, 3, 0.65f);
           }
-        } else if (st == 3) {
-          // Organic coastal flagstone footpath: compacted sandy gravel inlaid with rounded flagstones.
+        } else {
           const int cw = 6, ch = 5;
           const int fy = y / ch;
           const int sx = x + ((fy & 1) * 3);
@@ -762,8 +787,57 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
             if ((h % 29) == 0) grv = 11;
             set_pal(rgb_off, grv);
           }
+        }
+      } else if (st == 1) {
+        // Farm lanes: warm sandy loam track with rustic tucked fieldstones along the grass curb.
+        if (eff < -0.85f) {
+          continue;
+        } else if (eff < -0.35f) {
+          out[rgb_off + 0] = static_cast<uint8_t>(out[rgb_off + 0] * 0.86f);
+          out[rgb_off + 1] = static_cast<uint8_t>(out[rgb_off + 1] * 0.86f);
+          out[rgb_off + 2] = static_cast<uint8_t>(out[rgb_off + 2] * 0.86f);
+          if ((h % 11) == 0) set_pal(rgb_off, 13);
+          else if ((h % 17) == 0) set_pal(rgb_off, 14);
+        } else if (eff < 0.52f) {
+          const int fpos = along_px % 6;
+          const int fid = along_px / 6;
+          const int64_t fh = hash_xy(fid, horiz_edge ? 53 : 79, world_seed);
+          if ((fh % 4) != 0 && fpos >= 1 && fpos <= 4 && eff > -0.15f) {
+            set_pal(rgb_off, eff < 0.12f ? 8 : ((fh % 3 == 0) ? 0 : 2));
+          } else {
+            blend_pal(rgb_off, 7, 0.68f);
+          }
         } else {
-          // Weathered limestone gravel track softly integrated into coastal grass.
+          int farm_idx = 5;
+          const float rut_band = std::abs(dist_in - 1.15f);
+          if (rut_band < 0.42f && n_fine < 0.35f) farm_idx = 7;
+          else if (eff > 1.75f && (n + n_fine * 0.4f) > -0.10f) farm_idx = 6;
+          else if ((n < -0.28f) || ((h % 23) == 0 && eff < 1.1f)) farm_idx = 7;
+          set_pal(rgb_off, farm_idx);
+          if ((h % 97) == 0 && eff > 0.8f) {
+            set_pal(rgb_off, 8);
+            if (x + 1 < W) set_pal(rgb_off + 3, 8);
+          }
+        }
+      } else {
+        // Mine tracks: limestone rock curb stones framing weathered gravel track.
+        if (eff < -0.90f) {
+          continue;
+        } else if (eff < -0.40f) {
+          out[rgb_off + 0] = static_cast<uint8_t>(out[rgb_off + 0] * 0.85f);
+          out[rgb_off + 1] = static_cast<uint8_t>(out[rgb_off + 1] * 0.85f);
+          out[rgb_off + 2] = static_cast<uint8_t>(out[rgb_off + 2] * 0.85f);
+          if ((h % 8) == 0) blend_pal(rgb_off, 13, 0.55f);
+        } else if (eff < 0.55f) {
+          const int mpos = along_px % 6;
+          const int mid = along_px / 6;
+          const int64_t mh = hash_xy(mid, horiz_edge ? 61 : 89, world_seed);
+          if (mpos != 0 && (mh % 5) != 0 && eff > -0.15f) {
+            set_pal(rgb_off, eff < 0.12f ? 12 : ((mh % 2 == 0) ? 10 : 9));
+          } else {
+            blend_pal(rgb_off, 12, 0.58f);
+          }
+        } else {
           int mine_idx = 9;
           if (eff > 1.35f && n > 0.05f) mine_idx = 10;
           else if ((h % 11) == 0) mine_idx = 11;
