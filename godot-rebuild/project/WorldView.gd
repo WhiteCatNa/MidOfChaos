@@ -75,6 +75,7 @@ var _coastal_trees: Array[Dictionary] = []
 var _coastal_lamps: Array[Vector2] = []
 var _coastal_road_props: Array[Dictionary] = []
 var _coastal_flowerbeds: Array[Dictionary] = []
+var _coastal_meadow_clusters: Array[Dictionary] = []
 var _village_stone_rows: Array[PackedVector2Array] = []
 var _village_harbor_sites: Array[Dictionary] = []
 var _village_harbor_selected_anchor: Variant
@@ -349,6 +350,7 @@ func update_state(state: Dictionary, delta: float) -> void:
 			_coastal_lamps = cached["lamps"]
 			_coastal_road_props = cached["road_props"]
 			_coastal_flowerbeds = cached.get("flowerbeds", [])
+			_coastal_meadow_clusters = cached.get("clusters", [])
 			_village_stone_rows = cached["stone"]
 			_village_harbor_sites = cached["harbor"]
 			_coastal_access_rows = cached["access"]
@@ -362,6 +364,7 @@ func update_state(state: Dictionary, delta: float) -> void:
 				"lamps": _coastal_lamps,
 				"road_props": _coastal_road_props,
 				"flowerbeds": _coastal_flowerbeds,
+				"clusters": _coastal_meadow_clusters,
 				"stone": _village_stone_rows,
 				"harbor": _village_harbor_sites,
 				"access": _coastal_access_rows,
@@ -443,6 +446,7 @@ func _make_ground(world_seed: int) -> void:
 	_coastal_lamps = []
 	_coastal_road_props = []
 	_coastal_flowerbeds = []
+	_coastal_meadow_clusters = []
 	_village_stone_rows = []
 	_village_harbor_sites = []
 	_coastal_access_rows = []
@@ -1336,6 +1340,32 @@ func _seed_coastal_plant_groups(mask: Image, broad: FastNoiseLite, land_y: float
 					break
 			if not near_existing:
 				_coastal_plant_groups.append({"pos":point,"height":height,"footprint":footprint,"id":plant_id,"prop":is_flower})
+	# 4. Small coastal fieldstone & wildflower/clover clusters dotting wide open meadows.
+	var cluster_spots: Array[Vector2] = [
+		Vector2(28, 224), Vector2(18, 286), Vector2(126, 266), Vector2(150, 294),
+		Vector2(180, 326), Vector2(214, 308), Vector2(218, 220), Vector2(246, 326),
+		Vector2(308, 302), Vector2(362, 214), Vector2(378, 304), Vector2(414, 260),
+		Vector2(466, 214), Vector2(492, 316), Vector2(548, 240), Vector2(588, 260),
+		Vector2(560, 326), Vector2(498, 224), Vector2(422, 336), Vector2(148, 262)
+	]
+	for idx: int in range(cluster_spots.size()):
+		if _coastal_meadow_clusters.size() >= 16:
+			break
+		var target_c := cluster_spots[idx]
+		for nudge: Vector2 in spiral:
+			var cp := _snap_point(target_c + nudge)
+			if cp.y < land_y + 10.0 or cp.x < 16.0 or cp.x > 624.0 or cp.y > 346.0: continue
+			var cfp := Rect2(cp - Vector2(3.0, 2.0), Vector2(6.0, 4.0))
+			if not _ground_clear(mask, cfp.grow(1.0)): continue
+			var too_near := false
+			for ex: Dictionary in _coastal_meadow_clusters:
+				if cp.distance_squared_to(ex.pos) < 484.0:
+					too_near = true
+					break
+			if too_near: continue
+			_coastal_meadow_clusters.append({"pos": cp, "footprint": cfp, "variant": posmod(_hash(idx, 37, world_seed), 3)})
+			_mark_ground_rect(mask, cfp.grow(1.0))
+			break
 
 func _create_plant_layout() -> void:
 	_plants = [
@@ -1665,16 +1695,6 @@ func _draw_outdoors() -> void:
 		draw_rect(Rect2(ex, ewl - 4.0, ew, 4.0), SEA_BAND_COLORS[2])
 		if dike_top_y > ewl:
 			draw_rect(Rect2(ex, ewl, ew, dike_top_y - ewl), beach_bg)
-		if village_top_y > dike_top_y:
-			draw_rect(Rect2(ex, dike_top_y, ew, village_top_y - dike_top_y), DIKE_STONE)
-			draw_rect(Rect2(ex, dike_top_y, ew, 0.5), DIKE_HIGHLIGHT)
-			draw_rect(Rect2(ex, dike_top_y + 3.0, ew, 0.5), Color("677068"))
-			draw_rect(Rect2(ex, village_top_y - 0.5, ew, 0.5), Color("495c55"))
-			var mx := ex + 4.0
-			while mx < ex + ew:
-				draw_rect(Rect2(mx, dike_top_y + 0.5, 0.5, 2.5), Color("677068"))
-				draw_rect(Rect2(mx + 6.0, dike_top_y + 3.5, 0.5, maxf(1.0, village_top_y - dike_top_y - 4.0)), Color("677068"))
-				mx += 14.0
 	if _terrain != null:
 		# Seamlessly extend textured grass/beach margins outside 0..640 using positive dest rects (no negative scale).
 		var strip_w := 32.0
@@ -1717,7 +1737,9 @@ func _draw_outdoors() -> void:
 		_art.draw_coastal_flats(self, samples, float(_state.get("waterline",130.0)), int(_state.get("seed",0)), float(geometry.get("dike_top",NAN)), 640.0, mask.rects, true)
 	if _is_coastal_layout():
 		_draw_projected_water_and_paths(mask)
+		_draw_edge_seawall_extensions(geom)
 		_draw_rain_puddles()
+		_draw_building_foundations()
 	else:
 		_draw_dike()
 	if _is_coastal_layout():
@@ -1818,6 +1840,7 @@ func _draw_outdoors() -> void:
 	if _is_coastal_layout():
 		_draw_coastal_fruit_trees()
 		_draw_coastal_flowerbeds(mask)
+		_draw_coastal_meadow_clusters(mask)
 		_draw_coastal_plant_groups(mask)
 	else:
 		_draw_yards()
@@ -2298,6 +2321,107 @@ func _draw_coastal_flowerbeds(mask: Dictionary) -> void:
 				draw_rect(Rect2(bp + Vector2(-0.5, 0.5), Vector2(2.0, 1.0)), foliage_hi)
 				draw_rect(Rect2(bp, Vector2(1.5, 1.0)), fc)
 				draw_rect(Rect2(bp + Vector2(0.5, -0.5), Vector2(0.5, 0.5)), Color("fff7dc"))
+
+func _draw_edge_seawall_extensions(geom: Dictionary) -> void:
+	if not geom.has("beach_top") or not geom.has("dike_top") or not geom.has("village_top"):
+		return
+	var beach := float(geom.beach_top)
+	var crest := float(geom.dike_top)
+	var village := float(geom.village_top)
+	if not is_finite(beach) or not is_finite(crest) or not is_finite(village) or beach >= crest or crest >= village:
+		return
+	var sea_edge := maxf(beach, crest - 2.0)
+	var toe := minf(village, crest + 8.0)
+	if toe <= sea_edge:
+		return
+	for seg: Array in [[-180.0, 180.0], [640.0, 180.0]]:
+		var ex := float(seg[0])
+		var ew := float(seg[1])
+		draw_rect(Rect2(ex, toe, ew, 1.5), Color(0.14, 0.20, 0.12, 0.26))
+		draw_rect(Rect2(ex, sea_edge, ew, crest - sea_edge), Color("b5bda5"))
+		draw_rect(Rect2(ex, sea_edge, ew, minf(0.5, crest - sea_edge)), Color("65776c"))
+		draw_rect(Rect2(ex, sea_edge + 0.5, ew, minf(0.5, maxf(0.0, crest - sea_edge - 0.5))), Color("e1dac0"))
+		draw_rect(Rect2(ex, crest, ew, toe - crest), Color("596b63"))
+		draw_rect(Rect2(ex, crest, ew, minf(0.5, toe - crest)), Color("4b5c54"))
+		var row_y := crest + 0.5
+		var r := 0
+		while row_y + 1.5 < toe:
+			var col := Color("c4c0a4") if r % 2 == 0 else Color("aeb39b")
+			draw_rect(Rect2(ex, row_y, ew, 2.0), col)
+			draw_rect(Rect2(ex, row_y, ew, 0.5), Color("dedac0") if r % 2 == 0 else Color("cbc9ad"))
+			var jx := ex + (5.0 if r % 2 == 1 else 0.0)
+			while jx < ex + ew:
+				draw_rect(Rect2(jx, row_y, 0.5, 2.0), Color("596b63"))
+				jx += 12.0
+			row_y += 2.5
+			r += 1
+		draw_rect(Rect2(ex, toe - 0.5, ew, 0.5), Color("495c55"))
+
+func _draw_building_foundations() -> void:
+	var winter := _season == 3
+	var tuft_dark := Color("9bb3c4") if winter else Color("427433")
+	var tuft_hi := Color("dce9f2") if winter else Color("77b052")
+	var specs: Array = [
+		["home", 44.0], ["shop", 48.0], ["saloon", 56.0], ["museum", 50.0],
+		["smith", 54.0], ["hall", 50.0], ["movie", 48.0], ["joja", 46.0],
+		["coop", 32.0], ["barn", 38.0], ["greenhouse", 40.0]
+	]
+	for spec: Array in specs:
+		var key: String = str(spec[0])
+		if key == "greenhouse" and not bool(_state.get("has_greenhouse", false)):
+			continue
+		var anchor: Variant = _optional_place(key)
+		if not anchor is Vector2:
+			continue
+		var p := _snap_point(anchor)
+		var w := float(spec[1])
+		var hw := w * 0.5
+		# Grounded shadow apron + subtle recessed masonry sill + grassy corner tufts.
+		draw_rect(Rect2(_snap_point(p + Vector2(-hw * 0.94, -0.5)), Vector2(w * 0.94, 2.5)), Color(0.14, 0.22, 0.10, 0.22))
+		draw_rect(Rect2(_snap_point(p + Vector2(-hw * 0.88, -1.5)), Vector2(w * 0.88, 1.5)), Color(0.50, 0.45, 0.36, 0.45))
+		for side: float in [-1.0, 1.0]:
+			var tx := p.x + side * (hw * 0.86)
+			draw_rect(Rect2(_snap_point(Vector2(tx - 1.0, p.y)), Vector2(2.0, 0.5)), tuft_dark)
+			draw_rect(Rect2(_snap_point(Vector2(tx - 0.5, p.y - 0.5)), Vector2(1.0, 0.5)), tuft_hi)
+
+func _draw_coastal_meadow_clusters(mask: Dictionary) -> void:
+	if _coastal_meadow_clusters.is_empty():
+		return
+	var occupied: Array[Rect2] = []
+	for key: String in ["fruit_trees", "machines", "machine_sites"]:
+		for row: Dictionary in _state.get(key, []):
+			if row.get("pos") is Vector2:
+				occupied.append(Rect2(row.pos - Vector2(8, 8), Vector2(16, 16)))
+	if mask.get("valid", false):
+		for area: Variant in mask.get("rects", []):
+			if area is Rect2:
+				occupied.append(area)
+	var blooms := _flowerbed_blooms()
+	var winter := _season == 3
+	var grass_d := Color("9bb3c4") if winter else Color("427433")
+	var grass_h := Color("dce9f2") if winter else Color("7eb44d")
+	for cl: Dictionary in _coastal_meadow_clusters:
+		var fp: Rect2 = cl.footprint
+		var blocked := false
+		for area: Rect2 in occupied:
+			if area.intersects(fp):
+				blocked = true
+				break
+		if blocked:
+			continue
+		var p: Vector2 = _snap_point(cl.pos)
+		var v := int(cl.get("variant", 0))
+		var sway := 0.5 if sin(_time * 1.9 + p.x * 0.22) > 0.35 else 0.0
+		# Tiny mossy coastal stone + soft clover & flower sprigs
+		draw_rect(Rect2(p + Vector2(-2.5, 0.5), Vector2(5.0, 1.0)), Color(0.14, 0.22, 0.10, 0.20))
+		draw_rect(Rect2(p + Vector2(-2.0, -0.5), Vector2(2.5, 1.5)), Color("8b826d"))
+		draw_rect(Rect2(p + Vector2(-1.5, -1.0), Vector2(2.0, 1.0)), Color("cfc098"))
+		draw_rect(Rect2(p + Vector2(0.0, 0.0), Vector2(2.0, 1.0)), grass_d)
+		draw_rect(Rect2(p + Vector2(0.5 + sway, -1.0), Vector2(1.5, 1.0)), grass_h)
+		var bc: Color = blooms[posmod(v, blooms.size())]
+		draw_rect(Rect2(p + Vector2(1.0 + sway, -1.5), Vector2(1.0, 1.0)), bc)
+		if v == 0:
+			draw_rect(Rect2(p + Vector2(-1.5 + sway, -1.5), Vector2(1.0, 0.5)), blooms[posmod(v + 2, blooms.size())])
 
 # Corner markers come from the centers of the actual farming cells.
 func _coastal_farm_corners() -> Array[Vector2]:
@@ -3157,11 +3281,11 @@ func _draw_evening(scene: String) -> void:
 	var sunset := smoothstep(950.0, 1055.0, minute) * (1.0 - smoothstep(1090.0, 1185.0, minute))
 	var night := maxf(smoothstep(1035.0, 1245.0, minute), 1.0 - smoothstep(295.0, 395.0, minute))
 	if dawn > 0.01 and not rainy:
-		draw_rect(Rect2(0,0,640,360), Color(1.0, 0.74, 0.44, dawn * 0.13))
+		draw_rect(Rect2(-180,-90,1000,560), Color(1.0, 0.74, 0.44, dawn * 0.13))
 	if sunset > 0.01 and not rainy:
-		draw_rect(Rect2(0,0,640,360), Color(0.95, 0.50, 0.22, sunset * 0.20))
+		draw_rect(Rect2(-180,-90,1000,560), Color(0.95, 0.50, 0.22, sunset * 0.20))
 	if night > 0.01:
-		draw_rect(Rect2(0,0,640,360), Color(0.06, 0.11, 0.24, night * 0.46))
+		draw_rect(Rect2(-180,-90,1000,560), Color(0.06, 0.11, 0.24, night * 0.46))
 	# 2. Warm glowing village windows, porch sconces & harbor lamp posts at dusk and night.
 	var lamp_power := clampf(maxf(night * 1.15, sunset * 0.75), 0.0, 1.0)
 	if lamp_power > 0.06:
@@ -3188,6 +3312,8 @@ func _draw_evening(scene: String) -> void:
 						window_glows.append(anchor + off)
 			for lp: Vector2 in _coastal_lamps:
 				lamps.append(lp + Vector2(0, -12.5))
+			for pier_lp: Vector2 in [Vector2(98, 200), Vector2(110, 200), Vector2(224, 224)]:
+				lamps.append(pier_lp + Vector2(0, -4.0))
 		else:
 			lamps = [Vector2(72,232), Vector2(147,226), Vector2(232,221)]
 		var glow := _ensure_glow_tex()

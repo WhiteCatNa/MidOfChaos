@@ -1,3 +1,17 @@
+# 2026-12-01 海堤与栈桥工艺精修、建筑地基锚定、草甸点缀与暮色衔接（v3.1.0）
+
+- **v3.1.0（本提交）· 岸堤/栈桥视觉统一、建筑接地细节与全天候边缘连贯性**:
+  - **海岸工程工艺精修 ([Art.gd](project/Art.gd))**:
+    - 在 `draw_coastal_dike()` 中统一海堤石材为暖海岸砂岩色阶（`#c4c0a4` / `#aeb39b` / `#949e8a`），加深帽石底缘垂影并在南侧堤脚增补避开栈桥/河道的草叶簇。
+    - 在 `draw_coastal_walk_surface()` 中柔化木栈桥板缝（暖木棕 `#8c643e`）、加固木桩亮顶、在栈桥两侧木柱间悬垂柔性缆绳弧线并加宽南端石砌踏步平台；在 `draw_coastal_water()` 浪线下方补充随浪相位起伏的二次退潮蕾丝碎沫与海面闪烁点。
+  - **建筑落地、边界衔接与草甸点缀 ([WorldView.gd](project/WorldView.gd))**:
+    - 新增 `_draw_edge_seawall_extensions()` 在地形烘培图叠加之后补绘 `[-180..0]` 与 `[640..820]` 两侧海堤砌筑延伸段，并将 `_draw_evening()` 的晨曦/落日/夜色幕布同步扩展至 `[-180..-90 .. 820..470]`，同时在海港与河畔木栈桥入口增设 **3 盏** 暖光桥头灯晕。
+    - 新增 `_draw_building_foundations()` 为全部城镇与农场建筑铺设落地阴影、浅石门槛条与四角墙根草簇，消除“贴纸浮在草地上”的感觉；新增 **16 处** 避开建筑与耕地的天然草甸小石块+三叶花簇 (`_draw_coastal_meadow_clusters`)。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`33.99 sec`）。
+  - **Godot 无头自动化全套（13 项全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=11.1`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）。
+  - **无头专项自测**: `test_v310_headless.gd`（`7 checks, 0 failures, flowerbeds=14, clusters=16`），覆盖 4 季及夜晚栈桥亮灯重绘。
+
 # 2026-12-01 画面合理性重塑、3D 路缘石与四季抬升花圃（v3.0.0）
 
 - **v3.0.0（本提交）· 立体路缘石、广场无缝衔接、四季抬升花圃与草地/阴影调优**:
