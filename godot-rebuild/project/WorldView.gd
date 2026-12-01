@@ -179,6 +179,14 @@ var _shake_strength: float = 0.0
 var _fx_seq: int = 0
 var _world_hints: Dictionary = {}
 var _mob_flash: Dictionary = {}
+var _action_pose_age: float = 1.0
+var _action_pose_dir: Vector2 = Vector2.DOWN
+var _hold_item_icon: int = -1
+var _hold_item_age: float = 1.0
+var _dash_ghosts: Array[Dictionary] = []
+var _crabs: Array[Dictionary] = []
+var _butterflies: Array[Dictionary] = []
+var _wildlife_ready: bool = false
 
 static func _sort_objects_by_y(a: Dictionary, b: Dictionary) -> bool:
 	return float(a["feet"].y) < float(b["feet"].y)
@@ -195,6 +203,17 @@ func advance_time(delta: float) -> void:
 	_time += dt
 	_mine_effect_age += dt
 	_hurt_age += dt
+	_action_pose_age += dt
+	_hold_item_age += dt
+	if _hold_item_age >= 0.72:
+		_hold_item_icon = -1
+	var kept_ghosts: Array[Dictionary] = []
+	for gh: Dictionary in _dash_ghosts:
+		var gage := float(gh.get("age", 0.0)) + dt
+		if gage < 0.24:
+			gh["age"] = gage
+			kept_ghosts.append(gh)
+	_dash_ghosts = kept_ghosts
 	for nid: Variant in _npc_motion:
 		var m: Dictionary = _npc_motion[nid]
 		var mt := float(m.get("move_timer", 0.0))
@@ -255,6 +274,7 @@ func advance_time(delta: float) -> void:
 			_footsteps.append({"pos": p, "age": 0.0, "wet": wet})
 	else:
 		_step_emit_accum = 0.12
+	_update_wildlife(dt)
 	queue_redraw()
 
 func _sync_places(state: Dictionary) -> void:
@@ -370,12 +390,15 @@ func _draw() -> void:
 	else:
 		_draw_room(scene)
 	_draw_footsteps(scene)
+	_draw_coastal_wildlife_ground(scene)
 	_draw_target_reticle(scene)
 	_draw_people(scene)
 	_objects.sort_custom(_sort_objects_by_y)
 	for object: Dictionary in _objects:
 		_paint_object(object)
+	_draw_held_item()
 	_draw_particles()
+	_draw_coastal_butterflies(scene)
 	_draw_world_bubbles(scene)
 	if scene in ["overworld","coop","barn"]:
 		_draw_husbandry_badges()
@@ -2824,12 +2847,22 @@ func _draw_people(scene: String) -> void:
 		var moving := float(m.get("move_timer", 0.0)) > 0.0
 		var hop := Vector2(0, _snap(absf(sin(_time * 10.5 + float(id))) * 0.75)) if moving else Vector2.ZERO
 		_add_object(_art.npc(id), feet - hop, 24, 11.0 if id == 21 else 14.0, 0.5, false, bool(m.get("facing_left", false)))
+	for gh: Dictionary in _dash_ghosts:
+		var k := clampf(float(gh.get("age", 0.0)) / 0.24, 0.0, 1.0)
+		var gsprite: Dictionary = _art.player(float(gh.get("facing", PI * 0.5)), 2)
+		var gtex: Texture2D = gsprite.get("texture") as Texture2D
+		if gtex != null:
+			_add_object(gtex, _snap_point(gh.get("pos", Vector2.ZERO)), 24, 14.0, 0.5, false, bool(gsprite.get("mirror", false)), (1.0 - k) * 0.48, Color("7ee8dc"))
 	var player_pos: Vector2 = _snap_point(_state.get("player",Vector2(160,236)))
+	var player_draw_pos: Vector2 = player_pos
+	if _action_pose_age < 0.16:
+		var lk := sin((_action_pose_age / 0.16) * PI)
+		player_draw_pos = _snap_point(player_pos + _action_pose_dir * (1.8 * lk) + Vector2(0.0, -0.8 * lk))
 	var frame: int = int(_time*8.0)%8 if bool(_state.get("moving",false)) else 0
 	var sprite: Dictionary = _art.player(float(_state.get("facing",PI*0.5)),frame)
 	var texture: Texture2D = sprite.get("texture") as Texture2D
 	if texture!=null:
-		_add_object(texture,player_pos,24,14.0,0.5,false,bool(sprite.get("mirror",false)))
+		_add_object(texture,player_draw_pos,24,14.0,0.5,false,bool(sprite.get("mirror",false)))
 		_objects.back()["hurt"] = _hurt_age<0.25
 
 func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height: float, anchor: float = 0.5, occludes: bool = false, mirror: bool = false, opacity: float = 1.0, tint: Color = Color.WHITE) -> void:
@@ -3238,6 +3271,193 @@ func trigger_shake(strength: float = 1.6, duration: float = 0.14) -> void:
 	_shake_strength = maxf(_shake_strength if _shake_time > 0.0 else 0.0, strength)
 	_shake_duration = maxf(0.05, duration)
 	_shake_time = _shake_duration
+
+func trigger_action_lunge(facing_rad: float) -> void:
+	_action_pose_age = 0.0
+	var dir := Vector2(cos(facing_rad), sin(facing_rad))
+	_action_pose_dir = dir.normalized() if dir.length_squared() > 0.001 else Vector2.DOWN
+
+func show_held_item(icon_id: int) -> void:
+	if icon_id < 0:
+		return
+	_hold_item_icon = icon_id
+	_hold_item_age = 0.0
+
+func spawn_dash_ghost(world_pos: Vector2, facing_rad: float) -> void:
+	if _dash_ghosts.size() >= 8:
+		_dash_ghosts.pop_front()
+	_dash_ghosts.append({"pos": world_pos, "facing": facing_rad, "age": 0.0})
+
+func _draw_held_item() -> void:
+	if _hold_item_icon < 0 or _hold_item_age >= 0.72:
+		return
+	var htex: Texture2D = _art.item(_hold_item_icon)
+	if htex == null:
+		return
+	var player_pos: Vector2 = _snap_point(_state.get("player", Vector2(160, 236)))
+	var progress := clampf(_hold_item_age / 0.72, 0.0, 1.0)
+	var pop := sin(minf(_hold_item_age / 0.18, 1.0) * PI * 0.5)
+	var alpha := clampf((1.0 - maxf(0.0, progress - 0.65) / 0.35), 0.0, 1.0)
+	var center := _snap_point(player_pos + Vector2(0.0, -16.5 - pop * 3.0))
+	var glow := _ensure_glow_tex()
+	draw_texture_rect(glow, Rect2(center - Vector2(6.5, 6.5), Vector2(13.0, 13.0)), false, Color(1.0, 0.90, 0.54, 0.38 * alpha))
+	draw_texture_rect(htex, Rect2(center - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), false, Color(1.0, 1.0, 1.0, alpha))
+
+func _ensure_wildlife() -> void:
+	if _wildlife_ready or _state.is_empty():
+		return
+	_wildlife_ready = true
+	var geom: Dictionary = _state.get("layout_geometry", {})
+	var dike_top := float(geom.get("dike_top", 180.0))
+	_crabs.clear()
+	for i: int in range(6):
+		var cx := 64.0 + float(i) * 96.0 + float((i * 19) % 23)
+		var wl := _waterline(cx)
+		var band_top := wl + 5.0
+		var band_bot := maxf(band_top + 4.0, dike_top - 4.5)
+		var cy := lerpf(band_top, band_bot, 0.35 + float(i % 3) * 0.25)
+		_crabs.append({
+			"x": cx,
+			"y": cy,
+			"home_x": cx,
+			"vx": 7.5 if i % 2 == 0 else -7.5,
+			"phase": float(i) * 1.4,
+			"flee": 0.0
+		})
+	var bf_colors := [Color("fff0a6"), Color("f7c2d4"), Color("b8ecfa"), Color("e4f7b8")]
+	_butterflies.clear()
+	for i: int in range(7):
+		var hx := 56.0 + float(i) * 82.0 + float((i * 29) % 31)
+		var hy := 214.0 + float((i * 43 + 17) % 108)
+		var home := Vector2(clampf(hx, 44.0, 592.0), clampf(hy, 210.0, 330.0))
+		_butterflies.append({
+			"pos": home,
+			"home": home,
+			"vel": Vector2.ZERO,
+			"color": bf_colors[i % bf_colors.size()],
+			"phase": float(i) * 1.15
+		})
+
+func _update_wildlife(dt: float) -> void:
+	if str(_state.get("scene_key", "")) != "overworld" or _state.is_empty():
+		return
+	_ensure_wildlife()
+	var player: Vector2 = _state.get("player", Vector2(-999, -999))
+	var geom: Dictionary = _state.get("layout_geometry", {})
+	var dike_top := float(geom.get("dike_top", 180.0))
+	for crab: Dictionary in _crabs:
+		var pos := Vector2(float(crab.get("x", 0.0)), float(crab.get("y", 0.0)))
+		var flee := maxf(0.0, float(crab.get("flee", 0.0)) - dt)
+		var vx := float(crab.get("vx", 7.5))
+		var dist := pos.distance_to(player)
+		if dist < 24.0:
+			flee = 0.85
+			var away_sign := 1.0 if pos.x >= player.x else -1.0
+			vx = away_sign * 26.0
+		elif flee <= 0.0:
+			var speed := 7.5
+			var hx := float(crab.get("home_x", pos.x))
+			if pos.x > hx + 16.0:
+				vx = -speed
+			elif pos.x < hx - 16.0:
+				vx = speed
+			elif absf(vx) > 10.0:
+				vx = speed if vx >= 0.0 else -speed
+		pos.x = clampf(pos.x + vx * dt, 28.0, 612.0)
+		var wl := _waterline(pos.x)
+		pos.y = clampf(pos.y, wl + 3.0, maxf(wl + 6.0, dike_top - 3.5))
+		crab["x"] = pos.x
+		crab["y"] = pos.y
+		crab["vx"] = vx
+		crab["flee"] = flee
+		crab["phase"] = float(crab.get("phase", 0.0)) + dt * (18.0 if flee > 0.0 else 7.0)
+	if _season in [0, 1]:
+		for bf: Dictionary in _butterflies:
+			var pos: Vector2 = bf.get("pos", Vector2.ZERO)
+			var home: Vector2 = bf.get("home", pos)
+			var vel: Vector2 = bf.get("vel", Vector2.ZERO)
+			var phase := float(bf.get("phase", 0.0)) + dt * 2.4
+			var target := home + Vector2(sin(phase * 0.9) * 14.0, cos(phase * 1.3) * 8.0)
+			var away := pos - player
+			var d := away.length()
+			if d < 20.0:
+				var escape := away.normalized() if d > 0.1 else Vector2(1.0, -0.5).normalized()
+				vel = vel.lerp(escape * 34.0, clampf(dt * 8.0, 0.0, 1.0))
+			else:
+				var steer := (target - pos) * 1.6
+				vel = vel.lerp(steer.limit_length(16.0), clampf(dt * 3.5, 0.0, 1.0))
+			pos = Vector2(clampf(pos.x + vel.x * dt, 24.0, 616.0), clampf(pos.y + vel.y * dt, 200.0, 340.0))
+			bf["pos"] = pos
+			bf["vel"] = vel
+			bf["phase"] = phase
+
+func _draw_coastal_wildlife_ground(scene: String) -> void:
+	if scene != "overworld" or _state.is_empty():
+		return
+	_ensure_wildlife()
+	var weather := str(_state.get("weather", "晴"))
+	var rainy := weather.contains("雨")
+	# Tidal sand crabs scurrying along dry sand flats
+	if not rainy:
+		for crab: Dictionary in _crabs:
+			var cx := float(crab.get("x", 0.0))
+			var cy := float(crab.get("y", 0.0))
+			if cy < _waterline(cx) + 1.0:
+				continue
+			var cp := _snap_point(Vector2(cx, cy))
+			var leg_step := 0.5 if int(float(crab.get("phase", 0.0))) % 2 == 0 else -0.5
+			draw_rect(Rect2(cp + Vector2(-1.5, 0.5), Vector2(3.0, 0.5)), Color(0.24, 0.18, 0.14, 0.28))
+			draw_rect(Rect2(cp + Vector2(-1.5, -1.0), Vector2(3.0, 1.5)), Color("d96b43"))
+			draw_rect(Rect2(cp + Vector2(-1.0, -1.0), Vector2(2.0, 0.5)), Color("f29b6e"))
+			draw_rect(Rect2(cp + Vector2(-1.0, -1.5), Vector2(0.5, 0.5)), Color("2c1d18"))
+			draw_rect(Rect2(cp + Vector2(0.5, -1.5), Vector2(0.5, 0.5)), Color("2c1d18"))
+			draw_rect(Rect2(cp + Vector2(-2.0, leg_step * 0.5), Vector2(0.5, 1.0)), Color("b44d2a"))
+			draw_rect(Rect2(cp + Vector2(1.5, -leg_step * 0.5), Vector2(0.5, 1.0)), Color("b44d2a"))
+	# Periodic leaping sea fish + concentric foam ripple in open water
+	for i: int in range(2):
+		var fx := 188.0 if i == 0 else 448.0
+		var wl := _waterline(fx)
+		if wl < 32.0:
+			continue
+		var fy := clampf(wl * 0.52 + float(i) * 5.0, 12.0, wl - 12.0)
+		var cycle := fposmod(_time + float(i) * 3.1, 6.4)
+		var center := _snap_point(Vector2(fx + sin(floorf((_time + float(i) * 3.1) / 6.4) * 1.7) * 18.0, fy))
+		if cycle < 0.55:
+			var t := cycle / 0.55
+			var arc_x := lerpf(-3.0, 3.0, t)
+			var arc_y := -sin(t * PI) * 5.5
+			var fp := _snap_point(center + Vector2(arc_x, arc_y))
+			draw_rect(Rect2(fp - Vector2(1.5, 0.5), Vector2(3.0, 1.5)), Color("7ad1d8"))
+			draw_rect(Rect2(fp - Vector2(1.0, 0.5), Vector2(1.5, 0.5)), Color("e6f8fa"))
+			draw_rect(Rect2(fp + Vector2(-2.5, 0.0), Vector2(1.0, 1.0)), Color("559ea8"))
+		elif cycle < 1.25:
+			var rk := (cycle - 0.55) / 0.70
+			var rw := 2.0 + rk * 6.5
+			var alpha := (1.0 - rk) * 0.65
+			draw_rect(Rect2(_snap_point(center + Vector2(2.5 - rw * 0.5, -0.5)), Vector2(_snap(rw), 1.0)), Color(0.90, 0.98, 0.99, alpha), false, PIXEL)
+
+func _draw_coastal_butterflies(scene: String) -> void:
+	if scene != "overworld" or _state.is_empty() or _season not in [0, 1]:
+		return
+	var weather := str(_state.get("weather", "晴"))
+	if weather.contains("雨") or weather.contains("风"):
+		return
+	var minute := float(_state.get("minute", 720.0))
+	var night := maxf(smoothstep(1060.0, 1240.0, minute), 1.0 - smoothstep(300.0, 390.0, minute))
+	if night >= 0.35:
+		return
+	_ensure_wildlife()
+	for bf: Dictionary in _butterflies:
+		var bp := _snap_point(bf.get("pos", Vector2.ZERO))
+		var col: Color = bf.get("color", Color("fff0a6"))
+		var wing_open := sin(_time * 12.0 + float(bf.get("phase", 0.0))) >= 0.0
+		var bob := -0.5 if wing_open else 0.0
+		if wing_open:
+			draw_rect(Rect2(bp + Vector2(-2.0, -1.0 + bob), Vector2(1.5, 1.5)), col)
+			draw_rect(Rect2(bp + Vector2(0.5, -1.0 + bob), Vector2(1.5, 1.5)), col)
+			draw_rect(Rect2(bp + Vector2(-0.5, -0.5 + bob), Vector2(1.0, 1.0)), col.darkened(0.45))
+		else:
+			draw_rect(Rect2(bp + Vector2(-0.5, -1.5 + bob), Vector2(1.0, 1.5)), col.lightened(0.15))
 
 func get_shake_offset() -> Vector2:
 	if _shake_time <= 0.0 or _shake_duration <= 0.0:

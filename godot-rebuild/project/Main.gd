@@ -56,6 +56,7 @@ var _quest_sync_scene := ""
 var _dash_timer := 0.0
 var _dash_cooldown := 0.0
 var _dash_dir := Vector2.ZERO
+var _dash_ghost_accum := 0.0
 var _talked_npcs_today: Dictionary = {}
 var _talked_day := -1
 var _has_quest_beacon := false
@@ -506,6 +507,11 @@ func _physics_process(delta: float) -> void:
 	var previous_player: Vector2 = state.get("player",Vector2.ZERO)
 	if _dash_timer > 0.0:
 		_dash_timer = maxf(0.0, _dash_timer - delta)
+		_dash_ghost_accum += delta
+		if _dash_ghost_accum >= 0.042:
+			_dash_ghost_accum = 0.0
+			if world_view != null:
+				world_view.spawn_dash_ghost(state.get("player", Vector2.ZERO), float(state.get("facing", PI * 0.5)))
 		_clear_route()
 		bridge.move(_dash_dir, minf(delta, 0.05) * 1.95)
 	elif direction.length_squared() > 0.01:
@@ -586,7 +592,7 @@ func _snapshot_inv_map(inv: Array) -> Dictionary:
 		if counts.has(iid):
 			counts[iid]["count"] = int(counts[iid]["count"]) + cnt
 		else:
-			counts[iid] = {"count": cnt, "name": str(row.get("name", ""))}
+			counts[iid] = {"count": cnt, "name": str(row.get("name", "")), "icon": int(row.get("icon", -1))}
 	return counts
 
 func _snapshot_farm_map(s: Dictionary, scene: String) -> Dictionary:
@@ -679,6 +685,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_fx_rocks_broken = int(ms["broken"])
 	else:
 		var cur_farm := _snapshot_farm_map(s, scene)
+		var facing := float(s.get("facing", PI * 0.5))
+		var farm_acted := false
 		for idx: Variant in cur_farm:
 			if not _fx_farm.has(idx): continue
 			var prev: Dictionary = _fx_farm[idx]
@@ -688,17 +696,23 @@ func _process_state_feedback(s: Dictionary) -> void:
 			var cur_crop := int(cur.get("crop", 0))
 			if (prev_crop > 0 and cur_crop == 0) or (prev_crop > 0 and prev_crop == cur_crop and int(cur.get("stage", 0)) < int(prev.get("stage", 0))):
 				farm_harvested = true
+				farm_acted = true
 				_play_sfx("harvest", _bump_combo(pos, "丰收"))
 				world_view.spawn_burst(pos, "harvest")
 			elif not bool(prev.get("tilled", false)) and bool(cur.get("tilled", false)):
+				farm_acted = true
 				_play_sfx("till", _bump_combo(pos, "连翻"))
 				world_view.spawn_burst(pos, "till")
 			elif prev_crop == 0 and cur_crop > 0:
+				farm_acted = true
 				_play_sfx("till", _bump_combo(pos, "连种"))
 				world_view.spawn_burst(pos, "till")
 			elif not bool(prev.get("watered", false)) and bool(cur.get("watered", false)):
+				farm_acted = true
 				_play_sfx("water", _bump_combo(pos, "连浇"))
 				world_view.spawn_burst(pos, "water")
+		if farm_acted:
+			world_view.trigger_action_lunge(facing)
 		_fx_farm = cur_farm
 		if scene in ["mine", "skull"]:
 			var ms := _snapshot_mine_state(s)
@@ -712,6 +726,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 						if broken_pos.distance_to(player) < 28.0:
 							break
 				_play_sfx("hit", _bump_combo(broken_pos, "连凿"))
+				world_view.trigger_action_lunge(facing)
 				world_view.spawn_burst(broken_pos, "rock")
 				world_view.trigger_shake(1.4, 0.11)
 			_fx_rocks_broken = cur_broken
@@ -727,6 +742,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 				if died or cur_hp < prev_hp - 0.1:
 					var mdmg := maxi(1, roundi(prev_hp - maxf(0.0, cur_hp)))
 					_play_sfx("hit", _bump_combo(mpos, "连击"))
+					world_view.trigger_action_lunge(facing)
 					if world_view.has_method("flash_mob"):
 						world_view.call("flash_mob", int(idx))
 					world_view.spawn_popup(mpos + Vector2(0, -12), "-%d" % mdmg, Color("ffbe6b"), died or mdmg >= 15)
@@ -735,11 +751,14 @@ func _process_state_feedback(s: Dictionary) -> void:
 			_fx_mobs = cur_mobs
 	var cur_inv := _snapshot_inv_map(s.get("inventory", []))
 	var gained_items: Array[String] = []
+	var first_gained_icon := -1
 	for iid: Variant in cur_inv:
 		var prev_cnt := int(_fx_inv[iid]["count"]) if _fx_inv.has(iid) else 0
 		var diff := int(cur_inv[iid]["count"]) - prev_cnt
 		if diff > 0:
 			var iname := str(cur_inv[iid].get("name", ""))
+			if first_gained_icon < 0:
+				first_gained_icon = int(cur_inv[iid].get("icon", -1))
 			if not iname.is_empty():
 				gained_items.append("+%d %s" % [diff, iname])
 	_fx_inv = cur_inv
@@ -747,6 +766,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 		var shown := mini(2, gained_items.size())
 		for i: int in range(shown):
 			world_view.spawn_popup(player + Vector2(0, -14 - i * 8), gained_items[i], Color("f6f1d1"), false)
+		if first_gained_icon >= 0:
+			world_view.show_held_item(first_gained_icon)
 		if not farm_harvested and not gained_money:
 			_play_sfx("pickup", _bump_combo(player, "连拾"))
 			world_view.spawn_burst(player + Vector2(0, -6), "pickup")
@@ -855,10 +876,12 @@ func _input(event: InputEvent) -> void:
 		_dash_dir = dir.normalized()
 		_dash_timer = 0.16
 		_dash_cooldown = 1.15
+		_dash_ghost_accum = 0.0
 		_clear_route()
 		_play_sfx("swing")
 		if world_view != null:
 			world_view.spawn_burst(state.get("player", Vector2.ZERO), "till")
+			world_view.spawn_dash_ghost(state.get("player", Vector2.ZERO), float(state.get("facing", PI * 0.5)))
 		if ui.has_method("dismiss_day_summary"):
 			ui.call("dismiss_day_summary")
 		get_viewport().set_input_as_handled()
@@ -949,6 +972,7 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 			var eff := str(result.get("effect",""))
 			var at_pos: Vector2 = result.get("at",Vector2.ZERO)
 			world_view.play_mine_effect(eff, at_pos)
+			world_view.trigger_action_lunge(float(state.get("facing", PI * 0.5)))
 			if eff == "attack":
 				_play_sfx("swing")
 			elif eff == "pick":
@@ -1189,6 +1213,7 @@ func _command(action: String,payload: Dictionary) -> void:
 				var bname := str(result.get("buff_name", ""))
 				var bapplied := bool(result.get("buff_applied", false))
 				_play_sfx("levelup" if bapplied else "harvest")
+				world_view.trigger_action_lunge(float(state.get("facing", PI * 0.5)))
 				world_view.spawn_burst(ep + Vector2(0, -8), "heart" if bapplied else "harvest")
 				if gain > 0:
 					world_view.spawn_popup(ep + Vector2(0, -16), "+%d 体力" % gain, Color("9ef08a"), false)

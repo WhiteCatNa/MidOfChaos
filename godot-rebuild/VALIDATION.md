@@ -1,3 +1,16 @@
+# 2026-12-01 游玩手感升级、食效养成、连击音高与海岸生灵互动（v2.8.0 – v2.9.0）
+
+- **v2.9.0（本提交）· 角色动作律动、举物欢呼、冲刺残影与可惊扰海岸生态**:
+  - **角色动作姿态与冲刺残影 ([WorldView.gd](project/WorldView.gd), [Main.gd](project/Main.gd))**: 为翻土、播种、浇水、采收、敲矿、挥砍、吃食动作加入 `trigger_action_lunge()` 短促前倾收身姿态；获得农获或拾取物品时在头顶展示短暂浮升与柔光 `show_held_item()` 像素图标；按 `Shift` 冲刺时沿路径生成渐隐青碧色残影 `spawn_dash_ghost()`。
+  - **互动型海岸野生小生灵 ([WorldView.gd](project/WorldView.gd))**: 在退潮干沙带新增 6 只潮汐沙蟹（玩家靠近 `< 24` 单位时会加速横逃），在春夏晴日草甸新增 7 只扑翼蝴蝶（靠近 `< 20` 单位时轻盈惊飞再缓缓飞回花丛），并在开阔海面新增周期性跃水海鱼弧线与白色同心水波。
+- **v2.8.0（提交 `8a5fe92`）· 快捷进食 (`F`)、料理增益 HUD 与连击递增音高**:
+  - **桥接层与背包快速进食 ([tide_game_bridge.hpp](bridge/tide_game_bridge.hpp), [tide_game_bridge.cpp](bridge/tide_game_bridge.cpp), [SampleUI.gd](project/SampleUI.gd), [Main.gd](project/Main.gd))**: 新增 `eat_slot()` 桥接接口、槽位 `edible` 字段以及快照 `food_buff` / `food_buff_name` / `food_buff_days`；支持主画面按 `F` 快捷食用当前手持格子及背包详情点击 `F  食用`；场景胶囊下方新增仅在食物增益激活时显现的 `食效 · %s (%d天)` 状态条。
+  - **递增连击音效 ([AudioDirector.gd](project/AudioDirector.gd), [Main.gd](project/Main.gd))**: 为 `handle_event()` 增加 `pitch` 参数（限幅 `0.75..1.55`），连续翻土/浇水/采收/采矿/战斗命中时按连击数逐级升调并从第 3 连击起显示飘字里程碑（保持 `SFX_VOICES = 4` 与 `SFX_TRIM_DB = -16.0` 不变）。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`30.52 sec`）。
+  - **Godot 无头自动化全套（13 项全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=10.5`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）。
+  - **无头专项自测**: `test_v280_headless.gd`（`14 checks, 0 failures`）与 `test_v290_headless.gd`（`14 checks, 0 failures`）。
+
 # 2026-11-29 视觉协调重构、世界动态气泡、冲刺闪避与海风晨报（v2.6.0 – v2.7.0）
 
 - **v2.7.0（本提交）· 世界交互气泡、`Shift` 冲刺闪避、受击白闪与非阻塞《海风晨报》**:
