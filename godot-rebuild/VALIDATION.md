@@ -1,3 +1,17 @@
+# 2026-12-02 矿洞洞穴氛围重塑、室内自然陈设与织纹地毯（v3.2.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v3.2.0（本提交）· 矿洞层次感、室内全房间墙边陈设、地板光影微差与全边界雨幕**:
+  - **矿洞洞穴与生态微尘 ([WorldView.gd](project/WorldView.gd))**:
+    - 在 `_draw_mine()` 中为内壁增设两层渐变墙脚压暗环与南入口延伸碎石枕木踏步；将北墙木支柱升级为带横梁与斜撑的坑道支护门框，调整左右火把位置并收拢北壁装饰岩块（`x=32.5..126`）确保火把完全无遮挡。
+    - 将 1–4 层未解锁矿井电梯替换为石框铁栅+像素铭牌“5F”；按海域洞窟、冰窟、熔岩层与头骨山洞生态绘制 **14 粒** 动态漂浮洞穴微尘。
+  - **室内材质自然化、靠墙陈设与全边界雨幕 ([WorldView.gd](project/WorldView.gd))**:
+    - 去除 `_draw_room()` 中机械重复的瓷砖中心白点并加入网格/木板哈希明暗微差及左、右、南三面墙脚 AO 阴影；升级 `_rug()` 为带投影、双层织边、菱形角饰与复合中心几何纹样的编织地毯 (`_woven_diamond`)。
+    - 在 `_draw_room_decor()` 中为铁匠铺（铁砧火光、炉灰与煤筐/铁锭/挂架）、公所（海村海图、长椅与四角盆栽）、外婆小屋（花篮与贝壳风铃书架）、杂货铺（货箱与盘绳桶 `_oak_barrel`）、酒馆（墙角酒桶与暖灯晕）、博物馆（红金绒毯与拱门书架）及鸡舍/畜棚（干草堆与饮水槽）增补严格贴墙不挡路的细腻陈设；同步将 `_draw_evening()` 雨天暗幕扩展至 `[-180..-90 .. 820..470]`。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`54.63 sec`）。
+  - **Godot 无头自动化全套（13 项全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=9.8`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）。
+  - **无头专项自测**: `test_v320_headless.gd`（`14 checks, 0 failures`），覆盖 10 种室内房间与海窟/冰窟/熔岩/头骨 4 种矿洞生态渲染。
+
 # 2026-12-01 海堤与栈桥工艺精修、建筑地基锚定、草甸点缀与暮色衔接（v3.1.0）
 
 - **v3.1.0（本提交）· 岸堤/栈桥视觉统一、建筑接地细节与全天候边缘连贯性**:
