@@ -1,3 +1,14 @@
+# 2026-12-03 矿洞矿脉星芒、下梯光柱与电梯灯晕、受击预警与三色血条（v3.6.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v3.6.0（本提交）· 矿洞视觉辨识度、下层入口引导与战斗状态强化 ([WorldView.gd](project/WorldView.gd))**:
+  - **矿脉与宝石星芒闪烁 (`_mine_ore_glint_color`, `_draw_mine`)**: 为铜、铁、金、海蓝晶矿、圣剑点与五彩晶石按材质着色绘制错峰闪烁的十字星芒（含高亮暖白星心），普通岩块保持纯净暗灰质感。
+  - **下层木梯光柱与升降梯暖灯 (`_draw_mine`, `_draw_mine_light`)**: 下楼木梯新增柔和脉动暖金地面光圈与竖向光柱指引；已解锁（`elevator >= 5`）的矿井升降梯顶部增设随火光微颤的暖色灯晕（头骨山洞保持暗窟氛围）。
+  - **高辨识度受击预警与三阶有框血条 (`_mine_hp_color`, `_draw_mine`)**: 怪物蓄力前摇在落点显示脉动橙红预警框与金边边框，头顶搭配深底衬 `!` 感叹号；受伤血条升级为暗框三阶色带（`> 55%` 翠绿、`> 25%` 琥珀、其余赤红）并附高光顶线。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`41.23 sec`）。
+  - **Godot 无头自动化全套（14 项常驻套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=5.7`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）。
+  - **无头专项自测**: `test_v360_headless.gd`（`V360_HEADLESS_PASS`），覆盖矿石星芒分级、三阶血条配色及浅海/寒冰/熔岩/头骨山洞 4 类矿层快照渲染。
+
 # 2026-12-03 自动寻路面包屑航标、海风作物质感、冬季雪地足迹与乡邻注目反馈（v3.5.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v3.5.0（本提交）· 世界交互细节、农田呼吸感与季节生态反馈 ([WorldView.gd](project/WorldView.gd), [Main.gd](project/Main.gd))**:

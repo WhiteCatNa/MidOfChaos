@@ -3596,6 +3596,30 @@ func _coastal_fish_cast(key: String) -> Variant:
 			if is_finite(pos.x) and is_finite(pos.y): return pos
 	return null
 
+func _mine_ore_glint_color(sprite_id: int, rock_index: int) -> Color:
+	match sprite_id:
+		4:
+			return Color("ffbe78")
+		5:
+			return Color("dce6f2")
+		6:
+			return Color("ffe570")
+		7:
+			return Color("8cf0ff")
+		9:
+			return Color("fff8cc")
+		11:
+			return Color.from_hsv(fposmod(_time * 0.55 + float(rock_index) * 0.19, 1.0), 0.55, 1.0)
+		_:
+			return Color.TRANSPARENT
+
+func _mine_hp_color(ratio: float) -> Color:
+	if ratio > 0.55:
+		return Color("9ee056")
+	if ratio > 0.25:
+		return Color("f4b844")
+	return Color("eb584e")
+
 func _draw_mine() -> void:
 	var mine: Dictionary = _state.get("mine",{})
 	var is_skull := str(_state.get("scene_key", "")) == "skull"
@@ -3694,7 +3718,11 @@ func _draw_mine() -> void:
 	# North wall torches mount cleanly on the exposed north stone pillars (gaps left at i=0,9).
 	for p: Vector2 in [Vector2(24.0, 26.5), Vector2(137.0, 26.5)]:
 		_add_object(_art.mine_prop(10,24),p,100,12)
-	_add_object(_art.mine_prop(2,28),mine.get("ladder",Vector2(120,36)),100,14)
+	var ladder_pos: Vector2 = _snap_point(mine.get("ladder", Vector2(120, 36)))
+	var lp := 0.5 + 0.5 * sin(_time * 3.2)
+	draw_rect(Rect2(ladder_pos + Vector2(-5.0, -2.5), Vector2(10.0, 4.0)), Color(1.0, 0.90, 0.58, 0.12 + 0.08 * lp))
+	draw_rect(Rect2(ladder_pos + Vector2(-3.5, -14.0), Vector2(7.0, 12.0)), Color(1.0, 0.95, 0.78, 0.07 + 0.04 * lp))
+	_add_object(_art.mine_prop(2, 28), ladder_pos, 100, 14)
 	if str(_state.get("scene_key", "")) == "skull":
 		pass
 	elif int(mine.get("elevator",0)) >= 5:
@@ -3727,7 +3755,18 @@ func _draw_mine() -> void:
 			draw_rect(Rect2(_snap_point(p-Vector2(2,1)),Vector2(2,0.5)),soil.darkened(0.22))
 			draw_rect(Rect2(_snap_point(p+Vector2(1,-0.5)),Vector2(1.5,1)),soil.lightened(0.22))
 		else:
-			_add_object(_art.mine_prop(int(rock.get("sprite",3)),20),p,100,10)
+			var sprite_id := int(rock.get("sprite", 3))
+			_add_object(_art.mine_prop(sprite_id, 20), p, 100, 10)
+			if sprite_id >= 4:
+				var r_idx := int(rock.get("index", 0))
+				var glint := sin(_time * 3.8 + float(r_idx) * 2.1)
+				if glint > 0.45:
+					var gcol := _mine_ore_glint_color(sprite_id, r_idx)
+					if gcol.a > 0.0:
+						var gp := _snap_point(p + Vector2(-2.0 + float(r_idx % 3) * 1.5, -5.5 - (glint - 0.45) * 2.0))
+						draw_rect(Rect2(gp + Vector2(-0.5, 0.0), Vector2(1.5, PIXEL)), gcol)
+						draw_rect(Rect2(gp + Vector2(0.0, -0.5), Vector2(PIXEL, 1.5)), gcol)
+						draw_rect(Rect2(gp, Vector2(PIXEL, PIXEL)), Color("fffdf0"))
 	for mob: Dictionary in mine.get("mobs",[]):
 		if bool(mob.get("dead",false)) or bool(mob.get("fled",false)): continue
 		var p: Vector2 = mob.get("pos",Vector2.ZERO)
@@ -3738,17 +3777,25 @@ func _draw_mine() -> void:
 		var lift := (0.5 if kind>=5 and int(phase*5)%2 else 0.0) + (1.5 if flashing else 0.0)
 		var mtint := Color(1.85, 1.75, 1.45, 1.0) if flashing else Color.WHITE
 		_add_object(_art.mine_creature(kind,24),p-Vector2(0,lift),100,12,0.5,true,p.x>float((_state.get("player",Vector2.ZERO) as Vector2).x),1.0,mtint)
-		if float(mob.get("windup",0))>0:
-			var aim: Vector2 = _snap_point(mob.get("attack_target",p))
-			draw_rect(Rect2(aim-Vector2(6,3),Vector2(12,6)),Color(0.92,0.49,0.22,0.24))
-			draw_rect(Rect2(aim-Vector2(6,3),Vector2(12,6)),Color("ffd481"),false,0.5)
-			draw_rect(Rect2(_snap_point(p-Vector2(0.5,17)),Vector2(1,3)),Color("ffdb83"))
+		if float(mob.get("windup", 0)) > 0:
+			var aim: Vector2 = _snap_point(mob.get("attack_target", p))
+			var wpulse := 0.5 + 0.5 * sin(_time * 18.0)
+			draw_rect(Rect2(aim - Vector2(6, 3), Vector2(12, 6)), Color(0.95, 0.36, 0.20, 0.20 + 0.18 * wpulse))
+			draw_rect(Rect2(aim - Vector2(6, 3), Vector2(12, 6)), Color(1.0, 0.84, 0.45, 0.75 + 0.25 * wpulse), false, PIXEL)
+			draw_rect(Rect2(_snap_point(p - Vector2(1.0, 18.0)), Vector2(2.0, 5.0)), Color("3a1919"))
+			draw_rect(Rect2(_snap_point(p - Vector2(0.5, 17.5)), Vector2(1.0, 2.5)), Color("ffe27a"))
+			draw_rect(Rect2(_snap_point(p - Vector2(0.5, 14.0)), Vector2(1.0, 1.0)), Color("ffe27a"))
 		if bool(mob.get("fleeing",false)) and _font != null:
 			draw_string(_font,_snap_point(p+Vector2(-3,-15)),"逃",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("ffdd91"))
-		if float(mob.get("hp",1)) < float(mob.get("max_hp",1)):
-			var amount := clampf(float(mob.get("hp",0))/maxf(1,float(mob.get("max_hp",1))),0,1)
-			draw_rect(Rect2(_snap_point(p+Vector2(-5,2)),Vector2(10,1)),Color("443039"))
-			draw_rect(Rect2(_snap_point(p+Vector2(-5,2)),Vector2(_snap(10*amount),1)),Color("c4e35b"))
+		if float(mob.get("hp", 1)) < float(mob.get("max_hp", 1)):
+			var amount := clampf(float(mob.get("hp", 0)) / maxf(1.0, float(mob.get("max_hp", 1))), 0.0, 1.0)
+			var bar_pos := _snap_point(p + Vector2(-5.5, 1.5))
+			draw_rect(Rect2(bar_pos, Vector2(11.0, 2.5)), Color("2b1d24"))
+			if amount > 0.0:
+				var fw := maxf(PIXEL, _snap(10.0 * amount))
+				var hcol := _mine_hp_color(amount)
+				draw_rect(Rect2(bar_pos + Vector2(0.5, 0.5), Vector2(fw, 1.5)), hcol)
+				draw_rect(Rect2(bar_pos + Vector2(0.5, 0.5), Vector2(fw, PIXEL)), hcol.lightened(0.28))
 
 func _get_mine_light_texture(radius: float) -> Texture2D:
 	var key := clampi(roundi(radius), 8, 96)
@@ -3803,6 +3850,10 @@ func _draw_mine_light() -> void:
 		var tf := 1.0 + sin(_time * 7.2 + float(i) * 2.4) * 0.1
 		var tr := 16.0 * tf
 		draw_texture_rect(glow, Rect2(tp - Vector2(tr, tr), Vector2(tr * 2.0, tr * 2.0)), false, torch_tint)
+	if str(_state.get("scene_key", "")) != "skull" and int(mine_data.get("elevator", 0)) >= 5:
+		var lift_pos: Vector2 = (mine_data.get("lift", Vector2(80, 56)) as Vector2) + Vector2(0.0, -14.0)
+		var lr := 13.0 * (1.0 + sin(_time * 4.6) * 0.06)
+		draw_texture_rect(glow, Rect2(lift_pos - Vector2(lr, lr), Vector2(lr * 2.0, lr * 2.0)), false, Color(1.0, 0.80, 0.42, 0.24))
 
 func _draw_mine_effect() -> void:
 	if _mine_effect_age > 0.26 or _mine_effect not in ["attack", "pick"]:
