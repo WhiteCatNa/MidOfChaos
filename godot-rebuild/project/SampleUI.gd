@@ -83,6 +83,7 @@ var _hotbar_names: Label
 var _dialog: Dictionary = {}
 var _dialog_line := 0
 var _dialog_text: Label
+var _dialog_page_label: Label
 var _dialog_hearts_label: Label
 var _dialog_next: Button
 var _dialog_gift: Button
@@ -647,6 +648,8 @@ func _build_hud() -> void:
 	farm_rows.add_theme_constant_override("separation",6)
 	_farm_panel.add_child(farm_rows)
 	_farm_name = _label("",24)
+	_farm_name.custom_minimum_size.x = 256.0
+	_farm_name.clip_text = true
 	farm_rows.add_child(_farm_name)
 	_farm_growth = _label("",24,ACCENT)
 	farm_rows.add_child(_farm_growth)
@@ -1007,6 +1010,18 @@ func _format_hotbar_hand(hand: Dictionary) -> String:
 	if cnt > 1: return "%s  × %d" % [n, cnt]
 	return n
 
+func _mine_zone_label(scene_key: String, floor_num: int) -> String:
+	if scene_key == "skull": return "荒漠深穴"
+	if floor_num <= 40: return "海蚀浅层"
+	if floor_num <= 80: return "霜晶寒层"
+	return "熔岩深层"
+
+func _mine_hp_bar_tier(hp: float, hp_max: float) -> int:
+	var ratio := clampf(hp / maxf(1.0, hp_max), 0.0, 1.0)
+	if ratio < 0.30: return 3
+	if ratio < 0.60: return 2
+	return 1
+
 func refresh(state: Dictionary) -> void:
 	_state = state
 	if not is_instance_valid(_root):
@@ -1025,10 +1040,15 @@ func refresh(state: Dictionary) -> void:
 	if _modal == "animals" and is_instance_valid(_animal_release): _update_animal_buttons()
 	_refresh_husbandry(state.get("husbandry", {}), not farm.is_empty() or not machine.is_empty() or not mine.is_empty())
 	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty() or not mine.is_empty()) and not is_modal_open()
-	var mine_style := 1 if not mine.is_empty() else 0
+	var scene_key := str(state.get("scene_key", "overworld"))
+	var hp_val := float(state.get("hp", 0.0))
+	var hp_max_val := maxf(1.0, float(state.get("hp_max", 100.0)))
+	var mine_style := _mine_hp_bar_tier(hp_val, hp_max_val) if not mine.is_empty() else 0
 	if mine_style != _farm_progress_mine_style:
 		_farm_progress_mine_style = mine_style
-		_farm_progress.add_theme_stylebox_override("fill",_box(RUST if mine_style == 1 else Color("6b923a")))
+		_farm_name.add_theme_font_size_override("font_size", 24 if mine.is_empty() else 16)
+		var bar_col := Color("6b923a") if mine_style == 0 else (Color("5b9c54") if mine_style == 1 else (Color("d69436") if mine_style == 2 else RUST))
+		_farm_progress.add_theme_stylebox_override("fill", _box(bar_col))
 	if not farm.is_empty():
 		var crop_id := int(farm.get("crop",0))
 		var ready := bool(farm.get("ready",false))
@@ -1072,13 +1092,30 @@ func refresh(state: Dictionary) -> void:
 			_set_label_text(_farm_growth, "空着 · E 动手")
 			_set_label_text(_farm_hint, "酿酒桶与制罐机：先手持水果或作物。\n蜂箱、树液和蘑菇箱会随日子产出。")
 	elif not mine.is_empty():
-		var mine_name := "深穴" if state.get("scene_key") == "skull" else "潮窟"
-		_set_label_text(_farm_name, "%s · 第 %d 层" % [mine_name, int(mine.get("floor",1))])
-		_set_label_text(_farm_growth, "生命 %d / %d" % [maxi(0,roundi(float(state.get("hp",0)))),roundi(float(state.get("hp_max",100)))])
+		var floor_num := int(mine.get("floor", 1))
+		var mine_name := "深穴" if scene_key == "skull" else "潮窟"
+		_set_label_text(_farm_name, "%s · 第 %d 层（%s）" % [mine_name, floor_num, _mine_zone_label(scene_key, floor_num)])
+		_set_label_text(_farm_growth, "生命 %d / %d" % [maxi(0, roundi(hp_val)), roundi(hp_max_val)])
 		_farm_progress.visible = true
-		_farm_progress.max_value = float(state.get("hp_max",100))
-		_farm_progress.value = float(state.get("hp",0))
-		_set_label_text(_farm_hint, "装备 · "+str(mine.get("weapon_name","木杆"))+"\nE 敲矿 / 攻击   R 装备手持物\n看到蓄力标记时，退开避让。")
+		_farm_progress.max_value = hp_max_val
+		_farm_progress.value = hp_val
+		var live_mobs := 0
+		var mobs: Variant = mine.get("mobs", [])
+		if mobs is Array:
+			for m: Variant in mobs:
+				if not m is Dictionary: continue
+				if m.get("dead") is bool and m.get("dead") == true: continue
+				if m.get("fled") is bool and m.get("fled") == true: continue
+				live_mobs += 1
+		var lines: Array[String] = ["装备 · %s   ·   当前敌人 %d" % [str(mine.get("weapon_name", "木杆")), live_mobs]]
+		if scene_key != "skull":
+			var elev := int(mine.get("elevator", 0))
+			if floor_num % 5 == 0:
+				lines.append("本层为电梯层（已达 %d 层）" % elev)
+			else:
+				lines.append("电梯已达 %d 层 · 下阶第 %d 层" % [elev, ((floor_num / 5) + 1) * 5])
+		lines.append("E 敲矿 / 攻击   R 装备   看到蓄力标记请避让")
+		_set_label_text(_farm_hint, "\n".join(lines))
 	else:
 		_set_label_text(_farm_name, "")
 	if _farm_panel.visible:
@@ -1820,6 +1857,7 @@ func show_map() -> void:
 
 func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
+	_dialog_page_label = null
 	_dialog_hearts_label = null
 	_dialog_social_panel = null
 	_dialog_trade = null
@@ -1859,9 +1897,17 @@ func show_dialog(data: Dictionary) -> void:
 	_dialog_hearts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_dialog_hearts_label, frame, Vector2(490, 28), Vector2(320, 28))
 	_refresh_dialog_hearts()
+	var speech_bg := _paper(Vector2(16, 100), Vector2(848, 76), PAPER_LIGHT)
+	speech_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	speech_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	frame.add_child(speech_bg)
 	_dialog_text = _label("", 23)
 	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_place(_dialog_text, frame, Vector2(22, 106), Vector2(836, 68))
+	_dialog_page_label = _label("", 13, MUTED)
+	_dialog_page_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialog_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_place(_dialog_page_label, frame, Vector2(760, 154), Vector2(94, 18))
 	_dialog_gift = _button("G  赠礼", func() -> void: command.emit("gift", {"npc": int(_dialog.get("npc", -1))}))
 	_dialog_gift.add_theme_font_size_override("font_size", 24)
 	_place(_dialog_gift, frame, Vector2(20, 184), Vector2(126, 48))
@@ -1869,7 +1915,8 @@ func show_dialog(data: Dictionary) -> void:
 		_dialog_trade = _button("看看今日收购", show_trade)
 		_dialog_trade.add_theme_font_size_override("font_size", 24)
 		_place(_dialog_trade, frame, Vector2(160, 184), Vector2(180, 48))
-	if data.get("can_marry") == true and data.get("npc") is int and data["npc"] >= 0:
+	var can_marry: bool = data.get("can_marry") is bool and data.get("can_marry") == true
+	if can_marry and data.get("npc") is int and data["npc"] >= 0:
 		_dialog_social_date = _button("约会", func() -> void: _dialog_social_action("date"))
 		_place(_dialog_social_date, frame, Vector2(350, 184), Vector2(150, 48))
 		_dialog_social_propose = _button("求婚", func() -> void: _dialog_social_action("propose"))
@@ -1926,7 +1973,8 @@ func _refresh_dialog_hearts() -> void:
 		return
 	var hearts_val: Variant = _dialog.get("hearts")
 	if hearts_val is int and int(hearts_val) >= 0:
-		var max_h := 10 if bool(_dialog.get("can_marry", false)) else 8
+		var can_marry: bool = _dialog.get("can_marry") is bool and _dialog.get("can_marry") == true
+		var max_h := 10 if can_marry else 8
 		var filled := clampi(int(hearts_val), 0, max_h)
 		_dialog_hearts_label.text = "%s%s  %d/%d" % ["♥".repeat(filled), "♡".repeat(max_h - filled), filled, max_h]
 		_dialog_hearts_label.visible = true
@@ -1971,6 +2019,10 @@ func _update_dialog_line() -> void:
 	var lines: Array = _dialog.get("lines", [])
 	_dialog_text.text = str(lines[_dialog_line]) if _dialog_line < lines.size() else "今天也顺顺当当地过吧。"
 	_dialog_next.text = "E  合上话头" if _dialog_line >= lines.size() - 1 else "E  继续"
+	if is_instance_valid(_dialog_page_label):
+		_dialog_page_label.visible = lines.size() > 1
+		if lines.size() > 1:
+			_dialog_page_label.text = "%d / %d" % [mini(_dialog_line + 1, lines.size()), lines.size()]
 
 func _advance_dialog() -> void:
 	_dialog_line += 1

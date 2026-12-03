@@ -1,3 +1,15 @@
+# 2026-12-03 对话卡片页码指示与矿窟深层实时战斗 HUD（v5.0.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.0.0（本提交）· 对话可读性与矿坑战斗 HUD 信息分层升级 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **对话语言纸卡衬底与多句页码 (`show_dialog`, `_update_dialog_line`)**: 为对话正文背后增添不拦截点击事件的暖纸方卡底衬（保持原有矩形与 `test_social_player_ui.gd` / `test_unified_ui.gd` 零重叠契约），并在多句对话右下角显示 `1 / N` 柔和页码；同步将 `can_marry` 判定收口为严格 `is bool` 防护。
+  - **矿坑生态层名、三阶血条配色与实时敌情/电梯提示 (`_mine_zone_label`, `_mine_hp_bar_tier`, `refresh`)**:
+    - 面板标题自动展示生态层名（`海蚀浅层` / `霜晶寒层` / `熔岩深层` / `荒漠深穴`），并以 `16px` + `256px clip_text` 锁死左栏宽 `288px`，确保横幅 `_notice`（`x=330`）永不与血条面板相交（经 `test_mine_ui.gd` 46 项严格校验通过）。
+    - 生命条随剩余血量比例在健康绿 / 半血琥珀 / 危急铁锈红之间平滑切换；提示区实时显示当前存活敌人数、最近已通电梯与下一阶每 5 层目标。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`42.91 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v500_headless.gd`（`15/15` 通过）。
+
 # 2026-12-03 果树挂果、树液采集器、洒水器喷雾与果园 HUD 提示（v4.9.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.9.0（本提交）· 果园生态可视化、自动洒水器动态与收获提醒 ([WorldView.gd](project/WorldView.gd), [SampleUI.gd](project/SampleUI.gd))**:
