@@ -70,6 +70,8 @@ var _scene_pill: PanelContainer
 var _scene_name: Label
 var _buff_pill: PanelContainer
 var _buff_label: Label
+var _status_chips_row: HBoxContainer
+var _status_chips_sig := ""
 var _prompt: PanelContainer
 var _prompt_text: Label
 var _precast_panel: PanelContainer
@@ -708,6 +710,11 @@ func _build_hud() -> void:
 	_buff_label = _label("", 14, ACCENT)
 	_buff_pill.add_child(_buff_label)
 	_buff_pill.visible = false
+	_status_chips_row = HBoxContainer.new()
+	_status_chips_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_chips_row.add_theme_constant_override("separation", 6)
+	_place(_status_chips_row, _hud, Vector2(266, 64), Vector2(0, 32))
+	_status_chips_row.visible = false
 	var controls_pill := PanelContainer.new()
 	controls_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	controls_pill.add_theme_stylebox_override("panel", _hud_pill_style())
@@ -775,6 +782,11 @@ func _build_hud() -> void:
 	_skills_badge.visible = false
 	var journal_button := _button("J  外婆手账",func() -> void: command.emit("journal",{}))
 	_place(journal_button,_hud,Vector2(24,622),Vector2(216,48))
+	var map_button := _button("M  海图", func() -> void:
+		if not is_modal_open() and _progress_guard_kind.is_empty():
+			show_map())
+	map_button.focus_mode = Control.FOCUS_NONE
+	_place(map_button, _hud, Vector2(248, 622), Vector2(114, 48))
 	_hud.add_child(dock)
 	var slots := HBoxContainer.new()
 	slots.add_theme_constant_override("separation", 6)
@@ -947,6 +959,24 @@ func _inventory_sig(inventory: Array, hotbar: int, day: int) -> String:
 		])
 	return "|".join(parts)
 
+func _collect_status_chips(state: Dictionary) -> Array[Dictionary]:
+	var chips: Array[Dictionary] = []
+	if str(state.get("scene_key", "")) != "overworld":
+		return chips
+	if state.get("cart_today") is bool and state.get("cart_today") == true:
+		chips.append({"text": "货郎在村口", "stroke": RUST})
+	var raw_shipping_count: Variant = state.get("shipping_count")
+	var ship_cnt := int(raw_shipping_count) if raw_shipping_count is int or raw_shipping_count is float else 0
+	if ship_cnt > 0:
+		chips.append({"text": "出货箱 %d 件" % ship_cnt, "stroke": GOLD})
+	var m_ready := 0
+	for m: Variant in state.get("machines", []):
+		if m is Dictionary and (m as Dictionary).get("ready") is bool and (m as Dictionary).get("ready") == true:
+			m_ready += 1
+	if m_ready > 0 and chips.size() < 2:
+		chips.append({"text": "成品 %d 件" % m_ready, "stroke": Color("4a8a44")})
+	return chips
+
 func refresh(state: Dictionary) -> void:
 	_state = state
 	if not is_instance_valid(_root):
@@ -1047,6 +1077,32 @@ func refresh(state: Dictionary) -> void:
 		_buff_pill.visible = b_id > 0 and not b_name.is_empty() and not is_modal_open()
 		if _buff_pill.visible:
 			_set_label_text(_buff_label, "食效 · %s (%d天)" % [b_name, maxi(1, b_days)])
+			_buff_pill.reset_size()
+	if is_instance_valid(_status_chips_row):
+		var show_chips := not is_modal_open() and _progress_guard_kind.is_empty()
+		var chips: Array[Dictionary] = []
+		if show_chips:
+			chips = _collect_status_chips(state)
+		if chips.is_empty():
+			_status_chips_row.visible = false
+		else:
+			var buff_w := maxf(_buff_pill.size.x, _buff_pill.get_combined_minimum_size().x) if is_instance_valid(_buff_pill) and _buff_pill.visible else 0.0
+			var bx := 266.0 + (buff_w + 8.0 if buff_w > 0.0 else 0.0)
+			_status_chips_row.position = Vector2(bx, 64.0)
+			var sig_parts := PackedStringArray()
+			for c: Dictionary in chips:
+				sig_parts.append(str(c["text"]))
+			var sig := "|".join(sig_parts)
+			if sig != _status_chips_sig:
+				_status_chips_sig = sig
+				_clear_children(_status_chips_row)
+				for c: Dictionary in chips:
+					var chip := PanelContainer.new()
+					chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					chip.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, c["stroke"] as Color, 2))
+					chip.add_child(_label(str(c["text"]), 13, INK))
+					_status_chips_row.add_child(chip)
+			_status_chips_row.visible = true
 	var prompt: Dictionary = state.get("prompt", {})
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not is_modal_open()
@@ -1238,8 +1294,14 @@ func _refresh_objectives(state: Dictionary) -> void:
 		tips.append("按 P 选择 %d 级海岸专精" % int(state.get("pending_profession_tier", 5)))
 	if bool(state.get("flats_walkable", false)):
 		tips.append("正在退潮 · 去北滩赶海拾贝")
-	if bool(state.get("cart_today", false)):
+	if state.get("cart_today") is bool and state.get("cart_today") == true:
 		tips.append("货郎今日到访村口（可购种/渔具）")
+	var raw_stamina: Variant = state.get("stamina")
+	if (raw_stamina is float or raw_stamina is int) and float(raw_stamina) < 25.0:
+		tips.append("力气偏低 · 按 F 食用随身料理恢复")
+	var raw_minute: Variant = state.get("minute")
+	if (raw_minute is float or raw_minute is int) and float(raw_minute) >= 1320.0:
+		tips.append("夜深了 · 记得回外婆小屋休息")
 	var mature := 0
 	var dry := 0
 	var farm_arr: Variant = state.get("greenhouse_farm", []) if str(state.get("scene_key", "")) == "greenhouse" else state.get("farm", [])
@@ -1258,10 +1320,26 @@ func _refresh_objectives(state: Dictionary) -> void:
 		tips.append("菜畦还有 %d 株今日待浇水" % dry)
 	var m_ready := 0
 	for m: Variant in state.get("machines", []):
-		if m is Dictionary and bool(m.get("ready", false)):
+		if m is Dictionary and m.get("ready") is bool and m.get("ready") == true:
 			m_ready += 1
 	if m_ready > 0:
 		tips.append("加工机 %d 件成品可收取" % m_ready)
+	var hus_ready := 0
+	var hus: Variant = state.get("husbandry", {})
+	if hus is Dictionary:
+		for a: Variant in (hus as Dictionary).get("animals", []):
+			if a is Dictionary and (a as Dictionary).get("can_collect") is bool and (a as Dictionary).get("can_collect") == true:
+				hus_ready += 1
+	if hus_ready > 0:
+		tips.append("畜棚/鸡舍 %d 份产物待收取" % hus_ready)
+	var plot_ready := 0
+	for pl: Variant in state.get("plots", []):
+		if pl is Dictionary and (pl as Dictionary).get("occupied") is bool and (pl as Dictionary).get("occupied") == true:
+			var raw_growth: Variant = (pl as Dictionary).get("growth")
+			if (raw_growth is float or raw_growth is int) and float(raw_growth) >= 0.99:
+				plot_ready += 1
+	if plot_ready > 0:
+		tips.append("潮间养殖架 %d 处已成熟" % plot_ready)
 	if tips.is_empty():
 		tips.append("去主街告示板接委托，或西码头抛竿垂钓")
 	var shown: Array[String] = []

@@ -1,3 +1,14 @@
+# 2026-12-03 海岸实时状态胶囊条、一键海图按钮与智能当日目标追踪（v4.0.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.0.0（本提交）· HUD 快捷导览与全场景上下文智能提示 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **海岸实时状态胶囊条 (`_collect_status_chips`, `_status_chips_row`)**: 在室外大地图且无模态遮挡时，于食效胶囊右侧动态接续最多 2 枚不重叠的重点状态胶囊（依次优先：`货郎在村口`、`出货箱 %d 件`、`成品 %d 件`），且严格校验布尔与数值 `Variant` 类型及首帧 `reset_size()` 同帧布局。
+  - **左下 `M  海图` 快捷按钮 (`_build_hud`)**: 在 `J  外婆手账` 与底部快捷栏之间空隙增设一键打开互动海图的 `M  海图` 按钮（零重叠，遵守模态与进度守卫隔离）。
+  - **上下文智能目标追踪 (`_refresh_objectives`)**: 在原有委托、专精与农事提示基础上，新增低体力吃食提醒（`< 25`）、深夜归宿提醒（`>= 22:00`）、畜棚/鸡舍待收产物与潮间带成熟养殖架提示（全程使用 `is bool` 与数值守卫防畸形数据报错，保持 3 条精简上限）。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`35.09 sec`）。
+  - **Godot 无头自动化全套（15 项套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=5.9`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）、`test_lost_books_ui.gd`（`60 checks, 0 failures`）。
+  - **无头专项自测**: `test_v400_headless.gd`（`V400_HEADLESS_PASS`），实测状态胶囊防重叠偏移、`M  海图` 弹窗打开及低体力/畜牧目标提醒。
+
 # 2026-12-03 竹筐总估值与物品标签、动态海岸海图地标与操作图例（v3.9.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v3.9.0（本提交）· 背包资产概览与动态互动海图信息密度提升 ([SampleUI.gd](project/SampleUI.gd), [CoastalMapView.gd](project/CoastalMapView.gd))**:
