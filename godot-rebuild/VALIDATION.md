@@ -1,3 +1,14 @@
+# 2026-12-03 海盐酒馆晚间音符、船坞信号旗、稻草人摇曳提灯与春夏晨露闪烁（v5.5.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.5.0（本提交）· 海岸村落建筑群与昼夜微生态氛围深化 ([WorldView.gd](project/WorldView.gd))**:
+  - **船坞迎风信号旗 (`_draw_outdoors`)**: 在海岸船坞建筑基座加严有限性保护后绘制木桅与红金三段迎风信号旗，晴和时柔缓飘摆（4.2 rad/s），风雨雷暴天气高速猎猎翻飞（9.5 rad/s）。
+  - **稻草人微风摆动与傍晚暖灯 (`_draw_farm`)**: 室外菜畦稻草人随海风轻摆，并在傍晚至黎明前（17:20–06:00）于臂端挂起柔和晃动的琥珀暖光小灯点。
+  - **海盐酒馆晚间乐符与春夏破晓草地晨露 (`_draw_evening`)**: 晴夜/暮色期间酒馆屋顶升起两枚渐变隐现的像素八分音符；春夏晴好破晓时段，村落草甸泛起 14 处随微风闪烁的水青晨露反光。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`79.48 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v550_headless.gd`（`4/4` 通过）。
+
 # 2026-12-03 工作台/灶台可制作计数徽章与背包底部操作说明框（v5.4.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.4.0（本提交）· 手作/烹饪配方总览与背包底栏可读性优化 ([SampleUI.gd](project/SampleUI.gd))**:

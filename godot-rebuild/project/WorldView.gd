@@ -1832,7 +1832,7 @@ func _draw_outdoors() -> void:
 	# also supplies the matching building base and authoritative entrance.
 	if _is_coastal_layout():
 		var boatyard_base: Variant = _coastal_building_base_position("boatyard")
-		if boatyard_base is Vector2:
+		if boatyard_base is Vector2 and is_finite((boatyard_base as Vector2).x) and is_finite((boatyard_base as Vector2).y):
 			# Weathered flagstone slipway apron & wooden boat-launch skids anchoring the boatyard to the quay.
 			var by := _snap_point(boatyard_base)
 			draw_rect(Rect2(by + Vector2(-28.0, -5.0), Vector2(56.0, 9.0)), Color("8f8670"))
@@ -1842,6 +1842,15 @@ func _draw_outdoors() -> void:
 				draw_rect(Rect2(by + Vector2(rx, -9.0), Vector2(1.5, 9.0)), Color("74492d"))
 				draw_rect(Rect2(by + Vector2(rx, -9.0), Vector2(0.5, 9.0)), Color("b57b45"))
 			_add_object(_art.building("boatyard"), boatyard_base, 70.0, 46.0, 0.5, true)
+			var b_weather := str(_state.get("weather", "晴"))
+			var b_windy := b_weather.contains("雨") or b_weather.contains("风") or b_weather.contains("雷")
+			var mast := _snap_point((boatyard_base as Vector2) + Vector2(22.0, -28.0))
+			draw_rect(Rect2(mast, Vector2(PIXEL, 7.0)), Color("67432a"))
+			var rate := 9.5 if b_windy else 4.2
+			var cols: Array[Color] = [Color("c84539"), Color("f5c756"), Color("c84539")]
+			for si: int in range(3):
+				var py := _snap(sin(_time * rate - float(si) * 1.1) * 0.5)
+				draw_rect(Rect2(mast + Vector2(0.5 + float(si) * 1.5, py + float(si) * 0.25), Vector2(1.5, 1.0)), cols[si])
 	for key: String in ["coop","barn"]:
 		if _is_coastal_layout():
 			var shelter_tex := _art.building(key)
@@ -2747,7 +2756,16 @@ func _draw_farm() -> void:
 			for corner: Vector2 in [Vector2(-4,-4),Vector2(3,-4),Vector2(-4,3),Vector2(3,3)]:
 				draw_rect(Rect2(p+corner,Vector2(1,1)),FOCUS_CORNER)
 	if not greenhouse and (_state.get("scarecrow") is bool and _state.get("scarecrow") == true):
-		_add_object(_art.scarecrow(), _place("scarecrow", Vector2(20, 268)), 18.0, 18.5)
+		var scare_base: Vector2 = _place("scarecrow", Vector2(20, 268))
+		if scare_base is Vector2 and is_finite(scare_base.x) and is_finite(scare_base.y):
+			var sway_x := _snap(sin(_time * 1.9) * 0.5)
+			var scare_pos := scare_base + Vector2(sway_x, 0.0)
+			_add_object(_art.scarecrow(), scare_pos, 18.0, 18.5)
+			var s_min := float(_state.get("minute", 720.0))
+			if s_min >= 1040.0 or s_min < 360.0:
+				var lpos := _snap_point(scare_pos + Vector2(5.5, -10.0))
+				draw_texture_rect(_ensure_glow_tex(), Rect2(lpos - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), false, Color(1.0, 0.78, 0.34, 0.35 + 0.08 * sin(_time * 2.7)))
+				draw_rect(Rect2(lpos, Vector2(PIXEL, PIXEL)), Color("ffe382"))
 
 func _draw_machines() -> void:
 	for site: Dictionary in _state.get("machine_sites",[]):
@@ -3755,6 +3773,25 @@ func _draw_evening(scene: String) -> void:
 	# 3. Living chimney wisps & seasonal ambient atmosphere (petals / fireflies / leaves / snowflakes / distant seabirds).
 	if not rainy:
 		if _is_coastal_layout():
+			if lamp_power > 0.25:
+				var sal: Variant = _optional_place("saloon")
+				if sal is Vector2 and is_finite((sal as Vector2).x) and is_finite((sal as Vector2).y):
+					var s_orig := (sal as Vector2) + Vector2(6.0, -34.0)
+					for ni: int in range(2):
+						var age := fposmod(_time * 0.42 + float(ni) * 0.5, 1.0)
+						var np := _snap_point(s_orig + Vector2(sin(_time * 2.1 + float(ni) * 2.0) * 2.5 + float(ni) * 3.0, -age * 11.0))
+						var na := sin(age * PI) * clampf(lamp_power, 0.0, 1.0) * 0.85
+						var ncol := Color("ffe27a", na) if ni == 0 else Color("f6c36b", na)
+						draw_rect(Rect2(np, Vector2(PIXEL, 2.5)), ncol)
+						draw_rect(Rect2(np + Vector2(-1.0, 2.0), Vector2(1.5, 1.0)), ncol)
+						draw_rect(Rect2(np + Vector2(PIXEL, 0.0), Vector2(1.5, PIXEL)), ncol)
+			if dawn > 0.15 and _season in [0, 1]:
+				for di: int in range(14):
+					var dx := 22.0 + float(_hash(di, 19, 821) % 596)
+					var dy := 200.0 + float(_hash(di, 37, 823) % 140)
+					var tw := maxf(0.0, sin(_time * 3.1 + float(di) * 1.4))
+					if tw > 0.25:
+						draw_rect(Rect2(_snap_point(Vector2(dx, dy)), Vector2(PIXEL, PIXEL)), Color(0.84, 0.98, 0.96, dawn * tw * 0.72))
 			if dawn > 0.18:
 				for x: float in [420.0, 485.0, 545.0]:
 					draw_colored_polygon(PackedVector2Array([
