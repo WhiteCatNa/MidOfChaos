@@ -495,7 +495,7 @@ func _show_seed_cart() -> void:
 		ui.call("update_fishing_supplies", bridge.call("fishing_supply_offers"))
 
 func _physics_process(delta: float) -> void:
-	if bridge == null or ui == null:
+	if bridge == null or ui == null or not is_finite(delta):
 		return
 	if _fish_active:
 		if not _window_focused or not _progress_kind.is_empty() or not _session_started:
@@ -522,6 +522,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if _dash_cooldown > 0.0:
 		_dash_cooldown = maxf(0.0, _dash_cooldown - delta)
+		if world_view != null and world_view.has_method("set_dash_ratio"):
+			world_view.call("set_dash_ratio", 1.0 - clampf(_dash_cooldown / 1.15, 0.0, 1.0))
 	var direction: Vector2 = Input.get_vector("left","right","up","down")
 	if direction.length_squared() > 0.01 and ui.has_method("dismiss_day_summary"):
 		ui.call("dismiss_day_summary")
@@ -601,8 +603,14 @@ func _play_sfx(event_key: String, pitch: float = 1.0) -> void:
 func _bump_combo(world_pos: Vector2, label: String = "") -> float:
 	_action_combo = mini(12, _action_combo + 1)
 	_action_combo_timer = 0.0
-	if _action_combo >= 3 and not label.is_empty() and world_view != null:
-		world_view.spawn_popup(world_pos + Vector2(0, -21), "%dx %s!" % [_action_combo, label], Color("ffe27a"), true)
+	var valid_pos := world_pos is Vector2 and is_finite(world_pos.x) and is_finite(world_pos.y)
+	if _action_combo >= 3 and not label.is_empty() and world_view != null and valid_pos:
+		var tier_col := Color("fff3b0") if _action_combo >= 9 else (Color("ff9e44") if _action_combo >= 6 else Color("ffe27a"))
+		world_view.spawn_popup(world_pos + Vector2(0, -21), "%dx %s!" % [_action_combo, label], tier_col, true)
+		if _action_combo == 6:
+			world_view.spawn_burst(world_pos + Vector2(0, -6), "coin")
+		elif _action_combo >= 9:
+			world_view.spawn_burst(world_pos + Vector2(0, -6), "harvest")
 	return 1.0 + float(mini(_action_combo - 1, 7)) * 0.055
 
 func _snapshot_inv_map(inv: Array) -> Dictionary:
@@ -899,6 +907,8 @@ func _input(event: InputEvent) -> void:
 		_dash_dir = dir.normalized()
 		_dash_timer = 0.16
 		_dash_cooldown = 1.15
+		if world_view != null and world_view.has_method("set_dash_ratio"):
+			world_view.call("set_dash_ratio", 0.0)
 		_dash_ghost_accum = 0.0
 		_clear_route()
 		_play_sfx("swing")

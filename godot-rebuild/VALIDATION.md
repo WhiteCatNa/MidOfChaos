@@ -1,3 +1,14 @@
+# 2026-12-03 朝向随动矿坑挥砍弧线、脚底冲刺充能微条与阶梯连击特效（v5.1.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.1.0（本提交）· 战斗与位移动作手感视觉深化 ([WorldView.gd](project/WorldView.gd), [Main.gd](project/Main.gd))**:
+  - **随动玩家朝向的双层矿坑挥砍/敲矿弧光 (`_draw_mine_effect`)**: 从主角当前真实面向角 `facing` 展开 8 步双层新月刀光/镐影弧线（外层明锋与内芯微光），保留闪光十字与武器图标演示，并对非有限角度做保底防护。
+  - **脚底冲刺冷却微条与就绪弧闪 (`set_dash_ratio`, `_draw_dash_indicator`, `_physics_process`, `_input`)**: 按 Shift 冲刺后在脚下渲染 9×1.5px 青碧冲刺充能微条，1.15s 充能回满瞬间绽放 0.22s 青白就绪光环。
+  - **阶梯升级连击反馈 (`_bump_combo`)**: 连续操作/战斗达 `3x`、 `6x`、`9x` 三档时浮字依次升阶为明黄、暖橙与灿金，并在 6x 与 9x+ 档触发额外星屑金币与丰收迸发粒子（同步防护 `delta` 与坐标有限性）。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`35.68 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v510_headless.gd`（`13/13` 通过）。
+
 # 2026-12-03 对话卡片页码指示与矿窟深层实时战斗 HUD（v5.0.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.0.0（本提交）· 对话可读性与矿坑战斗 HUD 信息分层升级 ([SampleUI.gd](project/SampleUI.gd))**:

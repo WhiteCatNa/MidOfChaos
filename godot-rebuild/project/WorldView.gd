@@ -186,6 +186,8 @@ var _action_pose_age: float = 1.0
 var _action_pose_dir: Vector2 = Vector2.DOWN
 var _hold_item_icon: int = -1
 var _hold_item_age: float = 1.0
+var _dash_ratio := 1.0
+var _dash_ready_flash := 0.0
 var _dash_ghosts: Array[Dictionary] = []
 var _crabs: Array[Dictionary] = []
 var _butterflies: Array[Dictionary] = []
@@ -201,8 +203,21 @@ func setup(font: Font) -> void:
 	_create_plant_layout()
 	queue_redraw()
 
+func set_dash_ratio(ratio: float) -> void:
+	if not is_finite(ratio):
+		return
+	var next := clampf(ratio, 0.0, 1.0)
+	if _dash_ratio < 0.999 and next >= 0.999:
+		_dash_ready_flash = 0.22
+	if not is_equal_approx(_dash_ratio, next):
+		_dash_ratio = next
+		queue_redraw()
+
 func advance_time(delta: float) -> void:
+	if not is_finite(delta):
+		return
 	var dt := maxf(delta, 0.0)
+	_dash_ready_flash = maxf(0.0, _dash_ready_flash - dt)
 	_time += dt
 	_mine_effect_age += dt
 	_hurt_age += dt
@@ -414,6 +429,7 @@ func _draw() -> void:
 		_paint_object(object)
 	_draw_fruit_tree_overlays(scene)
 	_draw_held_item()
+	_draw_dash_indicator()
 	_draw_fishing_line(scene)
 	_draw_particles()
 	_draw_coastal_butterflies(scene)
@@ -4099,12 +4115,16 @@ func _draw_mine_effect() -> void:
 	var flash_r := (5.0 + u * 5.0) if is_atk else (3.5 + u * 3.5)
 	draw_rect(Rect2(p - Vector2(flash_r * 0.5, 0.5), Vector2(flash_r, 1.0)), ink)
 	draw_rect(Rect2(p - Vector2(0.5, flash_r * 0.5), Vector2(1.0, flash_r)), ink)
-	# Crisp swinging arc across 5 pixel steps.
-	for i: int in range(6):
-		var a := -1.35 + float(i) * 0.52 + u * 0.65
-		var rad := 7.0 if is_atk else 5.5
-		var ap := _snap_point(p + Vector2(0, -4) + Vector2(cos(a) * rad, sin(a) * rad * 0.72))
+	var facing := float(_state.get("facing", PI * 0.5))
+	if not is_finite(facing):
+		facing = PI * 0.5
+	for i: int in range(8):
+		var a := facing - 1.15 + float(i) * 0.33 + u * 0.45
+		var rad := 7.5 if is_atk else 5.8
+		var ap := _snap_point(p + Vector2(0.0, -4.0) + Vector2(cos(a) * rad, sin(a) * rad * 0.76))
 		draw_rect(Rect2(ap, Vector2(1.5, 1.0)), ink)
+		var inner := _snap_point(p + Vector2(0.0, -4.0) + Vector2(cos(a) * (rad - 1.5), sin(a) * (rad - 1.5) * 0.76))
+		draw_rect(Rect2(inner, Vector2(1.0, PIXEL)), Color(1.0, 0.99, 0.92, alpha * 0.75))
 	var icon: Texture2D = _art.item(int((_state.get("mine", {}) as Dictionary).get("weapon_icon", 6011)))
 	if is_atk and icon != null:
 		draw_texture_rect(icon, Rect2(_snap_point(p + Vector2(3, -11 + u * 4.0)), Vector2(icon.get_width() * 0.3, 7)), false, Color(1, 1, 1, alpha))
@@ -4218,6 +4238,21 @@ func _draw_held_item() -> void:
 	var glow := _ensure_glow_tex()
 	draw_texture_rect(glow, Rect2(center - Vector2(6.5, 6.5), Vector2(13.0, 13.0)), false, Color(1.0, 0.90, 0.54, 0.38 * alpha))
 	draw_texture_rect(htex, Rect2(center - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), false, Color(1.0, 1.0, 1.0, alpha))
+
+func _draw_dash_indicator() -> void:
+	var raw_player: Variant = _state.get("player")
+	if not (raw_player is Vector2 and is_finite((raw_player as Vector2).x) and is_finite((raw_player as Vector2).y)):
+		return
+	var player_pos: Vector2 = raw_player as Vector2
+	if _dash_ratio < 0.999:
+		var bar := _snap_point(player_pos + Vector2(-4.5, 2.5))
+		draw_rect(Rect2(bar, Vector2(9.0, 1.5)), Color(0.14, 0.22, 0.26, 0.78))
+		var fw := maxf(PIXEL, _snap(8.0 * _dash_ratio))
+		draw_rect(Rect2(bar + Vector2(0.5, 0.5), Vector2(fw, PIXEL)), Color("68e0d4"))
+	if _dash_ready_flash > 0.0:
+		var k := clampf(1.0 - _dash_ready_flash / 0.22, 0.0, 1.0)
+		var center := _snap_point(player_pos + Vector2(0.0, -1.0))
+		draw_arc(center, 4.0 + k * 4.5, 0.0, TAU, 20, Color(0.62, 0.96, 0.92, (1.0 - k) * 0.85), 0.7)
 
 func _ensure_wildlife() -> void:
 	if _wildlife_ready or _state.is_empty():
