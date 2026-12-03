@@ -1,3 +1,13 @@
+# 2026-12-03 工作台/灶台可制作计数徽章与背包底部操作说明框（v5.4.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.4.0（本提交）· 手作/烹饪配方总览与背包底栏可读性优化 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **配方准备度总览与行内微徽章 (`show_recipes`)**: 模态副标题与顶栏右侧同步显示当前 `available_count / total 可做` 绿/木色状态徽章，行内“可制作 / 缺少材料”包裹独立框式微徽章，并全量补齐非字典元素过滤与严格 `is bool` 判断。
+  - **背包底部操作说明纸卡与能力标志安全化 (`open_bag`, `_refresh_bag`)**: 在背包右下键位提示区背后叠加暖纸衬底卡片，并将 `equipped`、`equipable`、`edible`、`fresh` 全量收口为严格 `is bool` 防护。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`43.22 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v540_headless.gd`（`2/2` 通过）。
+
 # 2026-12-03 进度保护弹窗纸卡化与近期纸条框式计数徽章（v5.3.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.3.0（本提交）· 启动/覆盖弹窗与近期纸条面板视觉统一 ([SampleUI.gd](project/SampleUI.gd))**:

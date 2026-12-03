@@ -1777,6 +1777,10 @@ func open_bag() -> void:
 	_place(sell_fish, frame, Vector2(20, 490), Vector2(272, 46))
 	var sell_goods := _button("2  批量售卖可交易物品", func() -> void: command.emit("sell", {"kind": 1}))
 	_place(sell_goods, frame, Vector2(304, 490), Vector2(284, 46))
+	var help_bg := _paper(Vector2(612, 486), Vector2(366, 66), PAPER_LIGHT)
+	help_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+	frame.add_child(help_bg)
 	var help := _label("方向键 / 点击选格\nE 选手持 · R 装备 · Tab 关闭\n装备后排物品会交换至快捷栏", 16, MUTED)
 	_place(help, frame, Vector2(618, 490), Vector2(350, 60))
 	_refresh_bag()
@@ -1845,18 +1849,22 @@ func _refresh_bag() -> void:
 	_detail.add_child(_label(val_text, 20))
 	var cap_tag := ""
 	var cap_col := MUTED
-	if bool(item.get("equipped", false)):
+	var is_equipped: bool = item.get("equipped") is bool and item.get("equipped") == true
+	var is_equipable: bool = item.get("equipable") is bool and item.get("equipable") == true
+	var is_edible: bool = item.get("edible") is bool and item.get("edible") == true
+	if is_equipped:
 		cap_tag = "当前已装备"
 		cap_col = GOLD.darkened(0.32)
-	elif bool(item.get("equipable", false)):
+	elif is_equipable:
 		cap_tag = "可装备（按 R 穿戴）"
 		cap_col = Color("4a7c7a")
-	elif bool(item.get("edible", false)):
+	elif is_edible:
 		cap_tag = "可食用（按 F 快速恢复）"
 		cap_col = Color("3f7a38")
 	if not cap_tag.is_empty():
 		_detail.add_child(_label(cap_tag, 15, cap_col))
-	var fresh_text := "新鲜渔获，适合尽早出售" if str(item.get("zhen_sale_status", "")) == "accepted" and bool(item.get("fresh", false)) else ""
+	var is_fresh: bool = item.get("fresh") is bool and item.get("fresh") == true
+	var fresh_text := "新鲜渔获，适合尽早出售" if str(item.get("zhen_sale_status", "")) == "accepted" and is_fresh else ""
 	if not fresh_text.is_empty():
 		_detail.add_child(_label(fresh_text, 16, MUTED))
 	var growing_info := str(item.get("growing_info",""))
@@ -1867,11 +1875,11 @@ func _refresh_bag() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_detail.add_child(spacer)
-	if bool(item.get("equipable",false)):
-		var equip := _button("已装备" if bool(item.get("equipped",false)) else "R  装备",func() -> void: command.emit("equip",{"slot":_selected}))
-		equip.disabled = bool(item.get("equipped",false))
+	if is_equipable:
+		var equip := _button("已装备" if is_equipped else "R  装备",func() -> void: command.emit("equip",{"slot":_selected}))
+		equip.disabled = is_equipped
 		_detail.add_child(equip)
-	if bool(item.get("edible",false)):
+	if is_edible:
 		var eat_btn := _button("F  食用",func() -> void: command.emit("eat",{"slot":_selected}),true)
 		_detail.add_child(eat_btn)
 	var action_text := "E  选为手持物品" if _selected < 9 else "E  与快捷栏 %d 交换" % (int(_state.get("hotbar", 0)) + 1)
@@ -3709,23 +3717,36 @@ func handle_key(event: InputEvent) -> bool:
 
 func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 	_start_modal("craft" if craft_mode else "cook")
-	var frame := _modal_frame("家里的工作台" if craft_mode else "灶台里的烟火", "选好一份，备齐材料再动手；做好后收进竹筐。", Vector2(205, 86), Vector2(870, 550))
+	var available_count := 0
+	var ordered: Array[Dictionary] = []
+	var unavailable: Array[Dictionary] = []
+	for recipe: Variant in recipes:
+		if not recipe is Dictionary:
+			continue
+		var available: bool = recipe.get("available") is bool and recipe.get("available") == true
+		if available:
+			available_count += 1
+			ordered.append(recipe)
+		else:
+			unavailable.append(recipe)
+	ordered.append_array(unavailable)
+	var frame := _modal_frame("家里的工作台" if craft_mode else "灶台里的烟火", "可制作 %d / %d 项  ·  备齐材料即可动手；做好后收进竹筐。" % [available_count, ordered.size()], Vector2(205, 86), Vector2(870, 550))
+	var ready_pill := _paper(Vector2(656, 22), Vector2(150, 30), PAPER_LIGHT)
+	ready_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ready_pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, Color("5b9c54") if available_count > 0 else WOOD, 2))
+	frame.add_child(ready_pill)
+	var ready_lbl := _label("%d / %d 可做" % [available_count, ordered.size()], 14, Color("3b7534") if available_count > 0 else MUTED)
+	ready_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ready_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ready_pill.add_child(ready_lbl)
 	var scroll := ScrollContainer.new()
 	_place(scroll, frame, Vector2(24,110), Vector2(782,386))
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 10)
 	scroll.add_child(rows)
-	var ordered: Array[Dictionary] = []
-	var unavailable: Array[Dictionary] = []
-	for recipe: Dictionary in recipes:
-		if bool(recipe.get("available", false)):
-			ordered.append(recipe)
-		else:
-			unavailable.append(recipe)
-	ordered.append_array(unavailable)
 	for recipe: Dictionary in ordered:
-		var available := bool(recipe.get("available", false))
+		var available: bool = recipe.get("available") is bool and recipe.get("available") == true
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 2) if available else _box(PAPER, WOOD, 1))
@@ -3752,9 +3773,13 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 		title.add_theme_constant_override("separation", 10)
 		item.add_child(title)
 		title.add_child(_label(str(recipe.get("name", "")), 22, INK))
+		var status_badge := PanelContainer.new()
+		status_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		status_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		status_badge.add_theme_stylebox_override("panel", _box(PAPER, Color("5b9c54") if available else WOOD, 1))
+		title.add_child(status_badge)
 		var status := _label("可制作" if available else "缺少材料", 12, Color("3f7a38") if available else MUTED)
-		status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		title.add_child(status)
+		status_badge.add_child(status)
 		var desc := str(recipe.get("desc", ""))
 		if not desc.is_empty():
 			var description := _label(desc, 12, MUTED)
