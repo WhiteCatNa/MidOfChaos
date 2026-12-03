@@ -1,3 +1,14 @@
+# 2026-12-03 呼吸式描边准星、脉冲告示板信标、鲜活 NPC 气泡与公共坐标防护（v6.0.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v6.0.0（本提交）· 世界交互准星、气泡生态与防御性渲染加固 ([WorldView.gd](project/WorldView.gd))**:
+  - **呼吸式深影焦点准星 (`_draw_target_reticle`)**: 目标四角括弧增加柔和脉动呼吸外扩与暖棕像素偏移底影（共用角括弧坐标表一次遍历绘制），在亮滩海沙与暗色洞壁上均清晰醒目。
+  - **脉冲告示板信标与鲜活 NPC 气泡 (`_draw_world_bubbles`, `_valid_npc_feet`)**: 室外告示板金 `!` 信标叠加随时间缩放的暖金光晕与严格 `is bool` 判断；未对话高好感 NPC 爱心气泡增添周期高光闪烁，普通气泡三点省略号呈现错峰轻弹动画；同时抽取 `_valid_npc_feet` 公共函数统一由 `_draw_people` 与 `_draw_world_bubbles` 复用，安全跳过非矢量或非有限坐标输入。
+  - **漂浮文字渲染安全性收口 (`_draw_popups`)**: 对弹窗坐标 `Vector2` 及有限性、`big` 严格 `is bool` 判断进行统一校验，避免异常数据触发脚本报错。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`44.59 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`、`test_museum_status_layout.gd`、`test_unified_ui.gd`、`test_art_contract.gd`、`test_village.gd`、`test_chicken_motion_reader.gd`、`test_farm_layout_and_skills.gd`、`test_mining.gd`、`test_farming.gd`、`test_audio_ui.gd`、`test_audio_main.gd`、`test_fishing_audio.gd`、`test_fishing_ui.gd`、`test_mine_ui.gd`、`test_fishing_precast_ui.gd`、`test_progress_safety.gd`、`test_husbandry_ui.gd`、`test_lost_books_ui.gd`（`18/18` 通过，零 `SCRIPT ERROR`）。
+  - **无头专项自测**: `test_v600_headless.gd`（`4/4` 通过）。
+
 # 2026-12-03 种苗担零钱顶栏徽章、品种库存标签与音频静音视觉反馈（v5.9.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.9.0（本提交）· 货郎种苗/渔具界面层级与音频设置视觉提示优化 ([SampleUI.gd](project/SampleUI.gd))**:

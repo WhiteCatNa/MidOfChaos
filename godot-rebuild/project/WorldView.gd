@@ -3638,14 +3638,29 @@ func _npc_faces_left(id: int, feet: Vector2, player_pos: Vector2) -> bool:
 		return player_pos.x < feet.x
 	return bool(m.get("facing_left", false))
 
+func _valid_npc_feet(npc_entry: Variant, scene: String) -> Variant:
+	if not npc_entry is Dictionary:
+		return null
+	var raw_feet: Variant = (npc_entry as Dictionary).get("pos")
+	if not raw_feet is Vector2:
+		return null
+	var feet: Vector2 = raw_feet as Vector2
+	if not is_finite(feet.x) or not is_finite(feet.y):
+		return null
+	if scene == "overworld":
+		if feet.x < 0 or feet.x > 640 or feet.y < 24 or feet.y > 360:
+			return null
+	elif feet.x < 8 or feet.x > 152 or feet.y < 18 or feet.y > 92:
+		return null
+	return feet
+
 func _draw_people(scene: String) -> void:
 	var player_pos: Vector2 = _snap_point(_state.get("player",Vector2(160,236)))
-	for npc_data: Dictionary in _state.get("npcs",[]):
-		var feet: Vector2 = npc_data.get("pos",Vector2(-999,-999))
-		if scene=="overworld":
-			if feet.x<0 or feet.x>640 or feet.y<24 or feet.y>360: continue
-		elif feet.x<8 or feet.x>152 or feet.y<18 or feet.y>92:
+	for npc_data: Variant in _state.get("npcs", []):
+		var valid_feet: Variant = _valid_npc_feet(npc_data, scene)
+		if valid_feet == null:
 			continue
+		var feet: Vector2 = valid_feet as Vector2
 		var id: int = int(npc_data.get("id",0))
 		var m: Dictionary = _npc_motion.get(id, {})
 		var moving := float(m.get("move_timer", 0.0)) > 0.0
@@ -4676,14 +4691,21 @@ func _draw_popups() -> void:
 	if _font == null:
 		return
 	for pop: Dictionary in _popups:
-		var age := float(pop.get("age", 0.0))
-		var ttl := maxf(0.01, float(pop.get("ttl", 1.05)))
+		var raw_pos: Variant = pop.get("pos")
+		if not raw_pos is Vector2:
+			continue
+		var pos: Vector2 = raw_pos as Vector2
+		if not is_finite(pos.x) or not is_finite(pos.y):
+			continue
+		var age: float = float(pop.get("age", 0.0))
+		var ttl: float = maxf(0.01, float(pop.get("ttl", 1.05)))
 		var k := clampf(age / ttl, 0.0, 1.0)
 		var lift := (1.0 - (1.0 - k) * (1.0 - k)) * 13.0
 		var alpha := clampf(1.0 - maxf(0.0, (k - 0.65) / 0.35), 0.0, 1.0)
-		var p: Vector2 = _snap_point((pop.get("pos", Vector2.ZERO) as Vector2) - Vector2(0.0, lift))
-		var txt := str(pop.get("text", ""))
-		var fsize := 7 if bool(pop.get("big", false)) else 6
+		var p: Vector2 = _snap_point(pos - Vector2(0.0, lift))
+		var txt: String = str(pop.get("text", ""))
+		var is_big: bool = pop.get("big") is bool and pop.get("big") == true
+		var fsize := 7 if is_big else 6
 		var col: Color = pop.get("color", Color("fff4d6"))
 		col.a *= alpha
 		var shadow := Color(0.16, 0.09, 0.05, alpha * 0.85)
@@ -4694,31 +4716,39 @@ func _draw_target_reticle(scene: String) -> void:
 	var prompt: Variant = _state.get("prompt", {})
 	if not prompt is Dictionary:
 		return
-	var title := str(prompt.get("title", ""))
+	var title: String = str(prompt.get("title", ""))
 	if title.is_empty():
 		return
 	var tpos: Variant = prompt.get("pos")
 	if not tpos is Vector2 or not is_finite((tpos as Vector2).x) or not is_finite((tpos as Vector2).y):
 		return
-	var p := _snap_point(tpos as Vector2)
+	var p: Vector2 = _snap_point(tpos as Vector2)
 	if scene == "overworld" and (p.x < 0.0 or p.x > 640.0 or p.y < 10.0 or p.y > 360.0):
 		return
 	var pulse := 0.5 + 0.5 * sin(_time * 5.2)
 	var col := Color(1.0, 0.89, 0.45, 0.55 + pulse * 0.35)
-	var kind := int(prompt.get("kind", -1))
+	var kind: int = int(prompt.get("kind", -1))
 	var compact := kind in [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 56, 57, 58, 59, 60, 72, 74]
-	var rx := 6.5 if compact else 8.5
-	var ry := 4.5 if compact else 6.0
+	var expand := _snap(pulse * 0.5)
+	var rx := (6.5 if compact else 8.5) + expand
+	var ry := (4.5 if compact else 6.0) + expand * 0.5
 	var arm := 2.5
 	# Four crisp pixel corner brackets around interactive focus.
-	draw_rect(Rect2(p + Vector2(-rx, -ry), Vector2(arm, PIXEL)), col)
-	draw_rect(Rect2(p + Vector2(-rx, -ry), Vector2(PIXEL, arm)), col)
-	draw_rect(Rect2(p + Vector2(rx - arm, -ry), Vector2(arm, PIXEL)), col)
-	draw_rect(Rect2(p + Vector2(rx - PIXEL, -ry), Vector2(PIXEL, arm)), col)
-	draw_rect(Rect2(p + Vector2(-rx, ry - PIXEL), Vector2(arm, PIXEL)), col)
-	draw_rect(Rect2(p + Vector2(-rx, ry - arm), Vector2(PIXEL, arm)), col)
-	draw_rect(Rect2(p + Vector2(rx - arm, ry - PIXEL), Vector2(arm, PIXEL)), col)
-	draw_rect(Rect2(p + Vector2(rx - PIXEL, ry - arm), Vector2(PIXEL, arm)), col)
+	var brackets: Array[Rect2] = [
+		Rect2(p + Vector2(-rx, -ry), Vector2(arm, PIXEL)),
+		Rect2(p + Vector2(-rx, -ry), Vector2(PIXEL, arm)),
+		Rect2(p + Vector2(rx - arm, -ry), Vector2(arm, PIXEL)),
+		Rect2(p + Vector2(rx - PIXEL, -ry), Vector2(PIXEL, arm)),
+		Rect2(p + Vector2(-rx, ry - PIXEL), Vector2(arm, PIXEL)),
+		Rect2(p + Vector2(-rx, ry - arm), Vector2(PIXEL, arm)),
+		Rect2(p + Vector2(rx - arm, ry - PIXEL), Vector2(arm, PIXEL)),
+		Rect2(p + Vector2(rx - PIXEL, ry - arm), Vector2(PIXEL, arm)),
+	]
+	var shadow := Color(0.20, 0.12, 0.06, 0.45 + pulse * 0.15)
+	for bracket: Rect2 in brackets:
+		draw_rect(Rect2(bracket.position + Vector2(PIXEL, PIXEL), bracket.size), shadow)
+	for bracket: Rect2 in brackets:
+		draw_rect(bracket, col)
 
 func set_world_hints(hints: Dictionary) -> void:
 	_world_hints = hints.duplicate(true)
@@ -4728,8 +4758,12 @@ func flash_mob(mob_index: int) -> void:
 
 func _draw_world_bubbles(scene: String) -> void:
 	var bob := _snap(sin(_time * 3.6) * 0.75)
-	if scene == "overworld" and bool(_world_hints.get("has_quest_beacon", false)):
+	var has_beacon: bool = _world_hints.get("has_quest_beacon") is bool and _world_hints.get("has_quest_beacon") == true
+	if scene == "overworld" and has_beacon:
 		var bpos: Vector2 = _snap_point(_place("board", Vector2(304, 252)) + Vector2(0.0, -21.0 + bob))
+		var hrad := 7.5 + sin(_time * 4.2) * 1.0
+		var center := bpos + Vector2(0.0, -0.5)
+		draw_texture_rect(_ensure_glow_tex(), Rect2(center - Vector2.ONE * hrad, Vector2.ONE * (2.0 * hrad)), false, Color(1.0, 0.82, 0.32, 0.30))
 		draw_rect(Rect2(bpos + Vector2(-3.0, -4.0), Vector2(6.0, 7.0)), Color("4a2a14"))
 		draw_rect(Rect2(bpos + Vector2(-2.5, -3.5), Vector2(5.0, 6.0)), Color("ffd35c"))
 		draw_rect(Rect2(bpos + Vector2(-0.5, -2.5), Vector2(1.0, 2.5)), Color("512e1c"))
@@ -4739,14 +4773,12 @@ func _draw_world_bubbles(scene: String) -> void:
 	var talked: Dictionary = _world_hints.get("talked_npcs", {})
 	var player: Vector2 = _state.get("player", Vector2.ZERO)
 	for npc_data: Variant in _state.get("npcs", []):
-		if not npc_data is Dictionary: continue
-		var feet: Vector2 = npc_data.get("pos", Vector2(-999, -999))
-		if scene == "overworld":
-			if feet.x < 0 or feet.x > 640 or feet.y < 24 or feet.y > 360: continue
-		elif feet.x < 8 or feet.x > 152 or feet.y < 18 or feet.y > 92:
+		var valid_feet: Variant = _valid_npc_feet(npc_data, scene)
+		if valid_feet == null:
 			continue
+		var feet: Vector2 = valid_feet as Vector2
 		if feet.distance_to(player) > 88.0: continue
-		var nid := int(npc_data.get("id", -1))
+		var nid: int = int(npc_data.get("id", -1))
 		if talked.has(nid): continue
 		var bp := _snap_point(feet + Vector2(0.0, -17.5 + bob))
 		draw_rect(Rect2(bp + Vector2(-3.5, -2.5), Vector2(7.0, 5.0)), Color("4a2a14"))
@@ -4756,6 +4788,10 @@ func _draw_world_bubbles(scene: String) -> void:
 			draw_rect(Rect2(bp + Vector2(-1.5, -1.0), Vector2(1.0, 1.0)), Color("e3567a"))
 			draw_rect(Rect2(bp + Vector2(0.5, -1.0), Vector2(1.0, 1.0)), Color("e3567a"))
 			draw_rect(Rect2(bp + Vector2(-1.0, 0.0), Vector2(2.0, 1.0)), Color("e3567a"))
+			if sin(_time * 4.0 + float(nid)) > 0.2:
+				draw_rect(Rect2(bp + Vector2(-1.5, -1.0), Vector2(PIXEL, PIXEL)), Color("ff8eaa"))
 		else:
-			for dx: float in [-2.0, 0.0, 2.0]:
-				draw_rect(Rect2(bp + Vector2(dx - 0.5, -0.5), Vector2(1.0, 1.0)), Color("6d472b"))
+			for di: int in range(3):
+				var dlift := -PIXEL if sin(_time * 4.5 - float(di) * 0.9 + float(nid)) > 0.3 else 0.0
+				var dx := float(di - 1) * 2.0
+				draw_rect(Rect2(bp + Vector2(dx - 0.5, -0.5 + dlift), Vector2(1.0, 1.0)), Color("6d472b"))
