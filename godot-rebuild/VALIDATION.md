@@ -1,3 +1,13 @@
+# 2026-12-03 标本屋总进度条、双区纸卡底衬与暂停菜单当日概览栏（v4.4.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.4.0（本提交）· 标本屋收藏总览与暂停菜单生活快照 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **标本屋收集进度条与框式底衬 (`open_museum`, `update_museum`)**: 在顶部馆藏统计右侧新增金条总收藏进度条（优先读取真实 `artifact_count + mineral_count / artifact_total + mineral_total` 并兼容 `donated_count / total_count`），同时为右侧详情滚动区及下方回执滚动区铺设浅纸卡底衬（严格保持原有矩形坐标、字体与 `test_museum_status_layout.gd` 滚动/重叠契约）。
+  - **暂停菜单当日状态概览条 (`show_pause`)**: 在“歇一会儿”按钮列表上方新增当日时辰、零钱与竹筐格数概览条，并将外框按 7 按钮合宜高度扩展至 `572px`，兼顾全部动作不重叠与 `test_audio_ui.gd` 焦点恢复契约。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`34.54 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v440_headless.gd`（`V440_HEADLESS_PASS`）。
+
 # 2026-12-03 收购柜台、潮石铁砧、潮贸柜台与收竿结算纸卡精装（v4.3.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.3.0（本提交）· 四大交互窗口可读性与视觉层次统合 ([SampleUI.gd](project/SampleUI.gd))**:

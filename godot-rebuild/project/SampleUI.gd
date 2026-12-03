@@ -116,6 +116,7 @@ var _museum_details: Label
 var _museum_status_scroll: ScrollContainer
 var _museum_status: Label
 var _museum_counts: Label
+var _museum_progress_bar: ProgressBar
 var _museum_rewards: Label
 var _museum_donate: Button
 var _museum_close: Button
@@ -1983,10 +1984,23 @@ func show_trade() -> void:
 func show_pause() -> void:
 	_start_modal("pause")
 	_pause_buttons.clear()
-	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 94), Vector2(520, 540))
+	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 74), Vector2(520, 572))
+	var snap_card := _paper(Vector2(28, 98), Vector2(416, 38), PAPER_LIGHT)
+	snap_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	snap_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+	frame.add_child(snap_card)
+	var clock_str := str(_state.get("clock", ""))
+	var money_val := int(_state.get("money", 0))
+	var used_val := _used_slots()
+	var snap_txt := "%s  ·  %d 金  ·  竹筐 %d/24" % [clock_str, money_val, used_val] if not clock_str.is_empty() else "零钱 %d 金  ·  竹筐 %d/24" % [money_val, used_val]
+	var snap_lbl := _label(snap_txt, 15, INK)
+	snap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	snap_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	snap_lbl.clip_text = true
+	snap_card.add_child(snap_lbl)
 	var buttons := VBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 12)
-	_place(buttons, frame, Vector2(28, 108), Vector2(416, 408))
+	buttons.add_theme_constant_override("separation", 6)
+	_place(buttons, frame, Vector2(28, 144), Vector2(416, 388))
 	var resume := _button("E  继续游玩", func() -> void:
 		close_modal()
 		command.emit("resume", {}), true)
@@ -2001,6 +2015,7 @@ func show_pause() -> void:
 	_pause_buttons.append(_button("P  技能与专精", func() -> void: command.emit("skills", {})))
 	_pause_buttons.append(_button("Q  离开游戏", func() -> void: command.emit("quit", {})))
 	for button: Button in _pause_buttons:
+		button.custom_minimum_size.y = 44
 		buttons.add_child(button)
 	_pause_buttons[3 if _pause_return_audio_focus else 0].grab_focus()
 	_pause_return_audio_focus = false
@@ -2350,7 +2365,14 @@ func open_museum(data: Dictionary) -> void:
 	_museum_new_book_key = ""
 	var frame := _modal_frame("标本屋", "选择标本，了解收藏与捐赠", Vector2(90, 40), Vector2(1100, 640), _close_museum)
 	_museum_counts = _label("正在读取收藏资料…", 18, INK)
-	_place(_museum_counts, frame, Vector2(24, 103), Vector2(1010, 30))
+	_place(_museum_counts, frame, Vector2(24, 103), Vector2(720, 30))
+	_museum_progress_bar = ProgressBar.new()
+	_museum_progress_bar.show_percentage = false
+	_museum_progress_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_museum_progress_bar.max_value = 106.0
+	_museum_progress_bar.value = 0.0
+	_museum_progress_bar.add_theme_stylebox_override("fill", _box(GOLD))
+	_place(_museum_progress_bar, frame, Vector2(764, 108), Vector2(272, 16))
 	_museum_rewards = _label("", 12, MUTED)
 	_place(_museum_rewards, frame, Vector2(24, 137), Vector2(1010, 20))
 	_museum_list = ItemList.new()
@@ -2360,6 +2382,9 @@ func open_museum(data: Dictionary) -> void:
 	_museum_list.item_selected.connect(_select_museum_item)
 	_museum_list.item_clicked.connect(_click_museum_item)
 	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 272))
+	var museum_detail_card := _paper(Vector2(414, 160), Vector2(632, 282), PAPER_LIGHT)
+	museum_detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(museum_detail_card)
 	_museum_details_scroll = ScrollContainer.new()
 	_museum_details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_museum_details_scroll.focus_mode = Control.FOCUS_ALL
@@ -2368,6 +2393,9 @@ func open_museum(data: Dictionary) -> void:
 	_museum_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_museum_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_museum_details_scroll.add_child(_museum_details)
+	var museum_status_card := _paper(Vector2(18, 440), Vector2(1028, 114), PAPER_LIGHT)
+	museum_status_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(museum_status_card)
 	_museum_status_scroll = ScrollContainer.new()
 	_museum_status_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_museum_status_scroll.focus_mode = Control.FOCUS_ALL
@@ -2449,6 +2477,24 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 		_museum_read.focus_mode = Control.FOCUS_ALL if _museum_read.visible else Control.FOCUS_NONE
 		_place_museum_footer(_museum_read.visible)
 	_museum_data = data.duplicate(true)
+	if is_instance_valid(_museum_progress_bar):
+		var ac: Variant = data.get("artifact_count")
+		var atot: Variant = data.get("artifact_total")
+		var mc: Variant = data.get("mineral_count")
+		var mtot: Variant = data.get("mineral_total")
+		var dc: Variant = data.get("donated_count")
+		var tc: Variant = data.get("total_count")
+		if ac is int and atot is int and mc is int and mtot is int and (atot + mtot) > 0:
+			var total_v := float(atot + mtot)
+			_museum_progress_bar.max_value = total_v
+			_museum_progress_bar.value = clampf(float(ac + mc), 0.0, total_v)
+			_museum_progress_bar.visible = true
+		elif dc is int and tc is int and tc > 0:
+			_museum_progress_bar.max_value = float(tc)
+			_museum_progress_bar.value = clampf(float(dc), 0.0, float(tc))
+			_museum_progress_bar.visible = true
+		else:
+			_museum_progress_bar.visible = false
 	_museum_counts.text = "%s    文物 %s / %s    矿物 %s / %s    总捐数 %s" % [str(data.get("cabinet_name", "标本柜")), str(data.get("artifact_count", "—")), str(data.get("artifact_total", "—")), str(data.get("mineral_count", "—")), str(data.get("mineral_total", "—")), str(data.get("total_count", "—"))]
 	var milestones: Array[String] = []
 	for milestone in data.get("milestones", []):
