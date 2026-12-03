@@ -1848,6 +1848,16 @@ func _draw_outdoors() -> void:
 		_furniture(11,_place("board",Vector2(188,214)),19,17)
 	if bool(_state.get("cart_today",false)):
 		_add_object(_art.travel_cart(), _place("cart", Vector2(300, 204)), 44.0, 30.0, 0.5, true)
+		var cp := _snap_point(_place("cart", Vector2(300, 204)))
+		draw_rect(Rect2(cp + Vector2(-13.0, -25.0), Vector2(26.0, PIXEL)), Color("74492d"))
+		var bcols: Array[Color] = [Color("d94f3d"), Color("f5c756"), Color("489ca8")]
+		for bi: int in range(5):
+			var tx := cp.x - 12.0 + float(bi) * 6.0
+			var sag := 1.0 if (bi == 1 or bi == 3) else 1.5 if bi == 2 else 0.5
+			var sway := _snap(sin(_time * 4.5 + float(bi)) * 0.5)
+			var bp := _snap_point(Vector2(tx + sway, cp.y - 24.5 + sag))
+			draw_rect(Rect2(bp + Vector2(-1.0, 0.0), Vector2(2.0, 1.5)), bcols[bi % 3])
+			draw_rect(Rect2(bp + Vector2(-0.5, 1.5), Vector2(1.0, 1.0)), bcols[bi % 3])
 	for plant: Dictionary in ([] if _is_coastal_layout() else _plants):
 		_add_object(_art.plant(int(plant["id"])),plant["p"],100,32.0 if int(plant["id"])>=3 else (6.0 if int(plant["id"])==2 else 7.0),0.5,int(plant["id"])>=3)
 	for i: int in range(0 if _is_coastal_layout() else 19):
@@ -3549,6 +3559,14 @@ func _draw_evening(scene: String) -> void:
 		for i: int in range(lamps.size()):
 			var pulse := sin(_time * 2.8 + float(i) * 1.7)
 			_draw_lantern_halo(lamps[i], lamp_power, pulse)
+		if _is_coastal_layout() and lamp_power > 0.15:
+			for pier_lp: Vector2 in [Vector2(98, 200), Vector2(110, 200), Vector2(224, 224)]:
+				for r: int in range(3):
+					var rx := pier_lp.x + sin(_time * 2.5 + float(r) * 1.4 + pier_lp.x * 0.1) * 1.2
+					var ry := pier_lp.y + 4.0 + float(r) * 2.5
+					var rw := 4.0 - float(r) * 0.8
+					var rp := _snap_point(Vector2(rx - rw * 0.5, ry))
+					draw_rect(Rect2(rp, Vector2(rw, PIXEL)), Color(1.0, 0.78, 0.36, (0.34 - float(r) * 0.08) * lamp_power))
 	# 3. Living chimney wisps & seasonal ambient atmosphere (petals / fireflies / leaves / snowflakes / distant seabirds).
 	if not rainy:
 		if _is_coastal_layout():
@@ -3566,6 +3584,19 @@ func _draw_evening(scene: String) -> void:
 					var scol := Color(0.82, 0.72, 0.66, sa) if forge else Color(0.92, 0.94, 0.96, sa)
 					draw_rect(Rect2(_snap_point(Vector2(sx, sy)), Vector2(sz, sz * 0.8)), scol)
 		var wl_mid := _waterline(320.0)
+		if night > 0.25:
+			for si: int in range(26):
+				var sx := 14.0 + float(_hash(si, 17, 911) % 612)
+				var wlim := _waterline(clampf(sx, 0.0, 640.0))
+				if wlim <= 14.0:
+					continue
+				var sy := 4.0 + float(_hash(si, 29, 733) % maxi(6, int(wlim - 10.0)))
+				if sy < wlim - 8.0:
+					var tw := 0.5 + 0.5 * sin(_time * (1.8 + float(si % 4) * 0.6) + float(si) * 2.1)
+					var sp := _snap_point(Vector2(sx, sy))
+					draw_rect(Rect2(sp, Vector2(PIXEL, PIXEL)), Color(0.90, 0.95, 1.0, night * (0.22 + 0.48 * tw)))
+					if tw > 0.72 and si % 3 == 0:
+						draw_rect(Rect2(sp + Vector2(-PIXEL, PIXEL), Vector2(1.5, PIXEL)), Color(0.80, 0.90, 1.0, night * 0.24 * tw))
 		if night < 0.25 and wl_mid > 36.0:
 			# Three distant sunlit coastal gulls gliding gently above the open sea.
 			for g: int in range(3):
@@ -3577,6 +3608,17 @@ func _draw_evening(scene: String) -> void:
 					draw_rect(Rect2(gp + Vector2(-1.5, flap), Vector2(1.5, 0.5)), Color("f6f9fa"))
 					draw_rect(Rect2(gp, Vector2(1.0, 0.5)), Color("d3e3e6"))
 					draw_rect(Rect2(gp + Vector2(1.0, flap), Vector2(1.5, 0.5)), Color("f6f9fa"))
+		if night < 0.35 and wl_mid > 26.0:
+			var bx := fposmod(_time * 1.6 + 165.0, 668.0) - 14.0
+			var by := 9.0 + sin(_time * 1.2) * 0.5
+			if by < _waterline(clampf(bx, 0.0, 640.0)) - 10.0:
+				var bp := _snap_point(Vector2(bx, by))
+				draw_rect(Rect2(bp + Vector2(-4.5, 1.0), Vector2(4.0, PIXEL)), Color(0.88, 0.96, 0.98, 0.36))
+				draw_rect(Rect2(bp + Vector2(-2.5, 0.0), Vector2(5.0, 1.0)), Color("6e4429"))
+				draw_rect(Rect2(bp + Vector2(-2.0, 0.0), Vector2(4.0, PIXEL)), Color("9e6940"))
+				draw_rect(Rect2(bp + Vector2(-0.5, -3.5), Vector2(1.0, 3.5)), Color("fff6df"))
+				draw_rect(Rect2(bp + Vector2(0.5, -2.5), Vector2(1.0, 2.5)), Color("f4e6c4"))
+				draw_rect(Rect2(bp + Vector2(1.5, -1.5), Vector2(1.0, 1.5)), Color("e6d4ab"))
 		if _season == 0:
 			# Spring coastal blossom petals drifting gently on sea breeze.
 			for i: int in range(18):

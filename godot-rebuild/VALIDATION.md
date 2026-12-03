@@ -1,3 +1,14 @@
+# 2026-12-03 夜海星辉倒影、栈桥灯影水波、海平线远帆与货郎彩旗（v4.1.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.1.0（本提交）· 昼夜海岸海景氛围与市集视觉细节 ([WorldView.gd](project/WorldView.gd))**:
+  - **夜海星辉倒影与栈桥水波倒映 (`_draw_evening`)**: 在无雨的夜晚为远海开阔水域点缀 26 处随海波闪烁的浅银蓝星辉光点（含水波反光细丝）；暮色与夜晚为港口木栈桥 3 盏桥头灯下方增添随浪轻晃的三段暖琥珀水面倒影。
+  - **海平线远航白帆 (`_draw_evening`)**: 日间与初暮晴朗时段，在远海海平线新增一艘带尾迹细沫、木质船身与阶梯白帆的微缩帆船，同既有三只海岸海鸥相映成趣。
+  - **货郎车市集彩旗 (`_draw_outdoors`)**: 货郎到访日，马车篷顶上方悬挂 5 面迎海风轻摆的朱红/暖金/海青三角小彩旗，强化赶集氛围。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`45.77 sec`）。
+  - **Godot 无头自动化全套（15 项套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=6.2`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）、`test_lost_books_ui.gd`（`60 checks, 0 failures`）。
+  - **无头专项自测**: `test_v410_headless.gd`（`V410_HEADLESS_PASS`）。
+
 # 2026-12-03 海岸实时状态胶囊条、一键海图按钮与智能当日目标追踪（v4.0.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.0.0（本提交）· HUD 快捷导览与全场景上下文智能提示 ([SampleUI.gd](project/SampleUI.gd))**:
