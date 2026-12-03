@@ -1,3 +1,15 @@
+# 2026-12-03 海岸晨光、航道浮标、暴风薄雾与室内/沙原生态动态（v4.7.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.7.0（本提交）· 海岸时令天气与室内外微生态动态升级 ([WorldView.gd](project/WorldView.gd))**:
+  - **日出/日暮海平线反光与港湾航道浮标 (`_draw_sea_shimmer`)**: 黎明/黄昏与晴夜在海平面中央呈现随潮汐节奏呼吸的暖金/银蓝辉光；海岸布局两座海湾航道木质红帽浮标随水线与潮波起伏，傍晚/夜间闪动暖黄灯标。
+  - **黎明斜射晨光与暴风海雾闪光 (`_draw_evening`)**: 晴好破晓东侧岸崖倾泻 3 道柔和斜向金色晨光束；风浪/雷雨天气增添 4 道贴海面缓慢飘移的海雾带及远方天际偶现微弱闪电辉光。
+  - **室内微火、水汽、花粉与伴侣宠物亲密反馈 (`_draw_room_decor`, `_draw_room`)**: 外婆小屋灶台增添闪烁炭火与袅袅蒸汽（`_draw_steam_wisps`），屋中小猫/宠物增添呼吸起伏并在主角走近 26px 内飘起粉红爱心徽记；铁匠铺新增上升炉火火星与淬火木桶水雾；暖棚将种植床与 12 粒浮动暖金花粉微尘分层绘制。
+  - **沙原绿洲飞虫与白昼热浪 (`_draw_desert`)**: 绿洲泉眼增添 3 点绕池掠水的青白水黾/蜻蜓反光，北侧砂岩崖壁在 09:00–17:00 日照时段泛起轻柔热浪波动纹。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`32.91 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v470_headless.gd`（`9/9` 通过）。
+
 # 2026-12-03 实景抛竿浮标动画、55% 起网线与中鱼庆祝反馈（v4.6.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.6.0（本提交）· 垂钓过程视觉与手感情绪全链路增强 ([WorldView.gd](project/WorldView.gd), [SampleUI.gd](project/SampleUI.gd), [Main.gd](project/Main.gd))**:

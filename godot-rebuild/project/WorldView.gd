@@ -2710,6 +2710,17 @@ func _draw_desert() -> void:
 	var oasis_shimmer := 0.5 + 0.5 * sin(_time * 2.2)
 	draw_rect(Rect2(-1.5 + oasis_shimmer * 2.0, 53.0, 3.0, 1.0), Color("a7e8ee"))
 	draw_rect(Rect2(0.5 - oasis_shimmer * 1.0, 59.0, 3.5, 1.0), Color("a7e8ee"))
+	for i: int in range(3):
+		var angle := _time * 0.9 + TAU * i / 3.0
+		var glint := _snap_point(oasis_c + Vector2(4.0 * cos(angle), 5.0 * sin(angle)))
+		draw_rect(Rect2(glint, Vector2(1.5, PIXEL)), Color("86e3df"))
+		draw_rect(Rect2(glint + Vector2(PIXEL, -PIXEL), Vector2.ONE * PIXEL), Color("ebfffb"))
+	var d_min := float(_state.get("minute", 720.0))
+	if d_min >= 540.0 and d_min <= 1020.0:
+		for i: int in range(7):
+			var wave := _time * 1.2 + float(i) * 1.7
+			var ridge := _snap_point(Vector2(28.0 + 16.0 * i + cos(wave), 20.0 + 2.0 * sin(wave)))
+			draw_rect(Rect2(ridge, Vector2(5.0, PIXEL)), Color(1.0, 0.89, 0.65, 0.16))
 	# Stepped sandstone boulders beside the organic oasis shoreline.
 	draw_rect(Rect2(6.0, 45.5, 4.0, 3.0), Color("7a5735"))
 	draw_rect(Rect2(6.5, 45.5, 3.0, 2.0), Color("b88b58"))
@@ -2850,6 +2861,13 @@ func _oak_barrel(x: float, y: float, rope: bool) -> void:
 		draw_rect(Rect2(x + 2, y + PIXEL, 4, 2), Color("987347"))
 		draw_rect(Rect2(x + 3, y + 1, 2, 1), Color("dfba78"))
 
+func _draw_steam_wisps(origin: Vector2, rise: float, tint: Color) -> void:
+	for i: int in range(3):
+		var age := fposmod(_time * 0.42 + float(i) / 3.0, 1.0)
+		var drift := 1.5 * sin(age * TAU + float(i))
+		var point := _snap_point(origin + Vector2(drift, -age * rise))
+		draw_rect(Rect2(point, Vector2(1.5 + age, PIXEL)), Color(tint, tint.a * sin(PI * age)))
+
 func _draw_room_decor(scene: String) -> void:
 	var glow := _ensure_glow_tex()
 	if scene == "home":
@@ -2858,7 +2876,10 @@ func _draw_room_decor(scene: String) -> void:
 		draw_rect(Rect2(68.5, 5.5, 23, 6), Color("6cb7d0"))
 		draw_rect(Rect2(68.5, 8.5, 23, 3), Color("dfb973"))
 		draw_rect(Rect2(83, 6.5, 4, 2), Color("f5e5b8"))
-		draw_texture_rect(glow, Rect2(101, 25, 22, 22), false, Color(1.0, 0.72, 0.30, 0.28))
+		var stove := Vector2(112, 34)
+		var ember := 0.32 + 0.08 * sin(_time * 6.2) + 0.04 * sin(_time * 9.7)
+		draw_texture_rect(glow, Rect2(stove - Vector2(16, 13), Vector2(32, 26)), false, Color(1.0, 0.62, 0.24, ember))
+		_draw_steam_wisps(stove - Vector2(0, 13), 8.0, Color(1.0, 0.94, 0.82, 0.36))
 		draw_rect(Rect2(10, 18, 10, 6), Color("684732"))
 		for i: int in range(3):
 			draw_rect(Rect2(11 + 1.5 * i, 19 + i % 2, 1, 4 - i % 2), RUG_LINE if i == 1 else RUG_TRIM)
@@ -2934,6 +2955,12 @@ func _draw_room_decor(scene: String) -> void:
 		draw_texture_rect(glow, Rect2(44, 1, 36, 34), false, Color(1.0, 0.52, 0.18, 0.36 * ep))
 		draw_rect(Rect2(92, 13, 12, 8), Color("6b4428"))
 		draw_rect(Rect2(93, 14, 10, 2.5), Color("3d7a94"))
+		for i: int in range(5):
+			var age := fposmod(_time * 0.65 + float(i) / 5.0, 1.0)
+			var spark := _snap_point(Vector2(62, 12) + Vector2(sin(age * PI + i) * 3.0, -age * 10.0))
+			var tint := Color("ff9f42") if i % 2 == 0 else Color("ffe27a")
+			draw_rect(Rect2(spark, Vector2.ONE), Color(tint, 1.0 - age))
+		_draw_steam_wisps(Vector2(98, 14), 8.0, Color(0.78, 0.90, 1.0, 0.28))
 		var anvil: Variant = _optional_place("anvil")
 		if anvil is Vector2:
 			draw_texture_rect(glow, Rect2(anvil - Vector2(17, 8), Vector2(34, 16)), false, Color(1.0, 0.49, 0.16, 0.32 * ep))
@@ -3024,6 +3051,13 @@ func _draw_room_decor(scene: String) -> void:
 		if fern_tex != null:
 			for fpos: Vector2 in [Vector2(11.5, 22.5), Vector2(148.5, 22.5), Vector2(11.5, 87.5), Vector2(148.5, 87.5)]:
 				_add_object(fern_tex, fpos, 10.0, 10.5, 0.50, false, false)
+
+		_draw_farm()
+		for i: int in range(12):
+			var phase := _time * 0.55 + float(i)
+			var px := 19.0 + float(_hash(i, 23, 131) % 122) + 2.0 * sin(phase)
+			var py := 26.0 + float(_hash(i, 41, 173) % 57) + 1.5 * cos(phase)
+			draw_rect(Rect2(_snap_point(Vector2(px, py)), Vector2.ONE), Color(1.0, 0.92, 0.64, 0.30 + 0.14 * sin(phase)))
 
 func _draw_room(scene: String) -> void:
 	var theme: Dictionary = _room_palette(scene)
@@ -3151,7 +3185,17 @@ func _draw_room(scene: String) -> void:
 		_furniture(7,Vector2(25,67),8,10)
 		_furniture(10,Vector2(141,28),9,12)
 		_add_object(_art.workbench(),Vector2(128,40),100,15,0.5,true)
-		_add_object(_art.pet(),Vector2(48,68),100,11)
+		var pet_feet := Vector2(48, 68)
+		var pet_lift := _snap(maxf(0.0, sin(_time * 2.4)) * 0.5)
+		_add_object(_art.pet(), pet_feet - Vector2(0, pet_lift), 100, 11)
+		var player: Variant = _state.get("player")
+		if player is Vector2 and is_finite(player.x) and is_finite(player.y) and pet_feet.distance_to(player) <= 26.0:
+			var heart := pet_feet - Vector2(0, 15.0 + _snap(sin(_time * 2.0) * 0.5))
+			var pink := Color("ff9ab1")
+			draw_rect(Rect2(heart + Vector2(-1.5, 0), Vector2.ONE), pink)
+			draw_rect(Rect2(heart + Vector2(0.5, 0), Vector2.ONE), pink)
+			draw_rect(Rect2(heart + Vector2(-1, 1), Vector2(2, PIXEL)), pink)
+			draw_rect(Rect2(heart + Vector2(-PIXEL, 1.5), Vector2(1, PIXEL)), pink)
 	elif scene=="saloon":
 		_furniture(5,Vector2(80,48),36,23)
 		_furniture(4,Vector2(59,28),18,22)
@@ -3162,8 +3206,6 @@ func _draw_room(scene: String) -> void:
 	elif scene=="hall":
 		var board: Variant = _optional_place("hall_board")
 		if board is Vector2: _furniture(11, board, 19, 17)
-	elif scene=="greenhouse":
-		_draw_farm()
 	elif scene=="joja":
 		_furniture(5,Vector2(80,48),36,23)
 		if _font != null: draw_string(_font,Vector2(70,34),"潮贸柜台",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("61422e"))
@@ -3176,7 +3218,7 @@ func _draw_room(scene: String) -> void:
 		var feet: Variant = _optional_place("anvil")
 		if feet is Vector2:
 			_add_object(_art.call("anvil"), feet, 32.0, 23.0, 0.5, true)
-	else:
+	elif scene != "greenhouse":
 		_furniture(5,Vector2(80,48),36,23)
 		_furniture(4,Vector2(31,42),19,24)
 		_furniture(4,Vector2(127,38),19,23)
@@ -3317,17 +3359,37 @@ func _furniture(id: int, feet: Vector2, _width: float, _height: float) -> void:
 
 func _draw_sea_shimmer() -> void:
 	var weather: String = str(_state.get("weather", "晴"))
-	if weather.contains("雨") or weather.contains("风"):
-		return
 	var minute: float = float(_state.get("minute", 720.0))
 	var wl_mid := _waterline(320.0)
-	if wl_mid < 20.0:
-		return
 	var sunset := maxf(smoothstep(300.0, 420.0, minute) * (1.0 - smoothstep(440.0, 520.0, minute)), smoothstep(960.0, 1080.0, minute) * (1.0 - smoothstep(1120.0, 1210.0, minute)))
 	var night := maxf(smoothstep(1060.0, 1240.0, minute), 1.0 - smoothstep(300.0, 390.0, minute))
 	var shimmer_col := Color("ffd494") if sunset > 0.2 else Color("d6ecfa") if night > 0.35 else Color("eef9f6")
 	var base_alpha := 0.26 + sunset * 0.16 + night * 0.10
 	var cx := 310.0 + sin(minute * 0.004) * 38.0
+	var glow := _ensure_glow_tex()
+	if _is_coastal_layout():
+		for bx: float in [76.0, 248.0]:
+			var shore := _waterline(bx)
+			if shore <= 30.0:
+				continue
+			var by := minf(shore - 18.0, 42.0) + _snap(sin(_time * 2.3 + bx * 0.07) * 0.5)
+			draw_rect(Rect2(bx - 3.5, by, 7, 1.5), Color(0.84, 0.95, 0.96, 0.38), false, PIXEL)
+			draw_rect(Rect2(bx - 2, by - 1, 4, 1.5), Color("67432a"))
+			draw_rect(Rect2(bx - 1, by - 4, 2, 3), Color("c84539"))
+			draw_rect(Rect2(bx - 1, by - 2.5, 2, PIXEL), Color("f6e7c4"))
+			if (sunset > 0.2 or night > 0.25) and sin(_time * 2.0 + bx) > 0.35:
+				var beacon := Vector2(bx, by - 4.5)
+				draw_texture_rect(glow, Rect2(beacon - Vector2(3, 3), Vector2(6, 6)), false, Color(1.0, 0.78, 0.32, 0.32))
+				draw_rect(Rect2(beacon - Vector2.ONE * PIXEL, Vector2.ONE), Color("ffd966"))
+	if wl_mid < 20.0 or weather.contains("雨") or weather.contains("风") or weather.contains("雷"):
+		return
+	var horizon := Vector2(cx, 4.5)
+	if sunset > 0.12:
+		var radius := 26.0 * (1.0 + 0.06 * sin(_time * 1.8))
+		draw_texture_rect(glow, Rect2(horizon - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius), false, Color(1.0, 0.72, 0.34, sunset * 0.32))
+	if night > 0.35:
+		var radius := 22.0 * (1.0 + 0.05 * sin(_time * 1.5))
+		draw_texture_rect(glow, Rect2(horizon - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius), false, Color(0.76, 0.88, 1.0, night * 0.24))
 	var y := 6.0
 	var row_i := 0
 	while y < wl_mid - 6.0:
@@ -3510,7 +3572,8 @@ func _draw_evening(scene: String) -> void:
 	if scene != "overworld": return
 	var minute: float = float(_state.get("minute",720.0))
 	var weather: String = str(_state.get("weather","晴"))
-	var rainy := weather.contains("雨") or weather.contains("风")
+	var storm := weather.contains("风") or weather.contains("雷")
+	var rainy := weather.contains("雨") or storm
 	# 1. Time-of-day coastal atmospheric color grading (dawn -> crisp day -> golden hour -> indigo night).
 	var dawn := smoothstep(300.0, 380.0, minute) * (1.0 - smoothstep(400.0, 480.0, minute))
 	var sunset := smoothstep(950.0, 1055.0, minute) * (1.0 - smoothstep(1090.0, 1185.0, minute))
@@ -3572,6 +3635,11 @@ func _draw_evening(scene: String) -> void:
 	# 3. Living chimney wisps & seasonal ambient atmosphere (petals / fireflies / leaves / snowflakes / distant seabirds).
 	if not rainy:
 		if _is_coastal_layout():
+			if dawn > 0.18:
+				for x: float in [420.0, 485.0, 545.0]:
+					draw_colored_polygon(PackedVector2Array([
+						Vector2(x, 0), Vector2(x + 8, 0), Vector2(x - 47, 155), Vector2(x - 69, 155)
+					]), Color(1.0, 0.83, 0.50, 0.055 * dawn))
 			for cspec: Array in [["home", Vector2(14, -35), false], ["saloon", Vector2(16, -42), false], ["smith", Vector2(-10, -36), true]]:
 				var cbase: Variant = _optional_place(cspec[0])
 				if not cbase is Vector2: continue
@@ -3656,6 +3724,16 @@ func _draw_evening(scene: String) -> void:
 	# 4. Rain & coastal storm streaks + subtle ground/water splashes.
 	if rainy:
 		draw_rect(Rect2(-180,-90,1000,560), Color(0.14, 0.23, 0.35, 0.13))
+		if storm:
+			for i: int in range(4):
+				var x := _snap(38.0 + i * 145.0 + 22.0 * sin(_time * 0.18 + i))
+				var y := 140.0 + i * 20.0
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(x - 34, y + 3), Vector2(x + 12, y), Vector2(x + 95, y + 2),
+					Vector2(x + 133, y + 5), Vector2(x + 42, y + 4)
+				]), Color(0.83, 0.91, 0.94, 0.07))
+			if sin(_time * 0.7) > 0.96 and sin(_time * 17.0) > 0.6:
+				draw_rect(Rect2(0, 0, 640, 120), Color(0.84, 0.93, 1.0, 0.10))
 		for i: int in range(110):
 			var p: Vector2 = _snap_point(Vector2(fposmod(float(i*83)+_time*14.0,640.0),fposmod(float(i*29)+_time*72.0,360.0)))
 			draw_rect(Rect2(p,Vector2(PIXEL,2.0)),Color(0.76,0.90,0.98,0.48))
