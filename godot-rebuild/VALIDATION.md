@@ -1,3 +1,14 @@
+# 2026-12-03 活跃工坊加工动效、出货箱待结、潮滩闪烁与牧场徽章（v3.8.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v3.8.0（本提交）· 世界交互状态反馈与海边探索手感升级 ([WorldView.gd](project/WorldView.gd))**:
+  - **活跃加工机具动画与精装气泡 (`_draw_machines`)**: 正在酝酿或加工的机具呈现轻微节律震颤、上浮半透明蒸汽粒与底座脉冲进度条；成品完成时底座增添暖金色脉冲光晕，头顶收取气泡升级为木框金边配角落星芒。
+  - **出货箱待结与潮间带探索微光 (`_draw_outdoors`)**: 当 `shipping_count > 0` 时，农舍旁出货箱盖沿露出一枚待寄木匣与闪烁金星提示；退潮搁浅拾荒物增添潮沙水渍圆环与海珠微闪；完全成熟的潮间养殖架顶部泛起海青-浅金双色光点。
+  - **畜棚/鸡舍温馨徽章 (`_draw_husbandry_badges`)**: 可收取产物的动物头顶徽章升级为微幅浮动木框奶黄卡；当选中动物今日已喂食且已抚摸时，状态标签右侧额外点亮一枚像素小粉心。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`75.16 sec`）。
+  - **Godot 无头自动化全套（15 项套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=12.8`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）、`test_lost_books_ui.gd`（`60 checks, 0 failures`）。
+  - **无头专项自测**: `test_v380_headless.gd`（`V380_HEADLESS_PASS`）。
+
 # 2026-12-03 手账乡邻/委托卡片化、货郎框式陈列与矿洞生态色标升降梯（v3.7.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v3.7.0（本提交）· 手账、货郎车与矿洞升降梯 RPG 界面统合 ([SampleUI.gd](project/SampleUI.gd))**:

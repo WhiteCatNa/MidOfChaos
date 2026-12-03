@@ -1833,6 +1833,14 @@ func _draw_outdoors() -> void:
 		_add_object(ship_tex, _place("shipping", Vector2(20, 248)), 12.0, 11.0, 0.5, true)
 	else:
 		_furniture(3, _place("shipping", Vector2(20, 248)), 12, 11)
+	if int(_state.get("shipping_count", 0)) > 0:
+		var sp := _snap_point(_place("shipping", Vector2(20, 248)))
+		draw_rect(Rect2(sp + Vector2(-2.5, -9.5), Vector2(5.0, 1.5)), Color("e5a94c"))
+		draw_rect(Rect2(sp + Vector2(-2.0, -9.5), Vector2(4.0, PIXEL)), Color("fff1be"))
+		if sin(_time * 3.6) > 0.35:
+			var sg := _snap_point(sp + Vector2(2.0, -11.5))
+			draw_rect(Rect2(sg - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color("fff9d6"))
+			draw_rect(Rect2(sg - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color("ffd966"))
 	var board_tex := _art.notice_board()
 	if board_tex != null:
 		_add_object(board_tex, _place("board", Vector2(188, 214)), 22.0, 19.0, 0.5, true)
@@ -1884,7 +1892,13 @@ func _draw_outdoors() -> void:
 	for bit: Dictionary in _state.get("drift",[]):
 		if bool(bit.get("taken",false)): continue
 		var p: Vector2 = bit.get("pos",Vector2.ZERO)
-		if p.y >= _waterline(p.x): _add_object(_art.item(int(bit.get("icon",6))),p,7,7)
+		if p.y >= _waterline(p.x):
+			draw_rect(Rect2(_snap_point(p + Vector2(-3.0, -0.5)), Vector2(6.0, 1.5)), Color(0.55, 0.48, 0.34, 0.36))
+			_add_object(_art.item(int(bit.get("icon", 6))), p, 7, 7)
+			if sin(_time * 3.4 + p.x * 0.13) > 0.55:
+				var dg := _snap_point(p + Vector2(1.5, -4.5))
+				draw_rect(Rect2(dg - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color("eefdf8"))
+				draw_rect(Rect2(dg - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color("ffeaa0"))
 	for plot: Dictionary in _state.get("plots",[]):
 		var p: Vector2 = _snap_point(plot.get("pos",Vector2.ZERO))
 		if p.y < _waterline(p.x): continue
@@ -1898,6 +1912,11 @@ func _draw_outdoors() -> void:
 				draw_rect(Rect2(p+Vector2(offset,-3),Vector2(0.5,6)),Color("9d682f"))
 		if occupied:
 			_add_object(_art.item(int(plot.get("icon",0))), p - Vector2(0, 3.0), 6, 6)
+		if occupied and float(plot.get("growth", 0.0)) >= 0.99:
+			var rg := 0.5 + 0.5 * sin(_time * 3.2 + p.x * 0.15)
+			var gp := _snap_point(p + Vector2(0.0, -6.5))
+			draw_rect(Rect2(gp - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color(0.68, 0.96, 0.88, 0.55 + 0.35 * rg))
+			draw_rect(Rect2(gp - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color(1.0, 0.92, 0.55, 0.45 + 0.35 * rg))
 
 func _ensure_sea_cache() -> void:
 	var levels: Array = _state.get("waterline_samples", [])
@@ -2613,18 +2632,36 @@ func _draw_machines() -> void:
 			draw_rect(Rect2(position+Vector2(-3.0,-5.5),Vector2(6.0,4.0)),Color("734128"))
 			draw_rect(Rect2(position+Vector2(-2.5,-5.0),Vector2(5.0,3.0)),Color("c98d53"))
 			_add_object(_art.machine(int(site.get("kind",0)),6),position-Vector2(0,2),100,3)
-	for machine: Dictionary in _state.get("machines",[]):
-		var p: Vector2 = machine.get("pos",Vector2.ZERO)
-		_add_object(_art.machine(int(machine.get("kind",0)),28),p,100,14,0.5,true)
-		if bool(machine.get("ready",false)):
+	for machine: Dictionary in _state.get("machines", []):
+		var p: Vector2 = machine.get("pos", Vector2.ZERO)
+		var is_ready := bool(machine.get("ready", false))
+		var is_working := (not is_ready) and int(machine.get("output", 0)) > 0
+		if is_working:
+			var wphase := sin(_time * 6.4 + p.x * 0.3)
+			var wobble := Vector2(0.0, -PIXEL if wphase > 0.35 else 0.0)
+			_add_object(_art.machine(int(machine.get("kind", 0)), 28), p + wobble, 100, 14, 0.5, true)
+			var wt := fposmod(_time * 0.7 + p.x * 0.17, 1.0)
+			var wp := _snap_point(p + Vector2(sin(_time * 2.5 + p.x) * 1.2, -13.0 - wt * 4.5))
+			draw_rect(Rect2(wp, Vector2(1.0, 1.0)), Color(0.98, 0.94, 0.80, (1.0 - wt) * 0.50))
+			var wbp := _snap_point(p + Vector2(-3.0, 0.5))
+			draw_rect(Rect2(wbp, Vector2(6.0, 1.5)), Color("3b2418"))
+			draw_rect(Rect2(wbp + Vector2(0.5, 0.5), Vector2(2.5 + _snap(2.5 * (0.5 + 0.5 * wphase)), PIXEL)), Color("f0b44c"))
+		else:
+			_add_object(_art.machine(int(machine.get("kind", 0)), 28), p, 100, 14, 0.5, true)
+		if is_ready:
+			var ha := 0.14 + 0.08 * sin(_time * 3.4 + p.x * 0.2)
+			draw_rect(Rect2(_snap_point(p + Vector2(-4.0, -1.5)), Vector2(8.0, 2.5)), Color(1.0, 0.86, 0.42, ha))
 			var mbob := _snap(sin(_time * 3.2 + p.x * 0.25) * 0.75)
 			var bp := _snap_point(p - Vector2(0, 17.0 - mbob))
 			draw_rect(Rect2(bp - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color("81472c"))
-			draw_rect(Rect2(bp - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color("fff2cb"))
-			var icon := _art._native(_art.item(int(machine.get("output_icon",-1))),10)
+			draw_rect(Rect2(bp - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color("f6c85f"))
+			draw_rect(Rect2(bp - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), Color("fff5d4"))
+			if sin(_time * 4.2 + p.x * 0.3) > 0.4:
+				var sp := _snap_point(bp + Vector2(3.0, -3.5))
+				draw_rect(Rect2(sp, Vector2(1.0, PIXEL)), Color("fff9d6"))
+				draw_rect(Rect2(sp + Vector2(PIXEL * 0.5, -PIXEL * 0.5), Vector2(PIXEL, 1.5)), Color("ffd966"))
+			var icon := _art._native(_art.item(int(machine.get("output_icon", -1))), 10)
 			_add_object(icon, p - Vector2(0, 14.5 - mbob), 100, 5)
-		elif int(machine.get("output",0))>0:
-			draw_rect(Rect2(_snap_point(p+Vector2(-2,1)),Vector2(4,PIXEL)),Color("e7a94f"))
 
 func _draw_desert() -> void:
 	# Sweeping coastal sand dunes and sandstone mesa ridges framing the plateau.
@@ -3184,16 +3221,24 @@ func _draw_husbandry_badges() -> void:
 			var count_text := str(group_count)
 			var count_rect := _animal_label_rect(count_text,top.x+10,top.y)
 			_draw_animal_label(count_text,count_rect)
-		if bool(animal.get("can_collect",false)):
-			var icon := _art.livestock_product(int(animal.get("product_icon",-1)))
+		if bool(animal.get("can_collect", false)):
+			var icon := _art.livestock_product(int(animal.get("product_icon", -1)))
 			if icon != null:
-				draw_rect(Rect2(top-Vector2(3.5,7),Vector2(7,7)),Color("fff0bb"))
-				var scale := minf(6.0/icon.get_width(),6.0/icon.get_height())
-				var size := Vector2(maxf(PIXEL,_snap(icon.get_width()*scale)),maxf(PIXEL,_snap(icon.get_height()*scale)))
-				draw_texture_rect(icon,Rect2(_snap_point(top-Vector2(size.x*0.5,3.5+size.y*0.5)),size),false)
+				var pbob := _snap(sin(_time * 3.4 + p.x * 0.2) * 0.5)
+				draw_rect(Rect2(top - Vector2(4.0, 7.5 - pbob), Vector2(8.0, 8.0)), Color("81472c"))
+				draw_rect(Rect2(top - Vector2(3.5, 7.0 - pbob), Vector2(7.0, 7.0)), Color("fff0bb"))
+				var scale := minf(6.0 / icon.get_width(), 6.0 / icon.get_height())
+				var size := Vector2(maxf(PIXEL, _snap(icon.get_width() * scale)), maxf(PIXEL, _snap(icon.get_height() * scale)))
+				draw_texture_rect(icon, Rect2(_snap_point(top - Vector2(size.x * 0.5, 3.5 + size.y * 0.5 - pbob)), size), false)
 		if int(animal.get("index",-1)) != int(data.get("focused_index",-1)) or int(animal.get("area_id",-1)) != int(data.get("focused_area",-1)) or _font == null: continue
 		var text := "孵化中" if bool(animal.get("incubating",false)) else ("已喂" if bool(animal.get("fed",false)) else "待喂") + " " + ("已摸" if bool(animal.get("petted",false)) else "待摸")
-		_draw_animal_label(text,_animal_status_label_rect(text,top,animal,data))
+		var status_rect := _animal_status_label_rect(text, top, animal, data)
+		_draw_animal_label(text, status_rect)
+		if not bool(animal.get("incubating", false)) and bool(animal.get("fed", false)) and bool(animal.get("petted", false)):
+			var hp := _snap_point(Vector2(status_rect.end.x + 1.5, status_rect.position.y + 1.5))
+			draw_rect(Rect2(hp, Vector2(1.0, 1.0)), Color("e65a7e"))
+			draw_rect(Rect2(hp + Vector2(1.5, 0.0), Vector2(1.0, 1.0)), Color("e65a7e"))
+			draw_rect(Rect2(hp + Vector2(0.5, 1.0), Vector2(1.5, 1.0)), Color("e65a7e"))
 
 func _animal_label_rect(text: String, center_x: float, bottom: float) -> Rect2:
 	# Rasterize the pixel font at its native 12px; shrinking the font request to
