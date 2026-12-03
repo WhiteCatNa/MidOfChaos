@@ -1,3 +1,13 @@
+# 2026-12-03 种苗担零钱顶栏徽章、品种库存标签与音频静音视觉反馈（v5.9.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.9.0（本提交）· 货郎种苗/渔具界面层级与音频设置视觉提示优化 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **货郎种苗担顶栏零钱与品种标签 (`show_seed_cart`)**: 顶栏右侧常驻显示当前零钱金色胶囊（横跨种苗/渔具两栏可见），每条当季品种右侧附加“已有 N / 待补齐”框式微徽章，渔具栏下方消息滚动区叠加暖纸底卡，同时加固 `can_buy` 严格 `is bool` 判断与非字典过滤。
+  - **音频设置静音区分与红框提示卡 (`show_audio_settings`, `update_audio_settings`, `_set_audio_label`)**: 保留 `%d%%` 百分比文本契约的同时，0% 静音通道切换为柔和灰字提示（`MUTED`），并为声音错误提示区增设随错误文本显隐的朱红框式暖纸底卡。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`33.31 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: 涵盖 `test_audio_ui.gd`、`test_fishing_ui.gd`、`test_unified_ui.gd` 等全部 `18/18` 套件通过，零 `SCRIPT ERROR`。
+  - **无头专项自测**: `test_v590_headless.gd`（`8/8` 通过）。
+
 # 2026-12-03 双环点击涟漪、畜舍夜间小睡与海风晨报天时高亮条（v5.8.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.8.0（本提交）· 交互触感、牧场生态细节与晨报可读性升级 ([WorldView.gd](project/WorldView.gd), [SampleUI.gd](project/SampleUI.gd))**:

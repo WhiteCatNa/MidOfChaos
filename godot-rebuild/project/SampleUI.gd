@@ -236,6 +236,7 @@ var _audio_back_button: Button
 var _audio_error_scroll: ScrollContainer
 var _audio_error_label: Label
 var _audio_error_heading: Label
+var _audio_error_card: PanelContainer
 var _farm_progress_mine_style: int = -1
 var _energy_bar_low_style: int = -1
 var _farm_layout_choice: int = 0
@@ -2183,6 +2184,7 @@ func show_audio_settings(settings: Dictionary) -> void:
 	_audio_error_scroll = null
 	_audio_error_label = null
 	_audio_error_heading = null
+	_audio_error_card = null
 	var frame := _modal_frame("声音", "调整各类声音  ·  0% 为静音", Vector2(260, 35), Vector2(760, 650), _audio_back)
 	var names := ["主音量", "音乐", "环境", "音效"]
 	for index in range(AUDIO_CHANNELS.size()):
@@ -2199,7 +2201,7 @@ func show_audio_settings(settings: Dictionary) -> void:
 		slider.step = 0.01
 		slider.focus_mode = Control.FOCUS_ALL
 		var supplied: Variant = settings.get(channel)
-		var valid := (supplied is float or supplied is int) and is_finite(float(supplied))
+		var valid: bool = (supplied is float or supplied is int) and is_finite(float(supplied))
 		if valid:
 			slider.set_value_no_signal(clampf(float(supplied), 0.0, 1.0))
 		else:
@@ -2213,6 +2215,10 @@ func show_audio_settings(settings: Dictionary) -> void:
 		if valid: _set_audio_label(index, slider.value)
 		else: value_label.text = "不可用"
 		slider.value_changed.connect(func(value: float) -> void: _audio_changed(index, value))
+	_audio_error_card = _paper(Vector2(22, 366), Vector2(676, 108), PAPER_LIGHT)
+	_audio_error_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_audio_error_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, RUST, 2))
+	frame.add_child(_audio_error_card)
 	_audio_error_heading = _label("声音设置提示  ·  Tab 选择后可滚动", 16, RUST)
 	_place(_audio_error_heading, frame, Vector2(30, 372), Vector2(660, 24))
 	_audio_error_scroll = ScrollContainer.new()
@@ -2239,7 +2245,7 @@ func update_audio_settings(settings: Dictionary, error: String = "") -> void:
 	for index in range(AUDIO_CHANNELS.size()):
 		var slider := _audio_sliders[index]
 		var supplied: Variant = settings.get(AUDIO_CHANNELS[index])
-		var valid := (supplied is float or supplied is int) and is_finite(float(supplied))
+		var valid: bool = (supplied is float or supplied is int) and is_finite(float(supplied))
 		slider.editable = valid
 		slider.focus_mode = Control.FOCUS_ALL if valid else Control.FOCUS_NONE
 		if valid:
@@ -2251,11 +2257,14 @@ func update_audio_settings(settings: Dictionary, error: String = "") -> void:
 		_audio_error_scroll.scroll_vertical = 0
 	_audio_error_label.text = error
 	_audio_error_heading.visible = not error.is_empty()
+	if is_instance_valid(_audio_error_card): _audio_error_card.visible = not error.is_empty()
 	_audio_error_scroll.visible = not error.is_empty()
 	_audio_error_scroll.focus_mode = Control.FOCUS_ALL if not error.is_empty() else Control.FOCUS_NONE
 
 func _set_audio_label(index: int, value: float) -> void:
-	_audio_value_labels[index].text = "%d%%" % roundi(value * 100.0)
+	var pct: int = roundi(value * 100.0)
+	_audio_value_labels[index].text = "%d%%" % pct
+	_audio_value_labels[index].add_theme_color_override("font_color", MUTED if pct == 0 else ACCENT)
 
 func _audio_changed(index: int, value: float) -> void:
 	if _modal != "audio" or not _progress_guard_kind.is_empty() or not _audio_sliders[index].editable: return
@@ -3835,6 +3844,7 @@ func show_machine_plan(data: Dictionary) -> void:
 func show_seed_cart(data: Dictionary) -> void:
 	_start_modal("seeds")
 	var frame := _modal_frame("货郎的种苗担","每周来一趟，优先补齐你还缺少的当季品种。每份一粒，买前留好竹筐位置。",Vector2(90,52),Vector2(1100,612))
+	_header_pill(frame, Vector2(834, 22), "零钱 %d 金" % int(_state.get("money", 0)), 14, ACCENT, GOLD)
 	_supply_data.clear()
 	_supply_result_message = ""
 	_supply_reasons.clear()
@@ -3858,11 +3868,14 @@ func show_seed_cart(data: Dictionary) -> void:
 	_place(_label("这一份 · "+str(data.get("name","")),24),_seed_content,Vector2(114,112),Vector2(600,32))
 	_place(_label("%d 金 / 粒    随身零钱 %d 金" % [data.get("price",24),_state.get("money",0)],12,MUTED),_seed_content,Vector2(114,151),Vector2(600,24))
 	_seed_buy_button = _button("E  买这一份",func() -> void: command.emit("buy_seed",{}),true)
-	_seed_buy_button.disabled = not bool(data.get("can_buy",false))
+	var can_buy: bool = data.get("can_buy") is bool and data.get("can_buy") == true
+	_seed_buy_button.disabled = not can_buy
 	_place(_seed_buy_button,_seed_content,Vector2(760,118),Vector2(276,48))
 	_place(_label("这一季的菜 · 买到后在 Tab 背包里选为手持，再到菜畦播种。",12,MUTED),_seed_content,Vector2(24,194),Vector2(1012,24))
 	var rows := _book_scroll(_seed_content,Vector2(24,226),Vector2(1012,290))
-	for variety: Dictionary in data.get("varieties",[]):
+	for raw_v: Variant in data.get("varieties", []):
+		if not raw_v is Dictionary: continue
+		var variety: Dictionary = raw_v as Dictionary
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		var vcard := PanelContainer.new()
@@ -3883,7 +3896,15 @@ func show_seed_cart(data: Dictionary) -> void:
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		vframe.add_child(picture)
-		_book_text(row,"%s  ·  生长 %d 天  ·  竹筐有 %d 粒种苗" % [variety.get("name",""),variety.get("days",0),variety.get("owned",0)],22)
+		var owned: int = int(variety.get("owned", 0))
+		_book_text(row,"%s  ·  生长 %d 天  ·  竹筐有 %d 粒种苗" % [variety.get("name",""),variety.get("days",0),owned],22)
+		var badge := PanelContainer.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var owned_green := Color("3f7a38")
+		badge.add_theme_stylebox_override("panel", _box(Color("e6f2df") if owned > 0 else PAPER_LIGHT, owned_green if owned > 0 else GOLD, 1))
+		badge.add_child(_label("已有 %d" % owned if owned > 0 else "待补齐", 13, owned_green if owned > 0 else ACCENT))
+		row.add_child(badge)
 
 	_supply_content = Control.new()
 	_supply_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3892,6 +3913,9 @@ func show_seed_cart(data: Dictionary) -> void:
 	_supply_rows.add_theme_constant_override("separation", 10)
 	_place(_supply_rows, _supply_content, Vector2(24, 110), Vector2(1012, 235))
 	_place(_label("钓钩随身携带即可被动生效。", 18, MUTED), _supply_content, Vector2(24, 350), Vector2(1012, 30))
+	var supply_msg_card := _paper(Vector2(18, 389), Vector2(1024, 124), PAPER_LIGHT)
+	supply_msg_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_supply_content.add_child(supply_msg_card)
 	_supply_message_scroll = ScrollContainer.new()
 	_supply_message_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_supply_message_scroll.focus_mode = Control.FOCUS_ALL
