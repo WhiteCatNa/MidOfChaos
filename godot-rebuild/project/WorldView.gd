@@ -1797,13 +1797,18 @@ func _draw_outdoors() -> void:
 		draw_string(_font,bus_stop + Vector2(-6,-8),"荒滩车",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("634626"))
 	_add_object(_art.mine_entrance(), _place("mine", Vector2(568, 292)), 46.0, 34.0, 0.5, true)
 	if not _is_coastal_layout(): _draw_legacy_pier()
-	if bool(_state.get("has_boat",false)):
+	var has_boat: bool = _state.get("has_boat") is bool and _state.get("has_boat") == true
+	if has_boat:
+		var boat_pos: Variant = _coastal_moored_boat_position() if _is_coastal_layout() else _place("boat_dock", Vector2(112, 224))
 		var bob := Vector2(0, sin(_time * 2.2) * 0.45)
-		if _is_coastal_layout():
-			var dock_water: Variant = _coastal_moored_boat_position()
-			if dock_water is Vector2: _add_object(_art.moored_boat(), dock_water + bob, 32.0, 26.0, 0.5, true)
-		else:
-			_add_object(_art.moored_boat(), _place("boat_dock", Vector2(112, 224)) + bob, 32.0, 26.0, 0.5, true)
+		if boat_pos is Vector2 and is_finite(boat_pos.x) and is_finite(boat_pos.y):
+			var bpos := (boat_pos as Vector2) + bob
+			var wake := _snap_point(bpos + Vector2(0.0, 1.5))
+			var spread := sin(_time * 1.4)
+			for side: float in [-1.0, 1.0]:
+				draw_line(wake + Vector2(side * 4.0, 0.5), wake + Vector2(side * (10.0 + spread), 0.0), Color(0.83, 0.95, 0.96, 0.38), 0.5)
+				draw_line(wake + Vector2(side * 3.0, 1.5), wake + Vector2(side * (6.0 - spread), 1.5), Color(0.78, 0.91, 0.94, 0.22), 0.5)
+			_add_object(_art.moored_boat(), bpos, 32.0, 26.0, 0.5, true)
 	for entry: Array in [["home",Vector2(72,240),50.0,44.0,0.5],["shop",Vector2(160,232),54.0,44.0,0.80],["saloon",Vector2(232,228),64.0,55.0,0.5]]:
 		var feet: Vector2 = _place(str(entry[0]),entry[1])
 		_add_object(_art.building(str(entry[0])),feet,float(entry[2]),float(entry[3]),float(entry[4]),true)
@@ -1991,15 +1996,48 @@ func _ensure_sea_cache() -> void:
 func _draw_community_rewards() -> void:
 	var rewards: Variant = _state.get("community_rewards")
 	if not rewards is Dictionary: return
+	var mc_unlocked: bool = rewards.get("minecart_unlocked") is bool and rewards.get("minecart_unlocked") == true
+	var q_unlocked: bool = rewards.get("quarry_unlocked") is bool and rewards.get("quarry_unlocked") == true
+	var pond_ready: bool = rewards.get("pond_ready") is bool and rewards.get("pond_ready") == true
+	var pond_upgraded: bool = rewards.get("pond_upgraded") is bool and rewards.get("pond_upgraded") == true
+	var pond_fish_id := int(rewards.get("pond_fish_id", 0)) if rewards.get("pond_fish_id") is int else 0
 	var cart: Variant = _optional_place("minecart")
-	if cart is Vector2 and rewards.get("minecart_unlocked") is bool:
+	if cart is Vector2 and is_finite(cart.x) and is_finite(cart.y) and rewards.get("minecart_unlocked") is bool:
 		_art.draw_community_minecart(self,_snap_point(cart),rewards.minecart_unlocked)
+		if mc_unlocked:
+			var lamp := _snap_point((cart as Vector2) + Vector2(-4.0, -5.0))
+			lamp.x += _snap(sin(_time * 1.6) * 0.5)
+			var pulse := 0.55 + 0.12 * sin(_time * 2.1)
+			draw_texture_rect(_ensure_glow_tex(), Rect2(lamp - Vector2(4, 4), Vector2(8, 8)), false, Color(1.0, 0.72, 0.32, pulse))
+			draw_rect(Rect2(lamp, Vector2.ONE), Color("ffce79"))
 	var quarry: Variant = _optional_place("quarry")
-	if quarry is Vector2 and rewards.get("quarry_unlocked") is bool:
+	if quarry is Vector2 and is_finite(quarry.x) and is_finite(quarry.y) and rewards.get("quarry_unlocked") is bool:
 		_art.draw_community_quarry(self,_snap_point(quarry),rewards.quarry_unlocked)
+		if q_unlocked:
+			var rock := _snap_point(quarry as Vector2)
+			for offset: Vector2 in [Vector2(-5.0, -3.5), Vector2(4.5, -2.0)]:
+				var flash := maxf(0.0, sin(_time * 2.0 + offset.x) * 3.0 - 2.0)
+				if flash > 0.0:
+					_draw_reward_star(rock + offset, Color(0.84, 0.96, 1.0, flash))
 	var pond: Variant = _optional_place("pond")
-	if pond is Vector2 and rewards.get("pond_ready") is bool and rewards.get("pond_fish_id") is int and rewards.get("pond_upgraded") is bool:
+	if pond is Vector2 and is_finite(pond.x) and is_finite(pond.y) and rewards.get("pond_ready") is bool and rewards.get("pond_fish_id") is int and rewards.get("pond_upgraded") is bool and pond_upgraded == rewards.get("pond_upgraded"):
 		_art.draw_community_pond(self,_snap_point(pond),rewards.pond_fish_id,rewards.pond_ready,rewards.pond_upgraded)
+		if pond_fish_id > 0:
+			var water := _snap_point((pond as Vector2) + Vector2(0.0, -1.0))
+			for ring: int in range(2):
+				var phase := fposmod(_time * 0.45 + ring * 0.5, 1.0)
+				draw_arc(water, 1.5 + phase * 3.0, PI * 1.12, PI * 1.88, 10, Color(0.74, 0.91, 0.93, 0.32 * sin(PI * phase)), 0.5)
+			var dart := Vector2(3.0 * sin(_time * 1.8), -2.0 + 0.5 * sin(_time * 3.6))
+			draw_rect(Rect2(water + dart, Vector2(1.5, 0.5)), Color(0.10, 0.34, 0.39, 0.48))
+		if pond_ready:
+			var roe := _snap_point((pond as Vector2) + Vector2(3.0, -6.5))
+			roe.y += _snap(0.5 * sin(_time * 2.2))
+			draw_texture_rect(_ensure_glow_tex(), Rect2(roe - Vector2(4, 4), Vector2(8, 8)), false, Color(1.0, 0.91, 0.67, 0.48))
+			_draw_reward_star(roe, Color("ffda80"))
+
+func _draw_reward_star(center: Vector2, tint: Color) -> void:
+	draw_rect(Rect2(center - Vector2(1.25, 0.25), Vector2(2.5, 0.5)), tint)
+	draw_rect(Rect2(center - Vector2(0.25, 1.25), Vector2(0.5, 2.5)), tint)
 
 func _greenhouse_entrance() -> Variant:
 	if not bool(_state.get("has_greenhouse", false)): return null

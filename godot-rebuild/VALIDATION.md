@@ -1,3 +1,14 @@
+# 2026-12-03 公所恢复设施动态、停泊渔船水波尾迹与鱼塘收获 HUD 提示（v5.2.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.2.0（本提交）· 公所复兴成果生态化与鱼塘收获联动提醒 ([WorldView.gd](project/WorldView.gd), [SampleUI.gd](project/SampleUI.gd))**:
+  - **矿车暖灯、采石场矿脉闪光与鱼塘动态 (`_draw_community_rewards`, `_draw_reward_star`)**: 在完整保留既有公所美术调用的前提下，为已修复矿车点亮摇曳琥珀头灯与微光晕，为采石场岩体增添周期性双点矿脉星辉，为放养鱼类的鱼塘增添水面双波纹与游鱼倒影、并在产籽就绪时浮现浮动金色收获星徽；同步对非有限坐标与布尔字段全量加固。
+  - **停泊渔船泡沫尾迹 (`_draw_outdoors`)**: 对海岸船坞与旧码头停泊船身水线下方绘出随波漾动的淡白水沫纹，并以严格 `is bool` 判断保护 `has_boat`。
+  - **鱼塘收获状态胶囊与每日目标 (`_is_pond_ready`, `_collect_status_chips`, `_refresh_objectives`)**: 当 `pond_ready == true` 时大世界顶栏（空位内）提示 `鱼塘可收`，右侧今日目标补充 `鱼塘已有鱼籽产物可收取`。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`30.11 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v520_headless.gd`（`6/6` 通过）。
+
 # 2026-12-03 朝向随动矿坑挥砍弧线、脚底冲刺充能微条与阶梯连击特效（v5.1.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.1.0（本提交）· 战斗与位移动作手感视觉深化 ([WorldView.gd](project/WorldView.gd), [Main.gd](project/Main.gd))**:

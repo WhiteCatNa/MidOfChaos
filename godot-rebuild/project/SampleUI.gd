@@ -978,6 +978,12 @@ func _count_ready_orchard_trees(state: Dictionary) -> int:
 				orchard_ready += 1
 	return orchard_ready
 
+func _is_pond_ready(state: Dictionary) -> bool:
+	var rewards: Variant = state.get("community_rewards")
+	if not rewards is Dictionary: return false
+	var ready: Variant = (rewards as Dictionary).get("pond_ready")
+	return ready is bool and ready == true
+
 func _collect_status_chips(state: Dictionary) -> Array[Dictionary]:
 	var chips: Array[Dictionary] = []
 	if str(state.get("scene_key", "")) != "overworld":
@@ -997,6 +1003,8 @@ func _collect_status_chips(state: Dictionary) -> Array[Dictionary]:
 	var orchard_ready := _count_ready_orchard_trees(state)
 	if orchard_ready > 0 and chips.size() < 2:
 		chips.append({"text": "果树 %d 处可收" % orchard_ready, "stroke": Color("d67a32")})
+	if _is_pond_ready(state) and chips.size() < 2:
+		chips.append({"text": "鱼塘可收", "stroke": Color("3b8ea5")})
 	return chips
 
 func _format_hotbar_hand(hand: Dictionary) -> String:
@@ -1410,6 +1418,8 @@ func _refresh_objectives(state: Dictionary) -> void:
 	var orchard_ready := _count_ready_orchard_trees(state)
 	if orchard_ready > 0:
 		tips.append("果园 %d 棵树有果实或树液可收" % orchard_ready)
+	if _is_pond_ready(state):
+		tips.append("鱼塘已有鱼籽产物可收取")
 	if tips.is_empty():
 		tips.append("去主街告示板接委托，或西码头抛竿垂钓")
 	var shown: Array[String] = []
