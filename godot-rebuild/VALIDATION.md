@@ -1,3 +1,14 @@
+# 2026-12-03 声音设置、机具建造图与动物照料框式精装（v4.5.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.5.0（本提交）· 全端模态纸卡收官与交互一致性统一 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **声音设置行卡片 (`show_audio_settings`)**: 为主音量/音乐/环境/音效四组滑块行添加不拦截鼠标的浅纸行卡底衬，保持原有滑块位置与 `test_audio_ui.gd` 全键盘焦点流契约。
+  - **机具建造图纸卡 (`show_machine_plan`)**: 为左侧机具预览图与右侧材料说明区增添深框托底与浅纸卡片。
+  - **畜棚/鸡舍照料名单底衬 (`show_animal_targets`)**: 为附近动物清单区与底部牧场提示滚动区添加暖纸底衬，保持分页与按键焦点列表完全一致。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`36.80 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v450_headless.gd`（`V450_HEADLESS_PASS`）。
+
 # 2026-12-03 标本屋总进度条、双区纸卡底衬与暂停菜单当日概览栏（v4.4.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.4.0（本提交）· 标本屋收藏总览与暂停菜单生活快照 ([SampleUI.gd](project/SampleUI.gd))**:

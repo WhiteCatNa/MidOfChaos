@@ -2036,6 +2036,9 @@ func show_audio_settings(settings: Dictionary) -> void:
 	for index in range(AUDIO_CHANNELS.size()):
 		var channel: String = AUDIO_CHANNELS[index]
 		var row_y := 110.0 + index * 65.0
+		var arow_card := _paper(Vector2(22, row_y - 4), Vector2(676, 56), PAPER_LIGHT)
+		arow_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(arow_card)
 		_place(_label(names[index], 24, INK), frame, Vector2(30, row_y + 10), Vector2(120, 40))
 		var slider := HSlider.new()
 		slider.name = "AudioVolume_" + channel
@@ -2682,6 +2685,12 @@ func show_animal_targets(data: Dictionary) -> void:
 	_animal_pending.clear()
 	_animal_controls.clear()
 	var frame := _modal_frame("动物", "选择附近的动物，或在棚门旁放出和收回", Vector2(170, 35), Vector2(940, 650))
+	var animal_list_card := _paper(Vector2(18, 96), Vector2(572, 336), PAPER_LIGHT)
+	animal_list_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(animal_list_card)
+	var animal_msg_card := _paper(Vector2(18, 504), Vector2(858, 70), PAPER_LIGHT)
+	animal_msg_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(animal_msg_card)
 	_animal_rows = VBoxContainer.new()
 	_animal_rows.add_theme_constant_override("separation", 2)
 	_place(_animal_rows, frame, Vector2(24, 102), Vector2(560, 320))
@@ -3596,6 +3605,12 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 func show_machine_plan(data: Dictionary) -> void:
 	_start_modal("machine_plan")
 	var frame := _modal_frame(str(data.get("name","机具"))+" · 建造图","到家中工作台备料制作，再带回这里按 E 放下。",Vector2(270,126),Vector2(740,460))
+	var icon_card := _paper(Vector2(22, 124), Vector2(124, 124), PAPER_DARK)
+	icon_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(icon_card)
+	var detail_card := _paper(Vector2(156, 120), Vector2(536, 206), PAPER_LIGHT)
+	detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(detail_card)
 	var picture := TextureRect.new()
 	picture.texture = _icon(int(data.get("icon",-1)))
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
