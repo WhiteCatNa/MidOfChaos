@@ -1,3 +1,13 @@
+# 2026-12-03 进度保护弹窗纸卡化与近期纸条框式计数徽章（v5.3.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.3.0（本提交）· 启动/覆盖弹窗与近期纸条面板视觉统一 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **启动与进度保护弹窗卡片化 (`show_progress_guard`, `_emit_progress_choice`)**: 在严格保持 `ProgressChoice_*` 焦点策略与 `ProgressGuardError` 滚动契约的基础上，为开屏说明区与错误滚动区铺设浅纸卡底衬，并在启动弹窗右上新增 `已有存档 / 开启新程` 状态徽章；同步将 `has_save`、`can_continue` 与 `can_confirm` 全量收口为严格 `is bool` 判断。
+  - **近期纸条发现框式卡片与计数按钮 (`show_note_feedback`)**: 将新纸条发现与观察提示包装为金边/木框独立卡片，并在左下触发按钮显示 `近期纸条记录 (N)  F8` 数量徽标。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`34.93 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v530_headless.gd`（`6/6` 通过）。
+
 # 2026-12-03 公所恢复设施动态、停泊渔船水波尾迹与鱼塘收获 HUD 提示（v5.2.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.2.0（本提交）· 公所复兴成果生态化与鱼塘收获联动提醒 ([WorldView.gd](project/WorldView.gd), [SampleUI.gd](project/SampleUI.gd))**:

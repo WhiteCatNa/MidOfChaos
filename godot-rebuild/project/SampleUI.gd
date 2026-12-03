@@ -380,14 +380,24 @@ func show_note_feedback(new_notes: Array, note_observations: Array) -> void:
 	if not is_instance_valid(_note_feedback_rows): return
 	var entries: Array[Dictionary] = []
 	for value in new_notes:
-		if _valid_note_feedback(value, false): entries.append({"heading":"新发现 · " + value.title, "text":"可以在手账中重读。"})
+		if _valid_note_feedback(value, false): entries.append({"heading":"新发现 · " + value.title, "text":"可以在手账中重读。", "is_new": true})
 	for value in note_observations:
-		if _valid_note_feedback(value, true): entries.append({"heading":"观察 · " + value.title, "text":value.text})
+		if _valid_note_feedback(value, true): entries.append({"heading":"观察 · " + value.title, "text":value.text, "is_new": false})
 	if entries.is_empty(): return
 	_clear_children(_note_feedback_rows)
 	for entry in entries:
-		_book_text(_note_feedback_rows, entry.heading, 18, ACCENT)
-		_book_text(_note_feedback_rows, entry.text, 18, INK)
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var is_new: bool = entry.get("is_new") is bool and entry.get("is_new") == true
+		card.add_theme_stylebox_override("panel", _box(PAPER, GOLD if is_new else WOOD, 2))
+		_note_feedback_rows.add_child(card)
+		var card_rows := VBoxContainer.new()
+		card_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_rows.add_theme_constant_override("separation", 4)
+		card.add_child(card_rows)
+		_book_text(card_rows, entry.heading, 18, ACCENT)
+		_book_text(card_rows, entry.text, 16, INK)
+	_note_feedback_button.text = "近期纸条记录 (%d)  F8" % entries.size()
 	_note_feedback_scroll.scroll_vertical = 0
 	_note_feedback_button.visible = true
 
@@ -1498,6 +1508,11 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	if _modal == "fishing": release_fishing_controls()
 	if kind not in ["startup", "quit", "overwrite"] or not is_instance_valid(_progress_guard_layer):
 		return
+	var has_save: bool = data.get("has_save") is bool and data.get("has_save") == true
+	var raw_cc: Variant = data.get("can_continue", has_save)
+	var can_continue: bool = raw_cc is bool and raw_cc == true
+	var raw_cfm: Variant = data.get("can_confirm", true)
+	var can_confirm: bool = raw_cfm is bool and raw_cfm == true
 	var supplied_layouts: Variant = data.get("farm_layouts", [])
 	if supplied_layouts is Array and not supplied_layouts.is_empty():
 		_farm_layouts_cache = supplied_layouts
@@ -1538,9 +1553,17 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	_rule(content, Vector2(24, 70), 620)
 	var description := ""
 	if kind == "startup":
-		if bool(data.get("has_save", false)):
+		var status_badge := _paper(Vector2(490, 22), Vector2(154, 30), PAPER_LIGHT)
+		status_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		status_badge.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, Color("5b9c54") if has_save else WOOD, 2))
+		content.add_child(status_badge)
+		var badge_lbl := _label("已有存档" if has_save else "开启新程", 14, Color("3b7534") if has_save else MUTED)
+		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		status_badge.add_child(badge_lbl)
+		if has_save:
 			description = "发现上次记录。开始新生活不会立即替换，保存时需要确认。"
-		elif bool(data.get("can_continue", data.get("has_save", false))):
+		elif can_continue:
 			description = "暂时无法确认记录，可以重试读取或开始新生活。"
 		else:
 			description = "从一段新生活开始。"
@@ -1548,6 +1571,10 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		description = "离开之前，可以保存当前生活，也可以直接离开。"
 	else:
 		description = "确认后，当前生活将替换上次记录。"
+	var detail_bg := _paper(Vector2(20, 80), Vector2(628, 76), PAPER_LIGHT)
+	detail_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+	content.add_child(detail_bg)
 	var detail := _label(description, 18, INK)
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_place(detail, content, Vector2(24, 84), Vector2(620, 72))
@@ -1555,6 +1582,10 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	if not error.is_empty():
 		var error_intro := _label("操作未完成 · 可滚动查看", 16, ACCENT)
 		_place(error_intro, content, Vector2(24, 163), Vector2(620, 20))
+		var error_bg := _paper(Vector2(20, 184), Vector2(628, 92), PAPER_LIGHT)
+		error_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		error_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, RUST, 2))
+		content.add_child(error_bg)
 		_progress_guard_error_scroll = ScrollContainer.new()
 		_progress_guard_error_scroll.name = "ProgressGuardError"
 		_progress_guard_error_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1590,8 +1621,7 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	var entries: Array = []
 	var safe_choice := "cancel"
 	if kind == "startup":
-		var can_continue := bool(data.get("can_continue", data.get("has_save", false)))
-		var continue_label := "L  重试读取" if can_continue and not bool(data.get("has_save", false)) else "L  继续上次生活"
+		var continue_label := "L  重试读取" if can_continue and not has_save else "L  继续上次生活"
 		entries = [[continue_label, "continue"], ["N  开始新生活", "new_game"], ["Q  退出游戏", "exit"]]
 		safe_choice = "continue" if can_continue else "new_game"
 	elif kind == "quit":
@@ -1604,8 +1634,8 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		var button := _button(str(entries[index][0]), func() -> void: _emit_progress_choice(choice), primary)
 		button.name = "ProgressChoice_" + choice
 		button.set_meta("progress_choice", choice)
-		if choice == "continue": button.disabled = not bool(data.get("can_continue", data.get("has_save", false)))
-		elif choice == "confirm_overwrite": button.disabled = not bool(data.get("can_confirm", true))
+		if choice == "continue": button.disabled = not can_continue
+		elif choice == "confirm_overwrite": button.disabled = not can_confirm
 		_place(button, content, Vector2(24, 290 + index * 66), Vector2(620, 52))
 		_progress_guard_buttons.append(button)
 	var keyboard_help := _label("Tab 选择  ·  Enter 执行所选操作", 18, MUTED)
@@ -1641,9 +1671,14 @@ func _activate_focused_progress_choice() -> void:
 func _emit_progress_choice(choice: String) -> void:
 	if _progress_guard_kind.is_empty() or _progress_choice_pending:
 		return
-	if _progress_guard_kind == "startup" and choice == "continue" and not bool(_progress_guard_data.get("can_continue", _progress_guard_data.get("has_save", false))):
+	var has_save: bool = _progress_guard_data.get("has_save") is bool and _progress_guard_data.get("has_save") == true
+	var raw_cc: Variant = _progress_guard_data.get("can_continue", has_save)
+	var can_continue: bool = raw_cc is bool and raw_cc == true
+	var raw_cfm: Variant = _progress_guard_data.get("can_confirm", true)
+	var can_confirm: bool = raw_cfm is bool and raw_cfm == true
+	if _progress_guard_kind == "startup" and choice == "continue" and not can_continue:
 		return
-	if _progress_guard_kind == "overwrite" and choice == "confirm_overwrite" and not bool(_progress_guard_data.get("can_confirm", true)):
+	if _progress_guard_kind == "overwrite" and choice == "confirm_overwrite" and not can_confirm:
 		return
 	_progress_choice_pending = true
 	for button: Button in _progress_guard_buttons: button.disabled = true
