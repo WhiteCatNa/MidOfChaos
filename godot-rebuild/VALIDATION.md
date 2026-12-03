@@ -1,3 +1,14 @@
+# 2026-12-03 矿洞四生态火炬火焰火星、地面生态微光与室内窗景动态化（v5.6.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.6.0（本提交）· 矿洞层次光影细节与室内昼夜天气窗景深化 ([WorldView.gd](project/WorldView.gd))**:
+  - **四生态火炬火焰与上升火星 (`_mine_torch_palette`, `_draw_mine_light`)**: 北墙双石柱火把新增随时间摇曳的像素火焰核心与 3 枚渐隐上升火星，按海蚀浅层（暖橙）、寒冰层（冰蓝）、熔岩深层（炽橙）及头骨深穴（秘紫金辉 + 紫色光晕）自适应着色。
+  - **矿坑地面动态微景 (`_draw_mine`)**: 每层地表随机生成 6 处确定性微生态点缀——浅层水滴扩展微漪、霜晶闪耀十字反光、熔岩地缝脉动暖光及秘紫晶体闪烁。
+  - **室内北窗实景动画 (`_draw_room`)**: 农舍/室内双北窗在阴雨天气呈现窗格内限幅滑落雨丝，晴昼缓缓飘移软云，入夜呈现 3 颗错峰微闪的像素星点。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`42.08 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`、`test_museum_status_layout.gd`、`test_unified_ui.gd`、`test_art_contract.gd`、`test_village.gd`、`test_chicken_motion_reader.gd`、`test_farm_layout_and_skills.gd`、`test_mining.gd`、`test_farming.gd`、`test_audio_ui.gd`、`test_audio_main.gd`、`test_fishing_audio.gd`、`test_fishing_ui.gd`、`test_mine_ui.gd`、`test_fishing_precast_ui.gd`、`test_progress_safety.gd`、`test_husbandry_ui.gd`、`test_lost_books_ui.gd`（`18/18` 通过，零 `SCRIPT ERROR`）。
+  - **无头专项自测**: `test_v560_headless.gd`（`13/13` 通过）。
+
 # 2026-12-03 海盐酒馆晚间音符、船坞信号旗、稻草人摇曳提灯与春夏晨露闪烁（v5.5.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.5.0（本提交）· 海岸村落建筑群与昼夜微生态氛围深化 ([WorldView.gd](project/WorldView.gd))**:

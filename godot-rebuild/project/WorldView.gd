@@ -3262,16 +3262,26 @@ func _draw_room(scene: String) -> void:
 		draw_rect(Rect2(x + 1, 6, 17, 4), sky_hi)
 		draw_rect(Rect2(x + 1, 10, 17, 3), sky_lo)
 		if is_rainy:
-			for rx: float in [x + 3.0, x + 10.0, x + 15.0]:
-				draw_rect(Rect2(rx, 7.0, PIXEL, 2.0), Color("c8dfe8"))
-				draw_rect(Rect2(rx - 0.5, 10.0, PIXEL, 2.0), Color("c8dfe8"))
+			for ri: int in range(4):
+				var rx := x + 3.0 + float(ri) * 3.8 - fposmod(_time * 3.0 + float(ri), 1.5)
+				var ry := 6.0 + fposmod(_time * 9.0 + float(ri) * 1.9 + x * 0.07, 5.5)
+				var streak_pos := _snap_point(Vector2(clampf(rx, x + 1.5, x + 17.0), ry))
+				var streak_h := minf(1.5, 12.0 - streak_pos.y)
+				if streak_h >= PIXEL:
+					draw_rect(Rect2(streak_pos, Vector2(PIXEL, streak_h)), Color("c8dfe8"))
 		elif is_day:
-			draw_rect(Rect2(x + 3.0, 7.5, 4.0, 1.5), Color("edf7fa"))
-			draw_rect(Rect2(x + 12.0, 8.5, 3.5, 1.0), Color("edf7fa"))
-			draw_rect(Rect2(x + 1, 12.0, 17, 1.0), Color("45899e") if not is_twilight else Color("857c96"))
+			var c1x := x + 1.5 + fposmod(1.5 + _time * 0.45 + x * 0.05, 11.5)
+			var c2x := x + 1.5 + fposmod(9.5 + _time * 0.32 + x * 0.08, 12.0)
+			draw_rect(Rect2(_snap_point(Vector2(c1x, 7.5)), Vector2(4.0, 1.5)), Color("edf7fa"))
+			draw_rect(Rect2(_snap_point(Vector2(c2x, 8.5)), Vector2(3.5, 1.0)), Color("edf7fa"))
+			draw_rect(Rect2(x + 1.0, 11.0, 16.5, 1.0), Color("45899e") if not is_twilight else Color("857c96"))
 		else:
-			draw_rect(Rect2(x + 4.0, 7.5, PIXEL, PIXEL), Color("eef7fd"))
-			draw_rect(Rect2(x + 14.0, 8.5, PIXEL, PIXEL), Color("f8dc93"))
+			var star_coords: Array[Vector2] = [Vector2(x + 4.0, 7.5), Vector2(x + 11.5, 7.0), Vector2(x + 14.5, 8.5)]
+			for si: int in range(star_coords.size()):
+				var st_alpha := 0.45 + 0.50 * (0.5 + 0.5 * sin(_time * 2.4 + float(si) * 1.9 + x * 0.1))
+				var scol := Color("f8dc93") if si == 2 else Color("eef7fd")
+				scol.a = st_alpha
+				draw_rect(Rect2(star_coords[si], Vector2(PIXEL, PIXEL)), scol)
 		draw_rect(Rect2(x + 1, 6, 17, PIXEL), Color(1.0, 1.0, 1.0, 0.25))
 		draw_rect(Rect2(x + 8.5, 6, PIXEL, 7), ROOM_WIN_FRAME)
 		draw_rect(Rect2(x + 1, 9.5, 17, PIXEL), ROOM_WIN_FRAME)
@@ -4073,6 +4083,27 @@ func _draw_mine() -> void:
 		var x := 20.0 + float(_hash(i, floor_number, 43) % 120) + 1.5 * sin(_time * 0.48 + phase)
 		var y := 26.0 + fposmod(float(_hash(i, floor_number, 97) % 57) - _time * rise, 57.0)
 		draw_rect(Rect2(_snap_point(Vector2(x, y)), Vector2(PIXEL, PIXEL)), Color(mote, 0.4 + 0.16 * sin(_time + phase)))
+	for i: int in range(6):
+		var x := 22.0 + float(_hash(i, floor_number, 131) % 116)
+		var y := 30.0 + float(_hash(i, floor_number, 149) % 52)
+		var pos := _snap_point(Vector2(x, y))
+		var phase := float(_hash(i, floor_number, 173) % 628) * 0.01
+		if is_skull or depth == 1:
+			var speed := 2.8 if is_skull else 2.6
+			var threshold := 0.2 if is_skull else 0.35
+			if sin(_time * speed + phase) > threshold:
+				var glint := Color(0.85, 0.64, 1.0, 0.55) if is_skull else Color("dff8ff")
+				draw_rect(Rect2(pos - Vector2(PIXEL, 0.0), Vector2(1.5, PIXEL)), glint)
+				draw_rect(Rect2(pos - Vector2(0.0, PIXEL), Vector2(PIXEL, 1.5)), glint)
+		elif depth == 2:
+			var pulse := 0.5 + 0.5 * sin(_time * 3.4 + phase)
+			draw_rect(Rect2(pos, Vector2(2.5, PIXEL)), Color(1.0, 0.44 + 0.25 * pulse, 0.16, 0.42 + 0.28 * pulse))
+		else:
+			var drip := fposmod(_time * 0.38 + phase * 0.15, 1.0)
+			if drip < 0.55:
+				var radius := _snap(lerpf(1.0, 3.0, drip / 0.55))
+				var extent := Vector2(radius, radius)
+				draw_rect(Rect2(pos - extent, extent * 2.0), Color(0.62, 0.84, 0.83, (0.55 - drip) * 0.65), false, PIXEL)
 	for rock: Dictionary in mine.get("rocks",[]):
 		var p: Vector2 = rock.get("pos",Vector2.ZERO)
 		if bool(rock.get("broken",false)):
@@ -4155,6 +4186,15 @@ func _get_mine_light_texture(radius: float) -> Texture2D:
 	_mine_light_cache[key] = tex
 	return tex
 
+func _mine_torch_palette(floor_number: int, is_skull: bool) -> Dictionary:
+	if is_skull:
+		return {"outer": Color("c97aff"), "core": Color("fff2c4"), "ember": Color("e3b8ff")}
+	if floor_number > 40 and floor_number <= 80:
+		return {"outer": Color("5ec8f2"), "core": Color("e8fbff"), "ember": Color("9ee6ff")}
+	if floor_number > 80:
+		return {"outer": Color("ff5c24"), "core": Color("fff08a"), "ember": Color("ff9e42")}
+	return {"outer": Color("ff8c2e"), "core": Color("ffe985"), "ember": Color("ffb85c")}
+
 func _draw_mine_light() -> void:
 	var player: Vector2 = _state.get("player", Vector2.ZERO)
 	var radius := float((_state.get("mine", {}) as Dictionary).get("light_radius", 18))
@@ -4162,9 +4202,20 @@ func _draw_mine_light() -> void:
 	# Single draw call covers the entire cave floor cleanly (replacing 512 per-frame sqrt rects!).
 	draw_texture_rect_region(mask_tex, Rect2(16, 24, 128, 64), Rect2(128.0 - (player.x - 16.0), 64.0 - (player.y - 24.0), 128.0, 64.0))
 	# Smooth radial warm flickering lantern glow around player and both north wall torches.
-	var mine_data := _state.get("mine", {}) as Dictionary
+	var mine_data: Dictionary = _state.get("mine", {}) as Dictionary
 	var fl := int(mine_data.get("floor", 1))
-	var torch_tint := Color(0.56, 0.86, 1.0, 0.34) if fl > 40 and fl <= 80 else Color(1.0, 0.58, 0.24, 0.38) if fl > 80 else Color(1.0, 0.72, 0.28, 0.34)
+	var is_skull := str(_state.get("scene_key", "")) == "skull"
+	var pal: Dictionary = _mine_torch_palette(fl, is_skull)
+	var outer_col: Color = pal["outer"] as Color
+	var core_col: Color = pal["core"] as Color
+	var ember_col: Color = pal["ember"] as Color
+	var torch_tint := Color(1.0, 0.72, 0.28, 0.34)
+	if is_skull:
+		torch_tint = Color(0.76, 0.50, 1.0, 0.36)
+	elif fl > 80:
+		torch_tint = Color(1.0, 0.58, 0.24, 0.38)
+	elif fl > 40:
+		torch_tint = Color(0.56, 0.86, 1.0, 0.34)
 	var glow := _ensure_glow_tex()
 	var flicker := 1.0 + sin(_time * 6.5) * 0.07
 	var pr := radius * 0.85 * flicker
@@ -4174,7 +4225,18 @@ func _draw_mine_light() -> void:
 		var tf := 1.0 + sin(_time * 7.2 + float(i) * 2.4) * 0.1
 		var tr := 16.0 * tf
 		draw_texture_rect(glow, Rect2(tp - Vector2(tr, tr), Vector2(tr * 2.0, tr * 2.0)), false, torch_tint)
-	if str(_state.get("scene_key", "")) != "skull" and int(mine_data.get("elevator", 0)) >= 5:
+		var sway := sin(_time * 9.5 + float(i) * 2.1) * 0.45
+		var flame_h := 1.5 + 0.5 * (1.0 + sin(_time * 12.0 + float(i) * 1.7))
+		var fbase := _snap_point(tp + Vector2(sway - 1.0, -flame_h + 0.5))
+		draw_rect(Rect2(fbase, Vector2(2.0, flame_h)), outer_col)
+		draw_rect(Rect2(_snap_point(fbase + Vector2(0.5, maxf(0.0, flame_h - 1.5))), Vector2(1.0, 1.0)), core_col)
+		draw_rect(Rect2(_snap_point(fbase + Vector2(0.5 + sway * 0.5, -0.5)), Vector2(PIXEL, PIXEL)), core_col)
+		for e: int in range(3):
+			var cycle := fposmod(_time * 1.35 + float(e) * 0.33 + float(i) * 0.41, 1.0)
+			var ex := tp.x + sin(_time * 4.2 + float(e) * 2.3 + float(i)) * 1.3
+			var ey := tp.y - 1.5 - cycle * 6.5
+			draw_rect(Rect2(_snap_point(Vector2(ex, ey)), Vector2(PIXEL, PIXEL)), Color(ember_col, (1.0 - cycle) * 0.85))
+	if not is_skull and int(mine_data.get("elevator", 0)) >= 5:
 		var lift_pos: Vector2 = (mine_data.get("lift", Vector2(80, 56)) as Vector2) + Vector2(0.0, -14.0)
 		var lr := 13.0 * (1.0 + sin(_time * 4.6) * 0.06)
 		draw_texture_rect(glow, Rect2(lift_pos - Vector2(lr, lr), Vector2(lr * 2.0, lr * 2.0)), false, Color(1.0, 0.80, 0.42, 0.24))
