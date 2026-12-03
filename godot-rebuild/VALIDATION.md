@@ -1,3 +1,14 @@
+# 2026-12-03 果树挂果、树液采集器、洒水器喷雾与果园 HUD 提示（v4.9.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.9.0（本提交）· 果园生态可视化、自动洒水器动态与收获提醒 ([WorldView.gd](project/WorldView.gd), [SampleUI.gd](project/SampleUI.gd))**:
+  - **熟果树梢挂果、树液收集桶与幼苗遮挡警告 (`_fruit_tree_orb_color`, `_draw_fruit_tree_overlays`)**: 在大世界绘制物体之后于树冠层精准叠加 4 色季节水果像素果实（浅粉桃、金柑、红苹果、冷紫李）与闪烁星辉，已插管树干绘制木铁汁液桶并在可收时闪烁金液反光，生长期被遮挡果苗上方闪烁 `!` 提醒，同时全量补全有限坐标与 `is bool` 安全类型校验。
+  - **洒水器绕流喷雾微粒 (`_draw_farm`)**: 湿润农田或清晨 05:00–08:00 灌溉窗口的 1–3 级洒水器周围环绕飘散 `2 + mini(tier, 3)` 颗淡蓝细水雾微粒。
+  - **果园实时状态徽标与每日目标提醒 (`_count_ready_orchard_trees`, `_collect_status_chips`, `_refresh_objectives`)**: 当存在 `fruit_ready` 或 `sap_ready` 果树时，大世界 HUD 顶栏（两格上限内）显示 `果树 N 处可收`，右侧今日目标面板同步提示 `果园 N 棵树有果实或树液可收`。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`42.92 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v490_headless.gd`（`7/7` 通过）。
+
 # 2026-12-03 睡眠状态徽章、快捷栏手持提示与海图可点击钓点（v4.8.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.8.0（本提交）· 睡眠预览、手持物品信息与海岸海图导航便利性升级 ([SampleUI.gd](project/SampleUI.gd), [CoastalMapView.gd](project/CoastalMapView.gd))**:

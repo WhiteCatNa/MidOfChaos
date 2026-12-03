@@ -963,6 +963,18 @@ func _inventory_sig(inventory: Array, hotbar: int, day: int) -> String:
 		])
 	return "|".join(parts)
 
+func _count_ready_orchard_trees(state: Dictionary) -> int:
+	var orchard_ready := 0
+	var trees: Variant = state.get("fruit_trees", [])
+	if trees is Array:
+		for tree: Variant in trees:
+			if not tree is Dictionary: continue
+			var fruit_ready: bool = tree.get("fruit_ready") is bool and tree.get("fruit_ready") == true
+			var sap_ready: bool = tree.get("sap_ready") is bool and tree.get("sap_ready") == true
+			if fruit_ready or sap_ready:
+				orchard_ready += 1
+	return orchard_ready
+
 func _collect_status_chips(state: Dictionary) -> Array[Dictionary]:
 	var chips: Array[Dictionary] = []
 	if str(state.get("scene_key", "")) != "overworld":
@@ -979,6 +991,9 @@ func _collect_status_chips(state: Dictionary) -> Array[Dictionary]:
 			m_ready += 1
 	if m_ready > 0 and chips.size() < 2:
 		chips.append({"text": "成品 %d 件" % m_ready, "stroke": Color("4a8a44")})
+	var orchard_ready := _count_ready_orchard_trees(state)
+	if orchard_ready > 0 and chips.size() < 2:
+		chips.append({"text": "果树 %d 处可收" % orchard_ready, "stroke": Color("d67a32")})
 	return chips
 
 func _format_hotbar_hand(hand: Dictionary) -> String:
@@ -1355,6 +1370,9 @@ func _refresh_objectives(state: Dictionary) -> void:
 				plot_ready += 1
 	if plot_ready > 0:
 		tips.append("潮间养殖架 %d 处已成熟" % plot_ready)
+	var orchard_ready := _count_ready_orchard_trees(state)
+	if orchard_ready > 0:
+		tips.append("果园 %d 棵树有果实或树液可收" % orchard_ready)
 	if tips.is_empty():
 		tips.append("去主街告示板接委托，或西码头抛竿垂钓")
 	var shown: Array[String] = []

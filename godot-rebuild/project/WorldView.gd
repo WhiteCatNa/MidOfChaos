@@ -412,6 +412,7 @@ func _draw() -> void:
 	_objects.sort_custom(_sort_objects_by_y)
 	for object: Dictionary in _objects:
 		_paint_object(object)
+	_draw_fruit_tree_overlays(scene)
 	_draw_held_item()
 	_draw_fishing_line(scene)
 	_draw_particles()
@@ -2187,6 +2188,60 @@ func _draw_coastal_fruit_trees() -> void:
 		var plant_id := 0 if stage < 2 else 4
 		_add_object(_art.plant(plant_id), point, 18.0, heights[stage], 0.5, stage >= 2)
 
+func _fruit_tree_orb_color(tree_index: int) -> Color:
+	match posmod(tree_index, 4):
+		0: return Color("f28d7b")
+		1: return Color("f7c344")
+		2: return Color("d94a3d")
+		_: return Color("9e7de0")
+
+func _draw_fruit_tree_overlays(scene: String) -> void:
+	if scene != "overworld": return
+	var trees: Variant = _state.get("fruit_trees", [])
+	if not trees is Array: return
+	for tree: Variant in trees:
+		if not tree is Dictionary: continue
+		var raw_pos: Variant = tree.get("pos")
+		if not (raw_pos is Vector2 and is_finite((raw_pos as Vector2).x) and is_finite((raw_pos as Vector2).y)): continue
+		var stage := int(tree.get("stage", -1))
+		if stage < 0 or stage > 3: continue
+		var idx := int(tree.get("index", 0))
+		var p := _snap_point(raw_pos as Vector2)
+		var fruit_ready: bool = tree.get("fruit_ready") is bool and tree.get("fruit_ready") == true
+		var tapped: bool = tree.get("tapped") is bool and tree.get("tapped") == true
+		var sap_ready: bool = tree.get("sap_ready") is bool and tree.get("sap_ready") == true
+		var blocked: bool = tree.get("blocked") is bool and tree.get("blocked") == true
+		var pulse := sin(_time * 3.2 + float(idx) * 1.7)
+		if fruit_ready:
+			var body := _fruit_tree_orb_color(idx)
+			for offset: Vector2 in [Vector2(-4.0, -13.5), Vector2(2.5, -14.5), Vector2(-0.5, -10.5)]:
+				var orb := p + offset
+				draw_rect(Rect2(orb, Vector2(2.5, 2.5)), Color("4a2a14"))
+				draw_rect(Rect2(orb + Vector2(PIXEL, PIXEL), Vector2(1.5, 1.5)), body)
+				draw_rect(Rect2(orb + Vector2(PIXEL, PIXEL), Vector2(PIXEL, PIXEL)), Color("fff7dc"))
+			if pulse > 0.45:
+				var glint := p + Vector2(3.5, -17.5)
+				draw_rect(Rect2(glint - Vector2(1, 0), Vector2(2, PIXEL)), Color("fff7dc"))
+				draw_rect(Rect2(glint - Vector2(0, 1), Vector2(PIXEL, 2)), Color("fff7dc"))
+		if tapped:
+			var tap := p + Vector2(2.0, -5.0)
+			draw_rect(Rect2(tap, Vector2(2, PIXEL)), Color("67757a"))
+			draw_rect(Rect2(tap + Vector2(1.5, PIXEL), Vector2(PIXEL, 1)), Color("67757a"))
+			draw_rect(Rect2(tap + Vector2(0, 1.5), Vector2(3, 2.5)), Color("66422e"))
+			draw_rect(Rect2(tap + Vector2(PIXEL, 2), Vector2(2, 1.5)), Color("ba8959"))
+			draw_rect(Rect2(tap + Vector2(0, 1.5), Vector2(3, PIXEL)), Color("899296"))
+			if sap_ready:
+				draw_rect(Rect2(tap + Vector2(PIXEL, 1.5), Vector2(2, PIXEL)), Color(Color("ffd65c"), 0.78 + 0.22 * pulse))
+				if pulse > 0.45:
+					var glint := tap + Vector2(3, PIXEL)
+					draw_rect(Rect2(glint - Vector2(PIXEL, 0), Vector2(1.5, PIXEL)), Color("ffd65c"))
+					draw_rect(Rect2(glint - Vector2(0, PIXEL), Vector2(PIXEL, 1.5)), Color("ffd65c"))
+		if stage < 3 and blocked:
+			var cue := p + Vector2(0.0, -9.5)
+			var amber := Color(Color("efb350"), 0.68 + 0.16 * pulse)
+			draw_rect(Rect2(cue, Vector2(PIXEL, 1.5)), amber)
+			draw_rect(Rect2(cue + Vector2(0, 2), Vector2(PIXEL, PIXEL)), amber)
+
 func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 	var occupied: Array[Rect2] = []
 	for key: String in ["fruit_trees","machines","machine_sites"]:
@@ -2569,18 +2624,20 @@ func _farm_view_data() -> Dictionary:
 func _draw_farm() -> void:
 	var farm_view := _farm_view_data()
 	var focused: Dictionary = farm_view.focus
-	var greenhouse: bool = farm_view.greenhouse
+	var greenhouse: bool = farm_view.get("greenhouse") is bool and farm_view.get("greenhouse") == true
 	var tiles: Array = farm_view.tiles
 	for tile: Dictionary in tiles:
 		var idx := int(tile.get("index", 0))
-		var p: Vector2 = _snap_point(tile.get("pos",Vector2.ZERO))
+		var raw_pos: Variant = tile.get("pos")
+		if not (raw_pos is Vector2 and is_finite((raw_pos as Vector2).x) and is_finite((raw_pos as Vector2).y)): continue
+		var p := _snap_point(raw_pos as Vector2)
+		var wet: bool = tile.get("watered") is bool and tile.get("watered") == true
 		if greenhouse:
 			# Leave half a world unit on each side so the adjacent 8-unit
 			# cells remain individually legible without inventing new geometry.
 			draw_rect(Rect2(p-Vector2(3.5,3),Vector2(7,6)),Color("865d38"))
 			draw_rect(Rect2(p-Vector2(3,2.5),Vector2(6,5)),Color("b48b59"))
-		if bool(tile.get("tilled",false)) or int(tile.get("crop",0))>0:
-			var wet := bool(tile.get("watered",false))
+		if (tile.get("tilled") is bool and tile.get("tilled") == true) or int(tile.get("crop",0))>0:
 			var color := FARM_SOIL_WET if wet else FARM_SOIL_DRY
 			var outer := Rect2(p-Vector2(3.5,3),Vector2(7,6)) if greenhouse else Rect2(p-Vector2(4,3.5),Vector2(8,7))
 			var inner := Rect2(p-Vector2(3,2.5),Vector2(6,5)) if greenhouse else Rect2(p-Vector2(3.5,3),Vector2(7,6))
@@ -2592,19 +2649,19 @@ func _draw_farm() -> void:
 				var sheen := 0.5 + 0.5 * sin(_time * 2.4 + float(idx) * 1.3)
 				draw_rect(Rect2(p + Vector2(-1.5, 0.0), Vector2(1.5, PIXEL)), Color(0.76, 0.89, 0.90, 0.16 + sheen * 0.22))
 				draw_rect(Rect2(p+Vector2(2,-2),Vector2(PIXEL,PIXEL)),FARM_WET_DROP)
-			if bool(tile.get("fertilized",false)):
+			if (tile.get("fertilized") is bool and tile.get("fertilized") == true):
 				for offset: Vector2 in [Vector2(-2.5,-1.5),Vector2(1.5,1.5)]:
 					draw_rect(Rect2(p+offset,Vector2(PIXEL,PIXEL)),FARM_FERT_SPECK)
 			var crop_id := int(tile.get("crop",0))
 			if crop_id>0:
 				var sway := 0.0 if greenhouse else _snap(sin(_time * 2.1 + p.x * 0.08 + p.y * 0.05) * 0.5)
 				var ratio := float(tile.get("stage",0))/maxf(1,float(tile.get("need",1)))
-				if bool(tile.get("ready",false)):
+				if (tile.get("ready") is bool and tile.get("ready") == true):
 					var halo_a := 0.15 + 0.09 * sin(_time * 3.0 + float(idx))
 					var halo_col := Color(1.0, 0.87, 0.44, halo_a)
 					draw_rect(Rect2(p + Vector2(-3.0, -1.0), Vector2(6.0, 2.5)), halo_col)
 					draw_rect(Rect2(p + Vector2(-2.0, -1.5), Vector2(4.0, 3.5)), halo_col)
-					var giant := bool(tile.get("giant", false))
+					var giant: bool = (tile.get("giant") is bool and tile.get("giant") == true)
 					var native_height := 28 if giant else 14
 					_add_object(_art.crop(crop_id,native_height),p+Vector2(0.0 if giant else sway, 1.0),100,float(native_height)*PIXEL)
 					var glint := sin(_time * 3.6 + float(tile.get("index", 0)) * 1.9)
@@ -2619,14 +2676,23 @@ func _draw_farm() -> void:
 					draw_rect(Rect2(p-Vector2(PIXEL,height),Vector2(PIXEL,height)),FARM_STEM)
 					draw_rect(Rect2(p-Vector2(1.5,height)+Vector2(sway,0.0),Vector2(1.5,PIXEL)),FARM_LEAF_A)
 					draw_rect(Rect2(p+Vector2(sway,-height-PIXEL),Vector2(1.5,PIXEL)),FARM_LEAF_B)
-			var tier := int(tile.get("sprinkler_tier",0))
-			if tier>0: _add_object(_art.farm_prop(2+tier,12),p,100,6)
+		var tier := int(tile.get("sprinkler_tier", 0))
+		if tier > 0:
+			_add_object(_art.farm_prop(2+tier,12),p,100,6)
+			var m_time := float(_state.get("minute", 720.0))
+			if wet or (m_time >= 300.0 and m_time < 480.0):
+				var drops := 2 + mini(tier, 3)
+				var center := p + Vector2(0.0, -1.5)
+				for i: int in range(drops):
+					var angle := _time * 2.2 + float(idx) + TAU * float(i) / float(drops)
+					var drop := _snap_point(center + Vector2(cos(angle) * 5.0, sin(angle) * 3.0))
+					draw_rect(Rect2(drop, Vector2(PIXEL, PIXEL)), Color(0.76, 0.94, 0.98, 0.72 + 0.2 * sin(angle)))
 		if not focused.is_empty() and int(focused.get("index",-1))==int(tile.get("index",-2)):
 			# Only the current reachable cell is outlined; uncultivated land keeps
 			# its natural ground rather than becoming a permanent checkerboard.
 			for corner: Vector2 in [Vector2(-4,-4),Vector2(3,-4),Vector2(-4,3),Vector2(3,3)]:
 				draw_rect(Rect2(p+corner,Vector2(1,1)),FOCUS_CORNER)
-	if not greenhouse and bool(_state.get("scarecrow",false)):
+	if not greenhouse and (_state.get("scarecrow") is bool and _state.get("scarecrow") == true):
 		_add_object(_art.scarecrow(), _place("scarecrow", Vector2(20, 268)), 18.0, 18.5)
 
 func _draw_machines() -> void:
