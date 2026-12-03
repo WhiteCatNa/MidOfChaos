@@ -171,6 +171,7 @@ var _hurt_age := 1.0
 var _animal_positions: Dictionary = {}
 var _animal_moving: Dictionary = {}
 var _npc_motion: Dictionary = {}
+var _route_points: Array[Vector2] = []
 var _footsteps: Array[Dictionary] = []
 var _step_emit_accum: float = 0.0
 var _popups: Array[Dictionary] = []
@@ -380,6 +381,13 @@ func icon(id: int) -> Texture2D:
 func portrait(id: int) -> Texture2D:
 	return _art.npc_portrait(id)
 
+func set_route_points(points: Array) -> void:
+	_route_points.clear()
+	for pt: Variant in points:
+		if pt is Vector2 and is_finite((pt as Vector2).x) and is_finite((pt as Vector2).y):
+			_route_points.append(pt as Vector2)
+	queue_redraw()
+
 func _draw() -> void:
 	if _state.is_empty():
 		return
@@ -396,6 +404,7 @@ func _draw() -> void:
 	else:
 		_draw_room(scene)
 	_draw_footsteps(scene)
+	_draw_route_breadcrumbs(scene)
 	_draw_coastal_wildlife_ground(scene)
 	_draw_target_reticle(scene)
 	_draw_people(scene)
@@ -2532,6 +2541,7 @@ func _draw_farm() -> void:
 	var greenhouse: bool = farm_view.greenhouse
 	var tiles: Array = farm_view.tiles
 	for tile: Dictionary in tiles:
+		var idx := int(tile.get("index", 0))
 		var p: Vector2 = _snap_point(tile.get("pos",Vector2.ZERO))
 		if greenhouse:
 			# Leave half a world unit on each side so the adjacent 8-unit
@@ -2548,28 +2558,36 @@ func _draw_farm() -> void:
 			for dy: float in [-2.0,0.0,2.0]:
 				draw_rect(Rect2(p+Vector2(-3,dy),Vector2(6,PIXEL)),FARM_FURROW_WET if wet else FARM_FURROW_DRY)
 			if wet:
+				var sheen := 0.5 + 0.5 * sin(_time * 2.4 + float(idx) * 1.3)
+				draw_rect(Rect2(p + Vector2(-1.5, 0.0), Vector2(1.5, PIXEL)), Color(0.76, 0.89, 0.90, 0.16 + sheen * 0.22))
 				draw_rect(Rect2(p+Vector2(2,-2),Vector2(PIXEL,PIXEL)),FARM_WET_DROP)
 			if bool(tile.get("fertilized",false)):
 				for offset: Vector2 in [Vector2(-2.5,-1.5),Vector2(1.5,1.5)]:
 					draw_rect(Rect2(p+offset,Vector2(PIXEL,PIXEL)),FARM_FERT_SPECK)
 			var crop_id := int(tile.get("crop",0))
 			if crop_id>0:
+				var sway := 0.0 if greenhouse else _snap(sin(_time * 2.1 + p.x * 0.08 + p.y * 0.05) * 0.5)
 				var ratio := float(tile.get("stage",0))/maxf(1,float(tile.get("need",1)))
 				if bool(tile.get("ready",false)):
-					var native_height := 28 if bool(tile.get("giant",false)) else 14
-					_add_object(_art.crop(crop_id,native_height),p+Vector2(0,1),100,float(native_height)*PIXEL)
+					var halo_a := 0.15 + 0.09 * sin(_time * 3.0 + float(idx))
+					var halo_col := Color(1.0, 0.87, 0.44, halo_a)
+					draw_rect(Rect2(p + Vector2(-3.0, -1.0), Vector2(6.0, 2.5)), halo_col)
+					draw_rect(Rect2(p + Vector2(-2.0, -1.5), Vector2(4.0, 3.5)), halo_col)
+					var giant := bool(tile.get("giant", false))
+					var native_height := 28 if giant else 14
+					_add_object(_art.crop(crop_id,native_height),p+Vector2(0.0 if giant else sway, 1.0),100,float(native_height)*PIXEL)
 					var glint := sin(_time * 3.6 + float(tile.get("index", 0)) * 1.9)
 					if glint > 0.42:
 						var gp := _snap_point(p + Vector2(-2.5 + float(int(tile.get("index", 0)) % 3) * 2.0, -7.5 - glint * 1.5))
 						draw_rect(Rect2(gp - Vector2(0.5, 0), Vector2(1.5, 0.5)), Color("fff6c7"))
 						draw_rect(Rect2(gp - Vector2(0, 0.5), Vector2(0.5, 1.5)), Color("ffd966"))
 				elif ratio>=0.65:
-					_add_object(_art.crop(crop_id,10),p+Vector2(0,1),100,5)
+					_add_object(_art.crop(crop_id,10),p+Vector2(sway, 1.0),100,5)
 				else:
 					var height := 1.5+floorf(ratio*4)*PIXEL
 					draw_rect(Rect2(p-Vector2(PIXEL,height),Vector2(PIXEL,height)),FARM_STEM)
-					draw_rect(Rect2(p-Vector2(1.5,height),Vector2(1.5,PIXEL)),FARM_LEAF_A)
-					draw_rect(Rect2(p+Vector2(0,-height-PIXEL),Vector2(1.5,PIXEL)),FARM_LEAF_B)
+					draw_rect(Rect2(p-Vector2(1.5,height)+Vector2(sway,0.0),Vector2(1.5,PIXEL)),FARM_LEAF_A)
+					draw_rect(Rect2(p+Vector2(sway,-height-PIXEL),Vector2(1.5,PIXEL)),FARM_LEAF_B)
 			var tier := int(tile.get("sprinkler_tier",0))
 			if tier>0: _add_object(_art.farm_prop(2+tier,12),p,100,6)
 		if not focused.is_empty() and int(focused.get("index",-1))==int(tile.get("index",-2)):
@@ -3275,12 +3293,68 @@ func _draw_footsteps(scene: String) -> void:
 		if bool(step.get("wet", false)):
 			var rw := 2.0 + k * 4.5
 			draw_rect(Rect2(p - Vector2(rw * 0.5, 0.5), Vector2(rw, 1.0)), Color(0.84, 0.96, 0.96, alpha), false, PIXEL)
+		elif scene == "overworld" and _season == 3:
+			var snow_a := (1.0 - k) * 0.68
+			draw_rect(Rect2(p + Vector2(-1.5, -0.5), Vector2(1.0, 1.0)), Color(0.60, 0.72, 0.83, snow_a))
+			draw_rect(Rect2(p + Vector2(-1.5, -0.5), Vector2(1.0, PIXEL)), Color(0.97, 0.99, 1.0, snow_a * 0.85))
+			draw_rect(Rect2(p + Vector2(0.5, 0.0), Vector2(1.0, 1.0)), Color(0.60, 0.72, 0.83, snow_a))
+			draw_rect(Rect2(p + Vector2(0.5, 0.0), Vector2(1.0, PIXEL)), Color(0.97, 0.99, 1.0, snow_a * 0.85))
 		else:
 			var dx := k * 1.5
 			draw_rect(Rect2(p + Vector2(-1.5 - dx, -0.5 - k * 1.5), Vector2(1.0, 1.0)), Color(0.92, 0.87, 0.72, alpha))
 			draw_rect(Rect2(p + Vector2(0.5 + dx, -0.5 - k * 1.2), Vector2(1.0, 1.0)), Color(0.84, 0.78, 0.64, alpha))
 
+@warning_ignore("unused_parameter")
+func _draw_route_breadcrumbs(scene: String) -> void:
+	if _route_points.is_empty():
+		return
+	var raw_p: Variant = _state.get("player", _route_points[0])
+	var prev: Vector2 = raw_p as Vector2 if raw_p is Vector2 else _route_points[0]
+	var dest := _snap_point(_route_points[_route_points.size() - 1])
+	var next_dot := 4.5
+	var dot_idx := 0
+	for pt: Vector2 in _route_points:
+		var length := prev.distance_to(pt)
+		while next_dot <= length and dot_idx < 64:
+			var dp := _snap_point(prev.lerp(pt, next_dot / length))
+			if dp.distance_to(dest) >= 3.0:
+				var wave := 0.5 + 0.5 * sin(_time * 4.2 - float(dot_idx) * 0.55)
+				var alpha := 0.36 + 0.34 * wave
+				draw_rect(Rect2(dp + Vector2(-0.75, -0.25), Vector2(1.5, 1.0)), Color(0.18, 0.28, 0.22, alpha * 0.55))
+				draw_rect(Rect2(dp + Vector2(-0.5, -0.5), Vector2(1.0, 1.0)), Color(0.96, 0.94, 0.72, alpha))
+				dot_idx += 1
+			next_dot += 7.0
+		if dot_idx >= 64:
+			break
+		next_dot -= length
+		prev = pt
+
+	var pulse := 0.5 + 0.5 * sin(_time * 5.0)
+	var r := _snap(3.0 + pulse * 1.5)
+	var bracket_col := Color(1.0, 0.88, 0.45, 0.48 + 0.35 * pulse)
+	var arm := 1.5
+	draw_rect(Rect2(dest + Vector2(-r, -r), Vector2(arm, PIXEL)), bracket_col)
+	draw_rect(Rect2(dest + Vector2(-r, -r), Vector2(PIXEL, arm)), bracket_col)
+	draw_rect(Rect2(dest + Vector2(r - arm, -r), Vector2(arm, PIXEL)), bracket_col)
+	draw_rect(Rect2(dest + Vector2(r - PIXEL, -r), Vector2(PIXEL, arm)), bracket_col)
+	draw_rect(Rect2(dest + Vector2(-r, r - PIXEL), Vector2(arm, PIXEL)), bracket_col)
+	draw_rect(Rect2(dest + Vector2(-r, r - arm), Vector2(PIXEL, arm)), bracket_col)
+	draw_rect(Rect2(dest + Vector2(r - arm, r - PIXEL), Vector2(arm, PIXEL)), bracket_col)
+	draw_rect(Rect2(dest + Vector2(r - PIXEL, r - arm), Vector2(PIXEL, arm)), bracket_col)
+	var pip_col := Color("fff6cc")
+	pip_col.a = 0.72 + 0.24 * pulse
+	draw_rect(Rect2(dest - Vector2(0.5, 0.5), Vector2(1.0, 1.0)), pip_col)
+
+func _npc_faces_left(id: int, feet: Vector2, player_pos: Vector2) -> bool:
+	var m: Dictionary = _npc_motion.get(id, {})
+	if float(m.get("move_timer", 0.0)) > 0.0:
+		return bool(m.get("facing_left", false))
+	if feet.distance_to(player_pos) <= 28.0 and absf(player_pos.x - feet.x) >= 2.0:
+		return player_pos.x < feet.x
+	return bool(m.get("facing_left", false))
+
 func _draw_people(scene: String) -> void:
+	var player_pos: Vector2 = _snap_point(_state.get("player",Vector2(160,236)))
 	for npc_data: Dictionary in _state.get("npcs",[]):
 		var feet: Vector2 = npc_data.get("pos",Vector2(-999,-999))
 		if scene=="overworld":
@@ -3290,15 +3364,14 @@ func _draw_people(scene: String) -> void:
 		var id: int = int(npc_data.get("id",0))
 		var m: Dictionary = _npc_motion.get(id, {})
 		var moving := float(m.get("move_timer", 0.0)) > 0.0
-		var hop := Vector2(0, _snap(absf(sin(_time * 10.5 + float(id))) * 0.75)) if moving else Vector2.ZERO
-		_add_object(_art.npc(id), feet - hop, 24, 11.0 if id == 21 else 14.0, 0.5, false, bool(m.get("facing_left", false)))
+		var hop := Vector2(0, _snap(absf(sin(_time * 10.5 + float(id))) * 0.75)) if moving else Vector2(0, _snap(maxf(0.0, sin(_time * 2.1 + float(id) * 1.7)) * 0.5))
+		_add_object(_art.npc(id), feet - hop, 24, 11.0 if id == 21 else 14.0, 0.5, false, _npc_faces_left(id, feet, player_pos))
 	for gh: Dictionary in _dash_ghosts:
 		var k := clampf(float(gh.get("age", 0.0)) / 0.24, 0.0, 1.0)
 		var gsprite: Dictionary = _art.player(float(gh.get("facing", PI * 0.5)), 2)
 		var gtex: Texture2D = gsprite.get("texture") as Texture2D
 		if gtex != null:
 			_add_object(gtex, _snap_point(gh.get("pos", Vector2.ZERO)), 24, 14.0, 0.5, false, bool(gsprite.get("mirror", false)), (1.0 - k) * 0.48, Color("7ee8dc"))
-	var player_pos: Vector2 = _snap_point(_state.get("player",Vector2(160,236)))
 	var player_draw_pos: Vector2 = player_pos
 	if _action_pose_age < 0.16:
 		var lk := sin((_action_pose_age / 0.16) * PI)

@@ -1,3 +1,15 @@
+# 2026-12-03 自动寻路面包屑航标、海风作物质感、冬季雪地足迹与乡邻注目反馈（v3.5.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v3.5.0（本提交）· 世界交互细节、农田呼吸感与季节生态反馈 ([WorldView.gd](project/WorldView.gd), [Main.gd](project/Main.gd))**:
+  - **自动寻路面包屑航标与终点信标 (`_sync_route_visual`, `set_route_points`, `_draw_route_breadcrumbs`)**: 点击地面或海图地标触发自动寻路时，实时同步路径点并在地面绘制带流动波光与柔和阴影的像素点阵航迹（上限 64 点）及终点脉动金框信标，转向/重规划/停步时即时刷新或消隐。
+  - **生动质感农田 (`_draw_farm`)**: 已浇水垄沟增设微光水泽流动高光；可采收作物底部绽放暖金色脉冲光晕；户外海风吹拂下幼苗叶片、成长期及普通成熟作物呈现轻柔微摆（温室、巨型作物与幼苗根茎保持稳固锚定）。
+  - **冬季雪地靴印 (`_draw_footsteps`)**: 冬季（`_season == 3`）室外干燥地表行走时不再扬尘，改为渲染带冷灰压痕与雪檐亮边的清脆像素雪地足印（水面涟漪与其余季节尘土保持原样）。
+  - **乡邻注目与闲置呼吸感 (`_npc_faces_left`, `_draw_people`)**: 闲置站立的村民呈现自然呼吸微伏，并在玩家走近（`<= 28` 世界单位）时主动转身面向玩家；行走中村民保持行进方向与轻快步频。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`36.69 sec`）。
+  - **Godot 无头自动化全套（14 项常驻套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=5.7`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）。
+  - **无头专项自测**: `test_v350_headless.gd`（`V350_HEADLESS_PASS`），验证海图点击寻路 `_route_points` 同步与 `_clear_route` 清零、近身 NPC `_npc_faces_left` 转向及冬雪足迹/农田微动渲染。
+
 # 2026-12-03 烹饪手作卡片、告示板委托分组、十格熟练度条与对话红心进度（v3.4.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v3.4.0（本提交）· 核心 RPG 模态面板精致化与视觉进度反馈 ([SampleUI.gd](project/SampleUI.gd))**:

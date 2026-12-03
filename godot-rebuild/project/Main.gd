@@ -290,11 +290,16 @@ func _install_inputs() -> void:
 			if not InputMap.action_has_event(action,event):
 				InputMap.action_add_event(action,event)
 
+func _sync_route_visual() -> void:
+	if world_view != null and world_view.has_method("set_route_points"):
+		world_view.call("set_route_points", route)
+
 func _clear_route() -> void:
 	route.clear()
 	_route_blocked_time = 0.0
 	_route_replanned = false
 	_pending_click_interact = false
+	_sync_route_visual()
 
 func _click_hits_interactable(world_pt: Vector2) -> bool:
 	var prompt: Variant = state.get("prompt", {})
@@ -322,8 +327,10 @@ func _click_hits_interactable(world_pt: Vector2) -> bool:
 func _follow_route(delta: float) -> void:
 	if route.is_empty():
 		return
+	var route_changed := false
 	if not bridge.can_walk(route[0]):
 		route = bridge.path_to(route.back())
+		route_changed = true
 		_route_replanned = true
 		_route_blocked_time = 0.0
 	var budget := minf(delta,0.05)
@@ -331,9 +338,12 @@ func _follow_route(delta: float) -> void:
 		var used: float = bridge.move_towards(route[0],budget)
 		if used < budget - 0.000001 or used <= 0.000001:
 			route.pop_front()
+			route_changed = true
 			budget -= used
 		else:
 			break
+	if route_changed:
+		_sync_route_visual()
 	if route.is_empty():
 		var do_interact := _pending_click_interact
 		_pending_click_interact = false
@@ -533,6 +543,7 @@ func _physics_process(delta: float) -> void:
 			if _route_blocked_time >= 0.3:
 				if not _route_replanned:
 					route = bridge.path_to(route.back())
+					_sync_route_visual()
 					_route_replanned = true
 					_route_blocked_time = 0.0
 				else:
@@ -925,6 +936,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				_clear_route()
 				route = bridge.path_to(world_pt)
+				_sync_route_visual()
 				if route.is_empty():
 					ui.show_message("暂时走不过去，沿路再靠近一点。")
 				else:
@@ -1079,6 +1091,7 @@ func _command(action: String,payload: Dictionary) -> void:
 				ui.show_message("地图该位置暂时无法直接到达。")
 				return
 			route = next_route
+			_sync_route_visual()
 			_route_blocked_time = 0.0
 			_route_replanned = false
 			_pending_click_interact = false
