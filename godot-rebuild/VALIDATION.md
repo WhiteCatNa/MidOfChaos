@@ -1,3 +1,13 @@
+# 2026-12-03 公所 6 包金格视觉进度条与框式收集包卡片（v4.2.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.2.0（本提交）· 镇公所收集册界面升级 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **6 格完成度进度条 (`update_hall`)**: 顶部 `已完成 %d / 6 包` 旁新增 6 枚实心金框 / 暗棕像素进度格，全包进度一目了然。
+  - **框式收集包与需求行卡片 (`update_hall`)**: 每个收集包包裹为带“已完成 / 进行中”徽章与金边/木框的独立纸卡；内部每项需求行嵌入浅纸/暗纸小卡片与 `选此物品` 按钮，底部以柔和副标呈现奖励说明（完整保留 `hall_select_key`、`select.disabled`、焦点恢复与全部契约检验）。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`36.78 sec`）。
+  - **Godot 无头自动化全套（15 项套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=6.0`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）、`test_lost_books_ui.gd`（`60 checks, 0 failures`）。
+  - **无头专项自测**: `test_v420_headless.gd`（`V420_HEADLESS_PASS`）。
+
 # 2026-12-03 夜海星辉倒影、栈桥灯影水波、海平线远帆与货郎彩旗（v4.1.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.1.0（本提交）· 昼夜海岸海景氛围与市集视觉细节 ([WorldView.gd](project/WorldView.gd))**:

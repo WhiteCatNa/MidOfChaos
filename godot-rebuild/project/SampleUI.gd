@@ -2152,19 +2152,49 @@ func update_hall(data: Dictionary, message: String = "") -> void:
 	var bundles: Variant = data.get("bundles")
 	var valid: bool = data.get("ok") == true and member is bool and completed is int and completed >= 0 and completed <= 6 and revision is int and revision > 0 and bundles is Array
 	if valid:
-		_book_text(_hall_rows, "已完成 %d / 6 包" % completed, 18, ACCENT)
+		var hdr := HBoxContainer.new()
+		hdr.add_theme_constant_override("separation", 12)
+		_hall_rows.add_child(hdr)
+		hdr.add_child(_label("已完成 %d / 6 包" % completed, 18, ACCENT))
+		var pips := HBoxContainer.new()
+		pips.add_theme_constant_override("separation", 4)
+		pips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hdr.add_child(pips)
+		for pi: int in range(6):
+			var pip := PanelContainer.new()
+			pip.custom_minimum_size = Vector2(28, 14)
+			pip.add_theme_stylebox_override("panel", _box(GOLD, INK, 1) if pi < completed else _box(PAPER_DARK, WOOD, 1))
+			pips.add_child(pip)
 		if member: _book_text(_hall_rows, "已加入潮贸，公所不再接受捐赠。", 18, RUST)
 		for bundle in bundles:
 			if not bundle is Dictionary or not bundle.get("id") is int or not bundle.get("name") is String or not bundle.get("done") is bool or not bundle.get("items") is Array or not bundle.get("reward_text") is String:
 				_book_text(_hall_rows, "收集包资料暂不可用。", 18, RUST)
 				continue
-			_book_text(_hall_rows, "%s  ·  %s" % [bundle.name, "已完成" if bundle.done else "进行中"], 18, ACCENT)
+			var bcard := PanelContainer.new()
+			bcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bcard.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 2) if bundle.done else _box(PAPER_LIGHT, WOOD, 2))
+			_hall_rows.add_child(bcard)
+			var brows := VBoxContainer.new()
+			brows.add_theme_constant_override("separation", 6)
+			bcard.add_child(brows)
+			var bhdr := HBoxContainer.new()
+			bhdr.add_theme_constant_override("separation", 10)
+			brows.add_child(bhdr)
+			bhdr.add_child(_label(bundle.name, 20, INK))
+			var bbadge := _label("已完成" if bundle.done else "进行中", 14, Color("3f7a38") if bundle.done else ACCENT)
+			bbadge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			bhdr.add_child(bbadge)
 			for item in bundle.items:
 				if not item is Dictionary or not item.get("item_id") is int or not item.get("name") is String or not item.get("required") is int or item.required != 1 or not item.get("donated") is bool or not item.get("inventory_count") is int or item.inventory_count < 0:
-					_book_text(_hall_rows, "需求资料暂不可用。", 18, RUST)
+					_book_text(brows, "需求资料暂不可用。", 18, RUST)
 					continue
+				var icard := PanelContainer.new()
+				icard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				icard.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1) if item.donated else _box(PAPER, WOOD, 1))
+				brows.add_child(icard)
 				var row := HBoxContainer.new()
-				_hall_rows.add_child(row)
+				row.add_theme_constant_override("separation", 10)
+				icard.add_child(row)
 				_book_text(row, "%s  ·  需求 %d  ·  %s  ·  持有 %d" % [item.name, item.required, "已交" if item.donated else "未交", item.inventory_count], 18)
 				var item_id: int = item.item_id
 				var bundle_id: int = bundle.id
@@ -2173,7 +2203,7 @@ func update_hall(data: Dictionary, message: String = "") -> void:
 				select.disabled = member != false or completed == 6 or bundle.done or item.donated or item.inventory_count <= 0 or _hall_pending or item_id < 0
 				row.add_child(select)
 				_hall_select_buttons.append(select)
-			_book_text(_hall_rows, "回报：" + bundle.reward_text, 18, MUTED)
+			_book_text(brows, "回报：" + bundle.reward_text, 15, MUTED)
 	else:
 		_book_text(_hall_rows, "公所收集资料暂不可用。", 18, RUST)
 	_hall_scroll.set_deferred("scroll_vertical", previous_scroll)
