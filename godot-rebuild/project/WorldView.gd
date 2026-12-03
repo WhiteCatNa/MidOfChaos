@@ -406,12 +406,14 @@ func _draw() -> void:
 	_draw_footsteps(scene)
 	_draw_route_breadcrumbs(scene)
 	_draw_coastal_wildlife_ground(scene)
+	_draw_fishing_spots(scene)
 	_draw_target_reticle(scene)
 	_draw_people(scene)
 	_objects.sort_custom(_sort_objects_by_y)
 	for object: Dictionary in _objects:
 		_paint_object(object)
 	_draw_held_item()
+	_draw_fishing_line(scene)
 	_draw_particles()
 	_draw_coastal_butterflies(scene)
 	_draw_world_bubbles(scene)
@@ -3983,6 +3985,80 @@ func spawn_dash_ghost(world_pos: Vector2, facing_rad: float) -> void:
 	if _dash_ghosts.size() >= 8:
 		_dash_ghosts.pop_front()
 	_dash_ghosts.append({"pos": world_pos, "facing": facing_rad, "age": 0.0})
+
+func _fish_cast_point(scene: String) -> Vector2:
+	var raw_player: Variant = _state.get("player", Vector2.ZERO)
+	var player: Vector2 = raw_player if raw_player is Vector2 and is_finite(raw_player.x) and is_finite(raw_player.y) else Vector2.ZERO
+	var facing := float(_state.get("facing", PI * 0.5))
+	var point := player + Vector2(cos(facing), sin(facing)) * 18.0
+	var geom: Variant = _state.get("layout_geometry")
+	if not geom is Dictionary: return point
+	var sites: Variant = geom.get("fish_sites")
+	if not sites is Array: return point
+	var nearest := INF
+	for site: Variant in sites:
+		if not site is Dictionary: continue
+		var cast: Variant = site.get("cast")
+		if not (cast is Vector2 and is_finite(cast.x) and is_finite(cast.y)): continue
+		if scene == "mine" and str(site.get("id", "")) == "fish_mine": return cast
+		if scene == "overworld":
+			var distance := player.distance_to(cast)
+			if distance <= 72.0 and distance < nearest:
+				point = cast
+				nearest = distance
+	return point
+
+func _draw_fishing_spots(scene: String) -> void:
+	if scene != "overworld": return
+	var geom: Variant = _state.get("layout_geometry")
+	if not geom is Dictionary: return
+	var sites: Variant = geom.get("fish_sites")
+	if not sites is Array: return
+	for idx in range(sites.size()):
+		var site: Variant = sites[idx]
+		if not site is Dictionary or str(site.get("id", "")) == "fish_mine": continue
+		var cast: Variant = site.get("cast")
+		if not (cast is Vector2 and is_finite(cast.x) and is_finite(cast.y)): continue
+		var p := _snap_point(cast)
+		var phase := fposmod(_time * 0.48 + float(idx) * 0.37, 1.0)
+		for ring in range(2):
+			var wave := fposmod(phase + ring * 0.5, 1.0)
+			draw_arc(p, 1.5 + wave * 4.0, 0.0, TAU, 20, Color(0.76, 0.95, 0.94, (1.0 - wave) * 0.55), 0.6)
+		var leap := sin(_time * 2.1 + float(idx) * 1.9)
+		if leap > 0.84:
+			var fin := _snap_point(p + Vector2(1.0, -2.0 - (leap - 0.84) * 12.0))
+			draw_colored_polygon(PackedVector2Array([fin, fin + Vector2(-2, 2), fin + Vector2(1, 1)]), Color("dee9ea"))
+
+func _draw_fishing_line(scene: String) -> void:
+	var f: Variant = _state.get("fishing", {})
+	if not f is Dictionary: return
+	var f_act: Variant = f.get("active")
+	if not (f_act is bool and f_act == true): return
+	var raw_player: Variant = _state.get("player")
+	var player_pos: Vector2 = raw_player if raw_player is Vector2 and is_finite(raw_player.x) and is_finite(raw_player.y) else Vector2(160, 236)
+	var bobber_base := _snap_point(_fish_cast_point(scene))
+	var rod_dir := (bobber_base - player_pos).normalized()
+	if rod_dir == Vector2.ZERO:
+		var facing := float(_state.get("facing", PI * 0.5))
+		rod_dir = Vector2(cos(facing), sin(facing))
+	var hand := _snap_point(player_pos + Vector2(rod_dir.x * 3.0, -7.0))
+	var rod_tip := _snap_point(hand + rod_dir * 8.5 + Vector2(0.0, -5.0))
+	var inside: bool = f.get("inside") is bool and f.get("inside") == true
+	var can_confirm: bool = f.get("can_confirm") is bool and f.get("can_confirm") == true
+	var bob_y := sin(_time * (8.0 if inside else 4.0)) * 0.75
+	var bobber_pos := _snap_point(bobber_base + Vector2(0.0, bob_y))
+	var joint := _snap_point(hand.lerp(rod_tip, 0.55))
+	draw_line(hand, joint, Color("6e4422"), 1.2)
+	draw_line(joint, rod_tip, Color("b68247"), 0.6)
+	draw_line(rod_tip, bobber_pos, Color(0.95, 0.92, 0.82, 0.85), 0.6)
+	var foam := Color(1.0, 0.88, 0.45) if can_confirm else Color(0.55, 0.96, 0.74) if inside else Color(0.84, 0.96, 0.98)
+	var responding := inside or can_confirm
+	for ring in range(2):
+		var wave := fposmod(_time * (1.4 if responding else 0.7) + ring * 0.5, 1.0)
+		foam.a = (1.0 - wave) * (0.9 if responding else 0.5)
+		draw_arc(bobber_base, 1.5 + wave * 4.5, 0.0, TAU, 20, foam, 0.6)
+	draw_rect(Rect2(bobber_pos + Vector2(-1, -2), Vector2(2, 2)), Color("e84a3c"))
+	draw_rect(Rect2(bobber_pos + Vector2(-1, 0), Vector2(2, 1)), Color("fff6e0"))
 
 func _draw_held_item() -> void:
 	if _hold_item_icon < 0 or _hold_item_age >= 0.72:

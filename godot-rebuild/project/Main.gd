@@ -372,7 +372,7 @@ func _fish_audio_transition(result: Dictionary, sound: int, fresh_cast: bool) ->
 	var token := int(result.get("session_id", 0))
 	var epoch := int(result.get("epoch", 0))
 	if token <= 0 or epoch <= 0 or token != int(fish.get("session_id", 0)) or epoch != int(fish.get("epoch", 0)): return
-	_audio_director.call("play_fishing_event", sound, epoch, token, fresh_cast, bool(result.get("replayed", false)))
+	_audio_director.call("play_fishing_event", sound, epoch, token, fresh_cast, result.get("replayed") is bool and result.get("replayed") == true)
 
 func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 	var fish: Variant = result.get("state")
@@ -380,31 +380,43 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 	var token := int(fish.get("session_id", 0))
 	if not allow_open and token != _fish_session: return
 	var was_active := _fish_active
+	var active: bool = fish.get("active") is bool and fish.get("active") == true
+	var paused: bool = fish.get("paused") is bool and fish.get("paused") == true
+	var ok: Variant = result.get("ok")
+	var replayed: Variant = result.get("replayed", false)
+	var fresh: bool = replayed is bool and replayed == false
 	if allow_open:
 		_fish_clear_controls()
 		_fish_session = token
 		_fish_pause_owned = false
-		if not was_active and bool(result.get("ok", false)) and str(result.get("code", "")) == "active" and bool(fish.get("active", false)):
+		if not was_active and ok is bool and ok == true and str(result.get("code", "")) == "active" and active:
 			_fish_audio_transition(result, AudioSource.FishingSound.CAST_WATER, true)
-	_fish_active = bool(fish.get("active", false))
-	_fish_paused = bool(fish.get("paused", false))
+	_fish_active = active
+	_fish_paused = paused
 	if _fish_active:
 		if allow_open and ui.has_method("show_fishing"):
 			_clear_route()
 			ui.call("show_fishing", fish)
-		elif not bool(result.get("ok", true)) and ui.has_method("update_fishing_result"):
+		elif ok is bool and ok == false and ui.has_method("update_fishing_result"):
 			# The UI keeps active/paused sessions open and presents the full error.
 			ui.call("update_fishing_result", result)
 		elif ui.has_method("update_fishing_state"):
 			ui.call("update_fishing_state", fish)
 	elif was_active and not allow_open:
 		match str(result.get("code", "")):
-			"caught": _fish_audio_transition(result, AudioSource.FishingSound.CAUGHT, false)
+			"caught":
+				_fish_audio_transition(result, AudioSource.FishingSound.CAUGHT, false)
+				if fresh and world_view != null:
+					var raw_p: Variant = state.get("player", Vector2.ZERO)
+					var ppos: Vector2 = raw_p if raw_p is Vector2 and is_finite(raw_p.x) and is_finite(raw_p.y) else Vector2.ZERO
+					world_view.trigger_action_lunge(float(state.get("facing", PI * 0.5)))
+					world_view.spawn_burst(ppos + Vector2(0, -8), "harvest")
+					world_view.spawn_popup(ppos + Vector2(0, -18), "起网成功！", Color("ffe87c"), true)
 			"escaped": _fish_audio_transition(result, AudioSource.FishingSound.ESCAPED, false)
 			"cancelled": _fish_audio_transition(result, AudioSource.FishingSound.CANCEL, false)
 		# Replace the begin notice only for the actual, non-replayed terminal
 		# transition of this session; never infer a result from its text.
-		if fish.get("active") == false and fish.get("paused") == false and fish.get("phase") == "terminal" and int(result.get("session_id", 0)) == token and not bool(result.get("replayed", false)):
+		if fish.get("active") is bool and not active and fish.get("paused") is bool and not paused and fish.get("phase") == "terminal" and int(result.get("session_id", 0)) == token and fresh:
 			ui.show_message(str(result.get("message", "")))
 		_fish_clear_controls()
 		_fish_pause_owned = false

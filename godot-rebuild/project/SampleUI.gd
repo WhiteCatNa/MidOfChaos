@@ -152,6 +152,9 @@ var _fish_marker: ColorRect
 var _fish_marker_outline: ColorRect
 var _fish_progress: ProgressBar
 var _fish_detail: Label
+var _fish_threshold_mark: ColorRect
+var _fish_status_bg: PanelContainer
+var _fish_status_tone := -1
 var _fish_status: Label
 var _fish_up: Button
 var _fish_down: Button
@@ -2835,6 +2838,10 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_focus_keys.clear()
 	_fish_axis = 0
 	var frame := _modal_frame("钓鱼", "稳住鱼影，让它留在绿条内", Vector2(150, 50), Vector2(980, 620), _cancel_fishing)
+	var detail_card := _paper(Vector2(28, 98), Vector2(864, 112), PAPER_LIGHT)
+	detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	frame.add_child(detail_card)
 	_fish_detail = _label("", 18, MUTED)
 	_fish_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_place(_fish_detail, frame, Vector2(35, 103), Vector2(850, 105))
@@ -2886,6 +2893,15 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_progress.max_value = 1.0
 	_fish_progress.show_percentage = true
 	_place(_fish_progress, frame, Vector2(55, 260), Vector2(820, 24))
+	_fish_threshold_mark = ColorRect.new()
+	_fish_threshold_mark.color = Color("ffd86b")
+	_fish_threshold_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_fish_threshold_mark, frame, Vector2(55.0 + 820.0 * 0.55 - 1.0, 258.0), Vector2(2.0, 28.0))
+	_fish_status_bg = _paper(Vector2(48, 288), Vector2(834, 34), PAPER_LIGHT)
+	_fish_status_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fish_status_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	frame.add_child(_fish_status_bg)
+	_fish_status_tone = -1
 	_fish_status = _label("", 18, INK)
 	_place(_fish_status, frame, Vector2(55, 290), Vector2(820, 30))
 	_fish_up = _button("按住 → / D", func() -> void: pass)
@@ -2902,6 +2918,10 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_cancel = _button("Esc  收竿", _cancel_fishing)
 	_place(_fish_confirm, frame, Vector2(585, 338), Vector2(290, 48))
 	_place(_fish_cancel, frame, Vector2(55, 405), Vector2(820, 48))
+	var help_card := _paper(Vector2(48, 464), Vector2(834, 82), PAPER_LIGHT)
+	help_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+	frame.add_child(help_card)
 	var help := _label("← / A 向左 · → / D 向右 · 黄线为鱼影\nE 起网 · Enter 操作焦点 · 未达 55% 逃鱼 · 满条自动", 18, MUTED)
 	help.name = "FishingHelp"
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2934,6 +2954,10 @@ func update_fishing_state(state: Dictionary) -> void:
 	var valid := left != null and right != null and fish != null and progress != null
 	if valid:
 		valid = left >= 0.0 and right <= 1.0 and left <= right and fish >= 0.0 and fish <= 1.0 and progress >= 0.0 and progress <= 1.0
+	var inside: bool = state.get("inside") is bool and state.get("inside") == true
+	var can_confirm: bool = state.get("can_confirm") is bool and state.get("can_confirm") == true
+	if is_instance_valid(_fish_threshold_mark):
+		_fish_threshold_mark.visible = valid
 	_fish_track.visible = valid
 	_fish_progress.visible = valid
 	if valid:
@@ -2943,11 +2967,11 @@ func update_fishing_state(state: Dictionary) -> void:
 		_fish_marker.position = Vector2(clampf(float(fish) * width - 4.0, 0.0, width - 8.0), 0)
 		_fish_marker_outline.position = Vector2(clampf(_fish_marker.position.x - 2.0, 0.0, width - 12.0), 0)
 		_fish_progress.value = float(progress)
-		var inside_i := 1 if state.get("inside") == true else 0
+		var inside_i := 1 if inside else 0
 		if inside_i != _fish_zone_tint:
 			_fish_zone_tint = inside_i
 			_fish_zone.color = Color("5dd174") if inside_i == 1 else Color("c78846")
-		var gold_i := 1 if state.get("can_confirm") == true else 0
+		var gold_i := 1 if can_confirm else 0
 		if gold_i != _fish_progress_gold:
 			_fish_progress_gold = gold_i
 			_fish_progress.add_theme_stylebox_override("fill", _box(GOLD if gold_i == 1 else Color("5b9c54")))
@@ -2957,13 +2981,19 @@ func update_fishing_state(state: Dictionary) -> void:
 				_fish_icon_badge.flip_h = float(fish) < _fish_last_pos
 			_fish_last_pos = float(fish)
 	_fish_state = state.duplicate(true)
-	var paused: bool = state.get("paused") == true
-	var active: bool = state.get("active") == true
+	var paused: bool = state.get("paused") is bool and state.get("paused") == true
+	var active: bool = state.get("active") is bool and state.get("active") == true
+	var tone := 0
+	if valid and active and not paused:
+		tone = 2 if can_confirm else 1 if inside else 0
+	if tone != _fish_status_tone and is_instance_valid(_fish_status_bg):
+		_fish_status_tone = tone
+		_fish_status_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD if tone == 2 else Color("5dd174") if tone == 1 else WOOD, 2))
 	if paused or not valid or not active: release_fishing_controls()
 	_fish_up.disabled = paused or not valid or not active
 	_fish_down.disabled = paused or not valid or not active
 	_fish_confirm.disabled = paused or not valid or not active
-	_fish_status.text = "钓鱼已暂停" if paused else "钓鱼状态暂不可用" if not valid or not active else "鱼影在绿条内" if state.get("inside") == true else "让鱼影留在绿条内"
+	_fish_status.text = "钓鱼已暂停" if paused else "钓鱼状态暂不可用" if not valid or not active else "鱼影在绿条内" if inside else "让鱼影留在绿条内"
 	if active and valid and not paused and state.get("can_confirm") is bool:
 		_fish_status.text += " · 可起网" if state.can_confirm else " · 尚未稳住"
 	var rod: Variant = state.get("rod_name")

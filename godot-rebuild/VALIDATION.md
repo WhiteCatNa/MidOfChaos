@@ -1,3 +1,15 @@
+# 2026-12-03 实景抛竿浮标动画、55% 起网线与中鱼庆祝反馈（v4.6.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.6.0（本提交）· 垂钓过程视觉与手感情绪全链路增强 ([WorldView.gd](project/WorldView.gd), [SampleUI.gd](project/SampleUI.gd), [Main.gd](project/Main.gd))**:
+  - **海岸活水钓点涟漪 (`_draw_fishing_spots`)**: 海岸有效钓点投抛水花处呈现周期性水波同心纹与偶尔跃起的银白鱼鳍反光。
+  - **大世界实景竹竿、钓线与浮标 (`_fish_cast_point`, `_draw_fishing_line`)**: 在钓鱼小游戏进行期间，大世界与矿坑潮池实景同步绘出双节竹竿、紧绷钓线、红白像素浮标与随咬钩状态变化的水波（绿条内/可起网态呈翡翠/金色高亮加速扩散），并全量防护非法字符串布尔与非有限坐标。
+  - **小游戏 55% 起网刻度与状态框着色 (`show_fishing`, `update_fishing_state`)**: 进度条精确位置增设金线刻度标，细节卡与底部按键说明补充浅纸衬底，状态栏边框随状态动态切换（默认木框 / 绿条内翡翠框 / 可起网金框），同时严格保持全部原有控件矩形、字体与 `test_fishing_ui.gd` / `test_fishing_bait_ui_dto.gd` / `test_fishing_precast_ui.gd` 契约。
+  - **起网成功高潮反馈 (`_fish_publish`)**: 成功起网且非回放会话触发主角前扑动作、`harvest` 粒子簇与金字 `起网成功！` 浮字。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`65.64 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v460_headless.gd`（`10/10` 通过）。
+
 # 2026-12-03 声音设置、机具建造图与动物照料框式精装（v4.5.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.5.0（本提交）· 全端模态纸卡收官与交互一致性统一 ([SampleUI.gd](project/SampleUI.gd))**:
