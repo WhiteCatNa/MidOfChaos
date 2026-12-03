@@ -1,3 +1,14 @@
+# 2026-12-03 收购柜台、潮石铁砧、潮贸柜台与收竿结算纸卡精装（v4.3.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.3.0（本提交）· 四大交互窗口可读性与视觉层次统合 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **收购柜台与潮贸会员柜台 (`show_trade`, `open_joja`)**: 在文本滚动阅读区背后嵌入不拦截鼠标事件的暖纸卡片底衬，消除大量说明文字直接浮于暗框的零碎感，完整保留大数值不折行与滚动区尺寸契约。
+  - **铁砧开潮石弹窗 (`open_geode`)**: 分别为顶部石块余量说明与下方开石结果滚动区铺设双层纸卡底衬，保持原有焦点切换与按钮状态逻辑不变。
+  - **收竿钓鱼结算框 (`update_fishing_result`)**: 为收获明细滚动区增添浅纸卡底衬，成功获渔（`ok == true and code == "caught"`）配 2px 金框边框，未成行则配温和木框（全程采用 `is bool` / `is String` 安全判定）。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`36.09 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks, 0 failures`）、`test_museum_status_layout.gd`（`27 checks, 0 failures`）、`test_unified_ui.gd`（`19 checks, 0 failures`），连同原 15 项常驻套件（`test_art_contract.gd` `1061`、`test_village.gd` `6`、`test_chicken_motion_reader.gd` `62`、`test_farm_layout_and_skills.gd` `33`、`test_mining.gd` `739`、`test_farming.gd` `2413`、`test_audio_ui.gd` `69`、`test_audio_main.gd` `97`、`test_fishing_audio.gd` `30`、`test_fishing_ui.gd` `204`、`test_mine_ui.gd` `46`、`test_fishing_precast_ui.gd` `117`、`test_progress_safety.gd` `92`、`test_husbandry_ui.gd` `67`、`test_lost_books_ui.gd` `60`）全绿通过。
+  - **无头专项自测**: `test_v430_headless.gd`（`V430_HEADLESS_PASS`）。
+
 # 2026-12-03 公所 6 包金格视觉进度条与框式收集包卡片（v4.2.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.2.0（本提交）· 镇公所收集册界面升级 ([SampleUI.gd](project/SampleUI.gd))**:

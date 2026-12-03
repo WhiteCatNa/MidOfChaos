@@ -1957,6 +1957,9 @@ func show_trade() -> void:
 	_trade_result.clear()
 	_trade_context_kind = int(_state.get("trade_kind", -1))
 	var frame := _modal_frame("今日收购", "先看看竹筐里的收获，再决定换些什么", Vector2(215, 80), Vector2(850, 560))
+	var trade_card := _paper(Vector2(18, 110), Vector2(772, 264), PAPER_LIGHT)
+	trade_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(trade_card)
 	_trade_scroll = ScrollContainer.new()
 	_trade_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_place(_trade_scroll, frame, Vector2(24, 116), Vector2(760, 252))
@@ -2269,6 +2272,9 @@ func open_joja(data: Dictionary) -> void:
 	if not _progress_guard_kind.is_empty(): return
 	_start_modal("joja")
 	var frame := _modal_frame("潮贸柜台", "先了解价格与后果，再决定是否购买。", Vector2(150, 74), Vector2(980, 570), _close_joja)
+	var joja_card := _paper(Vector2(18, 104), Vector2(912, 304), PAPER_LIGHT)
+	joja_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(joja_card)
 	_joja_scroll = ScrollContainer.new()
 	_joja_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_joja_scroll.focus_mode = Control.FOCUS_ALL
@@ -2548,6 +2554,12 @@ func open_geode(data: Dictionary) -> void:
 	_geode_data.clear()
 	_geode_pending = false
 	var frame := _modal_frame("打开潮石", "在铁砧处打开一块潮石", Vector2(190, 100), Vector2(900, 520), _close_geode)
+	var geode_info_card := _paper(Vector2(18, 104), Vector2(822, 50), PAPER_LIGHT)
+	geode_info_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(geode_info_card)
+	var geode_res_card := _paper(Vector2(18, 160), Vector2(822, 232), PAPER_LIGHT)
+	geode_res_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(geode_res_card)
 	_geode_info = _label("正在读取潮石资料…", 18, INK)
 	_place(_geode_info, frame, Vector2(24, 112), Vector2(810, 36))
 	_geode_result_scroll = ScrollContainer.new()
@@ -3012,6 +3024,11 @@ func update_fishing_result(result: Dictionary) -> void:
 	release_fishing_controls()
 	_start_modal("fishing_result")
 	var frame := _modal_frame("收竿", "这次垂钓的结果", Vector2(230, 105), Vector2(820, 510))
+	var is_caught: bool = result.get("ok") is bool and result["ok"] and result.get("code") is String and result["code"] == "caught"
+	var fish_card := _paper(Vector2(20, 106), Vector2(746, 254), PAPER_LIGHT)
+	fish_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fish_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD if is_caught else WOOD, 2))
+	frame.add_child(fish_card)
 	_fish_result_scroll = ScrollContainer.new()
 	_fish_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_fish_result_scroll.focus_mode = Control.FOCUS_ALL
