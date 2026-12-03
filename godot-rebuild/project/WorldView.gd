@@ -3384,28 +3384,38 @@ func _draw_room(scene: String) -> void:
 
 func _draw_husbandry_contents() -> void:
 	var data: Dictionary = _state.get("husbandry",{})
+	var animals: Array = data.get("animals", [])
+	var has_incubating := false
+	for animal: Dictionary in animals:
+		if animal.get("incubating") is bool and animal.get("incubating") == true:
+			has_incubating = true
+			break
 	for facility: Dictionary in data.get("facilities",[]):
 		var p: Vector2 = facility.get("pos",Vector2.ZERO)
 		if str(facility.get("key","")) == "incubator":
+			var object_count := _objects.size()
 			_add_object(_art.machine(6,24),p,12,12,0.5,true)
+			if has_incubating and _objects.size() > object_count:
+				_objects[object_count]["incubator_light"] = _snap_point(p + Vector2(-0.5, -10.5))
 		elif str(facility.get("key","")) == "auto_feeder":
 			var q := _snap_point(p)
 			draw_rect(Rect2(q+Vector2(-5,-4),Vector2(10,4)),Color("81472c"))
 			draw_rect(Rect2(q+Vector2(-4.5,-3.5),Vector2(9,2)),Color("d6a464"))
-			draw_rect(Rect2(q+Vector2(-4,-3),Vector2(8,1)),Color("f4c66a") if bool(data.get("auto_feed",false)) else Color("a97845"))
-	for animal: Dictionary in data.get("animals",[]):
+			var auto_feed: bool = data.get("auto_feed") is bool and data.get("auto_feed") == true
+			draw_rect(Rect2(q+Vector2(-4,-3),Vector2(8,1)),Color("f4c66a") if auto_feed else Color("a97845"))
+	for animal: Dictionary in animals:
 		var p: Vector2 = animal.get("pos",Vector2.ZERO)
-		if bool(animal.get("incubating",false)):
-			var egg := _art.livestock_product(int(animal.get("incubation_icon",71)))
+		if animal.get("incubating") is bool and animal.get("incubating") == true:
+			var egg: Texture2D = _art.livestock_product(int(animal.get("incubation_icon",71)))
 			_add_object(egg,p,8,8)
 			continue
-		var sprite := _art.livestock_animal(int(animal.get("kind",-1)))
-		var texture := sprite.get("texture") as Texture2D
+		var sprite: Dictionary = _art.livestock_animal(int(animal.get("kind",-1)))
+		var texture: Texture2D = sprite.get("texture") as Texture2D
 		if int(animal.get("kind",-1)) == 0 and _art.has_method("chicken_motion_frame"):
 			var moving := _animal_moving.has(_animal_key(_state,animal))
 			var motion := "walk" if moving else "idle"
 			var frame := int(_time * (8.0 if moving else 2.0)) % (4 if moving else 2)
-			var animated := _art.call("chicken_motion_frame",motion,frame) as Texture2D
+			var animated: Texture2D = _art.call("chicken_motion_frame",motion,frame) as Texture2D
 			if animated != null: texture = animated
 		if texture == null: continue
 		var feet: Vector2 = sprite.get("feet",Vector2(texture.get_width()*0.5,texture.get_height()))
@@ -3413,18 +3423,24 @@ func _draw_husbandry_contents() -> void:
 
 func _draw_husbandry_badges() -> void:
 	var data: Dictionary = _state.get("husbandry",{})
+	var late_indoors: bool = _state.get("scene_key", "") in ["coop", "barn"] and float(_state.get("minute", 720.0)) >= 1260.0
 	for animal: Dictionary in data.get("animals",[]):
 		var p: Vector2 = animal.get("pos",Vector2.ZERO)
-		var sprite := _art.livestock_animal(int(animal.get("kind",-1)))
+		var sprite: Dictionary = _art.livestock_animal(int(animal.get("kind",-1)))
 		var canvas: Vector2i = sprite.get("canvas",Vector2i(24,20))
 		var top := _snap_point(p-Vector2(0,canvas.y*PIXEL+2))
-		var group_count := int(animal.get("group_count",1))
+		var is_inc: bool = animal.get("incubating") is bool and animal.get("incubating") == true
+		if late_indoors and not is_inc and _font != null:
+			var z_drift := fposmod(_time * 0.75 + p.x * 0.13, 1.0)
+			draw_string(_font, top + Vector2(3.0, -3.0 - z_drift * 3.5), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(0.84, 0.90, 1.0, (1.0 - z_drift) * 0.75))
+		var group_count: int = int(animal.get("group_count",1))
 		if group_count > 1 and _font != null:
 			var count_text := str(group_count)
 			var count_rect := _animal_label_rect(count_text,top.x+10,top.y)
 			_draw_animal_label(count_text,count_rect)
-		if bool(animal.get("can_collect", false)):
-			var icon := _art.livestock_product(int(animal.get("product_icon", -1)))
+		var can_collect: bool = animal.get("can_collect") is bool and animal.get("can_collect") == true
+		if can_collect:
+			var icon: Texture2D = _art.livestock_product(int(animal.get("product_icon", -1)))
 			if icon != null:
 				var pbob := _snap(sin(_time * 3.4 + p.x * 0.2) * 0.5)
 				draw_rect(Rect2(top - Vector2(4.0, 7.5 - pbob), Vector2(8.0, 8.0)), Color("81472c"))
@@ -3433,10 +3449,12 @@ func _draw_husbandry_badges() -> void:
 				var size := Vector2(maxf(PIXEL, _snap(icon.get_width() * scale)), maxf(PIXEL, _snap(icon.get_height() * scale)))
 				draw_texture_rect(icon, Rect2(_snap_point(top - Vector2(size.x * 0.5, 3.5 + size.y * 0.5 - pbob)), size), false)
 		if int(animal.get("index",-1)) != int(data.get("focused_index",-1)) or int(animal.get("area_id",-1)) != int(data.get("focused_area",-1)) or _font == null: continue
-		var text := "孵化中" if bool(animal.get("incubating",false)) else ("已喂" if bool(animal.get("fed",false)) else "待喂") + " " + ("已摸" if bool(animal.get("petted",false)) else "待摸")
+		var fed: bool = animal.get("fed") is bool and animal.get("fed") == true
+		var petted: bool = animal.get("petted") is bool and animal.get("petted") == true
+		var text := "孵化中" if is_inc else ("已喂" if fed else "待喂") + " " + ("已摸" if petted else "待摸")
 		var status_rect := _animal_status_label_rect(text, top, animal, data)
 		_draw_animal_label(text, status_rect)
-		if not bool(animal.get("incubating", false)) and bool(animal.get("fed", false)) and bool(animal.get("petted", false)):
+		if not is_inc and fed and petted:
 			var hp := _snap_point(Vector2(status_rect.end.x + 1.5, status_rect.position.y + 1.5))
 			draw_rect(Rect2(hp, Vector2(1.0, 1.0)), Color("e65a7e"))
 			draw_rect(Rect2(hp + Vector2(1.5, 0.0), Vector2(1.0, 1.0)), Color("e65a7e"))
@@ -3689,6 +3707,9 @@ func _paint_object(object: Dictionary) -> void:
 		rect.position.x+=rect.size.x
 		rect.size.x=-rect.size.x
 	draw_texture_rect(texture,rect,false,tint)
+	if object.has("incubator_light"):
+		var light_pos: Vector2 = object["incubator_light"]
+		draw_rect(Rect2(light_pos, Vector2(1.0, 1.0)), Color(1.0, 0.78, 0.32, 0.65 + 0.35 * sin(_time * 4.0)))
 
 func _place(key: String, fallback: Vector2) -> Vector2:
 	_sync_places(_state)
@@ -4626,23 +4647,29 @@ func spawn_burst(world_pos: Vector2, style: String) -> void:
 func _draw_particles() -> void:
 	for pt: Dictionary in _particles:
 		var p: Vector2 = _snap_point(pt.get("pos", Vector2.ZERO))
-		var age := float(pt.get("age", 0.0))
-		var ttl := maxf(0.01, float(pt.get("ttl", 0.45)))
+		var age: float = float(pt.get("age", 0.0))
+		var ttl: float = maxf(0.01, float(pt.get("ttl", 0.45)))
 		var k := clampf(age / ttl, 0.0, 1.0)
 		var alpha := clampf(1.0 - maxf(0.0, (k - 0.55) / 0.45), 0.0, 1.0)
 		var col: Color = pt.get("color", Color.WHITE)
 		col.a *= alpha
-		var style := str(pt.get("style", ""))
+		var style: String = str(pt.get("style", ""))
 		if style == "click":
 			var r := 2.0 + k * 6.5
 			draw_rect(Rect2(_snap_point(p - Vector2(r, r * 0.55)), Vector2(_snap(r * 2.0), _snap(r * 1.1))), col, false, PIXEL)
+			if k > 0.14:
+				var inner_r := maxf(1.0, (k - 0.14) * 5.0)
+				var inner_col := Color("fff8dc", col.a * 0.55)
+				draw_rect(Rect2(_snap_point(p - Vector2(inner_r, inner_r * 0.55)), Vector2(_snap(inner_r * 2.0), _snap(inner_r * 1.1))), inner_col, false, PIXEL)
+			if k < 0.35:
+				draw_rect(Rect2(_snap_point(p - Vector2(PIXEL * 0.5, PIXEL * 0.5)), Vector2(1.0, 1.0)), Color("fffdf0", (1.0 - k / 0.35) * 0.85))
 		elif style == "heart":
 			draw_rect(Rect2(p + Vector2(-1.5, -1.0), Vector2(1.0, 1.0)), col)
 			draw_rect(Rect2(p + Vector2(0.5, -1.0), Vector2(1.0, 1.0)), col)
 			draw_rect(Rect2(p + Vector2(-1.5, 0.0), Vector2(3.0, 1.0)), col)
 			draw_rect(Rect2(p + Vector2(-0.5, 1.0), Vector2(1.0, 1.0)), col)
 		else:
-			var sz := float(pt.get("size", 1.0))
+			var sz: float = float(pt.get("size", 1.0))
 			draw_rect(Rect2(p, Vector2(sz, sz)), col)
 
 func _draw_popups() -> void:

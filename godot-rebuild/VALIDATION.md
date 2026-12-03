@@ -1,3 +1,14 @@
+# 2026-12-03 双环点击涟漪、畜舍夜间小睡与海风晨报天时高亮条（v5.8.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.8.0（本提交）· 交互触感、牧场生态细节与晨报可读性升级 ([WorldView.gd](project/WorldView.gd), [SampleUI.gd](project/SampleUI.gd))**:
+  - **双环像素点击涟漪 (`_draw_particles`)**: 左键点击移动涟漪升级为外层暖黄扩张框 + 滞后内环与中心高亮微点，提升海滩与幽暗矿石地面的反馈辨识度。
+  - **畜舍孵蛋暖灯与夜间小睡 (`_draw_husbandry_contents`, `_paint_object`, `_draw_husbandry_badges`)**: 孵蛋器在有蛋孵化时亮起脉动琥珀暖灯点；21:00 后室内非孵化牲畜头顶缓缓飘出柔和淡蓝 `z` 梦乡微粒，并全量收口 `auto_feed`/`incubating`/`can_collect`/`fed`/`petted` 的严格 `is bool` 校验。
+  - **海风晨报天时高亮条与目标栏布尔收口 (`show_day_summary`, `_refresh_objectives`)**: 在晨报面板增设金边暖纸天时与潮汐横幅（无潮汐时自动省略分隔点），同时收口目标清单中 `accepted`/`completed`/`flats_walkable`/`watered` 的严格 `is bool` 判断。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`65.31 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: 涵盖 `test_chicken_motion_reader.gd`、`test_husbandry_ui.gd`、`test_unified_ui.gd` 等全部 `18/18` 套件通过，零 `SCRIPT ERROR`。
+  - **无头专项自测**: `test_v580_headless.gd`（`9/9` 通过）。
+
 # 2026-12-03 委托总览胶囊、技能专精总览框与升降梯生态色板（v5.7.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.7.0（本提交）· 委托面板、技能专精页与矿窟升降梯视觉分层优化 ([SampleUI.gd](project/SampleUI.gd))**:

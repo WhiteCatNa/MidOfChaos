@@ -264,6 +264,7 @@ var _fish_icon_badge: TextureRect
 var _fish_last_pos := 0.5
 var _day_summary_panel: PanelContainer
 var _day_summary_title: Label
+var _day_summary_meta_label: Label
 var _day_summary_body: Label
 var _day_summary_age := 99.0
 const RETRY_CONTROLS_TEXT := "WASD/左键 移动  E/右键 互动  滚轮 切换"
@@ -783,6 +784,14 @@ func _build_hud() -> void:
 	_day_summary_title = _label("", 22, RUST)
 	_day_summary_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sum_rows.add_child(_day_summary_title)
+	var sum_meta_card := PanelContainer.new()
+	sum_meta_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sum_meta_card.add_theme_stylebox_override("panel", _box(PAPER, GOLD, 1))
+	sum_rows.add_child(sum_meta_card)
+	_day_summary_meta_label = _label("", 13, ACCENT)
+	_day_summary_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_day_summary_meta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sum_meta_card.add_child(_day_summary_meta_label)
 	_day_summary_body = _label("", 15, INK)
 	_day_summary_body.custom_minimum_size = Vector2(520, 0)
 	_day_summary_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1325,21 +1334,23 @@ func show_celebration(title: String, detail: String = "") -> void:
 func show_day_summary(summary: Dictionary) -> void:
 	if not is_instance_valid(_day_summary_panel):
 		return
-	var clock := str(summary.get("clock", "新的一天"))
-	var earned := int(summary.get("earned", 0))
-	var money := int(summary.get("money", 0))
-	var weather := str(summary.get("weather", "晴"))
-	var tide := str(summary.get("tide", ""))
+	var clock: String = str(summary.get("clock", "新的一天"))
+	var earned: int = int(summary.get("earned", 0))
+	var money: int = int(summary.get("money", 0))
+	var weather: String = str(summary.get("weather", "晴"))
+	var tide: String = str(summary.get("tide", ""))
 	var notes: Array = summary.get("notes", [])
 	_day_summary_title.text = "海风晨报 · %s" % clock
+	var meta_text := "今日天时：%s  ·  %s" % [weather, tide] if not tide.is_empty() else "今日天时：%s" % weather
+	if is_instance_valid(_day_summary_meta_label):
+		_day_summary_meta_label.text = meta_text
 	var lines: Array[String] = []
 	if earned > 0:
 		lines.append("昨日出货结算：+%d 金   （当前零钱 %d 金）" % [earned, money])
 	else:
 		lines.append("新的一天开始了   ·   当前零钱 %d 金" % money)
-	lines.append("今日天时：%s   ·   %s" % [weather, tide])
 	for note: Variant in notes:
-		var s := str(note)
+		var s: String = str(note)
 		if not s.is_empty():
 			lines.append("• " + s)
 	_day_summary_body.text = "\n".join(lines)
@@ -1371,13 +1382,16 @@ func _refresh_objectives(state: Dictionary) -> void:
 	var tips: Array[String] = []
 	for q: Variant in _objective_quests:
 		if not q is Dictionary: continue
-		if bool(q.get("accepted", false)) and not bool(q.get("completed", false)):
+		var q_acc: bool = q.get("accepted") is bool and q.get("accepted") == true
+		var q_completed: bool = q.get("completed") is bool and q.get("completed") == true
+		if q_acc and not q_completed:
 			tips.append("委托 · %s（%d金）" % [str(q.get("name", "")), int(q.get("reward", 0))])
 			break
-	var pending_skill := int(state.get("pending_profession_skill", -1))
+	var pending_skill: int = int(state.get("pending_profession_skill", -1))
 	if pending_skill >= 0:
 		tips.append("按 P 选择 %d 级海岸专精" % int(state.get("pending_profession_tier", 5)))
-	if bool(state.get("flats_walkable", false)):
+	var flats_walkable: bool = state.get("flats_walkable") is bool and state.get("flats_walkable") == true
+	if flats_walkable:
 		tips.append("正在退潮 · 去北滩赶海拾贝")
 	if state.get("cart_today") is bool and state.get("cart_today") == true:
 		tips.append("货郎今日到访村口（可购种/渔具）")
@@ -1393,11 +1407,12 @@ func _refresh_objectives(state: Dictionary) -> void:
 	if farm_arr is Array:
 		for tile: Variant in farm_arr:
 			if not tile is Dictionary: continue
-			var crop := int(tile.get("crop", 0))
+			var crop: int = int(tile.get("crop", 0))
 			if crop <= 0: continue
+			var watered: bool = tile.get("watered") is bool and tile.get("watered") == true
 			if int(tile.get("stage", 0)) >= int(tile.get("need", 1)):
 				mature += 1
-			elif not bool(tile.get("watered", false)):
+			elif not watered:
 				dry += 1
 	if mature > 0:
 		tips.append("菜畦 %d 株已成熟待收获" % mature)
