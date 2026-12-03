@@ -1,3 +1,16 @@
+# 2026-12-03 手账乡邻/委托卡片化、货郎框式陈列与矿洞生态色标升降梯（v3.7.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v3.7.0（本提交）· 手账、货郎车与矿洞升降梯 RPG 界面统合 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **外婆手账 Tab 1 & Tab 2 卡片化 (`_render_book`)**:
+    - “乡邻的故事”为每位已结识村民构建暗框像素头像 + `♥/♡` 十格红心进度表 + 生日与本周余次元数据卡片；
+    - “委托进展”为委托列表构建按进行中金框高亮、状态徽章与右对齐金币报酬的卡片（Tab 0 未解锁书页/纸条隐藏契约字节级零改动）。
+  - **货郎种苗担与渔具补给卡片 (`show_seed_cart`, `update_fishing_supplies`)**: 为当季头图种子加配浅纸卡底衬与深框图标托底，并将当季作物清单与渔具补给条包裹为带暗框图标的清晰行卡（完整保留 `_supply_labels` 与 `_supply_buttons` 校验契约）。
+  - **生态色标矿洞升降梯 (`_elevator_biome_colors`, `show_elevator`)**: 按“地面（金）/ 浅海窟 1–40（青）/ 寒冰窟 41–80（蓝）/ 熔岩窟 81+（橙红）”自动着色升降梯停靠按钮并加注生物群系图例，严格保持 `Button -> GridContainer -> VBoxContainer -> ScrollContainer` 层级契约。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`47.70 sec`）。
+  - **Godot 无头自动化全套（15 项套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=7.6`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）、`test_lost_books_ui.gd`（`60 checks, 0 failures`）。
+  - **无头专项自测**: `test_v370_headless.gd`（`V370_HEADLESS_PASS`），覆盖手账 Tab 1 十格红心与 Tab 2 委托卡、货郎渔具行卡以及四群系升降梯着色与层级校验。
+
 # 2026-12-03 矿洞矿脉星芒、下梯光柱与电梯灯晕、受击预警与三色血条（v3.6.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v3.6.0（本提交）· 矿洞视觉辨识度、下层入口引导与战斗状态强化 ([WorldView.gd](project/WorldView.gd))**:

@@ -3414,13 +3414,18 @@ func show_seed_cart(data: Dictionary) -> void:
 	_seed_content = Control.new()
 	_seed_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_seed_content, frame, Vector2.ZERO, frame.size)
+	var header_card := _paper(Vector2(24, 104), Vector2(1012, 82), PAPER_LIGHT)
+	_seed_content.add_child(header_card)
+	var pbox := ColorRect.new()
+	pbox.color = PAPER_DARK
+	_place(pbox, _seed_content, Vector2(30, 110), Vector2(70, 70))
 	var packet := TextureRect.new()
 	packet.texture = _icon(int(data.get("icon",-1)))
 	packet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	packet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_place(packet,_seed_content,Vector2(24,112),Vector2(64,64))
-	_place(_label("这一份 · "+str(data.get("name","")),24),_seed_content,Vector2(108,112),Vector2(600,32))
-	_place(_label("%d 金 / 粒    随身零钱 %d 金" % [data.get("price",24),_state.get("money",0)],12,MUTED),_seed_content,Vector2(108,151),Vector2(600,24))
+	_place(packet,_seed_content,Vector2(33,113),Vector2(64,64))
+	_place(_label("这一份 · "+str(data.get("name","")),24),_seed_content,Vector2(114,112),Vector2(600,32))
+	_place(_label("%d 金 / 粒    随身零钱 %d 金" % [data.get("price",24),_state.get("money",0)],12,MUTED),_seed_content,Vector2(114,151),Vector2(600,24))
 	_seed_buy_button = _button("E  买这一份",func() -> void: command.emit("buy_seed",{}),true)
 	_seed_buy_button.disabled = not bool(data.get("can_buy",false))
 	_place(_seed_buy_button,_seed_content,Vector2(760,118),Vector2(276,48))
@@ -3428,14 +3433,26 @@ func show_seed_cart(data: Dictionary) -> void:
 	var rows := _book_scroll(_seed_content,Vector2(24,226),Vector2(1012,290))
 	for variety: Dictionary in data.get("varieties",[]):
 		var row := HBoxContainer.new()
-		rows.add_child(row)
+		row.add_theme_constant_override("separation", 12)
+		var vcard := PanelContainer.new()
+		vcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vcard.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+		rows.add_child(vcard)
+		vcard.add_child(row)
+		var vframe := PanelContainer.new()
+		var vstyle := _box(PAPER_DARK, WOOD, 1).duplicate() as StyleBox
+		vstyle.set_content_margin_all(2)
+		vframe.add_theme_stylebox_override("panel", vstyle)
+		vframe.custom_minimum_size = Vector2(44, 44)
+		vframe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(vframe)
 		var picture := TextureRect.new()
 		picture.texture = _icon(int(variety.get("icon",-1)))
 		picture.custom_minimum_size = Vector2(40,40)
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		row.add_child(picture)
-		_book_text(row,"%s  ·  生长 %d 天  ·  竹筐有 %d 粒种苗" % [variety.get("name",""),variety.get("days",0),variety.get("owned",0)],24)
+		vframe.add_child(picture)
+		_book_text(row,"%s  ·  生长 %d 天  ·  竹筐有 %d 粒种苗" % [variety.get("name",""),variety.get("days",0),variety.get("owned",0)],22)
 
 	_supply_content = Control.new()
 	_supply_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3486,12 +3503,19 @@ func update_fishing_supplies(data: Dictionary) -> void:
 		for id in ids:
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 12)
-			_supply_rows.add_child(row)
+			var scard := PanelContainer.new()
+			scard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			scard.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+			_supply_rows.add_child(scard)
+			scard.add_child(row)
+			var icon_frame := PanelContainer.new()
+			icon_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
+			row.add_child(icon_frame)
 			var icon := TextureRect.new()
 			icon.custom_minimum_size = Vector2(48, 48)
 			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			row.add_child(icon)
+			icon_frame.add_child(icon)
 			_supply_icons[id] = icon
 			var label := _label("", 18, INK)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3689,23 +3713,44 @@ func _render_book() -> void:
 		if people.is_empty():
 			_book_text(rows,"还没记下乡邻的名字。先去堤坝或铺子打个招呼，认识的人和共同经历会留在这里。")
 		for person: Dictionary in people:
+			var card := PanelContainer.new()
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+			rows.add_child(card)
 			var row := HBoxContainer.new()
-			rows.add_child(row)
+			row.add_theme_constant_override("separation", 14)
+			card.add_child(row)
 			if _portraits.is_valid():
+				var pframe := PanelContainer.new()
+				pframe.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
+				pframe.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+				row.add_child(pframe)
 				var portrait := TextureRect.new()
-				portrait.texture = _portraits.call(int(person.get("id",0)))
-				portrait.custom_minimum_size = Vector2(72,72)
+				portrait.texture = _portraits.call(int(person.get("id", 0)))
+				portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				portrait.custom_minimum_size = Vector2(64, 64)
 				portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				row.add_child(portrait)
+				pframe.add_child(portrait)
 			var details := VBoxContainer.new()
 			details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			details.add_theme_constant_override("separation", 4)
 			row.add_child(details)
-			var person_title := str(person.get("name",""))
-			if person.get("name","") != person.get("role",""):
-				person_title += "  ·  " + str(person.get("role",""))
-			_book_text(details,"%s  ·  %d 颗心" % [person_title,int(person.get("hearts",0))])
-			_book_text(details,"生日 %s  ·  本周还能赠礼 %d 次" % [person.get("birthday",""),int(person.get("gifts_left",0))],12,MUTED)
+			var header := HBoxContainer.new()
+			header.add_theme_constant_override("separation", 10)
+			details.add_child(header)
+			var person_title := str(person.get("name", ""))
+			if person.get("name", "") != person.get("role", ""):
+				person_title += "  ·  " + str(person.get("role", ""))
+			var title_lbl := _label(person_title, 22, INK)
+			header.add_child(title_lbl)
+			var hearts := int(person.get("hearts", 0))
+			var hc := clampi(hearts, 0, 10)
+			var heart_str := "♥".repeat(hc) + "♡".repeat(maxi(0, 10 - hc)) + "  %d 颗心" % hearts
+			var hlabel := _label(heart_str, 16, Color("b94747"))
+			hlabel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			header.add_child(hlabel)
+			_book_text(details, "生日 %s  ·  本周还能赠礼 %d 次" % [person.get("birthday", ""), int(person.get("gifts_left", 0))], 13, MUTED)
 			var memories: Array = person.get("memories",[])
 			if memories.is_empty():
 				_book_text(details,"日子还长，共同的回忆会慢慢多起来。",12,MUTED)
@@ -3719,10 +3764,30 @@ func _render_book() -> void:
 		if quests.is_empty():
 			_book_text(rows,"暂时没有委托，明天再去告示板看看。")
 		for quest: Dictionary in quests:
-			var status := "已完成" if bool(quest.get("completed",false)) else "进行中" if bool(quest.get("accepted",false)) else "尚未接下"
-			_book_text(rows,"%s  ·  %s" % [quest.get("name",""),status])
-			_book_text(rows,str(quest.get("detail","")))
-			_book_text(rows,"报酬 %d 金" % int(quest.get("reward",0)),12,MUTED)
+			var done := bool(quest.get("completed", false))
+			var accepted := bool(quest.get("accepted", false))
+			var status := "已完成" if done else "进行中" if accepted else "尚未接下"
+			var status_col := MUTED if done else Color("3f7a38") if accepted else ACCENT
+			var card := PanelContainer.new()
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 2) if accepted and not done else _box(PAPER, WOOD, 1))
+			rows.add_child(card)
+			var body := VBoxContainer.new()
+			body.add_theme_constant_override("separation", 4)
+			card.add_child(body)
+			var top := HBoxContainer.new()
+			top.add_theme_constant_override("separation", 10)
+			body.add_child(top)
+			var qtitle := _label(str(quest.get("name", "")), 22, INK if not done else MUTED)
+			qtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			top.add_child(qtitle)
+			var sbadge := _label(status, 14, status_col)
+			sbadge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			top.add_child(sbadge)
+			var rlabel := _label("报酬 %d 金" % int(quest.get("reward", 0)), 15, GOLD.darkened(0.35))
+			rlabel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			top.add_child(rlabel)
+			_book_text(body, str(quest.get("detail", "")), 18, INK if not done else MUTED)
 
 func show_quests(quests: Array) -> void:
 	_start_modal("quests")
@@ -3890,11 +3955,21 @@ func clear_battle_stories() -> void:
 	_battle_age = 99.0
 	if is_instance_valid(_battle_panel): _battle_panel.visible = false
 
+func _elevator_biome_colors(floor_number: int) -> Dictionary:
+	if floor_number == 0:
+		return {"fill": PAPER_LIGHT, "stroke": GOLD}
+	if floor_number <= 40:
+		return {"fill": Color("efe1be"), "stroke": Color("4a7c7a")}
+	if floor_number <= 80:
+		return {"fill": Color("e2ecf2"), "stroke": Color("4e7fa3")}
+	return {"fill": Color("f3d8c4"), "stroke": Color("b85130")}
+
 func show_elevator(data: Dictionary) -> void:
 	_start_modal("elevator")
 	var frame := _modal_frame("潮窟升降梯","方向键选择 · E 前往 · 每到第五层记录一次")
 	var rows := _book_scroll(frame,Vector2(24,112),Vector2(950,416))
 	_book_text(rows,"最深停靠：第 %d 层。选一枚木牌，就沿着灯火回去。" % int(data.get("reached",0)),20,MUTED)
+	_book_text(rows, "浅海窟 1-40 层  ·  寒冰窟 41-80 层  ·  熔岩窟 81+ 层", 14, MUTED)
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation",12)
@@ -3905,6 +3980,12 @@ func show_elevator(data: Dictionary) -> void:
 		var label := "回到地面" if floor_number==0 else "第 %d 层" % floor_number
 		var button := _button(label,func() -> void: command.emit("elevator",{"floor":floor_number}))
 		button.custom_minimum_size = Vector2(168,56)
+		var bc := _elevator_biome_colors(floor_number)
+		var fill_col: Color = bc["fill"] as Color
+		var stroke_col: Color = bc["stroke"] as Color
+		button.add_theme_stylebox_override("normal", _box(fill_col, stroke_col, 2))
+		button.add_theme_stylebox_override("hover", _box(fill_col.lightened(0.08), GOLD, 2))
+		button.add_theme_stylebox_override("focus", _box(SELECTED_FILL, GOLD, 2))
 		grid.add_child(button)
 		_elevator_floors.append(floor_number)
 		_elevator_buttons.append(button)
