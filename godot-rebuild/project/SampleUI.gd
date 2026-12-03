@@ -579,6 +579,9 @@ func _hud_pill_style() -> StyleBoxFlat:
 	pill.content_margin_right = 10
 	pill.content_margin_top = 4
 	pill.content_margin_bottom = 4
+	pill.shadow_size = 3
+	pill.shadow_offset = Vector2(0, 2)
+	pill.shadow_color = Color(0.08, 0.05, 0.03, 0.35)
 	return pill
 
 func _paper(at: Vector2, dimensions: Vector2, fill: Color = PAPER) -> PanelContainer:
@@ -629,9 +632,11 @@ func _build_hud() -> void:
 	_pasture_entry = _button("H  动物", _open_animals)
 	_place(_pasture_entry, _hud, Vector2(24, 308), Vector2(180, 48))
 	_pasture_entry.visible = false
-	_farm_panel = _paper(Vector2(24,128),Vector2(300,176),PAPER_LIGHT)
+	_farm_panel = _paper(Vector2(24,112),Vector2(288,0),PAPER_LIGHT)
+	_farm_panel.custom_minimum_size = Vector2(288, 0)
 	_hud.add_child(_farm_panel)
 	var farm_rows := VBoxContainer.new()
+	farm_rows.custom_minimum_size = Vector2(256, 0)
 	farm_rows.add_theme_constant_override("separation",6)
 	_farm_panel.add_child(farm_rows)
 	_farm_name = _label("",24)
@@ -639,10 +644,11 @@ func _build_hud() -> void:
 	_farm_growth = _label("",24,ACCENT)
 	farm_rows.add_child(_farm_growth)
 	_farm_progress = ProgressBar.new()
-	_farm_progress.custom_minimum_size = Vector2(264,10)
+	_farm_progress.custom_minimum_size = Vector2(256, 10)
 	_farm_progress.show_percentage = false
 	farm_rows.add_child(_farm_progress)
 	_farm_hint = _label("",12,MUTED)
+	_farm_hint.custom_minimum_size = Vector2(256, 0)
 	_farm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	farm_rows.add_child(_farm_hint)
 	_farm_panel.visible = false
@@ -656,7 +662,7 @@ func _build_hud() -> void:
 	_tide_bar = ProgressBar.new()
 	_tide_bar.show_percentage = false
 	_tide_bar.max_value = 1.0
-	_tide_bar.custom_minimum_size = Vector2(204, 10)
+	_tide_bar.custom_minimum_size = Vector2(204, 12)
 	_tide_bar.add_theme_stylebox_override("fill", _box(Color("5b9ab3")))
 	tide_rows.add_child(_tide_bar)
 
@@ -684,7 +690,7 @@ func _build_hud() -> void:
 	_energy_bar = ProgressBar.new()
 	_energy_bar.show_percentage = false
 	_energy_bar.max_value = 100.0
-	_energy_bar.custom_minimum_size = Vector2(136, 10)
+	_energy_bar.custom_minimum_size = Vector2(136, 12)
 	_energy_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	energy_row.add_child(_energy_bar)
 
@@ -1014,6 +1020,8 @@ func refresh(state: Dictionary) -> void:
 		_set_label_text(_farm_hint, "装备 · "+str(mine.get("weapon_name","木杆"))+"\nE 敲矿 / 攻击   R 装备手持物\n看到蓄力标记时，退开避让。")
 	else:
 		_set_label_text(_farm_name, "")
+	if _farm_panel.visible:
+		_farm_panel.size = Vector2(288, 0)
 	_set_label_text(_date, str(state.get("clock", "")))
 	_set_label_text(_weather, str(state.get("weather", "")))
 	var tide_name := str(state.get("tide_phase", ""))
@@ -1023,10 +1031,10 @@ func refresh(state: Dictionary) -> void:
 	var stamina := float(state.get("stamina", 0.0))
 	_set_label_text(_energy, "力气  %d" % roundi(stamina))
 	_energy_bar.value = stamina
-	var low_energy := 1 if stamina < 25.0 else 0
-	if low_energy != _energy_bar_low_style:
-		_energy_bar_low_style = low_energy
-		_energy_bar.add_theme_stylebox_override("fill", _box(RUST if low_energy == 1 else Color("6b923a")))
+	var tier := 2 if stamina < 25.0 else 1 if stamina < 55.0 else 0
+	if tier != _energy_bar_low_style:
+		_energy_bar_low_style = tier
+		_energy_bar.add_theme_stylebox_override("fill", _box(RUST if tier == 2 else Color("d69436") if tier == 1 else Color("65993b")))
 	var scene_label := str(state.get("scene_name", ""))
 	_set_label_text(_scene_name, scene_label)
 	if is_instance_valid(_scene_pill):
@@ -1141,9 +1149,18 @@ func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, co
 		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		_place(count, button, Vector2(17, 26) if compact else Vector2(39, 52), Vector2(28, 32) if compact else Vector2(38, 32))
-		if int(item.get("quality", 0)) > 0:
-			var quality := _label("★", 12 if compact else 16, GOLD)
+		var q := int(item.get("quality", 0))
+		if q > 0:
+			var quality := _label("★", 12 if compact else 16, Color("dce6ee") if q == 1 else Color("b984f5") if q == 3 else GOLD)
+			quality.add_theme_color_override("font_shadow_color", INK)
+			quality.add_theme_constant_override("shadow_offset_x", 1)
+			quality.add_theme_constant_override("shadow_offset_y", 1)
 			_place(quality, button, Vector2(5, 37) if compact else Vector2(9, 62), Vector2(18, 20))
+	if selected and compact:
+		var accent := ColorRect.new()
+		accent.color = GOLD
+		accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place(accent, button, Vector2(4, 2), Vector2(42, 3))
 	if index < 9:
 		var number := _label(str(index + 1), 11 if compact else 13, ACCENT if selected else MUTED)
 		_place(number, button, Vector2(5, 2), Vector2(16, 16))
@@ -1643,9 +1660,10 @@ func set_portrait_provider(provider: Callable) -> void:
 func show_map() -> void:
 	if not _progress_guard_kind.is_empty(): return
 	_start_modal("map")
-	var frame := _modal_frame("潮间村海图", "红点：当前位置  ·  青点：乡邻位置  ·  M / Esc 返回", Vector2(140, 48), Vector2(1000, 628))
+	var frame := _modal_frame("潮间村海图", "红点：当前位置  ·  青点：乡邻位置  ·  点击地标自动前往  ·  M / Esc 返回", Vector2(140, 48), Vector2(1000, 628))
 	_map_view = CoastalMapSource.new()
 	_map_view.setup(_font)
+	_map_view.navigate_to.connect(func(wpos: Vector2, label: String) -> void: command.emit("map_walk", {"pos": wpos, "label": label}))
 	_place(_map_view, frame, Vector2(24, 108), Vector2(928, 466))
 	_map_view.set_state(_state)
 	var legend := _label("海岸潮线与路网随潮汐实时变化，显示村中重要地标与此刻乡邻所在。", 16, MUTED)
@@ -2736,7 +2754,7 @@ func update_fishing_state(state: Dictionary) -> void:
 				if hook.get("count") is int and hook.count >= 0: hook_name += " × %d" % hook.count
 				names.append(hook_name)
 		if not names.is_empty(): parts.append("钓钩：" + "、".join(names))
-	_fish_detail.text = "    ".join(parts)
+	_fish_detail.text = "  ·  ".join(parts)
 	var effect: Variant = state.get("bait_effect_text")
 	if effect is String and not effect.is_empty():
 		_fish_detail.text += ("\n" if not _fish_detail.text.is_empty() else "") + effect

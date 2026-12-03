@@ -1,3 +1,17 @@
+# 2026-12-03 互动海图点击寻路、紧致 HUD 面板与三阶体力条（v3.3.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v3.3.0（本提交）· 可交互航海海图、乡邻实时名签、紧致农田卡与格子/体力细节优化**:
+  - **互动海图与全镇点击自动寻路 ([CoastalMapView.gd](project/CoastalMapView.gd), [Main.gd](project/Main.gd), [SampleUI.gd](project/SampleUI.gd))**:
+    - 升级 `CoastalMapView.gd`：新增 `navigate_to` 信号、全镇 4 级主干道统一显示（补全 9 条村庄联络道为 `village` 层级）、海岸林木微缩树冠、农田微缩垄线与花圃彩点；新增每位可见乡邻的浅绿名称小标与 `22px` 悬停金环及目的地提示。
+    - 左键点击海图地标、乡邻位置或户外任意海岸地点即自动计算 `bridge.path_to(target)` 并关闭海图、在目标点触发水波提示并开始寻路前往；室内时提示“请先走出室外再使用海图寻路”。
+  - **HUD 人体工学与格子品质/选中提示 ([SampleUI.gd](project/SampleUI.gd))**:
+    - 收缩 `_farm_panel` 为紧致自适应尺寸（`288` 宽 + `farm_rows` / `_farm_hint` `256` 最小宽确保换行不塌缩，刷新时重置高度紧贴文本），不再留出大片空白遮挡菜畦与稻草人。
+    - 体力条 `_energy_bar` 升级为三阶动态色彩（`< 25` 铁锈红、`< 55` 暖琥珀、`>= 55` 翠绿）并将潮汐/体力条加高至 `12px`；悬浮胶囊增加柔和投影；品质星标 `★` 按银/金/铱分色带描边影；当前手持快捷格顶部新增 `3px` 金色标示条；钓鱼装备详情改用 `  ·  ` 分隔确保各选项不断行错位。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`51.58 sec`）。
+  - **Godot 无头自动化全套（14 项常驻套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=8.6`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）。
+  - **无头专项自测**: `test_v330_headless.gd`（`13 checks, 0 failures`），验证农田卡紧致高度、三阶体力条变色、热栏顶条与互动海图点击寻路闭环。
+
 # 2026-12-02 矿洞洞穴氛围重塑、室内自然陈设与织纹地毯（v3.2.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v3.2.0（本提交）· 矿洞层次感、室内全房间墙边陈设、地板光影微差与全边界雨幕**:

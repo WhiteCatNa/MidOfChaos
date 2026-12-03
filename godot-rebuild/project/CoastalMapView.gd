@@ -4,6 +4,12 @@ class_name CoastalMapView
 ## seasonal terrain, bathymetric tide contours, 4-tier roads, miniature coastal roofs,
 ## live villager positions, and player locator.
 
+signal navigate_to(world_pos: Vector2, label: String)
+
+var _map_rect := Rect2()
+var _map_scale := Vector2.ONE
+var _targets: Array[Dictionary] = []
+var _hover_index: int = -1
 var _state: Dictionary = {}
 var _font: Font
 
@@ -14,7 +20,8 @@ const SEASON_PLAZA := [Color("d2c29d"), Color("d2c29d"), Color("c8b68e"), Color(
 
 func setup(font: Font) -> void:
 	_font = font
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 func set_state(state: Dictionary) -> void:
 	_state = state
@@ -34,7 +41,7 @@ func _place_lookup() -> Dictionary:
 
 func _road_tier(road_id: String, style_fallback: String) -> String:
 	match road_id:
-		"main_street","sea_boardwalk","harbor_work_yard","market_approach","market_south","market_lane","civic_connector","civic_street","east_avenue","joja_front_link":
+		"main_street","sea_boardwalk","harbor_work_yard","market_approach","market_south","market_lane","civic_connector","civic_street","east_avenue","joja_front_link","boatyard_street_link","shop_front_link","saloon_front_link","hall_board_link","smith_front_link","market_museum_connector","museum_front_link","museum_door_link","joja_door_link":
 			return "village"
 		"farm_gate_link","western_daily_loop","home_front_link","home_door_link","greenhouse_link","coop_front_link","coop_door_link","barn_front_link","barn_door_link":
 			return "farm"
@@ -62,6 +69,7 @@ func _draw_roof_icon(mp: Vector2, kind: String) -> void:
 	draw_rect(Rect2(mp - Vector2(rw * 0.5 - 1.0, rh * 0.5 + 0.5), Vector2(rw - 2.0, 1.0)), Color("5ea0c9"))
 
 func _draw() -> void:
+	_targets.clear()
 	var aspect := 16.0 / 9.0
 	var map_h := size.y - 8.0
 	var map_w := minf(size.x - 8.0, map_h * aspect)
@@ -70,6 +78,8 @@ func _draw() -> void:
 	var oy := floorf((size.y - map_h) * 0.5)
 	var sx := map_w / 640.0
 	var sy := map_h / 360.0
+	_map_rect = Rect2(ox, oy, map_w, map_h)
+	_map_scale = Vector2(sx, sy)
 	var to_map := func(wpos: Vector2) -> Vector2:
 		return Vector2(ox + wpos.x * sx, oy + wpos.y * sy)
 
@@ -78,12 +88,13 @@ func _draw() -> void:
 	draw_rect(Rect2(ox - 4, oy - 4, map_w + 8, map_h + 8), Color("6e3b24"))
 	draw_rect(Rect2(ox - 2, oy - 2, map_w + 4, map_h + 4), Color("eabd7e"))
 	draw_rect(Rect2(ox, oy, map_w, map_h), SEASON_MEADOW[s_idx])
-	# Subtle organic sunlit meadow glades over land (instead of hard rectangular stripes).
-	for glade: Array in [
-		[Vector2(64, 290), 28.0], [Vector2(204, 296), 24.0],
-		[Vector2(376, 260), 26.0], [Vector2(560, 265), 32.0]
-	]:
-		draw_circle(to_map.call(glade[0] as Vector2), float(glade[1]) * sx, SEASON_MEADOW_HI[s_idx])
+	for grove: Vector2 in [Vector2(22, 224), Vector2(18, 304), Vector2(46, 214),
+			Vector2(200, 294), Vector2(246, 298), Vector2(280, 316), Vector2(360, 212),
+			Vector2(466, 214), Vector2(560, 226), Vector2(514, 314), Vector2(604, 248)]:
+		for offset: Vector2 in [Vector2(-3, 1), Vector2(3, 2), Vector2(0, -3)]:
+			var crown: Vector2 = to_map.call(grove + offset)
+			draw_circle(crown, 3.8 * sx, Color("486c46"))
+			draw_circle(crown - _map_scale, 2.0 * sx, SEASON_MEADOW_HI[s_idx])
 
 	var geom: Dictionary = _state.get("layout_geometry", {}) if _state.get("layout_geometry") is Dictionary else {}
 	var dike_top := float(geom.get("dike_top", 180.0))
@@ -147,6 +158,13 @@ func _draw() -> void:
 		draw_rect(pm, Color("8d7a58"), false, 1.5)
 	var pad := Rect2(ox + 24.0 * sx, oy + 262.0 * sy, 64.0 * sx, 48.0 * sy)
 	draw_rect(pad, Color("7b5230"), false, 1.5)
+
+	for row: int in range(268, 308, 6):
+		draw_line(to_map.call(Vector2(28, row)), to_map.call(Vector2(84, row)), Color("976e46"), 1.2)
+	for bed: Vector2 in [Vector2(272, 224), Vector2(346, 252), Vector2(394, 252), Vector2(158, 234)]:
+		for flower: int in range(5):
+			var petal: Vector2 = to_map.call(bed + Vector2(flower * 2 - 4, (flower % 2) * 2))
+			draw_circle(petal, 1.4 * sx, Color("f2beb1") if flower % 2 else Color("fae7ac"))
 
 	# 4. 4-tier coastal road network + outbound highway + planked piers.
 	var road_list: Array = geom.get("roads", []).duplicate()
@@ -224,9 +242,10 @@ func _draw() -> void:
 		var k: String = spec[0]
 		if not places.has(k): continue
 		var mp: Vector2 = to_map.call(places[k])
+		var label: String = spec[1]
+		_targets.append({"map_pos": mp, "world_pos": places[k], "label": label, "kind": "landmark"})
 		_draw_roof_icon(mp, k)
 		if _font != null:
-			var label: String = spec[1]
 			var sz := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 			var lp: Vector2 = mp + (spec[2] as Vector2) - Vector2(sz.x * 0.5, -sz.y * 0.3)
 			lp.x = clampf(lp.x, ox + 4.0, ox + map_w - sz.x - 6.0)
@@ -244,6 +263,11 @@ func _draw() -> void:
 		var mp: Vector2 = to_map.call(npos)
 		draw_circle(mp, 4.0, Color("1a3147"))
 		draw_circle(mp, 2.8, Color("47b8c9"))
+
+		var npc_name := str(npc.get("name", "乡邻"))
+		_targets.append({"map_pos": mp, "world_pos": npos, "label": npc_name, "kind": "npc"})
+		if _font != null and not npc_name.is_empty():
+			_draw_badge(npc_name, mp + Vector2(5, -7), 10, Color("dcefe0"), Color("285356"))
 
 	# 7. Player marker (outdoors exact coordinate; indoors/mine anchored on entrance).
 	var scene := str(_state.get("scene_key", "overworld"))
@@ -277,3 +301,52 @@ func _draw() -> void:
 	draw_circle(center, 3.0, Color("f6d79b"))
 	if _font != null:
 		draw_string(_font, center + Vector2(-4.5, -19.5), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("512e1c"))
+
+	if _hover_index >= 0 and _hover_index < _targets.size():
+		var target := _targets[_hover_index]
+		var mp: Vector2 = target["map_pos"]
+		draw_circle(mp, 9.0, Color("d89b3c"), false, 2.0, true)
+		draw_circle(mp, 7.5, Color("fff0bb"), false, 1.0, true)
+		if _font != null:
+			var tooltip := str(target["label"]) + (" · 点击前往" if str(_state.get("scene_key", "")) == "overworld" else "")
+			_draw_badge(tooltip, mp + Vector2(10, 8), 12, Color("fff0bb"), Color("59351e"))
+
+func _draw_badge(text: String, at: Vector2, font_size: int, fill: Color, ink: Color) -> void:
+	var extent := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).ceil() + Vector2(8, 2)
+	var badge := Rect2(at.clamp(_map_rect.position, _map_rect.end - extent).floor(), extent)
+	draw_rect(badge, fill)
+	draw_rect(badge, ink, false, 1.0)
+	draw_string(_font, badge.position + Vector2(4, 1 + _font.get_ascent(font_size)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+
+func _closest_target(at: Vector2) -> int:
+	var closest := -1
+	var best := 22.0 * 22.0
+	for i in _targets.size():
+		var pos: Vector2 = _targets[i]["map_pos"]
+		var distance := pos.distance_squared_to(at)
+		if distance <= best:
+			best = distance
+			closest = i
+	return closest
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_MOUSE_EXIT and _hover_index != -1:
+		_hover_index = -1
+		queue_redraw()
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var closest := _closest_target(event.position)
+		if closest != _hover_index:
+			_hover_index = closest
+			queue_redraw()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var closest := _closest_target(event.position)
+		if closest >= 0:
+			var target := _targets[closest]
+			accept_event()
+			navigate_to.emit(target["world_pos"], target["label"])
+		elif _map_rect.has_point(event.position) and str(_state.get("scene_key", "")) == "overworld":
+			var wpos: Vector2 = ((event.position - _map_rect.position) / _map_scale).clamp(Vector2(12, 12), Vector2(628, 348))
+			accept_event()
+			navigate_to.emit(wpos, "地图标点")

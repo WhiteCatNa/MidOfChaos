@@ -1068,6 +1068,25 @@ func _command(action: String,payload: Dictionary) -> void:
 	if not _session_started or not _progress_kind.is_empty(): return
 	var result: Dictionary = {}
 	match action:
+		"map_walk":
+			ui.close_modal()
+			if str(state.get("scene_key", "")) != "overworld":
+				ui.show_message("请先走出室外再使用海图寻路。")
+				return
+			var target: Vector2 = payload.get("pos", Vector2.ZERO)
+			var next_route: Array = bridge.path_to(target)
+			if next_route.is_empty():
+				ui.show_message("地图该位置暂时无法直接到达。")
+				return
+			route = next_route
+			_route_blocked_time = 0.0
+			_route_replanned = false
+			_pending_click_interact = false
+			if world_view != null:
+				world_view.spawn_burst(target, "ripple")
+			_play_sfx("ui_tick")
+			ui.show_message("正在前往：" + str(payload.get("label", "目的地")))
+			return
 		"skills":
 			if bridge.has_method("skills_data") and ui.has_method("show_skills"):
 				ui.call("show_skills", bridge.call("skills_data"))
