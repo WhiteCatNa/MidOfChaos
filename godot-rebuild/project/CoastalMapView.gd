@@ -255,6 +255,41 @@ func _draw() -> void:
 			draw_rect(pill, Color(0.51, 0.28, 0.17, 0.72), false, 1.0)
 			draw_string(_font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
 
+	if bool(_state.get("cart_today", false)) and places.has("cart") and places["cart"] is Vector2:
+		var cmp: Vector2 = to_map.call(places["cart"])
+		_targets.append({"map_pos": cmp, "world_pos": places["cart"], "label": "货郎摊", "kind": "landmark"})
+		draw_circle(cmp, 5.5, Color("b8442a"))
+		draw_circle(cmp, 3.0, Color("ffd966"))
+		if _font != null:
+			var clbl := "货郎摊"
+			var csz := _font.get_string_size(clbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+			var clp := Vector2(clampf(cmp.x - csz.x * 0.5, ox + 4.0, ox + map_w - csz.x - 6.0), clampf(cmp.y - 10.0, oy + csz.y + 2.0, oy + map_h - 4.0))
+			var cpill := Rect2(Vector2(clp.x - 3, clp.y - csz.y + 1), Vector2(csz.x + 6, csz.y + 2))
+			draw_rect(cpill, Color(0.99, 0.91, 0.72, 0.94))
+			draw_rect(cpill, Color("b8442a"), false, 1.0)
+			draw_string(_font, clp, clbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
+
+	var any_crop_ready := false
+	for ft: Variant in _state.get("farm", []):
+		if ft is Dictionary and bool((ft as Dictionary).get("ready", false)):
+			any_crop_ready = true
+			break
+	var any_machine_ready := false
+	for m: Variant in _state.get("machines", []):
+		if m is Dictionary and bool((m as Dictionary).get("ready", false)):
+			any_machine_ready = true
+			break
+	if places.has("home") and places["home"] is Vector2:
+		var hp: Vector2 = to_map.call(places["home"])
+		if any_crop_ready:
+			var fdot := hp + Vector2(-12.0, 14.0)
+			draw_circle(fdot, 4.0, Color("512e1c"))
+			draw_circle(fdot, 2.8, Color("ffd95e"))
+		if any_machine_ready:
+			var mdot := hp + Vector2(12.0, 14.0)
+			draw_circle(mdot, 4.0, Color("512e1c"))
+			draw_circle(mdot, 2.8, Color("7ce06c"))
+
 	# 6. Live villager pins (coastal teal).
 	for npc: Variant in _state.get("npcs", []):
 		if not npc is Dictionary or not npc.get("pos") is Vector2: continue
@@ -301,6 +336,15 @@ func _draw() -> void:
 	draw_circle(center, 3.0, Color("f6d79b"))
 	if _font != null:
 		draw_string(_font, center + Vector2(-4.5, -19.5), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("512e1c"))
+
+	if _font != null:
+		var leg := "● 自己   ● 乡邻   ◆ 点击任意处自动寻路"
+		var lsz := _font.get_string_size(leg, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+		var lpos := Vector2(ox + 12.0, oy + map_h - 10.0)
+		var lbox := Rect2(Vector2(lpos.x - 5, lpos.y - lsz.y), Vector2(lsz.x + 10, lsz.y + 4))
+		draw_rect(lbox, Color(0.98, 0.93, 0.79, 0.88))
+		draw_rect(lbox, Color(0.51, 0.28, 0.17, 0.55), false, 1.0)
+		draw_string(_font, lpos, leg, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
 
 	if _hover_index >= 0 and _hover_index < _targets.size():
 		var target := _targets[_hover_index]

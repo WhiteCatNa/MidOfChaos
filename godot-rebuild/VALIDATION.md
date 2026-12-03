@@ -1,3 +1,13 @@
+# 2026-12-03 竹筐总估值与物品标签、动态海岸海图地标与操作图例（v3.9.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v3.9.0（本提交）· 背包资产概览与动态互动海图信息密度提升 ([SampleUI.gd](project/SampleUI.gd), [CoastalMapView.gd](project/CoastalMapView.gd))**:
+  - **随身竹筐估值与能力标签 (`_bag_total_value`, `_refresh_bag`)**: 为详情大图增添木框深底衬，多件堆叠直接计算显示 `整叠 %d 金`，按物品状态显现 `当前已装备 / 可装备 / 可食用` 彩色功能条；选中空格时展示 `竹筐总估值约 %d 金` 与 `出货箱待结 · %d 件`。
+  - **动态海岸海图标识与交互图例 (`CoastalMapView.gd`)**: 货郎到访日实时标绘可点击直达的 `货郎摊` 暖金红帐篷标记与铭牌；农舍周遭按实况显示待收农获（金点）与加工成品（绿点）状态灯；海图左下角补充清晰的操作图例条（保留悬停胶囊优先层序）。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`60.75 sec`）。
+  - **Godot 无头自动化全套（15 项套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=8.3`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）、`test_lost_books_ui.gd`（`60 checks, 0 failures`）。
+  - **无头专项自测**: `test_v390_headless.gd`（`V390_HEADLESS_PASS`）。
+
 # 2026-12-03 活跃工坊加工动效、出货箱待结、潮滩闪烁与牧场徽章（v3.8.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v3.8.0（本提交）· 世界交互状态反馈与海边探索手感升级 ([WorldView.gd](project/WorldView.gd))**:

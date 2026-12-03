@@ -1592,6 +1592,17 @@ func _select_bag(index: int) -> void:
 	_selected = clampi(index, 0, 23)
 	_refresh_bag()
 
+func _bag_total_value(inventory: Array) -> int:
+	var total := 0
+	for slot: Variant in inventory:
+		if not slot is Dictionary:
+			continue
+		var cnt := int((slot as Dictionary).get("count", 0))
+		var val := int((slot as Dictionary).get("value", 0))
+		if cnt > 0 and val > 0:
+			total += cnt * val
+	return total
+
 func _refresh_bag() -> void:
 	if _modal != "bag" or not is_instance_valid(_detail):
 		return
@@ -1608,16 +1619,26 @@ func _refresh_bag() -> void:
 		empty.custom_minimum_size.y = 100
 		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_detail.add_child(empty)
+		var total_val := _bag_total_value(inventory)
+		if total_val > 0:
+			_detail.add_child(_label("竹筐总估值约 %d 金" % total_val, 16, INK))
+		var ship_cnt := int(_state.get("shipping_count", 0))
+		if ship_cnt > 0:
+			_detail.add_child(_label("出货箱待结 · %d 件" % ship_cnt, 16, ACCENT))
 		return
 	var hero_row := HBoxContainer.new()
 	hero_row.custom_minimum_size.y = 88
+	hero_row.add_theme_constant_override("separation", 12)
 	_detail.add_child(hero_row)
+	var hero_frame := PanelContainer.new()
+	hero_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
+	hero_row.add_child(hero_frame)
 	var hero := TextureRect.new()
 	hero.texture = _icon(int(item.get("icon", -1)))
-	hero.custom_minimum_size = Vector2(88, 88)
+	hero.custom_minimum_size = Vector2(76, 76)
 	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hero_row.add_child(hero)
+	hero_frame.add_child(hero)
 	var category := _label(str(item.get("category", "随身物品")), 17, ACCENT)
 	category.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hero_row.add_child(category)
@@ -1625,7 +1646,23 @@ func _refresh_bag() -> void:
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_detail.add_child(name_label)
 	_detail.add_child(_label("%s  ·  %d 件" % [str(item.get("quality_name", "普通品质")), int(item.get("count", 0))], 18, MUTED))
-	_detail.add_child(_label("估值  %d 金 / 件" % int(item.get("value", 0)), 20))
+	var unit_val := int(item.get("value", 0))
+	var cnt := int(item.get("count", 0))
+	var val_text := "估值  %d 金 / 件  ·  整叠 %d 金" % [unit_val, unit_val * cnt] if cnt > 1 and unit_val > 0 else "估值  %d 金 / 件" % unit_val
+	_detail.add_child(_label(val_text, 20))
+	var cap_tag := ""
+	var cap_col := MUTED
+	if bool(item.get("equipped", false)):
+		cap_tag = "当前已装备"
+		cap_col = GOLD.darkened(0.32)
+	elif bool(item.get("equipable", false)):
+		cap_tag = "可装备（按 R 穿戴）"
+		cap_col = Color("4a7c7a")
+	elif bool(item.get("edible", false)):
+		cap_tag = "可食用（按 F 快速恢复）"
+		cap_col = Color("3f7a38")
+	if not cap_tag.is_empty():
+		_detail.add_child(_label(cap_tag, 15, cap_col))
 	var fresh_text := "新鲜渔获，适合尽早出售" if str(item.get("zhen_sale_status", "")) == "accepted" and bool(item.get("fresh", false)) else ""
 	if not fresh_text.is_empty():
 		_detail.add_child(_label(fresh_text, 16, MUTED))
