@@ -81,6 +81,7 @@ var _hotbar_names: Label
 var _dialog: Dictionary = {}
 var _dialog_line := 0
 var _dialog_text: Label
+var _dialog_hearts_label: Label
 var _dialog_next: Button
 var _dialog_gift: Button
 var _dialog_trade: Button
@@ -1671,6 +1672,7 @@ func show_map() -> void:
 
 func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
+	_dialog_hearts_label = null
 	_dialog_social_panel = null
 	_dialog_trade = null
 	_dialog = data.duplicate(true)
@@ -1703,6 +1705,12 @@ func show_dialog(data: Dictionary) -> void:
 			plabel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			plabel.clip_text = true
 			_place(plabel, pcontent, Vector2(0, 100), Vector2(94, 24))
+	_dialog_hearts_label = _label("", 18, RUST)
+	_dialog_hearts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_dialog_hearts_label.clip_text = true
+	_dialog_hearts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_dialog_hearts_label, frame, Vector2(490, 28), Vector2(320, 28))
+	_refresh_dialog_hearts()
 	_dialog_text = _label("", 23)
 	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_place(_dialog_text, frame, Vector2(22, 106), Vector2(836, 68))
@@ -1763,6 +1771,19 @@ func update_dialog_social(data: Dictionary) -> void:
 		_dialog_social_message.text = str(data["message"])
 		_dialog_social_scroll.scroll_vertical = 0
 	_refresh_dialog_social()
+	_refresh_dialog_hearts()
+
+func _refresh_dialog_hearts() -> void:
+	if not is_instance_valid(_dialog_hearts_label):
+		return
+	var hearts_val: Variant = _dialog.get("hearts")
+	if hearts_val is int and int(hearts_val) >= 0:
+		var max_h := 10 if bool(_dialog.get("can_marry", false)) else 8
+		var filled := clampi(int(hearts_val), 0, max_h)
+		_dialog_hearts_label.text = "%s%s  %d/%d" % ["♥".repeat(filled), "♡".repeat(max_h - filled), filled, max_h]
+		_dialog_hearts_label.visible = true
+	else:
+		_dialog_hearts_label.visible = false
 
 func _dialog_social_number(key: String) -> String:
 	var value: Variant = _dialog.get(key)
@@ -3308,28 +3329,61 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 	_place(scroll, frame, Vector2(24,110), Vector2(782,386))
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 10)
 	scroll.add_child(rows)
+	var ordered: Array[Dictionary] = []
+	var unavailable: Array[Dictionary] = []
 	for recipe: Dictionary in recipes:
+		if bool(recipe.get("available", false)):
+			ordered.append(recipe)
+		else:
+			unavailable.append(recipe)
+	ordered.append_array(unavailable)
+	for recipe: Dictionary in ordered:
+		var available := bool(recipe.get("available", false))
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 2) if available else _box(PAPER, WOOD, 1))
+		rows.add_child(card)
 		var row := HBoxContainer.new()
-		rows.add_child(row)
-		var icon := _icon(int(recipe.get("icon",-1)))
+		row.add_theme_constant_override("separation", 14)
+		card.add_child(row)
+		var icon := _icon(int(recipe.get("icon", -1)))
 		if craft_mode or icon != null:
+			var icon_frame := PanelContainer.new()
+			icon_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
+			row.add_child(icon_frame)
 			var picture := TextureRect.new()
 			picture.texture = icon
-			picture.custom_minimum_size = Vector2(56,56)
+			picture.custom_minimum_size = Vector2(52, 52)
 			picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			row.add_child(picture)
+			icon_frame.add_child(picture)
 		var item := VBoxContainer.new()
 		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		item.add_theme_constant_override("separation", 3)
 		row.add_child(item)
-		item.add_child(_label(str(recipe.get("name","")),22))
-		item.add_child(_label(str(recipe.get("desc","")),12,MUTED))
-		item.add_child(_label(str(recipe.get("need","")),17,MUTED))
-		var index: int = int(recipe.get("index",0))
-		var button := _button("做 "+str(recipe.get("name","")) if craft_mode else "做这一份",func() -> void: command.emit("craft" if craft_mode else "cook",{"index":index}),true)
-		button.disabled = not bool(recipe.get("available",false))
-		item.add_child(button)
+		var title := HBoxContainer.new()
+		title.add_theme_constant_override("separation", 10)
+		item.add_child(title)
+		title.add_child(_label(str(recipe.get("name", "")), 22, INK))
+		var status := _label("可制作" if available else "缺少材料", 12, Color("3f7a38") if available else MUTED)
+		status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		title.add_child(status)
+		var desc := str(recipe.get("desc", ""))
+		if not desc.is_empty():
+			var description := _label(desc, 12, MUTED)
+			description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			item.add_child(description)
+		var ingredients := _label(str(recipe.get("need", "")), 17, INK if available else MUTED)
+		ingredients.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		item.add_child(ingredients)
+		var index := int(recipe.get("index", 0))
+		var button := _button("做 " + str(recipe.get("name", "")) if craft_mode else "做这一份", func() -> void: command.emit("craft" if craft_mode else "cook", {"index": index}), true)
+		button.custom_minimum_size = Vector2(152, 48)
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		button.disabled = not available
+		row.add_child(button)
 
 func show_machine_plan(data: Dictionary) -> void:
 	_start_modal("machine_plan")
@@ -3676,18 +3730,52 @@ func show_quests(quests: Array) -> void:
 	var scroll := ScrollContainer.new()
 	_place(scroll,frame,Vector2(24,110),Vector2(782,386))
 	var rows := VBoxContainer.new()
-	rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 10)
 	scroll.add_child(rows)
+	var ordered: Array[Dictionary] = []
+	var open_quests: Array[Dictionary] = []
+	var completed: Array[Dictionary] = []
 	for quest: Dictionary in quests:
+		if bool(quest.get("completed", false)):
+			completed.append(quest)
+		elif bool(quest.get("accepted", false)):
+			ordered.append(quest)
+		else:
+			open_quests.append(quest)
+	ordered.append_array(open_quests)
+	ordered.append_array(completed)
+	for quest: Dictionary in ordered:
+		var done := bool(quest.get("completed", false))
+		var accepted := bool(quest.get("accepted", false))
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1) if done else _box(PAPER_LIGHT, GOLD, 2) if accepted else _box(PAPER, WOOD, 1))
+		rows.add_child(card)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		card.add_child(row)
 		var item := VBoxContainer.new()
-		rows.add_child(item)
-		item.add_child(_label(str(quest.get("name","")),22))
-		item.add_child(_label("%s   报酬 %d 金" % [str(quest.get("detail","")),int(quest.get("reward",0))],17,MUTED))
-		var index: int = int(quest.get("index",0))
-		var done: bool = bool(quest.get("completed",false))
-		var button := _button("已经完成" if done else "交付委托" if bool(quest.get("accepted",false)) else "接下委托",func()->void: command.emit("quest",{"index":index}),true)
-		button.disabled=done
-		item.add_child(button)
+		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		item.add_theme_constant_override("separation", 4)
+		row.add_child(item)
+		var header := HBoxContainer.new()
+		header.add_theme_constant_override("separation", 10)
+		item.add_child(header)
+		header.add_child(_label(str(quest.get("name", "")), 22, INK if not done else MUTED))
+		var badge := _label("已完成" if done else "进行中" if accepted else "新委托", 12, MUTED if done else ACCENT if accepted else Color("3f7a38"))
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		header.add_child(badge)
+		var detail := _label(str(quest.get("detail", "")), 14, MUTED)
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		item.add_child(detail)
+		item.add_child(_label("报酬 %d 金" % int(quest.get("reward", 0)), 16, ACCENT if not done else MUTED))
+		var index := int(quest.get("index", 0))
+		var button := _button("已经完成" if done else "交付委托" if accepted else "接下委托", func() -> void: command.emit("quest", {"index": index}), true)
+		button.custom_minimum_size = Vector2(142, 48)
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		button.disabled = done
+		row.add_child(button)
 
 func show_restart_confirm() -> void:
 	_start_modal("restart")
@@ -3736,13 +3824,23 @@ func show_skills(data: Dictionary) -> void:
 		rbox.custom_minimum_size = Vector2(780, 26)
 		row_bg.add_child(rbox)
 		var lvl := int(s.get("level", 0))
-		_place(_label("%s  Lv.%d" % [str(s.get("name", "")), lvl], 18, INK), rbox, Vector2(6, 0), Vector2(180, 26))
+		_place(_label("%s  Lv.%d" % [str(s.get("name", "")), lvl], 18, INK), rbox, Vector2(6, 0), Vector2(140, 26))
+		for pip: int in range(10):
+			var milestone := pip == 4 or pip == 9
+			var marker := ColorRect.new()
+			marker.color = (GOLD if milestone else Color("65993b")) if pip < lvl else PAPER_DARK.darkened(0.08)
+			marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_place(marker, rbox, Vector2(152 + pip * 11, 5 if milestone else 7), Vector2(9, 16 if milestone else 12))
 		var p5 := str(s.get("prof5_name", ""))
 		var p10 := str(s.get("prof10_name", ""))
 		var p5_txt := "5级：%s" % (p5 if not p5.is_empty() else ("待选" if bool(s.get("pending_5", false)) else "未解锁"))
 		var p10_txt := "10级：%s" % (p10 if not p10.is_empty() else ("待选" if bool(s.get("pending_10", false)) else "未解锁"))
-		_place(_label(p5_txt, 18, ACCENT if bool(s.get("pending_5", false)) else (INK if not p5.is_empty() else MUTED)), rbox, Vector2(204, 0), Vector2(260, 26))
-		_place(_label(p10_txt, 18, ACCENT if bool(s.get("pending_10", false)) else (INK if not p10.is_empty() else MUTED)), rbox, Vector2(484, 0), Vector2(280, 26))
+		var p5_label := _label(p5_txt, 18, ACCENT if bool(s.get("pending_5", false)) else (INK if not p5.is_empty() else MUTED))
+		p5_label.clip_text = true
+		_place(p5_label, rbox, Vector2(282, 0), Vector2(242, 26))
+		var p10_label := _label(p10_txt, 18, ACCENT if bool(s.get("pending_10", false)) else (INK if not p10.is_empty() else MUTED))
+		p10_label.clip_text = true
+		_place(p10_label, rbox, Vector2(532, 0), Vector2(242, 26))
 	var pending: Dictionary = data.get("pending", {})
 	if not pending.is_empty():
 		var sid := int(pending.get("skill_id", -1))

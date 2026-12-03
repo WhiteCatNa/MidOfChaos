@@ -1,3 +1,15 @@
+# 2026-12-03 烹饪手作卡片、告示板委托分组、十格熟练度条与对话红心进度（v3.4.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v3.4.0（本提交）· 核心 RPG 模态面板精致化与视觉进度反馈 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **烹饪灶台与家务工作台卡片化 (`show_recipes`)**: 保持原条目索引与稳定顺序的同时，将“可制作”食谱/手作置顶，包裹为带暗底框图标区、`可制作/缺少材料` 状态标签与右对齐按钮的精装卡片。
+  - **主街告示板委托分组卡片 (`show_quests`)**: 按“进行中（已接未交）→ 新委托 → 已完成”稳定分组，配合状态标签、换行说明与金框高亮，保留全部原始按钮文案契约。
+  - **技能与专精 10 格熟练度进度条 (`show_skills`)**: 每项生活技能新增 10 格像素熟练度条，第 5 级与第 10 级专精节点以加高金格突出展示，让升级节奏与转职门槛一目了然。
+  - **村民对话直观红心进度条 (`show_dialog`, `update_dialog_social`, `_refresh_dialog_hearts`)**: 在人物对话弹窗右上角标题区直观展示 8/10 格 `♥/♡` 好感进度，并在赠礼、约会、求婚后实时刷新。
+- **全套严格无头模式（`--headless`）最终回归（零失败）**:
+  - **C++ CTest 全套**: `44/44 passed`（`43.05 sec`）。
+  - **Godot 无头自动化全套（14 项常驻套件全绿）**: `test_art_contract.gd`（`1061 checks, 0 failures`）、`coastal_village_art/test_village.gd`（`6 checks, 0 failures, draws=1`）、`test_chicken_motion_reader.gd`（`62 checks, 0 failures`）、`test_farm_layout_and_skills.gd`（`33 checks, 0 failures, ground_ms=5.9`）、`test_mining.gd`（`739 checks, 7373 steps, 0 failures`）、`test_farming.gd`（`2413 checks, 16954 steps, 28 crops, 0 failures`）、`test_audio_ui.gd`（`69 checks, 0 failures`）、`test_audio_main.gd`（`97 checks, 0 failures`）、`test_fishing_audio.gd`（`30 checks, 0 failures`）、`test_fishing_ui.gd`（`204 checks, 0 failures`）、`test_mine_ui.gd`（`46 checks, 0 failures`）、`test_fishing_precast_ui.gd`（`117 checks, 0 failures`）、`test_progress_safety.gd`（`92 checks, 0 failures`）、`test_husbandry_ui.gd`（`67 checks, 0 failures`）。
+  - **无头专项与社交回归**: `test_v340_headless.gd`（`11 checks, 0 failures`）；Codex CLI 同期实跑 `test_social_player_ui.gd`（`114 checks, 0 failures`）、`test_unified_ui.gd`（`19 checks, 0 failures`）与 `test_social_dialog_ui.gd`（以 `MOC_SOCIAL_CONTENT_PATH` 对应 `25a3b12` 基线校验 `233 checks, 0 failures, clipped=0`）。
+
 # 2026-12-03 互动海图点击寻路、紧致 HUD 面板与三阶体力条（v3.3.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v3.3.0（本提交）· 可交互航海海图、乡邻实时名签、紧致农田卡与格子/体力细节优化**:
