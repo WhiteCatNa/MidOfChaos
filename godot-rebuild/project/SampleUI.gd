@@ -981,6 +981,17 @@ func _collect_status_chips(state: Dictionary) -> Array[Dictionary]:
 		chips.append({"text": "成品 %d 件" % m_ready, "stroke": Color("4a8a44")})
 	return chips
 
+func _format_hotbar_hand(hand: Dictionary) -> String:
+	var cnt := int(hand.get("count", 0))
+	if cnt <= 0: return "手中空着"
+	var n := str(hand.get("name", ""))
+	var stam := int(hand.get("stamina", 0))
+	if stam > 0: return "%s  ·  F 食用 (+%d力气)" % [n, stam]
+	var val := int(hand.get("value", 0))
+	if val > 0: return "%s  ·  单价 %d金" % [n, val]
+	if cnt > 1: return "%s  × %d" % [n, cnt]
+	return n
+
 func refresh(state: Dictionary) -> void:
 	_state = state
 	if not is_instance_valid(_root):
@@ -1131,7 +1142,7 @@ func refresh(state: Dictionary) -> void:
 			if _modal == "bag":
 				_refresh_bag()
 	var hand: Dictionary = inventory[hotbar_sel] if hotbar_sel >= 0 and hotbar_sel < inventory.size() else {}
-	_set_label_text(_hotbar_names, str(hand.get("name", "")) if int(hand.get("count", 0)) > 0 else "手中空着")
+	_set_label_text(_hotbar_names, _format_hotbar_hand(hand))
 	if _modal == "bag" and is_instance_valid(_bag_count):
 		_bag_count.text = "%d / 24 格    零钱 %d 金" % [_used_slots(), int(state.get("money", 0))]
 	if _modal == "trade" and is_instance_valid(_trade_summary):
@@ -3155,7 +3166,7 @@ func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 	var frame := _modal_frame("枕着潮声睡一觉", "两种休息方式的期待，来自此刻的生活", Vector2(90, 50), Vector2(1100, 620))
 	for kind in range(2):
 		var preview: Dictionary = previews[kind] if kind < previews.size() and previews[kind] is Dictionary else {}
-		var valid := bool(preview.get("ok", false)) and bool(preview.get("valid", false))
+		var valid: bool = preview.get("ok") is bool and preview.get("ok") == true and preview.get("valid") is bool and preview.get("valid") == true
 		var card := _paper(Vector2(24 + kind * 524, 108), Vector2(500, 352), PAPER_LIGHT)
 		card.name = "SleepPreview_" + str(kind)
 		frame.add_child(card)
@@ -3163,9 +3174,17 @@ func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 		var content := Control.new()
 		content.custom_minimum_size = Vector2(476, 336)
 		card.add_child(content)
-		_place(_label("清晨" if kind == 0 else "下一次退潮", 24, INK), content, Vector2(16, 8), Vector2(444, 32))
+		_place(_label("清晨" if kind == 0 else "下一次退潮", 24, INK), content, Vector2(16, 8), Vector2(304, 32))
+		var status_pill := _paper(Vector2(328, 8), Vector2(132, 28), PAPER_LIGHT)
+		status_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		status_pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, Color("5b9c54") if valid else RUST, 2))
+		content.add_child(status_pill)
+		var status_lbl := _label("可休息" if valid else "暂不可用", 14, Color("3b7534") if valid else RUST)
+		status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		status_pill.add_child(status_lbl)
 		var wake := "睡到清晨" if kind == 0 else "歇到下一次退潮"
-		if valid and (kind == 0 or bool(preview.get("tide_times_known", false))) and not str(preview.get("wake_display", "")).is_empty():
+		if valid and (kind == 0 or preview.get("tide_times_known") is bool and preview.get("tide_times_known") == true) and not str(preview.get("wake_display", "")).is_empty():
 			wake = "醒来 · " + str(preview.get("wake_display"))
 		var scroll := ScrollContainer.new()
 		scroll.name = "SleepPreviewText_" + str(kind)
@@ -3199,6 +3218,10 @@ func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 		button.focus_entered.connect(func() -> void: _set_sleep_active(kind))
 		_place(button, content, Vector2(16, 282), Vector2(444, 48))
 		_sleep_buttons.append(button)
+	var help_bg := _paper(Vector2(24, 466), Vector2(1024, 62), PAPER_LIGHT)
+	help_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+	frame.add_child(help_bg)
 	var help := _label("1 清晨  ·  2 退潮  ·  Tab 选择\n↑↓ 滚动  ·  E / Enter 执行  ·  Esc 返回", 18, MUTED)
 	_place(help, frame, Vector2(24, 468), Vector2(1024, 58))
 	_sleep_cancel_button = _button("暂时不睡", close_modal)

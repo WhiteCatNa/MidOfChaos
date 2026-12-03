@@ -1,3 +1,14 @@
+# 2026-12-03 睡眠状态徽章、快捷栏手持提示与海图可点击钓点（v4.8.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v4.8.0（本提交）· 睡眠预览、手持物品信息与海岸海图导航便利性升级 ([SampleUI.gd](project/SampleUI.gd), [CoastalMapView.gd](project/CoastalMapView.gd))**:
+  - **睡眠预览状态徽章与键位纸条 (`show_sleep`)**: 每张睡眠选择卡顶部右侧新增 `可休息 / 暂不可用`（绿/褐红描边）只读状态徽章，底部快捷键提示区补充暖纸衬底，并全部收口为严格的 `is bool` 安全类型判定，完整保留 `SleepPreviewText_0/1` 滚动与键盘焦点流契约。
+  - **快捷栏手持快捷提示 (`_format_hotbar_hand`)**: 手持物品名称胶囊根据物品属性动态提示 `F 食用 (+X力气)`、`单价 X金` 或堆叠数量 `× N`。
+  - **海岸海图可点击钓点与顶部天时简报 ([CoastalMapView.gd](project/CoastalMapView.gd))**: 海图新增海岸各有效钓点水蓝圆标（`kind="fish"`，点击自动寻路至站立点），左上角新增时辰/天气/潮汐简报徽章（退潮可赶海时自动高亮），同时对地标坐标及牧农完成度布尔值补全有限性与 `is bool` 防护。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`62.50 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`（`75 checks`）、`test_museum_status_layout.gd`（`27 checks`）、`test_unified_ui.gd`（`19 checks`）、`test_art_contract.gd`（`1061`）、`test_village.gd`（`6`）、`test_chicken_motion_reader.gd`（`62`）、`test_farm_layout_and_skills.gd`（`33`）、`test_mining.gd`（`739`）、`test_farming.gd`（`2413`）、`test_audio_ui.gd`（`69`）、`test_audio_main.gd`（`97`）、`test_fishing_audio.gd`（`30`）、`test_fishing_ui.gd`（`204`）、`test_mine_ui.gd`（`46`）、`test_fishing_precast_ui.gd`（`117`）、`test_progress_safety.gd`（`92`）、`test_husbandry_ui.gd`（`67`）、`test_lost_books_ui.gd`（`60`）全部通过。
+  - **无头专项自测**: `test_v480_headless.gd`（`9/9` 通过）。
+
 # 2026-12-03 海岸晨光、航道浮标、暴风薄雾与室内/沙原生态动态（v4.7.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v4.7.0（本提交）· 海岸时令天气与室内外微生态动态升级 ([WorldView.gd](project/WorldView.gd))**:

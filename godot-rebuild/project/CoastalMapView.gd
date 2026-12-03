@@ -30,13 +30,17 @@ func set_state(state: Dictionary) -> void:
 func _place_lookup() -> Dictionary:
 	var out: Dictionary = {}
 	for p: Variant in _state.get("places", []):
-		if p is Dictionary and p.has("key") and p.get("pos") is Vector2:
-			out[str(p["key"])] = p["pos"]
+		if p is Dictionary and p.has("key"):
+			var pos: Variant = p.get("pos")
+			if pos is Vector2 and is_finite(pos.x) and is_finite(pos.y):
+				out[str(p["key"])] = pos
 	var geom: Variant = _state.get("layout_geometry")
 	if geom is Dictionary:
 		for lm: Variant in geom.get("landmarks", []):
-			if lm is Dictionary and lm.has("id") and lm.get("pos") is Vector2 and not out.has(str(lm["id"])):
-				out[str(lm["id"])] = lm["pos"]
+			if lm is Dictionary and lm.has("id") and not out.has(str(lm["id"])):
+				var pos: Variant = lm.get("pos")
+				if pos is Vector2 and is_finite(pos.x) and is_finite(pos.y):
+					out[str(lm["id"])] = pos
 	return out
 
 func _road_tier(road_id: String, style_fallback: String) -> String:
@@ -219,7 +223,7 @@ func _draw() -> void:
 		var pp: Vector2 = to_map.call(places["pond"])
 		draw_circle(pp, 6.0, Color("6e6759"))
 		draw_circle(pp, 4.5, Color("4795a8"))
-	var has_gh := bool(_state.get("has_greenhouse", false))
+	var has_gh: bool = _state.get("has_greenhouse") is bool and _state.get("has_greenhouse") == true
 	var pins: Array = [
 		["home", "外婆小屋", Vector2(0, -15)],
 		["coop", "鸡舍", Vector2(-18, 15)],
@@ -255,7 +259,7 @@ func _draw() -> void:
 			draw_rect(pill, Color(0.51, 0.28, 0.17, 0.72), false, 1.0)
 			draw_string(_font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
 
-	if bool(_state.get("cart_today", false)) and places.has("cart") and places["cart"] is Vector2:
+	if _state.get("cart_today") is bool and _state.get("cart_today") == true and places.has("cart") and places["cart"] is Vector2:
 		var cmp: Vector2 = to_map.call(places["cart"])
 		_targets.append({"map_pos": cmp, "world_pos": places["cart"], "label": "货郎摊", "kind": "landmark"})
 		draw_circle(cmp, 5.5, Color("b8442a"))
@@ -271,12 +275,12 @@ func _draw() -> void:
 
 	var any_crop_ready := false
 	for ft: Variant in _state.get("farm", []):
-		if ft is Dictionary and bool((ft as Dictionary).get("ready", false)):
+		if ft is Dictionary and (ft as Dictionary).get("ready") is bool and (ft as Dictionary).get("ready") == true:
 			any_crop_ready = true
 			break
 	var any_machine_ready := false
 	for m: Variant in _state.get("machines", []):
-		if m is Dictionary and bool((m as Dictionary).get("ready", false)):
+		if m is Dictionary and (m as Dictionary).get("ready") is bool and (m as Dictionary).get("ready") == true:
 			any_machine_ready = true
 			break
 	if places.has("home") and places["home"] is Vector2:
@@ -290,10 +294,29 @@ func _draw() -> void:
 			draw_circle(mdot, 4.0, Color("512e1c"))
 			draw_circle(mdot, 2.8, Color("7ce06c"))
 
+	if geom.get("fish_sites") is Array:
+		for site: Variant in geom.get("fish_sites", []):
+			if not site is Dictionary or int(site.get("scene", 0)) != 0 or str(site.get("id", "")) == "fish_mine":
+				continue
+			var stand_raw: Variant = site.get("standing", site.get("cast"))
+			var cast_raw: Variant = site.get("cast", stand_raw)
+			if not (stand_raw is Vector2 and is_finite((stand_raw as Vector2).x) and is_finite((stand_raw as Vector2).y)):
+				continue
+			if not (cast_raw is Vector2 and is_finite((cast_raw as Vector2).x) and is_finite((cast_raw as Vector2).y)):
+				continue
+			var stand_pos: Vector2 = stand_raw
+			var draw_wpos: Vector2 = cast_raw
+			var mp: Vector2 = to_map.call(draw_wpos)
+			draw_circle(mp, 4.2, Color("245b78"))
+			draw_circle(mp, 2.6, Color("6fd0e8"))
+			draw_circle(mp, 1.0, Color("eef9ff"))
+			_targets.append({"map_pos": mp, "world_pos": stand_pos, "label": "钓点", "kind": "fish"})
+
 	# 6. Live villager pins (coastal teal).
 	for npc: Variant in _state.get("npcs", []):
 		if not npc is Dictionary or not npc.get("pos") is Vector2: continue
 		var npos: Vector2 = npc["pos"]
+		if not is_finite(npos.x) or not is_finite(npos.y): continue
 		if npos.x < 0 or npos.x > 640 or npos.y < 0 or npos.y > 360: continue
 		var mp: Vector2 = to_map.call(npos)
 		draw_circle(mp, 4.0, Color("1a3147"))
@@ -306,7 +329,8 @@ func _draw() -> void:
 
 	# 7. Player marker (outdoors exact coordinate; indoors/mine anchored on entrance).
 	var scene := str(_state.get("scene_key", "overworld"))
-	var p_world: Vector2 = _state.get("player", Vector2(60, 235)) if _state.get("player") is Vector2 else Vector2(60, 235)
+	var wpos: Variant = _state.get("player")
+	var p_world: Vector2 = wpos if wpos is Vector2 and is_finite(wpos.x) and is_finite(wpos.y) else Vector2(60, 235)
 	if scene != "overworld":
 		var mapped_key := "bus" if scene in ["desert", "skull"] else scene
 		if places.has(mapped_key):
@@ -338,6 +362,18 @@ func _draw() -> void:
 		draw_string(_font, center + Vector2(-4.5, -19.5), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("512e1c"))
 
 	if _font != null:
+		var clk := str(_state.get("clock", ""))
+		var wth := str(_state.get("weather", "晴"))
+		var tname := str(_state.get("tide_name", ""))
+		var flats: bool = _state.get("flats_walkable") is bool and _state.get("flats_walkable") == true
+		var parts := PackedStringArray()
+		for part: String in [clk, wth, tname]:
+			if not part.is_empty(): parts.append(part)
+		if flats: parts.append("可赶海")
+		var brief := " · ".join(parts)
+		if not brief.is_empty():
+			_draw_badge(brief, Vector2(ox + 12.0, oy + 12.0), 12, Color(0.98, 0.93, 0.79, 0.90), Color("512e1c"))
+
 		var leg := "● 自己   ● 乡邻   ◆ 点击任意处自动寻路"
 		var lsz := _font.get_string_size(leg, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 		var lpos := Vector2(ox + 12.0, oy + map_h - 10.0)
