@@ -1,3 +1,14 @@
+# 2026-12-03 委托总览胶囊、技能专精总览框与升降梯生态色板（v5.7.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v5.7.0（本提交）· 委托面板、技能专精页与矿窟升降梯视觉分层优化 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **公共顶栏徽章与委托状态升级 (`_header_pill`, `show_quests`)**: 提取公共顶栏胶囊辅助函数，在委托告示板右上角展示“进行中 / 新委托 / 全部已完成”实时统计胶囊，为每条委托包裹“已完成 / 进行中 / 新委托”框式微徽章，并加固非字典过滤与严格 `is bool` 判断。
+  - **技能专精总等级与分支底卡 (`show_skills`)**: 顶栏右侧显示总 mastery 等级（`总等级 X / 50`），在 5/10 级分支选择区后叠加金色/木色衬底纸卡（保持点击与聚焦层级完整），并严格化 `pending_5`、`pending_10`、`ten`、`can_reset`、`has_chosen_any` 布尔校验。
+  - **矿窟升降梯生态色板图例 (`show_elevator`)**: 将纯文字层段提示替换为对应 `_elevator_biome_colors` 的浅海窟（1-40）/ 寒冰窟（41-80）/ 熔岩窟（81+）三枚色板徽章，同时严格保留 `Button → GridContainer → VBoxContainer → ScrollContainer` 三跳层级契约。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`37.52 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: 涵盖 `test_mine_ui.gd`、`test_farm_layout_and_skills.gd`、`test_unified_ui.gd` 等全部 `18/18` 套件通过，零 `SCRIPT ERROR`。
+  - **无头专项自测**: `test_v570_headless.gd`（`11/11` 通过）。
+
 # 2026-12-03 矿洞四生态火炬火焰火星、地面生态微光与室内窗景动态化（v5.6.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v5.6.0（本提交）· 矿洞层次光影细节与室内昼夜天气窗景深化 ([WorldView.gd](project/WorldView.gd))**:

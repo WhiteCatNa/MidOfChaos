@@ -4205,6 +4205,16 @@ func _render_book() -> void:
 			top.add_child(rlabel)
 			_book_text(body, str(quest.get("detail", "")), 18, INK if not done else MUTED)
 
+func _header_pill(frame: Control, at: Vector2, caption: String, font_size: int, ink: Color, border: Color) -> void:
+	var pill := Panel.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, border, 2))
+	_place(pill, frame, at, Vector2(180, 30))
+	var label := _label(caption, font_size, ink)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(label, pill, Vector2.ZERO, pill.size)
+
 func show_quests(quests: Array) -> void:
 	_start_modal("quests")
 	var frame := _modal_frame("主街告示板", "替乡邻跑一趟，日子就熟悉了一点", Vector2(205,86),Vector2(870,550))
@@ -4217,18 +4227,32 @@ func show_quests(quests: Array) -> void:
 	var ordered: Array[Dictionary] = []
 	var open_quests: Array[Dictionary] = []
 	var completed: Array[Dictionary] = []
-	for quest: Dictionary in quests:
-		if bool(quest.get("completed", false)):
+	for raw_q: Variant in quests:
+		if not raw_q is Dictionary:
+			continue
+		var quest: Dictionary = raw_q as Dictionary
+		var is_done: bool = quest.get("completed") is bool and quest.get("completed") == true
+		var is_acc: bool = quest.get("accepted") is bool and quest.get("accepted") == true
+		if is_done:
 			completed.append(quest)
-		elif bool(quest.get("accepted", false)):
+		elif is_acc:
 			ordered.append(quest)
 		else:
 			open_quests.append(quest)
+	var active_count: int = ordered.size()
+	var open_count: int = open_quests.size()
+	var done_count: int = completed.size()
+	var summary := "暂无委托"
+	if active_count > 0 or open_count > 0:
+		summary = "进行中 %d · 新 %d" % [active_count, open_count]
+	elif done_count > 0:
+		summary = "全部已完成 (%d)" % done_count
+	_header_pill(frame, Vector2(604, 22), summary, 13, ACCENT if active_count > 0 else Color("3f7a38") if open_count > 0 else MUTED, GOLD if active_count > 0 else Color("5b9c54") if open_count > 0 else WOOD)
 	ordered.append_array(open_quests)
 	ordered.append_array(completed)
 	for quest: Dictionary in ordered:
-		var done := bool(quest.get("completed", false))
-		var accepted := bool(quest.get("accepted", false))
+		var done: bool = quest.get("completed") is bool and quest.get("completed") == true
+		var accepted: bool = quest.get("accepted") is bool and quest.get("accepted") == true
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1) if done else _box(PAPER_LIGHT, GOLD, 2) if accepted else _box(PAPER, WOOD, 1))
@@ -4244,8 +4268,11 @@ func show_quests(quests: Array) -> void:
 		header.add_theme_constant_override("separation", 10)
 		item.add_child(header)
 		header.add_child(_label(str(quest.get("name", "")), 22, INK if not done else MUTED))
-		var badge := _label("已完成" if done else "进行中" if accepted else "新委托", 12, MUTED if done else ACCENT if accepted else Color("3f7a38"))
+		var badge := PanelContainer.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		badge.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1) if done else _box(PAPER_LIGHT, GOLD, 1) if accepted else _box(Color("e6f2df"), Color("3f7a38"), 1))
+		badge.add_child(_label("已完成" if done else "进行中" if accepted else "新委托", 12, MUTED if done else ACCENT if accepted else Color("3f7a38")))
 		header.add_child(badge)
 		var detail := _label(str(quest.get("detail", "")), 14, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4295,11 +4322,27 @@ func show_skills(data: Dictionary) -> void:
 	var layout_name := str(_state.get("farm_layout_name", "标准农场"))
 	var subtitle := "当前地形：%s  ·  升至 5 级与 10 级可在此选定专精" % layout_name
 	var frame := _modal_frame("技能与专精", subtitle, Vector2(200, 62), Vector2(880, 596))
-	var skills: Array = data.get("skills", [])
+	var skill_entries: Array = data.get("skills", [])
+	var skills: Array[Dictionary] = []
+	var total_level: int = 0
+	for entry: Variant in skill_entries:
+		if entry is Dictionary:
+			var skill: Dictionary = entry as Dictionary
+			skills.append(skill)
+			total_level += int(skill.get("level", 0))
+	var max_total: int = maxi(1, skills.size() * 10)
+	var pending: Dictionary = data.get("pending", {})
+	_header_pill(frame, Vector2(614, 22), "总等级 %d / %d" % [total_level, max_total], 14, ACCENT if not pending.is_empty() else INK, GOLD if not pending.is_empty() else WOOD)
+	var backdrop := Panel.new()
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 2) if not pending.is_empty() else _box(PAPER, WOOD, 1))
+	_place(backdrop, frame, Vector2(20, 350), Vector2(812, 104))
 	for i: int in range(skills.size()):
 		var s: Dictionary = skills[i]
+		var p5_pending: bool = s.get("pending_5") is bool and s.get("pending_5") == true
+		var p10_pending: bool = s.get("pending_10") is bool and s.get("pending_10") == true
 		var y := 102.0 + float(i) * 48.0
-		var row_bg := _paper(Vector2(24, y), Vector2(804, 42), PAPER_LIGHT if (bool(s.get("pending_5", false)) or bool(s.get("pending_10", false))) else PAPER)
+		var row_bg := _paper(Vector2(24, y), Vector2(804, 42), PAPER_LIGHT if p5_pending or p10_pending else PAPER)
 		frame.add_child(row_bg)
 		var rbox := Control.new()
 		rbox.custom_minimum_size = Vector2(780, 26)
@@ -4314,18 +4357,17 @@ func show_skills(data: Dictionary) -> void:
 			_place(marker, rbox, Vector2(152 + pip * 11, 5 if milestone else 7), Vector2(9, 16 if milestone else 12))
 		var p5 := str(s.get("prof5_name", ""))
 		var p10 := str(s.get("prof10_name", ""))
-		var p5_txt := "5级：%s" % (p5 if not p5.is_empty() else ("待选" if bool(s.get("pending_5", false)) else "未解锁"))
-		var p10_txt := "10级：%s" % (p10 if not p10.is_empty() else ("待选" if bool(s.get("pending_10", false)) else "未解锁"))
-		var p5_label := _label(p5_txt, 18, ACCENT if bool(s.get("pending_5", false)) else (INK if not p5.is_empty() else MUTED))
+		var p5_txt := "5级：%s" % (p5 if not p5.is_empty() else ("待选" if p5_pending else "未解锁"))
+		var p10_txt := "10级：%s" % (p10 if not p10.is_empty() else ("待选" if p10_pending else "未解锁"))
+		var p5_label := _label(p5_txt, 18, ACCENT if p5_pending else (INK if not p5.is_empty() else MUTED))
 		p5_label.clip_text = true
 		_place(p5_label, rbox, Vector2(282, 0), Vector2(242, 26))
-		var p10_label := _label(p10_txt, 18, ACCENT if bool(s.get("pending_10", false)) else (INK if not p10.is_empty() else MUTED))
+		var p10_label := _label(p10_txt, 18, ACCENT if p10_pending else (INK if not p10.is_empty() else MUTED))
 		p10_label.clip_text = true
 		_place(p10_label, rbox, Vector2(532, 0), Vector2(242, 26))
-	var pending: Dictionary = data.get("pending", {})
 	if not pending.is_empty():
 		var sid := int(pending.get("skill_id", -1))
-		var ten := bool(pending.get("ten", false))
+		var ten: bool = pending.get("ten") is bool and pending.get("ten") == true
 		var tier := int(pending.get("tier", 5))
 		var sname := str(pending.get("skill_name", ""))
 		_place(_label("待选专精 · %s（%d 级）：按 1 / 2 或点击下方分支" % [sname, tier], 18, ACCENT), frame, Vector2(24, 356), Vector2(804, 30))
@@ -4341,8 +4383,8 @@ func show_skills(data: Dictionary) -> void:
 	else:
 		_place(_label("当前没有待选的专精分支。继续劳作提升技能，达到 5 级和 10 级后可在此选择。", 16, MUTED), frame, Vector2(24, 368), Vector2(804, 48))
 	var reset_cost := int(data.get("reset_cost", 10000))
-	var can_reset := bool(data.get("can_reset", false))
-	var has_chosen := bool(data.get("has_chosen_any", false))
+	var can_reset: bool = data.get("can_reset") is bool and data.get("can_reset") == true
+	var has_chosen: bool = data.get("has_chosen_any") is bool and data.get("has_chosen_any") == true
 	var reset_label := "洗点重置专精（%d 金）" % reset_cost
 	if not has_chosen:
 		reset_label += " · 尚未选定专精"
@@ -4385,7 +4427,24 @@ func show_elevator(data: Dictionary) -> void:
 	var frame := _modal_frame("潮窟升降梯","方向键选择 · E 前往 · 每到第五层记录一次")
 	var rows := _book_scroll(frame,Vector2(24,112),Vector2(950,416))
 	_book_text(rows,"最深停靠：第 %d 层。选一枚木牌，就沿着灯火回去。" % int(data.get("reached",0)),20,MUTED)
-	_book_text(rows, "浅海窟 1-40 层  ·  寒冰窟 41-80 层  ·  熔岩窟 81+ 层", 14, MUTED)
+	var legend := HBoxContainer.new()
+	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	legend.add_theme_constant_override("separation", 12)
+	rows.add_child(legend)
+	var swatches: Array[Dictionary] = [
+		{"floor": 1, "text": "浅海窟 1-40 层"},
+		{"floor": 45, "text": "寒冰窟 41-80 层"},
+		{"floor": 85, "text": "熔岩窟 81+ 层"},
+	]
+	for sw: Dictionary in swatches:
+		var bc_sw: Dictionary = _elevator_biome_colors(int(sw["floor"]))
+		var chip := PanelContainer.new()
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_theme_stylebox_override("panel", _box(bc_sw["fill"] as Color, bc_sw["stroke"] as Color, 2))
+		var clbl := _label(str(sw["text"]), 13, INK)
+		clbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(clbl)
+		legend.add_child(chip)
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation",12)
