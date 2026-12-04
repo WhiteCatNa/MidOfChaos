@@ -1,3 +1,14 @@
+# 2026-12-04 四季海岸落叶飘雪、岸滩蟹鱼微动态与阴影寻路终点（v6.3.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v6.3.0（本提交）· 四季空中微生态、近岸水生物细节与路径防呆渲染 ([WorldView.gd](project/WorldView.gd))**:
+  - **四季白昼空中微生态 (`_draw_coastal_butterflies`)**: 将原春夏限定蝴蝶扩展至全年四季（保留雨风与入夜保护）：春夏续飞舞彩蝶，秋季化作暖橙/金黄/砖红三色翻飞落叶，冬季飘洒晶莹双态微闪冬雪点。
+  - **岸滩螃蟹碎沙与跃鱼双圈涟漪 (`_draw_coastal_wildlife_ground`)**: 奔跑滩蟹身后掉落微小碎沙微尘，海鱼跃水涟漪中后期叠加淡青内环泡沫水纹，进一步丰富潮间带海滨生机。
+  - **足迹防护与深影终点括弧 (`_draw_footsteps`, `_draw_route_breadcrumbs`)**: 足迹绘制先校验 `Vector2` 与有限坐标并将 `wet` 收口为严格 `is bool`；自动寻路终点 8 条金边角括弧统一复用坐标表先绘制暖棕像素投影，提升浅沙与雪地对比度。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`35.68 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`、`test_museum_status_layout.gd`、`test_unified_ui.gd`、`test_art_contract.gd`、`test_village.gd`、`test_chicken_motion_reader.gd`、`test_farm_layout_and_skills.gd`、`test_mining.gd`、`test_farming.gd`、`test_audio_ui.gd`、`test_audio_main.gd`、`test_fishing_audio.gd`、`test_fishing_ui.gd`、`test_mine_ui.gd`、`test_fishing_precast_ui.gd`、`test_progress_safety.gd`、`test_husbandry_ui.gd`、`test_lost_books_ui.gd`（`18/18` 通过，零 `SCRIPT ERROR`）。
+  - **无头专项自测**: `test_v630_headless.gd`（`6/6` 通过）。
+
 # 2026-12-04 加工机放置引导与作业氛围强化、海岸地图悬停航路预览（v6.2.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v6.2.0（本提交）· 加工机交互提示升级与海岸图悬停导航虚线 ([WorldView.gd](project/WorldView.gd), [CoastalMapView.gd](project/CoastalMapView.gd))**:

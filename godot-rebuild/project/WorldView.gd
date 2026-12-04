@@ -3599,11 +3599,18 @@ func _draw_footsteps(scene: String) -> void:
 	if scene not in ["overworld", "desert"]:
 		return
 	for step: Dictionary in _footsteps:
-		var p: Vector2 = _snap_point(step.get("pos", Vector2.ZERO))
-		var age := float(step.get("age", 0.0))
+		var raw_pos: Variant = step.get("pos")
+		if not (raw_pos is Vector2):
+			continue
+		var pos: Vector2 = raw_pos as Vector2
+		if not is_finite(pos.x) or not is_finite(pos.y):
+			continue
+		var p: Vector2 = _snap_point(pos)
+		var age: float = float(step.get("age", 0.0))
 		var k := clampf(age / 0.55, 0.0, 1.0)
 		var alpha := (1.0 - k) * 0.55
-		if bool(step.get("wet", false)):
+		var is_wet: bool = step.get("wet") is bool and step.get("wet") == true
+		if is_wet:
 			var rw := 2.0 + k * 4.5
 			draw_rect(Rect2(p - Vector2(rw * 0.5, 0.5), Vector2(rw, 1.0)), Color(0.84, 0.96, 0.96, alpha), false, PIXEL)
 		elif scene == "overworld" and _season == 3:
@@ -3646,14 +3653,20 @@ func _draw_route_breadcrumbs(scene: String) -> void:
 	var r := _snap(3.0 + pulse * 1.5)
 	var bracket_col := Color(1.0, 0.88, 0.45, 0.48 + 0.35 * pulse)
 	var arm := 1.5
-	draw_rect(Rect2(dest + Vector2(-r, -r), Vector2(arm, PIXEL)), bracket_col)
-	draw_rect(Rect2(dest + Vector2(-r, -r), Vector2(PIXEL, arm)), bracket_col)
-	draw_rect(Rect2(dest + Vector2(r - arm, -r), Vector2(arm, PIXEL)), bracket_col)
-	draw_rect(Rect2(dest + Vector2(r - PIXEL, -r), Vector2(PIXEL, arm)), bracket_col)
-	draw_rect(Rect2(dest + Vector2(-r, r - PIXEL), Vector2(arm, PIXEL)), bracket_col)
-	draw_rect(Rect2(dest + Vector2(-r, r - arm), Vector2(PIXEL, arm)), bracket_col)
-	draw_rect(Rect2(dest + Vector2(r - arm, r - PIXEL), Vector2(arm, PIXEL)), bracket_col)
-	draw_rect(Rect2(dest + Vector2(r - PIXEL, r - arm), Vector2(PIXEL, arm)), bracket_col)
+	var brackets: Array[Rect2] = [
+		Rect2(dest + Vector2(-r, -r), Vector2(arm, PIXEL)),
+		Rect2(dest + Vector2(-r, -r), Vector2(PIXEL, arm)),
+		Rect2(dest + Vector2(r - arm, -r), Vector2(arm, PIXEL)),
+		Rect2(dest + Vector2(r - PIXEL, -r), Vector2(PIXEL, arm)),
+		Rect2(dest + Vector2(-r, r - PIXEL), Vector2(arm, PIXEL)),
+		Rect2(dest + Vector2(-r, r - arm), Vector2(PIXEL, arm)),
+		Rect2(dest + Vector2(r - arm, r - PIXEL), Vector2(arm, PIXEL)),
+		Rect2(dest + Vector2(r - PIXEL, r - arm), Vector2(PIXEL, arm)),
+	]
+	for bracket: Rect2 in brackets:
+		draw_rect(Rect2(bracket.position + Vector2(PIXEL, PIXEL), bracket.size), Color(0.20, 0.12, 0.06, 0.42))
+	for bracket: Rect2 in brackets:
+		draw_rect(bracket, bracket_col)
 	var pip_col := Color("fff6cc")
 	pip_col.a = 0.72 + 0.24 * pulse
 	draw_rect(Rect2(dest - Vector2(0.5, 0.5), Vector2(1.0, 1.0)), pip_col)
@@ -4547,17 +4560,21 @@ func _draw_coastal_wildlife_ground(scene: String) -> void:
 	if scene != "overworld" or _state.is_empty():
 		return
 	_ensure_wildlife()
-	var weather := str(_state.get("weather", "晴"))
+	var weather: String = str(_state.get("weather", "晴"))
 	var rainy := weather.contains("雨")
 	# Tidal sand crabs scurrying along dry sand flats
 	if not rainy:
 		for crab: Dictionary in _crabs:
-			var cx := float(crab.get("x", 0.0))
-			var cy := float(crab.get("y", 0.0))
+			var cx: float = float(crab.get("x", 0.0))
+			var cy: float = float(crab.get("y", 0.0))
 			if cy < _waterline(cx) + 1.0:
 				continue
 			var cp := _snap_point(Vector2(cx, cy))
-			var leg_step := 0.5 if int(float(crab.get("phase", 0.0))) % 2 == 0 else -0.5
+			var vx: float = float(crab.get("vx", 0.0))
+			if absf(vx) > 0.1:
+				var tail_x := -2.5 if vx > 0.0 else 2.0
+				draw_rect(Rect2(_snap_point(cp + Vector2(tail_x, 0.5)), Vector2(PIXEL, PIXEL)), Color(0.77, 0.66, 0.46, 0.55))
+			var leg_step: float = 0.5 if int(float(crab.get("phase", 0.0))) % 2 == 0 else -0.5
 			draw_rect(Rect2(cp + Vector2(-1.5, 0.5), Vector2(3.0, 0.5)), Color(0.24, 0.18, 0.14, 0.28))
 			draw_rect(Rect2(cp + Vector2(-1.5, -1.0), Vector2(3.0, 1.5)), Color("d96b43"))
 			draw_rect(Rect2(cp + Vector2(-1.0, -1.0), Vector2(2.0, 0.5)), Color("f29b6e"))
@@ -4587,29 +4604,47 @@ func _draw_coastal_wildlife_ground(scene: String) -> void:
 			var rw := 2.0 + rk * 6.5
 			var alpha := (1.0 - rk) * 0.65
 			draw_rect(Rect2(_snap_point(center + Vector2(2.5 - rw * 0.5, -0.5)), Vector2(_snap(rw), 1.0)), Color(0.90, 0.98, 0.99, alpha), false, PIXEL)
+			if rk > 0.22:
+				var rw_in := 1.5 + (rk - 0.22) * 4.5
+				draw_rect(Rect2(_snap_point(center + Vector2(2.5 - rw_in * 0.5, -0.25)), Vector2(_snap(rw_in), PIXEL)), Color(0.92, 0.99, 1.0, alpha * 0.55), false, PIXEL)
 
 func _draw_coastal_butterflies(scene: String) -> void:
-	if scene != "overworld" or _state.is_empty() or _season not in [0, 1]:
+	if scene != "overworld" or _state.is_empty():
 		return
-	var weather := str(_state.get("weather", "晴"))
+	var weather: String = str(_state.get("weather", "晴"))
 	if weather.contains("雨") or weather.contains("风"):
 		return
-	var minute := float(_state.get("minute", 720.0))
+	var minute: float = float(_state.get("minute", 720.0))
 	var night := maxf(smoothstep(1060.0, 1240.0, minute), 1.0 - smoothstep(300.0, 390.0, minute))
 	if night >= 0.35:
 		return
 	_ensure_wildlife()
+	var bi: int = 0
+	var leaf_cols: Array[Color] = [Color("d96b38"), Color("e5a342"), Color("c44a35")]
 	for bf: Dictionary in _butterflies:
-		var bp := _snap_point(bf.get("pos", Vector2.ZERO))
-		var col: Color = bf.get("color", Color("fff0a6"))
-		var wing_open := sin(_time * 12.0 + float(bf.get("phase", 0.0))) >= 0.0
-		var bob := -0.5 if wing_open else 0.0
-		if wing_open:
-			draw_rect(Rect2(bp + Vector2(-2.0, -1.0 + bob), Vector2(1.5, 1.5)), col)
-			draw_rect(Rect2(bp + Vector2(0.5, -1.0 + bob), Vector2(1.5, 1.5)), col)
-			draw_rect(Rect2(bp + Vector2(-0.5, -0.5 + bob), Vector2(1.0, 1.0)), col.darkened(0.45))
+		var bp: Vector2 = _snap_point(bf.get("pos", Vector2.ZERO))
+		if _season == 2:
+			var lcol: Color = leaf_cols[bi % leaf_cols.size()]
+			var tilt: bool = sin(_time * 4.5 + float(bf.get("phase", 0.0))) >= 0.0
+			var lsz := Vector2(2.0, 1.0) if tilt else Vector2(1.5, 1.5)
+			draw_rect(Rect2(_snap_point(bp - lsz * 0.5 + Vector2(0.0, -0.5 if tilt else 0.0)), lsz), lcol)
+		elif _season == 3:
+			var fpos := _snap_point(bp)
+			draw_rect(Rect2(fpos, Vector2(PIXEL, PIXEL)), Color("eef8ff"))
+			if sin(_time * 6.0 + float(bf.get("phase", 0.0))) > 0.25:
+				draw_rect(Rect2(fpos + Vector2(-PIXEL, 0.0), Vector2(1.5, PIXEL)), Color("bfe2f7"))
+				draw_rect(Rect2(fpos + Vector2(0.0, -PIXEL), Vector2(PIXEL, 1.5)), Color("bfe2f7"))
 		else:
-			draw_rect(Rect2(bp + Vector2(-0.5, -1.5 + bob), Vector2(1.0, 1.5)), col.lightened(0.15))
+			var col: Color = bf.get("color", Color("fff0a6"))
+			var wing_open: bool = sin(_time * 12.0 + float(bf.get("phase", 0.0))) >= 0.0
+			var bob := -0.5 if wing_open else 0.0
+			if wing_open:
+				draw_rect(Rect2(bp + Vector2(-2.0, -1.0 + bob), Vector2(1.5, 1.5)), col)
+				draw_rect(Rect2(bp + Vector2(0.5, -1.0 + bob), Vector2(1.5, 1.5)), col)
+				draw_rect(Rect2(bp + Vector2(-0.5, -0.5 + bob), Vector2(1.0, 1.0)), col.darkened(0.45))
+			else:
+				draw_rect(Rect2(bp + Vector2(-0.5, -1.5 + bob), Vector2(1.0, 1.5)), col.lightened(0.15))
+		bi += 1
 
 func get_shake_offset() -> Vector2:
 	if _shake_time <= 0.0 or _shake_duration <= 0.0:
