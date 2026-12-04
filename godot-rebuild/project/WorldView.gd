@@ -2768,11 +2768,26 @@ func _draw_farm() -> void:
 				draw_rect(Rect2(lpos, Vector2(PIXEL, PIXEL)), Color("ffe382"))
 
 func _draw_machines() -> void:
-	for site: Dictionary in _state.get("machine_sites",[]):
-		if bool(site.get("occupied",false)): continue
-		var position: Vector2 = _snap_point(site.get("pos",Vector2.ZERO))
-		if bool(site.get("have_kit",false)):
+	for raw_site: Variant in _state.get("machine_sites", []):
+		if not raw_site is Dictionary:
+			continue
+		var site: Dictionary = raw_site
+		var occupied: bool = site.get("occupied") is bool and site.get("occupied") == true
+		if occupied:
+			continue
+		var raw_pos: Variant = site.get("pos")
+		if not raw_pos is Vector2:
+			continue
+		var pos: Vector2 = raw_pos
+		if not (is_finite(pos.x) and is_finite(pos.y)):
+			continue
+		var position: Vector2 = _snap_point(pos)
+		var have_kit: bool = site.get("have_kit") is bool and site.get("have_kit") == true
+		if have_kit:
 			_add_object(_art.machine(int(site.get("kind",0)),28),position,100,14,0.5,false,false,0.45)
+			var pulse := 0.5 + 0.5 * sin(_time * 4.2)
+			draw_rect(Rect2(position + Vector2(-5.0, -3.0), Vector2(10.0, 5.0)), Color(1.0, 0.88, 0.45, 0.35 + 0.25 * pulse), false, PIXEL)
+			draw_rect(Rect2(_snap_point(position + Vector2(-0.5, -16.5 + _snap(sin(_time * 4.2) * 0.75))), Vector2(1.0, 1.5)), Color(1.0, 0.90, 0.48, 0.75))
 		else:
 			# A small illustrated construction plaque is a real, readable plan
 			# point. Empty plans never pretend a finished machine already exists.
@@ -2782,10 +2797,18 @@ func _draw_machines() -> void:
 			draw_rect(Rect2(position+Vector2(-3.0,-5.5),Vector2(6.0,4.0)),Color("734128"))
 			draw_rect(Rect2(position+Vector2(-2.5,-5.0),Vector2(5.0,3.0)),Color("c98d53"))
 			_add_object(_art.machine(int(site.get("kind",0)),6),position-Vector2(0,2),100,3)
-	for machine: Dictionary in _state.get("machines", []):
-		var p: Vector2 = machine.get("pos", Vector2.ZERO)
-		var is_ready := bool(machine.get("ready", false))
-		var is_working := (not is_ready) and int(machine.get("output", 0)) > 0
+	for raw_machine: Variant in _state.get("machines", []):
+		if not raw_machine is Dictionary:
+			continue
+		var machine: Dictionary = raw_machine
+		var raw_pos: Variant = machine.get("pos")
+		if not raw_pos is Vector2:
+			continue
+		var p: Vector2 = raw_pos
+		if not (is_finite(p.x) and is_finite(p.y)):
+			continue
+		var is_ready: bool = machine.get("ready") is bool and machine.get("ready") == true
+		var is_working: bool = not is_ready and int(machine.get("output", 0)) > 0
 		if is_working:
 			var wphase := sin(_time * 6.4 + p.x * 0.3)
 			var wobble := Vector2(0.0, -PIXEL if wphase > 0.35 else 0.0)
@@ -2793,9 +2816,14 @@ func _draw_machines() -> void:
 			var wt := fposmod(_time * 0.7 + p.x * 0.17, 1.0)
 			var wp := _snap_point(p + Vector2(sin(_time * 2.5 + p.x) * 1.2, -13.0 - wt * 4.5))
 			draw_rect(Rect2(wp, Vector2(1.0, 1.0)), Color(0.98, 0.94, 0.80, (1.0 - wt) * 0.50))
+			var wt2 := fposmod(_time * 0.7 + p.x * 0.17 + 0.5, 1.0)
+			var wp2 := _snap_point(p + Vector2(-sin(_time * 2.5 + p.x) * 1.1, -13.0 - wt2 * 4.5))
+			draw_rect(Rect2(wp2, Vector2(1.0, 1.0)), Color(0.98, 0.94, 0.80, (1.0 - wt2) * 0.42))
 			var wbp := _snap_point(p + Vector2(-3.0, 0.5))
-			draw_rect(Rect2(wbp, Vector2(6.0, 1.5)), Color("3b2418"))
-			draw_rect(Rect2(wbp + Vector2(0.5, 0.5), Vector2(2.5 + _snap(2.5 * (0.5 + 0.5 * wphase)), PIXEL)), Color("f0b44c"))
+			var fill_w := 2.5 + _snap(2.5 * (0.5 + 0.5 * wphase))
+			draw_rect(Rect2(wbp, Vector2(6.0, 1.5 + PIXEL)), Color("3b2418"))
+			draw_rect(Rect2(wbp + Vector2(0.5, 0.5), Vector2(fill_w, 2.0 * PIXEL)), Color("f0b44c"))
+			draw_rect(Rect2(wbp + Vector2(0.5, 0.5), Vector2(fill_w, PIXEL)), Color("fff3cc"))
 		else:
 			_add_object(_art.machine(int(machine.get("kind", 0)), 28), p, 100, 14, 0.5, true)
 		if is_ready:

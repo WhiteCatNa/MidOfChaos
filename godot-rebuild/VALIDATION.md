@@ -1,3 +1,13 @@
+# 2026-12-04 加工机放置引导与作业氛围强化、海岸地图悬停航路预览（v6.2.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v6.2.0（本提交）· 加工机交互提示升级与海岸图悬停导航虚线 ([WorldView.gd](project/WorldView.gd), [CoastalMapView.gd](project/CoastalMapView.gd))**:
+  - **鲜活加工机与虚位放置引导 (`_draw_machines`)**: 有工具包可摆放的加工机空位四周绘制脉动金边与悬浮落点光标；正在运转的加工机增加错相第二缕升腾烟尘及进度条顶部亮奶油反光带，同时加固基座与机器列表的非字典、有限 `Vector2` 及 `occupied`/`have_kit`/`ready` 严格 `is bool` 校验。
+  - **海岸海图悬停航路点阵预览 (`CoastalMapView._draw`)**: 室外大地图悬停任意距离大于 `18px` 的钓点或村落建筑地标时，从玩家当前坐标向目标绘制木底金芯航路虚线，并将左下角图例同步完善为 `● 自己 · ● 乡邻 · ◆ 渔点/地标 · 点击自动寻路`。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`55.74 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`、`test_museum_status_layout.gd`、`test_unified_ui.gd`、`test_art_contract.gd`、`test_village.gd`、`test_chicken_motion_reader.gd`、`test_farm_layout_and_skills.gd`、`test_mining.gd`、`test_farming.gd`、`test_audio_ui.gd`、`test_audio_main.gd`、`test_fishing_audio.gd`、`test_fishing_ui.gd`、`test_mine_ui.gd`、`test_fishing_precast_ui.gd`、`test_progress_safety.gd`、`test_husbandry_ui.gd`、`test_lost_books_ui.gd`（`18/18` 通过，零 `SCRIPT ERROR`）。
+  - **无头专项自测**: `test_v620_headless.gd`（`6/6` 通过）。
+
 # 2026-12-04 收购实时零钱顶栏徽章、手账当前栏高亮与暂停安全校验（v6.1.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v6.1.0（本提交）· 收购面板、手账栏目高亮与暂停读取防护优化 ([SampleUI.gd](project/SampleUI.gd))**:

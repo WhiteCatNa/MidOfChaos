@@ -374,7 +374,7 @@ func _draw() -> void:
 		if not brief.is_empty():
 			_draw_badge(brief, Vector2(ox + 12.0, oy + 12.0), 12, Color(0.98, 0.93, 0.79, 0.90), Color("512e1c"))
 
-		var leg := "● 自己   ● 乡邻   ◆ 点击任意处自动寻路"
+		var leg := "● 自己   ● 乡邻   ◆ 渔点/地标 · 点击自动寻路"
 		var lsz := _font.get_string_size(leg, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 		var lpos := Vector2(ox + 12.0, oy + map_h - 10.0)
 		var lbox := Rect2(Vector2(lpos.x - 5, lpos.y - lsz.y), Vector2(lsz.x + 10, lsz.y + 4))
@@ -385,6 +385,14 @@ func _draw() -> void:
 	if _hover_index >= 0 and _hover_index < _targets.size():
 		var target := _targets[_hover_index]
 		var mp: Vector2 = target["map_pos"]
+		if scene == "overworld" and is_finite(p_map.x) and is_finite(p_map.y):
+			var dist := p_map.distance_to(mp)
+			if dist >= 18.0:
+				var steps := clampi(int(dist / 10.0), 3, 18)
+				for si: int in range(1, steps):
+					var dot_p := p_map.lerp(mp, float(si) / float(steps))
+					draw_circle(dot_p, 2.2, Color(0.32, 0.18, 0.11, 0.55))
+					draw_circle(dot_p, 1.2, Color(Color("fff0bb"), 0.85))
 		draw_circle(mp, 9.0, Color("d89b3c"), false, 2.0, true)
 		draw_circle(mp, 7.5, Color("fff0bb"), false, 1.0, true)
 		if _font != null:
