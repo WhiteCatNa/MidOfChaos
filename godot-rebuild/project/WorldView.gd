@@ -4444,13 +4444,20 @@ func _draw_held_item() -> void:
 	var htex: Texture2D = _art.item(_hold_item_icon)
 	if htex == null:
 		return
-	var player_pos: Vector2 = _snap_point(_state.get("player", Vector2(160, 236)))
+	var raw_player: Variant = _state.get("player")
+	var player_base: Vector2 = raw_player as Vector2 if raw_player is Vector2 and is_finite((raw_player as Vector2).x) and is_finite((raw_player as Vector2).y) else Vector2(160, 236)
+	var player_pos: Vector2 = _snap_point(player_base)
 	var progress := clampf(_hold_item_age / 0.72, 0.0, 1.0)
 	var pop := sin(minf(_hold_item_age / 0.18, 1.0) * PI * 0.5)
 	var alpha := clampf((1.0 - maxf(0.0, progress - 0.65) / 0.35), 0.0, 1.0)
 	var center := _snap_point(player_pos + Vector2(0.0, -16.5 - pop * 3.0))
 	var glow := _ensure_glow_tex()
 	draw_texture_rect(glow, Rect2(center - Vector2(6.5, 6.5), Vector2(13.0, 13.0)), false, Color(1.0, 0.90, 0.54, 0.38 * alpha))
+	if progress < 0.78:
+		for si: int in range(3):
+			var ang := _time * 5.2 + TAU * float(si) / 3.0
+			var sp := _snap_point(center + Vector2(cos(ang) * 5.0, sin(ang) * 3.5))
+			draw_rect(Rect2(sp, Vector2(PIXEL, PIXEL)), Color(1.0, 0.95, 0.68, alpha * 0.85))
 	draw_texture_rect(htex, Rect2(center - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), false, Color(1.0, 1.0, 1.0, alpha))
 
 func _draw_dash_indicator() -> void:
@@ -4670,6 +4677,8 @@ func spawn_popup(world_pos: Vector2, text: String, color: Color = Color("fff4d6"
 	})
 
 func spawn_burst(world_pos: Vector2, style: String) -> void:
+	if not (is_finite(world_pos.x) and is_finite(world_pos.y)):
+		return
 	_fx_seq += 1
 	var count := 8
 	if style in ["water", "harvest", "pickup", "hit", "rock"]:
@@ -4680,12 +4689,17 @@ func spawn_burst(world_pos: Vector2, style: String) -> void:
 		count = 5
 	elif style == "click":
 		count = 1
+	elif style == "ripple":
+		count = 1
 	for i: int in range(count):
 		if _particles.size() >= 96:
 			_particles.pop_front()
 		var h := _hash(i + _fx_seq * 13, 37, 911)
 		if style == "click":
 			_particles.append({"style": "click", "pos": world_pos, "vel": Vector2.ZERO, "grav": 0.0, "color": Color("ffefc2"), "age": 0.0, "ttl": 0.36, "size": 1.0})
+			continue
+		if style == "ripple":
+			_particles.append({"style": "ripple", "pos": world_pos, "vel": Vector2.ZERO, "grav": 0.0, "color": Color("7fe6dc"), "age": 0.0, "ttl": 0.56, "size": 1.0})
 			continue
 		var angle := (float(h % 360) / 180.0) * PI
 		var speed := 12.0 + float((h >> 4) % 18)
@@ -4741,6 +4755,17 @@ func _draw_particles() -> void:
 				draw_rect(Rect2(_snap_point(p - Vector2(inner_r, inner_r * 0.55)), Vector2(_snap(inner_r * 2.0), _snap(inner_r * 1.1))), inner_col, false, PIXEL)
 			if k < 0.35:
 				draw_rect(Rect2(_snap_point(p - Vector2(PIXEL * 0.5, PIXEL * 0.5)), Vector2(1.0, 1.0)), Color("fffdf0", (1.0 - k / 0.35) * 0.85))
+		elif style == "ripple":
+			var r := 2.5 + k * 9.0
+			draw_rect(Rect2(_snap_point(p - Vector2(r, r * 0.55)), Vector2(_snap(r * 2.0), _snap(r * 1.1))), col, false, PIXEL)
+			if k > 0.16:
+				var inner_r := maxf(1.5, (k - 0.16) * 7.5)
+				var inner_col := Color("ffe88a", col.a * 0.72)
+				draw_rect(Rect2(_snap_point(p - Vector2(inner_r, inner_r * 0.55)), Vector2(_snap(inner_r * 2.0), _snap(inner_r * 1.1))), inner_col, false, PIXEL)
+			if k < 0.45:
+				var ca := (1.0 - k / 0.45) * 0.90
+				draw_rect(Rect2(_snap_point(p - Vector2(1.5, PIXEL * 0.5)), Vector2(3.0, PIXEL)), Color("fff7cf", ca))
+				draw_rect(Rect2(_snap_point(p - Vector2(PIXEL * 0.5, 1.5)), Vector2(PIXEL, 3.0)), Color("fff7cf", ca))
 		elif style == "heart":
 			draw_rect(Rect2(p + Vector2(-1.5, -1.0), Vector2(1.0, 1.0)), col)
 			draw_rect(Rect2(p + Vector2(0.5, -1.0), Vector2(1.0, 1.0)), col)

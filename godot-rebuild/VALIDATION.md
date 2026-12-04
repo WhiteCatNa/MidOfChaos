@@ -1,3 +1,14 @@
+# 2026-12-04 海图导引青金双环涟漪、举起物品旋转金辉与专精习得庆祝（v6.4.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v6.4.0（本提交）· 寻路波纹样式补齐、物品拾取光效与专精反馈深化 ([WorldView.gd](project/WorldView.gd), [Main.gd](project/Main.gd))**:
+  - **海图点击 `"ripple"` 专用粒子特效 (`spawn_burst`, `_draw_particles`)**: 修复此前 `Main` 海图寻路调用 `spawn_burst(target, "ripple")` 回落至默认土块颗粒的问题，改为海青外环 + 金辉内环 + 中心十字微芒的复合扩展涟漪，并对 `spawn_burst` 入口坐标增加有限性保护。
+  - **举起物品旋转金点与防呆 (`_draw_held_item`)**: 对 `_state["player"]` 补齐 `Vector2` 与有限性校验，并在物品展示前 78% 生命周期新增 3 颗环绕金辉微星。
+  - **操作路由与专精反馈加固 (`Main._command`)**: `map_walk` 寻路前严格校验目标 `Vector2` 有限性；`choose_profession` 收口 `ten`/`ok` 严格 `is bool` 判断，成功后触发金币星雨与 `习得专精！` 弹字庆祝。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`55.09 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`、`test_museum_status_layout.gd`、`test_unified_ui.gd`、`test_art_contract.gd`、`test_village.gd`、`test_chicken_motion_reader.gd`、`test_farm_layout_and_skills.gd`、`test_mining.gd`、`test_farming.gd`、`test_audio_ui.gd`、`test_audio_main.gd`、`test_fishing_audio.gd`、`test_fishing_ui.gd`、`test_mine_ui.gd`、`test_fishing_precast_ui.gd`、`test_progress_safety.gd`、`test_husbandry_ui.gd`、`test_lost_books_ui.gd`（`18/18` 通过，零 `SCRIPT ERROR`）。
+  - **无头专项自测**: `test_v640_headless.gd`（`6/6` 通过）。
+
 # 2026-12-04 四季海岸落叶飘雪、岸滩蟹鱼微动态与阴影寻路终点（v6.3.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v6.3.0（本提交）· 四季空中微生态、近岸水生物细节与路径防呆渲染 ([WorldView.gd](project/WorldView.gd))**:

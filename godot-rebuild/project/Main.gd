@@ -1107,7 +1107,10 @@ func _command(action: String,payload: Dictionary) -> void:
 			if str(state.get("scene_key", "")) != "overworld":
 				ui.show_message("请先走出室外再使用海图寻路。")
 				return
-			var target: Vector2 = payload.get("pos", Vector2.ZERO)
+			var raw_target: Variant = payload.get("pos")
+			if not (raw_target is Vector2 and is_finite((raw_target as Vector2).x) and is_finite((raw_target as Vector2).y)):
+				return
+			var target: Vector2 = raw_target as Vector2
 			var next_route: Array = bridge.path_to(target)
 			if next_route.is_empty():
 				ui.show_message("地图该位置暂时无法直接到达。")
@@ -1128,11 +1131,18 @@ func _command(action: String,payload: Dictionary) -> void:
 			return
 		"choose_profession":
 			if not bridge.has_method("choose_profession"): return
-			result = bridge.call("choose_profession", int(payload.get("skill_id", -1)), bool(payload.get("ten", false)), int(payload.get("branch", 0)))
+			var is_ten: bool = payload.get("ten") is bool and payload.get("ten") == true
+			result = bridge.call("choose_profession", int(payload.get("skill_id", -1)), is_ten, int(payload.get("branch", 0)))
 			_refresh()
+			if result is Dictionary and result.get("ok") is bool and result.get("ok") == true and world_view != null:
+				var raw_ppos: Variant = state.get("player")
+				if raw_ppos is Vector2 and is_finite((raw_ppos as Vector2).x) and is_finite((raw_ppos as Vector2).y):
+					var ppos: Vector2 = raw_ppos as Vector2
+					world_view.spawn_burst(ppos + Vector2(0, -8), "coin")
+					world_view.spawn_popup(ppos + Vector2(0, -20), "习得专精！", Color("ffe87c"), true)
 			if ui.has_method("show_skills"):
 				ui.call("show_skills", result.get("data", bridge.call("skills_data")))
-			var pmsg := str(result.get("message", ""))
+			var pmsg: String = str(result.get("message", ""))
 			if not pmsg.is_empty(): ui.show_message(pmsg)
 			return
 		"reset_skills":
