@@ -1,3 +1,14 @@
+# 2026-12-04 收购实时零钱顶栏徽章、手账当前栏高亮与暂停安全校验（v6.1.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v6.1.0（本提交）· 收购面板、手账栏目高亮与暂停读取防护优化 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **实时收购零钱胶囊 (`_header_pill`, `show_trade`, `refresh`)**: `_header_pill` 返回内部 `Label` 引用，在今日收购右上角展示当前随身零钱金色胶囊并随 `refresh` 实时刷新，原有说明卡与售卖按钮布局全量保持稳定。
+  - **外婆的手账视觉层次与数据防护 (`show_journal`, `_render_book`, `_book_find_key`)**: 当前激活栏目按钮实时高亮金框暖填色，底部按键说明区叠加深纸衬底卡；第 3 栏委托状态（`已完成 / 进行中 / 尚未接下`）包裹框式微徽章，并加固页面/委托列表非字典过滤与 `unlocked`/`completed`/`accepted` 严格 `is bool` 判断。
+  - **暂停读取按钮严格校验 (`show_pause`, `refresh`)**: 读档按钮启用状态双处收口为严格 `is bool` 校验，拦截异常字符串型 `has_save`。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`59.50 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: 涵盖 `test_sale_layout_hotfix.gd`、`test_lost_books_ui.gd`、`test_unified_ui.gd` 等全部 `18/18` 套件通过，零 `SCRIPT ERROR`。
+  - **无头专项自测**: `test_v610_headless.gd`（`9/9` 通过）。
+
 # 2026-12-03 呼吸式描边准星、脉冲告示板信标、鲜活 NPC 气泡与公共坐标防护（v6.0.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v6.0.0（本提交）· 世界交互准星、气泡生态与防御性渲染加固 ([WorldView.gd](project/WorldView.gd))**:

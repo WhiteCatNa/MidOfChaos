@@ -105,6 +105,7 @@ var _last_inv_day := -1
 var _save_button: Button
 var _load_button: Button
 var _trade_summary: Label
+var _trade_gold_label: Label
 var _trade_scroll: ScrollContainer
 var _trade_scroll_hint: Label
 var _trade_result: Dictionary = {}
@@ -201,6 +202,7 @@ var _book: Dictionary = {}
 var _book_tab: int = 0
 var _book_page: int = 0
 var _book_frame: Control
+var _book_tabs: Array[Button] = []
 var _book_body: Control
 var _book_selected_key := ""
 var _book_list_scroll: ScrollContainer
@@ -1226,6 +1228,8 @@ func refresh(state: Dictionary) -> void:
 	if _modal == "bag" and is_instance_valid(_bag_count):
 		_bag_count.text = "%d / 24 格    零钱 %d 金" % [_used_slots(), int(state.get("money", 0))]
 	if _modal == "trade" and is_instance_valid(_trade_summary):
+		if is_instance_valid(_trade_gold_label):
+			_trade_gold_label.text = "零钱 %d 金" % int(state.get("money", 0))
 		var current_kind := int(state.get("trade_kind", -1))
 		if current_kind != _trade_context_kind:
 			_trade_result.clear()
@@ -1262,7 +1266,8 @@ func refresh(state: Dictionary) -> void:
 	if _modal == "map" and is_instance_valid(_map_view):
 		_map_view.set_state(state)
 	if _modal == "pause" and is_instance_valid(_load_button):
-		_load_button.disabled = not bool(state.get("has_save", false))
+		var has_save: bool = state.get("has_save") is bool and state.get("has_save") == true
+		_load_button.disabled = not has_save
 
 func _used_slots() -> int:
 	var used := 0
@@ -2111,6 +2116,7 @@ func show_trade() -> void:
 	_trade_result.clear()
 	_trade_context_kind = int(_state.get("trade_kind", -1))
 	var frame := _modal_frame("今日收购", "先看看竹筐里的收获，再决定换些什么", Vector2(215, 80), Vector2(850, 560))
+	_trade_gold_label = _header_pill(frame, Vector2(584, 22), "零钱 %d 金" % int(_state.get("money", 0)), 14, ACCENT, GOLD)
 	var trade_card := _paper(Vector2(18, 110), Vector2(772, 264), PAPER_LIGHT)
 	trade_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(trade_card)
@@ -2161,7 +2167,8 @@ func show_pause() -> void:
 	_save_button = _button("S  保存这一天", func() -> void: command.emit("save", {}))
 	_pause_buttons.append(_save_button)
 	_load_button = _button("L  读取上次记录", func() -> void: command.emit("load", {}))
-	_load_button.disabled = not bool(_state.get("has_save", false))
+	var has_save: bool = _state.get("has_save") is bool and _state.get("has_save") == true
+	_load_button.disabled = not has_save
 	_pause_buttons.append(_load_button)
 	_pause_buttons.append(_button("声音", func() -> void: command.emit("audio_settings", {})))
 	_pause_buttons.append(_button("重新开始", show_restart_confirm))
@@ -4039,11 +4046,17 @@ func show_journal(data: Dictionary, portraits: Callable = Callable(), initial_ke
 		subtitle += "  ·  秘密纸条 %d / %d" % [data.notes_unlocked, data.notes_total]
 	if data.get("chapter") is String and not data.chapter.is_empty(): subtitle += "  ·  " + data.chapter
 	_book_frame = _modal_frame("外婆的手账",subtitle,Vector2(90,52),Vector2(1100,612))
+	_book_tabs.clear()
 	for index: int in range(3):
 		var button := _button(["1  手账与信","2  乡邻的故事","3  委托进展"][index],func() -> void: _select_book_tab(index))
+		_book_tabs.append(button)
 		_place(button,_book_frame,Vector2(20+index*344,104),Vector2(330,48))
 	_book_body = Control.new()
 	_place(_book_body,_book_frame,Vector2(20,166),Vector2(1036,354))
+	var help_card := _paper(Vector2(18, 544), Vector2(1024, 34), PAPER_DARK)
+	help_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help_card.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
+	_book_frame.add_child(help_card)
 	var help := _label("1 / 2 / 3 切换栏目  ·  ↑↓ 选页  ·  Tab 切换阅读  ·  PgUp / PgDn 滚动  ·  J / Esc 返回",12,MUTED)
 	_place(help,_book_frame,Vector2(20,550),Vector2(1016,24))
 	_render_book()
@@ -4053,7 +4066,7 @@ func _book_find_key(pages: Array, key: String, unlocked_only: bool) -> int:
 	if key.is_empty(): return -1
 	for index in range(pages.size()):
 		var page: Variant = pages[index]
-		if page is Dictionary and page.get("content_key") == key and (not unlocked_only or page.get("unlocked") == true): return index
+		if page is Dictionary and page.get("content_key") == key and (not unlocked_only or (page.get("unlocked") is bool and page.get("unlocked") == true)): return index
 	return -1
 
 func _locked_lost_book_title(page: Dictionary) -> String:
@@ -4121,6 +4134,10 @@ func _render_book() -> void:
 	if _modal != "journal" or not is_instance_valid(_book_body):
 		return
 	_clear_children(_book_body)
+	for ti: int in range(_book_tabs.size()):
+		var tb: Button = _book_tabs[ti]
+		if is_instance_valid(tb):
+			tb.add_theme_stylebox_override("normal", _box(SELECTED_FILL, GOLD, 2) if ti == _book_tab else _box(PAPER, WOOD, 1))
 	_book_list_scroll = null
 	_book_read_scroll = null
 	if _book_tab == 0:
@@ -4129,14 +4146,18 @@ func _render_book() -> void:
 		_book_list_scroll = list.get_parent() as ScrollContainer
 		_book_list_scroll.focus_mode = Control.FOCUS_ALL
 		for index: int in range(pages.size()):
-			var page: Dictionary = pages[index]
+			var raw_p: Variant = pages[index]
+			if not raw_p is Dictionary:
+				continue
+			var page: Dictionary = raw_p as Dictionary
+			var unlocked: bool = page.get("unlocked") is bool and page.get("unlocked") == true
 			var title: String
 			if page.get("kind") == "lost_book":
-				title = str(page.get("title", "")) if page.get("unlocked") == true else _locked_lost_book_title(page)
+				title = str(page.get("title", "")) if unlocked else _locked_lost_book_title(page)
 			elif page.get("kind") == "secret_note":
-				title = str(page.get("title", "")) if page.get("unlocked") == true else _locked_secret_note_title(page)
+				title = str(page.get("title", "")) if unlocked else _locked_secret_note_title(page)
 			else:
-				title = str(page.get("title", "")) if bool(page.get("unlocked", false)) else "未展开的页"
+				title = str(page.get("title", "")) if unlocked else "未展开的页"
 			var button := _button(title,func() -> void: _user_select_book_page(index, true),index == _book_page)
 			list.add_child(button)
 			if index == _book_page:
@@ -4153,7 +4174,7 @@ func _render_book() -> void:
 		scroll.add_child(rows)
 		if not pages.is_empty() and pages[_book_page] is Dictionary:
 			var selected: Dictionary = pages[_book_page]
-			if selected.get("kind") not in ["lost_book", "secret_note"] or selected.get("unlocked") == true:
+			if selected.get("kind") not in ["lost_book", "secret_note"] or (selected.get("unlocked") is bool and selected.get("unlocked") == true):
 				_book_text(rows,str(selected.get("title","")),36)
 				_book_text(rows,str(selected.get("body","")))
 			elif selected.get("kind") == "secret_note":
@@ -4218,9 +4239,12 @@ func _render_book() -> void:
 		var quests: Array = _book.get("quests",[])
 		if quests.is_empty():
 			_book_text(rows,"暂时没有委托，明天再去告示板看看。")
-		for quest: Dictionary in quests:
-			var done := bool(quest.get("completed", false))
-			var accepted := bool(quest.get("accepted", false))
+		for raw_q: Variant in quests:
+			if not raw_q is Dictionary:
+				continue
+			var quest: Dictionary = raw_q as Dictionary
+			var done: bool = quest.get("completed") is bool and quest.get("completed") == true
+			var accepted: bool = quest.get("accepted") is bool and quest.get("accepted") == true
 			var status := "已完成" if done else "进行中" if accepted else "尚未接下"
 			var status_col := MUTED if done else Color("3f7a38") if accepted else ACCENT
 			var card := PanelContainer.new()
@@ -4236,15 +4260,19 @@ func _render_book() -> void:
 			var qtitle := _label(str(quest.get("name", "")), 22, INK if not done else MUTED)
 			qtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			top.add_child(qtitle)
+			var badge_frame := PanelContainer.new()
+			badge_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			badge_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			badge_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1) if done else _box(Color("e6f2df"), Color("3f7a38"), 1) if accepted else _box(PAPER_LIGHT, GOLD, 1))
+			top.add_child(badge_frame)
 			var sbadge := _label(status, 14, status_col)
-			sbadge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			top.add_child(sbadge)
+			badge_frame.add_child(sbadge)
 			var rlabel := _label("报酬 %d 金" % int(quest.get("reward", 0)), 15, GOLD.darkened(0.35))
 			rlabel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			top.add_child(rlabel)
 			_book_text(body, str(quest.get("detail", "")), 18, INK if not done else MUTED)
 
-func _header_pill(frame: Control, at: Vector2, caption: String, font_size: int, ink: Color, border: Color) -> void:
+func _header_pill(frame: Control, at: Vector2, caption: String, font_size: int, ink: Color, border: Color) -> Label:
 	var pill := Panel.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, border, 2))
@@ -4253,6 +4281,7 @@ func _header_pill(frame: Control, at: Vector2, caption: String, font_size: int, 
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_place(label, pill, Vector2.ZERO, pill.size)
+	return label
 
 func show_quests(quests: Array) -> void:
 	_start_modal("quests")
