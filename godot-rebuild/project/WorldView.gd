@@ -2882,6 +2882,13 @@ func _draw_desert() -> void:
 		draw_rect(Rect2(glint, Vector2(1.5, PIXEL)), Color("86e3df"))
 		draw_rect(Rect2(glint + Vector2(PIXEL, -PIXEL), Vector2.ONE * PIXEL), Color("ebfffb"))
 	var d_min := float(_state.get("minute", 720.0))
+	if d_min >= 390.0 and d_min < 1060.0:
+		for di: int in range(2):
+			var t_df := _time * (1.6 + float(di) * 0.35) + float(di) * 2.4
+			var dfp := _snap_point(oasis_c + Vector2(sin(t_df) * 4.5, sin(t_df * 2.0) * 3.0))
+			draw_rect(Rect2(dfp, Vector2(1.5, PIXEL)), Color("36b8b0"))
+			var wing_up := int(_time * 18.0 + float(di)) % 2 == 0
+			draw_rect(Rect2(dfp + Vector2(0.0, -PIXEL if wing_up else PIXEL), Vector2(PIXEL, 1.0)), Color("dffbff"))
 	if d_min >= 540.0 and d_min <= 1020.0:
 		for i: int in range(7):
 			var wave := _time * 1.2 + float(i) * 1.7
@@ -2921,9 +2928,9 @@ func _draw_desert() -> void:
 		draw_rect(Rect2(pp - Vector2(pw * 0.5 - 0.5, ph * 0.5), Vector2(pw - 1.0, 1.0)), Color("e0ba82"))
 	# Subtle drifting warm desert sand-dust motes across the plateau.
 	for i: int in range(10):
-		var dx := fmod(18.0 + float(_hash(i, 31, 409) % 124) + _time * (2.5 + float(i % 3) * 0.8), 124.0) + 18.0
+		var dx := fposmod(18.0 + float(_hash(i, 31, 409) % 124) + _time * (2.5 + float(i % 3) * 0.8), 124.0) + 18.0
 		var dy := 28.0 + float(_hash(i, 53, 419) % 54) + sin(_time * 1.4 + float(i)) * 1.2
-		draw_rect(Rect2(dx, dy, 1.5, PIXEL), Color(1.0, 0.94, 0.78, 0.35))
+		draw_rect(Rect2(_snap_point(Vector2(dx, dy)), Vector2(1.5, PIXEL)), Color(1.0, 0.94, 0.78, 0.35))
 	# Carved sandstone path & steps leading up to the Deep Cave entrance at (120, 49).
 	for step_i: int in range(4):
 		var sy := 52.0 + float(step_i) * 3.5
@@ -2953,11 +2960,29 @@ func _draw_desert() -> void:
 		draw_rect(Rect2(sign + Vector2(-3, -9), Vector2(6, 4)), Color("754d37"))
 		draw_rect(Rect2(sign + Vector2(-2.5, -8.5), Vector2(5, 3)), Color("d8b877"))
 	# The arch and return marker correspond to the existing Core targets.
+	var cave_glow := _ensure_glow_tex()
+	var c_rad := 11.0 + sin(_time * 2.4) * 1.2
+	draw_texture_rect(cave_glow, Rect2(Vector2(120.0, 45.0) - Vector2.ONE * c_rad, Vector2.ONE * (c_rad * 2.0)), false, Color(0.74, 0.48, 1.0, 0.22 + 0.08 * sin(_time * 2.4)))
+	for mi: int in range(3):
+		var m_cyc := fposmod(_time * 0.42 + float(mi) * 0.33, 1.0)
+		var mp := _snap_point(Vector2(117.5 + float(mi) * 2.2 + sin(_time * 2.0 + float(mi)) * 0.8, 47.0 - m_cyc * 12.0))
+		draw_rect(Rect2(mp, Vector2(PIXEL, PIXEL)), Color(0.86, 0.66, 1.0, (1.0 - m_cyc) * 0.78))
 	_add_object(_art.deep_cave_entry(), Vector2(120, 49), 100, 31, 32.0 / 61.0, true)
 	# Framed weathered timber bus-return pad centered around (72..88, 86..89).
 	draw_rect(Rect2(68, 85, 24, 5), Color("67472e"))
 	draw_rect(Rect2(70, 86, 20, 3.5), Color("9b774f"))
 	draw_rect(Rect2(72, 86, 16, 3), Color("b88f5e"))
+	if d_min < 390.0 or d_min >= 1060.0:
+		for si: int in range(14):
+			var sx := 10.0 + float(_hash(si, 83, 521) % 140)
+			var sy := 3.0 + float(_hash(si, 41, 523) % 14)
+			var sa := 0.35 + 0.45 * (0.5 + 0.5 * sin(_time * 2.2 + float(si) * 1.7))
+			draw_rect(Rect2(_snap_point(Vector2(sx, sy)), Vector2(PIXEL, PIXEL)), Color(0.98, 0.94, 0.78, sa))
+		var l_glow := _ensure_glow_tex()
+		for lx: float in [69.5, 90.5]:
+			draw_rect(Rect2(Vector2(lx - 0.5, 84.5), Vector2(1.0, 2.5)), Color("7a5735"))
+			draw_rect(Rect2(Vector2(lx - 0.5, 84.0), Vector2(1.0, 1.0)), Color("ffe27a"))
+			draw_texture_rect(l_glow, Rect2(Vector2(lx, 84.5) - Vector2.ONE * 9.0, Vector2.ONE * 18.0), false, Color(1.0, 0.78, 0.36, 0.24))
 
 func _room_palette(scene: String) -> Dictionary:
 	match scene:

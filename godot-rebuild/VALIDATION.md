@@ -1,3 +1,14 @@
+# 2026-12-04 荒漠绿洲翠蜓、深穴紫金秘法光晕与巴士夜灯星夜（v6.6.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v6.6.0（本提交）· 海岸荒漠昼夜生态氛围与头骨洞穴入口视觉预告 ([WorldView.gd](project/WorldView.gd))**:
+  - **绿洲日间翠翼蜻蜓 (`_draw_desert`)**: 白昼（06:30–17:40）在荒漠西南泉眼绿洲水面之上绘制 2 只 8 字盘旋、扑闪透明浅翅的翠青蜻蜓，并将沙尘漂移坐标统一改用 `fposmod()` 与 `_snap_point()` 对齐像素网格。
+  - **深邃洞穴入口紫金秘法光晕**: 沙漠东北深穴石门前叠加脉动紫韵柔光与 3 颗缓升渐变秘紫光粒，在室外入口提前呼应头骨洞穴的秘法视觉主题。
+  - **荒漠暮夜星空与巴士站暖灯指引**: 傍晚至清晨（`d_min < 390` 或 `>= 1060`）于砂岩台地上空绘出 14 颗微闪星辰，并在返程木台两侧点亮两盏带暖黄光晕的小型石柱灯。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`37.38 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: `test_sale_layout_hotfix.gd`、`test_museum_status_layout.gd`、`test_unified_ui.gd`、`test_art_contract.gd`、`test_village.gd`、`test_chicken_motion_reader.gd`、`test_farm_layout_and_skills.gd`、`test_mining.gd`、`test_farming.gd`、`test_audio_ui.gd`、`test_audio_main.gd`、`test_fishing_audio.gd`、`test_fishing_ui.gd`、`test_mine_ui.gd`、`test_fishing_precast_ui.gd`、`test_progress_safety.gd`、`test_husbandry_ui.gd`、`test_lost_books_ui.gd`（`18/18` 通过，零 `SCRIPT ERROR`）。
+  - **无头专项自测**: `test_v660_headless.gd`（`6/6` 通过）。
+
 # 2026-12-04 动物管理页计数与金框选中高亮、对话好感框卡（v6.5.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v6.5.0（本提交）· 动物照料列表层级强化与对话好感度视觉整合 ([SampleUI.gd](project/SampleUI.gd))**:
