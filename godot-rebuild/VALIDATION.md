@@ -1,3 +1,13 @@
+# 2026-12-04 动物管理页计数与金框选中高亮、对话好感框卡（v6.5.0 · Antigravity 设计 / Codex CLI 实作）
+
+- **v6.5.0（本提交）· 动物照料列表层级强化与对话好感度视觉整合 ([SampleUI.gd](project/SampleUI.gd))**:
+  - **动物列表计数胶囊、操作底卡与选中高亮 (`show_animal_targets`, `update_animal_targets`, `update_animal_selection`)**: 顶栏右上角展示 `本页 N 只 / 附近暂无 / 暂不可用` 胶囊，翻页按钮旁增加页码与数量标注，右侧操作区叠加暖纸底卡，并在确认选择动物后为对应行按钮附加金色选中边框（保持 `_animal_controls` 顺序与焦点聚焦不变）；`ok`/`incubating` 收口为严格 `is bool` 判断。
+  - **对话好感度框卡与交易按钮防护 (`show_dialog`, `_refresh_dialog_hearts`)**: NPC 对话框右上角好感度红心文本居中置入金边暖纸小卡内，随 `_dialog_hearts_label` 同步显隐；`can_trade` 收口为严格 `is bool` 判断。
+- **全套严格无头模式（`--headless`）最终回归（零失败且零 `SCRIPT ERROR`）**:
+  - **C++ CTest 全套**: `44/44 passed`（`36.28 sec`）。
+  - **Godot 无头自动化全套（18 项套件全绿）**: 涵盖 `test_husbandry_ui.gd`、`test_unified_ui.gd` 等全部 `18/18` 套件通过，零 `SCRIPT ERROR`。
+  - **无头专项自测**: `test_v650_headless.gd`（`8/8` 通过）。
+
 # 2026-12-04 海图导引青金双环涟漪、举起物品旋转金辉与专精习得庆祝（v6.4.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v6.4.0（本提交）· 寻路波纹样式补齐、物品拾取光效与专精反馈深化 ([WorldView.gd](project/WorldView.gd), [Main.gd](project/Main.gd))**:

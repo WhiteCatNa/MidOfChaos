@@ -85,6 +85,7 @@ var _dialog_line := 0
 var _dialog_text: Label
 var _dialog_page_label: Label
 var _dialog_hearts_label: Label
+var _dialog_hearts_card: PanelContainer
 var _dialog_next: Button
 var _dialog_gift: Button
 var _dialog_trade: Button
@@ -171,6 +172,8 @@ var _husbandry_lines: Array[Label] = []
 var _pasture_entry: Button
 var _animal_rows: VBoxContainer
 var _animal_message: Label
+var _animal_count_label: Label
+var _animal_page_label: Label
 var _animal_scroll: ScrollContainer
 var _animal_controls: Array[Control] = []
 var _animal_page: Dictionary = {}
@@ -1933,6 +1936,7 @@ func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
 	_dialog_page_label = null
 	_dialog_hearts_label = null
+	_dialog_hearts_card = null
 	_dialog_social_panel = null
 	_dialog_trade = null
 	_dialog = data.duplicate(true)
@@ -1965,11 +1969,16 @@ func show_dialog(data: Dictionary) -> void:
 			plabel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			plabel.clip_text = true
 			_place(plabel, pcontent, Vector2(0, 100), Vector2(94, 24))
+	_dialog_hearts_card = _paper(Vector2(578, 22), Vector2(252, 30), PAPER_LIGHT)
+	_dialog_hearts_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialog_hearts_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 1))
+	frame.add_child(_dialog_hearts_card)
 	_dialog_hearts_label = _label("", 18, RUST)
-	_dialog_hearts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_dialog_hearts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dialog_hearts_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_dialog_hearts_label.clip_text = true
 	_dialog_hearts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_dialog_hearts_label, frame, Vector2(490, 28), Vector2(320, 28))
+	_place(_dialog_hearts_label, frame, Vector2(584, 24), Vector2(240, 26))
 	_refresh_dialog_hearts()
 	var speech_bg := _paper(Vector2(16, 100), Vector2(848, 76), PAPER_LIGHT)
 	speech_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1985,7 +1994,8 @@ func show_dialog(data: Dictionary) -> void:
 	_dialog_gift = _button("G  赠礼", func() -> void: command.emit("gift", {"npc": int(_dialog.get("npc", -1))}))
 	_dialog_gift.add_theme_font_size_override("font_size", 24)
 	_place(_dialog_gift, frame, Vector2(20, 184), Vector2(126, 48))
-	if bool(data.get("can_trade", false)):
+	var can_trade: bool = data.get("can_trade") is bool and data.get("can_trade") == true
+	if can_trade:
 		_dialog_trade = _button("看看今日收购", show_trade)
 		_dialog_trade.add_theme_font_size_override("font_size", 24)
 		_place(_dialog_trade, frame, Vector2(160, 184), Vector2(180, 48))
@@ -2054,6 +2064,8 @@ func _refresh_dialog_hearts() -> void:
 		_dialog_hearts_label.visible = true
 	else:
 		_dialog_hearts_label.visible = false
+	if is_instance_valid(_dialog_hearts_card):
+		_dialog_hearts_card.visible = _dialog_hearts_label.visible
 
 func _dialog_social_number(key: String) -> String:
 	var value: Variant = _dialog.get(key)
@@ -2848,11 +2860,14 @@ func _open_animals() -> void:
 func show_animal_targets(data: Dictionary) -> void:
 	if not _progress_guard_kind.is_empty(): return
 	_start_modal("animals")
+	_animal_count_label = null
+	_animal_page_label = null
 	_animal_page.clear()
 	_animal_selected.clear()
 	_animal_pending.clear()
 	_animal_controls.clear()
 	var frame := _modal_frame("动物", "选择附近的动物，或在棚门旁放出和收回", Vector2(170, 35), Vector2(940, 650))
+	_animal_count_label = _header_pill(frame, Vector2(674, 22), "附近动物", 14, INK, WOOD)
 	var animal_list_card := _paper(Vector2(18, 96), Vector2(572, 336), PAPER_LIGHT)
 	animal_list_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(animal_list_card)
@@ -2866,8 +2881,14 @@ func show_animal_targets(data: Dictionary) -> void:
 	_animal_next = _button("下一页", func() -> void: _request_animal_page(int(_animal_page.get("next_offset", -1))))
 	_place(_animal_prev, frame, Vector2(24, 448), Vector2(150, 48))
 	_place(_animal_next, frame, Vector2(190, 448), Vector2(150, 48))
+	_animal_page_label = _label("", 14, MUTED)
+	_animal_page_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_animal_page_label, frame, Vector2(356, 456), Vector2(228, 32))
 	_animal_care = _button("照料 / 查看", func() -> void: _animal_action("care"))
 	_animal_pet = _button("抚摸", func() -> void: _animal_action("pet"))
+	var action_card: PanelContainer = _paper(Vector2(600, 96), Vector2(280, 252), PAPER)
+	action_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(action_card)
 	_place(_animal_care, frame, Vector2(610, 108), Vector2(260, 48))
 	_place(_animal_pet, frame, Vector2(610, 166), Vector2(260, 48))
 	_animal_release = _button("放出动物", func() -> void: _animal_door_action("let_out_animals"))
@@ -2915,22 +2936,19 @@ func _request_animal_page(offset: int) -> void:
 
 func update_animal_targets(data: Dictionary) -> void:
 	if _modal != "animals": return
-	if data.get("ok") != true:
-		_animal_selected.clear()
-		_animal_pending.clear()
-		_clear_animal_rows()
-		_animal_page.clear()
-		_animal_message.text = str(data.get("message", "无法读取附近动物。"))
-		_update_animal_buttons()
-		return
+	var ok: bool = data.get("ok") is bool and data.get("ok") == true
 	var epoch: Variant = data.get("epoch")
 	var rows: Variant = data.get("animals")
-	if not epoch is int or not rows is Array or rows.size() > ANIMAL_PAGE_SIZE:
+	if not ok or not epoch is int or not rows is Array or rows.size() > ANIMAL_PAGE_SIZE:
 		_animal_selected.clear()
 		_animal_pending.clear()
 		_clear_animal_rows()
 		_animal_page.clear()
-		_animal_message.text = "动物列表暂不可用。"
+		_animal_message.text = "动物列表暂不可用。" if ok else str(data.get("message", "无法读取附近动物。"))
+		if is_instance_valid(_animal_count_label):
+			_animal_count_label.text = "暂不可用"
+		if is_instance_valid(_animal_page_label):
+			_animal_page_label.text = ""
 		_update_animal_buttons()
 		return
 	_animal_page = data.duplicate(true)
@@ -2938,34 +2956,50 @@ func update_animal_targets(data: Dictionary) -> void:
 	_animal_pending.clear()
 	_clear_animal_rows()
 	var row_index := 0
-	for row in rows:
+	for row: Variant in rows:
 		if not row is Dictionary: continue
 		var area: Variant = row.get("area_id")
 		var index: Variant = row.get("index")
 		if not area is int or area not in [0, 1] or not index is int or index < 0 or row.get("epoch") != epoch: continue
 		var animal: Dictionary = row.duplicate(true)
-		var suffix := " · 孵化剩余 %s 天" % str(row.get("incubate_days", "未知")) if row.get("incubating") == true else ""
-		var button := _button("%s %d  %s%s" % ["鸡舍" if area == 0 else "畜棚", index + 1, str(row.get("name", "动物")), suffix], func() -> void:
+		var is_inc: bool = row.get("incubating") is bool and row.get("incubating") == true
+		var suffix: String = " · 孵化剩余 %s 天" % str(row.get("incubate_days", "未知")) if is_inc else ""
+		var button: Button = _button("%s %d  %s%s" % ["鸡舍" if area == 0 else "畜棚", index + 1, str(row.get("name", "动物")), suffix], func() -> void:
 			if not _progress_guard_kind.is_empty(): return
 			_animal_pending = animal
 			_animal_selected.clear()
 			_update_animal_buttons()
 			command.emit("animal_select", {"area":area, "index":index, "epoch":epoch}))
+		button.set_meta("animal_key", "%d:%d" % [area, index])
 		button.custom_minimum_size.y = 38
 		_animal_rows.add_child(button)
 		_animal_controls.insert(row_index, button)
 		row_index += 1
+	if is_instance_valid(_animal_count_label):
+		_animal_count_label.text = "本页 %d 只" % row_index if row_index > 0 else "附近暂无"
+	if is_instance_valid(_animal_page_label):
+		var page_num: int = maxi(1, int(data.get("offset", 0)) / ANIMAL_PAGE_SIZE + 1)
+		_animal_page_label.text = "第 %d 页 · 本页 %d 只" % [page_num, row_index]
 	_update_animal_buttons()
 
 func update_animal_selection(result: Dictionary) -> void:
 	if _modal != "animals": return
-	if result.get("ok") == true and not _animal_pending.is_empty() and result.get("area_id") == _animal_pending.get("area_id") and result.get("index") == _animal_pending.get("index") and result.get("epoch") == _animal_pending.get("epoch"):
+	var ok: bool = result.get("ok") is bool and result.get("ok") == true
+	if ok and not _animal_pending.is_empty() and result.get("area_id") == _animal_pending.get("area_id") and result.get("index") == _animal_pending.get("index") and result.get("epoch") == _animal_pending.get("epoch"):
 		_animal_selected = _animal_pending.duplicate(true)
 		_animal_message.text = "已选择 " + str(_animal_selected.get("name", "动物"))
 	else:
 		_animal_selected.clear()
 		_animal_message.text = str(result.get("message", "选择未完成。"))
 		command.emit("animal_targets", {"offset":0, "limit":ANIMAL_PAGE_SIZE})
+	var sel_key: String = "%s:%s" % [str(_animal_selected.get("area_id", "")), str(_animal_selected.get("index", ""))] if not _animal_selected.is_empty() else ""
+	for child: Node in _animal_rows.get_children():
+		if child is Button:
+			var btn: Button = child as Button
+			if not sel_key.is_empty() and btn.has_meta("animal_key") and str(btn.get_meta("animal_key")) == sel_key:
+				btn.add_theme_stylebox_override("normal", _box(SELECTED_FILL, GOLD, 2))
+			else:
+				btn.add_theme_stylebox_override("normal", _box(PAPER, WOOD, 1))
 	_animal_pending.clear()
 	_update_animal_buttons()
 
