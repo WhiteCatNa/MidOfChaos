@@ -93,8 +93,58 @@ var _cached_static_excl_geom: Variant
 var _cached_static_excl_valid: bool = false
 var _cached_static_excl_rects: Array = []
 var _cached_static_excl_shore: Array[Rect2] = []
+var _cached_semi_refs: Array = []
+var _cached_semi_valid: bool = false
+var _cached_semi_rects: Array = []
+var _cached_semi_shore: Array[Rect2] = []
+var _cached_semi_version: int = 0
+var _cached_full_excl_semi_ver: int = -1
+var _cached_full_excl_npcs_ref: Variant = null
+var _cached_full_excl_player: Vector2 = Vector2(NAN, NAN)
+var _cached_full_excl_result: Dictionary = {"valid": false, "rects": []}
+var _excl_version: int = 0
+var _cached_decor_excl_ver: int = -1
+var _cached_decor_seed: int = -1
+var _cached_decor_season: int = -1
+var _cached_decor_trees_ref: Variant = null
+var _cached_decor_machines_ref: Variant = null
+var _cached_decor_sites_ref: Variant = null
+var _cached_visible_flowerbeds: Array[Dictionary] = []
+var _cached_visible_meadow: Array[Dictionary] = []
+var _cached_visible_trees: Array[Dictionary] = []
+var _cached_visible_lamps: Array[Vector2] = []
+var _cached_visible_road_props: Array[Dictionary] = []
+var _cached_visible_plants: Array[Dictionary] = []
+var _cached_visible_yards: Array[Vector2] = []
 var _mine_light_cache: Dictionary = {}
 var _glow_tex: Texture2D
+
+static func _as_bool(value: Variant) -> bool:
+	return value is bool and value == true
+
+static func _finite_vec2(value: Variant, fallback: Vector2 = Vector2.ZERO) -> Vector2:
+	if value is Vector2:
+		var v: Vector2 = value
+		if v.is_finite():
+			return v
+	return fallback
+
+static func _is_finite_vec2(value: Variant) -> bool:
+	return value is Vector2 and (value as Vector2).is_finite()
+
+func _visible_world_rect(pad: float = 48.0) -> Rect2:
+	var vp := get_viewport()
+	if vp == null or vp.get_camera_2d() == null:
+		return Rect2(-200.0, -100.0, 1040.0, 560.0)
+	var vis := vp.get_visible_rect()
+	if not vis.has_area():
+		return Rect2(-200.0, -100.0, 1040.0, 560.0)
+	var inv := get_global_transform_with_canvas().affine_inverse()
+	var tl := inv * vis.position
+	var br := inv * vis.end
+	var min_p := Vector2(minf(tl.x, br.x), minf(tl.y, br.y))
+	var max_p := Vector2(maxf(tl.x, br.x), maxf(tl.y, br.y))
+	return Rect2(min_p, max_p - min_p).grow(pad)
 
 func _ensure_glow_tex() -> Texture2D:
 	if _glow_tex != null: return _glow_tex
@@ -162,6 +212,7 @@ const SEASON_GROUND: Array = [
 	{"grass":["e7f0f4","eaf3f7","e2edf3"],"dirt":["b5a38f","bfad99","aa9d8d"],"edge":"a0bacb","dark":"c3d6e1","light":"f7fbfc","sand":"d4ccb8"}
 ]
 var _objects: Array[Dictionary] = []
+var _world_overlays: Array[Dictionary] = []
 var _plants: Array[Dictionary] = []
 var _mine_effect := ""
 var _mine_effect_at := Vector2.ZERO
@@ -279,12 +330,14 @@ func advance_time(delta: float) -> void:
 			kept_steps.append(step)
 	_footsteps = kept_steps
 	var scene_k := str(_state.get("scene_key", ""))
-	if bool(_state.get("moving", false)) and scene_k in ["overworld", "desert"] and _state.get("player") is Vector2:
+	var player_raw: Variant = _state.get("player")
+	if _as_bool(_state.get("moving", false)) and scene_k in ["overworld", "desert"] and _is_finite_vec2(player_raw):
 		_step_emit_accum += dt
 		if _step_emit_accum >= 0.18:
 			_step_emit_accum = 0.0
-			var p: Vector2 = _state.get("player", Vector2.ZERO)
-			var geom: Dictionary = _state.get("layout_geometry", {})
+			var p: Vector2 = player_raw
+			var geom_var: Variant = _state.get("layout_geometry")
+			var geom: Dictionary = geom_var if geom_var is Dictionary else {}
 			var dike_y := float(geom.get("dike_top", 180.0))
 			var wet := scene_k == "overworld" and p.y < dike_y and p.y >= _waterline(p.x) - 1.5
 			if _footsteps.size() >= 16:
@@ -293,7 +346,8 @@ func advance_time(delta: float) -> void:
 	else:
 		_step_emit_accum = 0.12
 	_update_wildlife(dt)
-	queue_redraw()
+	if is_visible_in_tree() and (dt > 0.0 or _dash_ready_flash > 0.0):
+		queue_redraw()
 
 func _sync_places(state: Dictionary) -> void:
 	var places_arr: Variant = state.get("places", [])
@@ -309,28 +363,38 @@ func _sync_places(state: Dictionary) -> void:
 func update_state(state: Dictionary, delta: float) -> void:
 	var current_positions: Dictionary = {}
 	_animal_moving.clear()
-	for animal: Dictionary in state.get("husbandry",{}).get("animals",[]):
-		var key := _animal_key(state, animal)
-		var position: Vector2 = animal.get("actual_pos",animal.get("pos",Vector2.ZERO))
-		if _animal_positions.has(key) and _animal_positions[key] != position:
-			_animal_moving[key] = true
-		current_positions[key] = position
+	var husbandry_var: Variant = state.get("husbandry")
+	var animals_var: Variant = (husbandry_var as Dictionary).get("animals") if husbandry_var is Dictionary else null
+	if animals_var is Array:
+		for raw_animal: Variant in animals_var:
+			if not raw_animal is Dictionary:
+				continue
+			var animal: Dictionary = raw_animal
+			var key := _animal_key(state, animal)
+			var raw_pos: Variant = animal.get("actual_pos", animal.get("pos"))
+			if _is_finite_vec2(raw_pos):
+				var position: Vector2 = raw_pos
+				if _animal_positions.has(key) and _animal_positions[key] != position:
+					_animal_moving[key] = true
+				current_positions[key] = position
 	_animal_positions = current_positions
-	for npc_row: Variant in state.get("npcs", []):
-		if not npc_row is Dictionary or not npc_row.get("pos") is Vector2: continue
-		var nid := int(npc_row.get("id", -1))
-		var np: Vector2 = npc_row.pos
-		var prev: Dictionary = _npc_motion.get(nid, {})
-		if prev.is_empty():
-			_npc_motion[nid] = {"pos": np, "facing_left": false, "move_timer": 0.0}
-		else:
-			var delta_v: Vector2 = np - (prev["pos"] as Vector2)
-			var moved := delta_v.length_squared() > 0.008
-			if moved:
-				prev["pos"] = np
-				prev["move_timer"] = 0.28
-				if absf(delta_v.x) > 0.015:
-					prev["facing_left"] = delta_v.x < 0.0
+	var npcs_var: Variant = state.get("npcs")
+	if npcs_var is Array:
+		for npc_row: Variant in npcs_var:
+			if not npc_row is Dictionary or not _is_finite_vec2((npc_row as Dictionary).get("pos")): continue
+			var nid := int((npc_row as Dictionary).get("id", -1))
+			var np: Vector2 = (npc_row as Dictionary).get("pos")
+			var prev: Dictionary = _npc_motion.get(nid, {})
+			if prev.is_empty():
+				_npc_motion[nid] = {"pos": np, "facing_left": false, "move_timer": 0.0}
+			else:
+				var delta_v: Vector2 = np - (prev["pos"] as Vector2)
+				var moved := delta_v.length_squared() > 0.008
+				if moved:
+					prev["pos"] = np
+					prev["move_timer"] = 0.28
+					if absf(delta_v.x) > 0.015:
+						prev["facing_left"] = delta_v.x < 0.0
 	_state = state
 	_sync_places(state)
 	var dt := maxf(delta, 0.0)
@@ -343,7 +407,7 @@ func update_state(state: Dictionary, delta: float) -> void:
 	var world_seed: int = int(state.get("seed", 20261106))
 	var season: int = clampi(int(state.get("season",0)),0,3)
 	var geometry: Variant = _state.get("layout_geometry")
-	var greenhouse := bool(_state.get("has_greenhouse",false)) and _is_coastal_layout()
+	var greenhouse := _as_bool(_state.get("has_greenhouse",false)) and _is_coastal_layout()
 	if _terrain == null or world_seed != _terrain_seed or season != _season or (not is_same(geometry, _terrain_geometry) and geometry != _terrain_geometry) or greenhouse != _terrain_has_greenhouse:
 		# The snapshot geometry includes the farm origin and actual road and
 		# water shapes. Crop and NPC updates do not change this projection.
@@ -407,6 +471,7 @@ func _draw() -> void:
 	if _state.is_empty():
 		return
 	_objects.clear()
+	_world_overlays.clear()
 	_village_harbor_selected_anchor = null
 	var scene: String = str(_state.get("scene_key", "overworld"))
 	if scene == "overworld":
@@ -422,11 +487,12 @@ func _draw() -> void:
 	_draw_route_breadcrumbs(scene)
 	_draw_coastal_wildlife_ground(scene)
 	_draw_fishing_spots(scene)
-	_draw_target_reticle(scene)
 	_draw_people(scene)
 	_objects.sort_custom(_sort_objects_by_y)
 	for object: Dictionary in _objects:
 		_paint_object(object)
+	_draw_world_overlays()
+	_draw_target_reticle(scene)
 	_draw_fruit_tree_overlays(scene)
 	_draw_held_item()
 	_draw_dash_indicator()
@@ -441,6 +507,29 @@ func _draw() -> void:
 		_draw_mine_effect()
 	_draw_evening(scene)
 	_draw_popups()
+
+func _queue_overlay_rect(rect: Rect2, color: Color, filled: bool = true, width: float = -1.0) -> void:
+	_world_overlays.append({"kind": "rect", "rect": rect, "color": color, "filled": filled, "width": width})
+
+func _queue_overlay_tex(texture: Texture2D, rect: Rect2, tint: Color = Color.WHITE) -> void:
+	if texture == null:
+		return
+	_world_overlays.append({"kind": "tex", "texture": texture, "rect": rect, "tint": tint})
+
+func _queue_overlay_string(pos: Vector2, text: String, size: int, color: Color) -> void:
+	if _font == null or text.is_empty():
+		return
+	_world_overlays.append({"kind": "text", "pos": pos, "text": text, "size": size, "color": color})
+
+func _draw_world_overlays() -> void:
+	for ov: Dictionary in _world_overlays:
+		var kind: String = str(ov.get("kind", ""))
+		if kind == "rect":
+			draw_rect(ov["rect"] as Rect2, ov["color"] as Color, _as_bool(ov.get("filled", true)), float(ov.get("width", -1.0)))
+		elif kind == "tex":
+			draw_texture_rect(ov["texture"] as Texture2D, ov["rect"] as Rect2, false, ov.get("tint", Color.WHITE) as Color)
+		elif kind == "text" and _font != null:
+			draw_string(_font, ov["pos"] as Vector2, str(ov["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(ov["size"]), ov["color"] as Color)
 
 func _snap(value: float) -> float:
 	return roundf(value / PIXEL) * PIXEL
@@ -984,7 +1073,7 @@ func _paint_coastal_court(image: Image, mask: Image, broad: FastNoiseLite, regio
 	var outline: PackedVector2Array = region.outline
 	var clear_center: Vector2 = region.get("clear_center",Vector2.ZERO)
 	var clear_radius := float(region.get("clear_radius",0.0))
-	var stone := bool(region.get("stone",false))
+	var stone := _as_bool(region.get("stone",false))
 	var pal: Array[String] = ROAD_PAINT_WINTER if _season == 3 else ROAD_PAINT_WARM
 	var stone_mid := Color(pal[0])
 	var stone_hi := Color(pal[1])
@@ -1449,8 +1538,10 @@ func _inland_water_row_segments(polygon: PackedVector2Array) -> Array[PackedVect
 
 func _draw_inland_water_above_tide(polygon: PackedVector2Array, lake: bool = false, body_id: String = "") -> void:
 	var geometry: Variant = _state.get("layout_geometry")
-	var levels: Array = _state.get("waterline_samples", [])
-	var fallback: float = float(_state.get("waterline", 130.0))
+	var raw_levels: Variant = _state.get("waterline_samples", [])
+	var levels: Array = raw_levels if raw_levels is Array else []
+	var fallback_raw: float = float(_state.get("waterline", 130.0))
+	var fallback: float = fallback_raw if is_finite(fallback_raw) else 130.0
 	var cache_ok := is_same(geometry, _inland_water_cache_geom) and (
 		(levels.size() > 1 and is_same(levels, _inland_water_cache_levels_ref)) or
 		(levels.size() <= 1 and _inland_water_cache_levels_ref.is_empty() and fallback == _inland_water_cache_wl)
@@ -1467,30 +1558,41 @@ func _draw_inland_water_above_tide(polygon: PackedVector2Array, lake: bool = fal
 	else:
 		rows = _inland_water_row_segments(polygon)
 		_inland_water_cache[key] = rows
+	if rows.is_empty():
+		return
+	var vis_rect := _visible_world_rect(16.0)
+	if rows[-1][0].y + 2.0 < vis_rect.position.y or rows[0][0].y - 2.0 > vis_rect.end.y:
+		return
 	var shimmer_tick := int(_time * 2.5)
-	var geom: Dictionary = _state.get("layout_geometry", {})
+	var geom: Dictionary = geometry if geometry is Dictionary else {}
 	var village_y := float(geom.get("village_top", 186.0))
+	var bank_grass := Color("9bb3c4") if _season == 3 else Color("8f6e38") if _season == 2 else Color("4a7a38")
+	var tuft_dark := Color("9bb3c4") if _season == 3 else Color("846934") if _season == 2 else Color("43773c")
+	var tuft_hi := Color("dce9f2") if _season == 3 else Color("caa554") if _season == 2 else Color("74ab4f")
+	var pebble_col := Color("aeb5be") if _season == 3 else Color("9a917d")
 	# Pass 1: Organic grassy/sandy overhanging banks so water sits naturally recessed in the earth.
 	if rows.size() >= 2:
 		var first_row: PackedVector2Array = rows[0]
 		if first_row[0].y >= village_y - 2.0:
 			var w_top := first_row[1].x - first_row[0].x
 			var top_cx := (first_row[0].x + first_row[1].x) * 0.5
-			draw_line(Vector2(top_cx - w_top * 0.38, first_row[0].y - 1.0), Vector2(top_cx + w_top * 0.38, first_row[0].y - 1.0), Color("4a7a38"), 1.5)
-			draw_rect(Rect2(_snap_point(Vector2(top_cx - 2.5, first_row[0].y - 2.0)), Vector2(2.0, 1.0)), Color("8f8a77"))
+			draw_line(Vector2(top_cx - w_top * 0.38, first_row[0].y - 1.0), Vector2(top_cx + w_top * 0.38, first_row[0].y - 1.0), bank_grass, 1.5)
+			draw_rect(Rect2(_snap_point(Vector2(top_cx - 2.5, first_row[0].y - 2.0)), Vector2(2.0, 1.0)), pebble_col)
 		var last_row: PackedVector2Array = rows[-1]
 		var w_bot := last_row[1].x - last_row[0].x
 		var bot_cx := (last_row[0].x + last_row[1].x) * 0.5
-		draw_line(Vector2(bot_cx - w_bot * 0.36, last_row[0].y + 1.0), Vector2(bot_cx + w_bot * 0.36, last_row[0].y + 1.0), Color("4a7a38"), 1.5)
-		draw_rect(Rect2(_snap_point(Vector2(bot_cx + 1.0, last_row[0].y + 0.5)), Vector2(2.0, 1.0)), Color("9a917d"))
+		draw_line(Vector2(bot_cx - w_bot * 0.36, last_row[0].y + 1.0), Vector2(bot_cx + w_bot * 0.36, last_row[0].y + 1.0), bank_grass, 1.5)
+		draw_rect(Rect2(_snap_point(Vector2(bot_cx + 1.0, last_row[0].y + 0.5)), Vector2(2.0, 1.0)), pebble_col)
 	for i: int in range(rows.size()):
 		var row: PackedVector2Array = rows[i]
 		var a := row[0]
 		var b := row[1]
+		if a.y + 2.0 < vis_rect.position.y or a.y - 2.0 > vis_rect.end.y or b.x + 3.0 < vis_rect.position.x or a.x - 3.0 > vis_rect.end.x:
+			continue
 		var span := b.x - a.x
 		var bulge := 1.5 + sin(float(i) * 0.72) * 0.65
 		var on_sand := a.y < village_y + 2.0
-		var bank_col := Color("a58e64") if on_sand else Color("4a7a38")
+		var bank_col := Color("a58e64") if on_sand else bank_grass
 		draw_line(Vector2(a.x - bulge, a.y), Vector2(b.x + bulge, a.y), bank_col, 1.5)
 		if span > 1.5:
 			draw_line(Vector2(a.x - 0.5, a.y), Vector2(b.x + 0.5, a.y), Color("294b45"), 1.0)
@@ -1499,6 +1601,8 @@ func _draw_inland_water_above_tide(polygon: PackedVector2Array, lake: bool = fal
 		var row: PackedVector2Array = rows[i]
 		var a := row[0]
 		var b := row[1]
+		if a.y + 2.0 < vis_rect.position.y or a.y - 2.0 > vis_rect.end.y or b.x + 3.0 < vis_rect.position.x or a.x - 3.0 > vis_rect.end.x:
+			continue
 		var span := b.x - a.x
 		if span > 1.5:
 			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("67b8b6"), 1.0)
@@ -1509,9 +1613,9 @@ func _draw_inland_water_above_tide(polygon: PackedVector2Array, lake: bool = fal
 		if not lake and i < 3 and span > 2.5:
 			draw_line(Vector2(a.x + 0.5, a.y), Vector2(b.x - 0.5, a.y), Color("d8f0ee") if i == 0 else Color("b2e0e0"), 0.5)
 		elif span >= 4.0 and i % 5 == 2:
-			draw_rect(Rect2(a.x - 1.5, a.y - 1.0, 1.0, 1.5), Color("43773c"))
-			draw_rect(Rect2(a.x - 1.0, a.y - 1.5, 0.5, 1.0), Color("74ab4f"))
-			draw_rect(Rect2(b.x + 0.5, a.y - 0.5, 1.5, 1.0), Color("9a917d"))
+			draw_rect(Rect2(a.x - 1.5, a.y - 1.0, 1.0, 1.5), tuft_dark)
+			draw_rect(Rect2(a.x - 1.0, a.y - 1.5, 0.5, 1.0), tuft_hi)
+			draw_rect(Rect2(b.x + 0.5, a.y - 0.5, 1.5, 1.0), pebble_col)
 		if span >= 6.5 and posmod(i + shimmer_tick, 8) == 0:
 			var gx := a.x + 2.0 + float(posmod(i * 11, maxi(1, int(span - 4.5))))
 			draw_rect(Rect2(gx, a.y - 0.25, minf(2.5, b.x - gx - 1.5), 0.5), Color("c5ece6"))
@@ -1683,6 +1787,7 @@ func _draw_rain_puddles() -> void:
 	var weather := str(_state.get("weather", "晴"))
 	if not (weather.contains("雨") or weather.contains("风")):
 		return
+	var vis_rect := _visible_world_rect(16.0)
 	var puddles: Array[Vector3] = [
 		Vector3(64, 249, 4.5), Vector3(114, 224, 5.5), Vector3(136, 240, 5.0),
 		Vector3(172, 249, 5.0), Vector3(212, 250, 4.5), Vector3(250, 276, 5.5),
@@ -1693,6 +1798,8 @@ func _draw_rain_puddles() -> void:
 	for i: int in range(puddles.size()):
 		var spec := puddles[i]
 		var p := _snap_point(Vector2(spec.x, spec.y))
+		if not vis_rect.has_point(p):
+			continue
 		var rx := spec.z
 		var ry := rx * 0.45
 		draw_rect(Rect2(p - Vector2(rx, ry), Vector2(rx * 2.0, ry * 2.0)), Color(0.28, 0.44, 0.58, 0.36))
@@ -1707,14 +1814,19 @@ func _draw_outdoors() -> void:
 	var s_idx := clampi(_season, 0, 3)
 	var meadow_bg := Color(COASTAL_GROUND_PALETTE[s_idx][0])
 	var beach_bg := Color(COASTAL_GROUND_PALETTE[s_idx][6])
-	var geom: Dictionary = _state.get("layout_geometry", {})
+	var geom_var: Variant = _state.get("layout_geometry")
+	var geom: Dictionary = geom_var if geom_var is Dictionary else {}
 	var dike_top_y := float(geom.get("dike_top", 180.0))
-	var village_top_y := float(geom.get("village_top", 186.0))
+	var vis_rect := _visible_world_rect(48.0)
 	# Seamless horizon & margin extensions outside 0..640 x 0..360 so edge cameras show natural coast, never void.
 	draw_rect(Rect2(-180, -90, 1000, 560), meadow_bg)
 	var wl_l := _waterline(0.0)
 	var wl_r := _waterline(640.0)
-	for edge_x: Array in [[-180.0, 180.0, wl_l], [640.0, 180.0, wl_r]]:
+	var draw_left_ext := vis_rect.position.x < 0.0
+	var draw_right_ext := vis_rect.end.x > 640.0
+	for edge_x: Array in [[-180.0, 180.0, wl_l, draw_left_ext], [640.0, 180.0, wl_r, draw_right_ext]]:
+		if not _as_bool(edge_x[3]):
+			continue
 		var ex: float = edge_x[0]
 		var ew: float = edge_x[1]
 		var ewl: float = edge_x[2]
@@ -1726,17 +1838,23 @@ func _draw_outdoors() -> void:
 	if _terrain != null:
 		# Seamlessly extend textured grass/beach margins outside 0..640 using positive dest rects (no negative scale).
 		var strip_w := 32.0
-		var sx := -192.0
-		while sx < 0.0:
-			draw_texture_rect_region(_terrain, Rect2(sx, 0.0, strip_w, 360.0), Rect2(0.0, 0.0, strip_w * 2.0, 720.0))
-			sx += strip_w
+		if draw_left_ext:
+			var sx := -192.0
+			while sx < 0.0:
+				if sx + strip_w > vis_rect.position.x:
+					draw_texture_rect_region(_terrain, Rect2(sx, 0.0, strip_w, 360.0), Rect2(0.0, 0.0, strip_w * 2.0, 720.0))
+				sx += strip_w
 		draw_texture_rect(_terrain, Rect2(0,0,640,360),false)
-		sx = 640.0
-		while sx < 832.0:
-			draw_texture_rect_region(_terrain, Rect2(sx, 0.0, strip_w, 360.0), Rect2(1280.0 - strip_w * 2.0, 0.0, strip_w * 2.0, 720.0))
-			sx += strip_w
+		if draw_right_ext:
+			var sx := 640.0
+			while sx < 832.0:
+				if sx < vis_rect.end.x:
+					draw_texture_rect_region(_terrain, Rect2(sx, 0.0, strip_w, 360.0), Rect2(1280.0 - strip_w * 2.0, 0.0, strip_w * 2.0, 720.0))
+				sx += strip_w
 	# Continue coastal water bands & surf line seamlessly outside 0..640 matching Art.draw_coastal_water.
-	for ext: Array in [[-180.0, 180.0, wl_l], [640.0, 180.0, wl_r]]:
+	for ext: Array in [[-180.0, 180.0, wl_l, draw_left_ext], [640.0, 180.0, wl_r, draw_right_ext]]:
+		if not _as_bool(ext[3]):
+			continue
 		var ex: float = ext[0]
 		var ew: float = ext[1]
 		var ewl: float = roundf(maxf(0.0, float(ext[2])) * 2.0) * 0.5
@@ -1753,16 +1871,17 @@ func _draw_outdoors() -> void:
 			draw_rect(Rect2(ex, ewl + 1.5, ew, 1.0), _art.WATER_WET_OUTER)
 			draw_rect(Rect2(ex, maxf(0.0, ewl - 1.0), ew, 1.0), _art.WATER_FOAM_SOFT)
 			draw_rect(Rect2(ex, maxf(0.0, ewl - 0.5), ew, 0.5), _art.WATER_FOAM_CREST)
-	var samples: Variant = _state.get("waterline_samples", [])
-	if samples is Array and samples.size() > 1 and _art.has_method("draw_coastal_water"):
+	var samples_var: Variant = _state.get("waterline_samples", [])
+	var samples: Array = samples_var if samples_var is Array else []
+	if samples.size() > 1 and _art.has_method("draw_coastal_water"):
 		_art.draw_coastal_water(self, samples, float(_state.get("waterline", 130.0)), _time, 640.0)
 	else:
 		_draw_sea()
 	_draw_sea_shimmer()
 	var mask := _coastal_decoration_exclusions()
-	if _is_coastal_layout() and mask.get("valid", false) and samples is Array and samples.size() > 1:
-		var geometry: Dictionary = _state.get("layout_geometry",{})
-		_art.draw_coastal_flats(self, samples, float(_state.get("waterline",130.0)), int(_state.get("seed",0)), float(geometry.get("dike_top",NAN)), 640.0, mask.rects, true)
+	if _is_coastal_layout() and _as_bool(mask.get("valid", false)) and samples.size() > 1:
+		var flats_excl: Array = mask.get("flats_rects", mask.get("rects", []))
+		_art.draw_coastal_flats(self, samples, float(_state.get("waterline",130.0)), int(_state.get("seed",0)), float(geom.get("dike_top",NAN)), 640.0, flats_excl, true)
 	if _is_coastal_layout():
 		_draw_projected_water_and_paths(mask)
 		_draw_edge_seawall_extensions(geom)
@@ -1773,7 +1892,7 @@ func _draw_outdoors() -> void:
 	if _is_coastal_layout():
 		var mc_pos: Variant = _optional_place("minecart")
 		var mn_pos: Variant = _optional_place("mine")
-		if mc_pos is Vector2 and mn_pos is Vector2:
+		if _is_finite_vec2(mc_pos) and _is_finite_vec2(mn_pos):
 			var mc: Vector2 = mc_pos
 			var mn: Vector2 = mn_pos
 			var spur_dir: Vector2 = (mn - mc).normalized()
@@ -1793,15 +1912,15 @@ func _draw_outdoors() -> void:
 	_add_object(_art.travel_bus(),bus_stop + Vector2(0,2.5),100,28,0.5,true)
 	if _font != null:
 		if not _is_coastal_layout():
-			draw_string(_font,joja_door + Vector2(-6,-16),"潮贸",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("fff2cb"))
-		draw_string(_font,bus_stop + Vector2(-6,-8),"荒滩车",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("634626"))
+			_queue_overlay_string(joja_door + Vector2(-6,-16), "潮贸", 5, Color("fff2cb"))
+		_queue_overlay_string(bus_stop + Vector2(-6,-8), "荒滩车", 5, Color("634626"))
 	_add_object(_art.mine_entrance(), _place("mine", Vector2(568, 292)), 46.0, 34.0, 0.5, true)
 	if not _is_coastal_layout(): _draw_legacy_pier()
-	var has_boat: bool = _state.get("has_boat") is bool and _state.get("has_boat") == true
+	var has_boat: bool = _as_bool(_state.get("has_boat"))
 	if has_boat:
 		var boat_pos: Variant = _coastal_moored_boat_position() if _is_coastal_layout() else _place("boat_dock", Vector2(112, 224))
 		var bob := Vector2(0, sin(_time * 2.2) * 0.45)
-		if boat_pos is Vector2 and is_finite(boat_pos.x) and is_finite(boat_pos.y):
+		if _is_finite_vec2(boat_pos):
 			var bpos := (boat_pos as Vector2) + bob
 			var wake := _snap_point(bpos + Vector2(0.0, 1.5))
 			var spread := sin(_time * 1.4)
@@ -1814,11 +1933,11 @@ func _draw_outdoors() -> void:
 		_add_object(_art.building(str(entry[0])),feet,float(entry[2]),float(entry[3]),float(entry[4]),true)
 	for entry: Array in [["museum", 0.5, 58.0, 44.0], ["smith", 0.5, 62.0, 44.0], ["hall", 0.5, 58.0, 42.0], ["movie", 0.5, 56.0, 42.0]]:
 		var feet: Variant = _optional_place(entry[0])
-		if feet is Vector2:
+		if _is_finite_vec2(feet):
 			_add_object(_art.building(entry[0]), feet, float(entry[2]), float(entry[3]), float(entry[1]), true)
 	# Draw an identifiable entrance only when Bridge supplies the Core point.
 	var greenhouse_door: Variant = _greenhouse_entrance()
-	if greenhouse_door is Vector2:
+	if _is_finite_vec2(greenhouse_door):
 		var gh_tex: Texture2D = _art.building("greenhouse")
 		if gh_tex != null:
 			_add_object(gh_tex, greenhouse_door + Vector2(0, 0.5), 48.0, 38.0, 0.5, true)
@@ -1832,7 +1951,7 @@ func _draw_outdoors() -> void:
 	# also supplies the matching building base and authoritative entrance.
 	if _is_coastal_layout():
 		var boatyard_base: Variant = _coastal_building_base_position("boatyard")
-		if boatyard_base is Vector2 and is_finite((boatyard_base as Vector2).x) and is_finite((boatyard_base as Vector2).y):
+		if _is_finite_vec2(boatyard_base):
 			# Weathered flagstone slipway apron & wooden boat-launch skids anchoring the boatyard to the quay.
 			var by := _snap_point(boatyard_base)
 			draw_rect(Rect2(by + Vector2(-28.0, -5.0), Vector2(56.0, 9.0)), Color("8f8670"))
@@ -1845,12 +1964,12 @@ func _draw_outdoors() -> void:
 			var b_weather := str(_state.get("weather", "晴"))
 			var b_windy := b_weather.contains("雨") or b_weather.contains("风") or b_weather.contains("雷")
 			var mast := _snap_point((boatyard_base as Vector2) + Vector2(22.0, -28.0))
-			draw_rect(Rect2(mast, Vector2(PIXEL, 7.0)), Color("67432a"))
+			_queue_overlay_rect(Rect2(mast, Vector2(PIXEL, 7.0)), Color("67432a"))
 			var rate := 9.5 if b_windy else 4.2
 			var cols: Array[Color] = [Color("c84539"), Color("f5c756"), Color("c84539")]
 			for si: int in range(3):
 				var py := _snap(sin(_time * rate - float(si) * 1.1) * 0.5)
-				draw_rect(Rect2(mast + Vector2(0.5 + float(si) * 1.5, py + float(si) * 0.25), Vector2(1.5, 1.0)), cols[si])
+				_queue_overlay_rect(Rect2(mast + Vector2(0.5 + float(si) * 1.5, py + float(si) * 0.25), Vector2(1.5, 1.0)), cols[si])
 	for key: String in ["coop","barn"]:
 		if _is_coastal_layout():
 			var shelter_tex := _art.building(key)
@@ -1868,29 +1987,29 @@ func _draw_outdoors() -> void:
 		_furniture(3, _place("shipping", Vector2(20, 248)), 12, 11)
 	if int(_state.get("shipping_count", 0)) > 0:
 		var sp := _snap_point(_place("shipping", Vector2(20, 248)))
-		draw_rect(Rect2(sp + Vector2(-2.5, -9.5), Vector2(5.0, 1.5)), Color("e5a94c"))
-		draw_rect(Rect2(sp + Vector2(-2.0, -9.5), Vector2(4.0, PIXEL)), Color("fff1be"))
+		_queue_overlay_rect(Rect2(sp + Vector2(-2.5, -9.5), Vector2(5.0, 1.5)), Color("e5a94c"))
+		_queue_overlay_rect(Rect2(sp + Vector2(-2.0, -9.5), Vector2(4.0, PIXEL)), Color("fff1be"))
 		if sin(_time * 3.6) > 0.35:
 			var sg := _snap_point(sp + Vector2(2.0, -11.5))
-			draw_rect(Rect2(sg - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color("fff9d6"))
-			draw_rect(Rect2(sg - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color("ffd966"))
+			_queue_overlay_rect(Rect2(sg - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color("fff9d6"))
+			_queue_overlay_rect(Rect2(sg - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color("ffd966"))
 	var board_tex := _art.notice_board()
 	if board_tex != null:
 		_add_object(board_tex, _place("board", Vector2(188, 214)), 22.0, 19.0, 0.5, true)
 	else:
 		_furniture(11,_place("board",Vector2(188,214)),19,17)
-	if bool(_state.get("cart_today",false)):
+	if _as_bool(_state.get("cart_today",false)):
 		_add_object(_art.travel_cart(), _place("cart", Vector2(300, 204)), 44.0, 30.0, 0.5, true)
 		var cp := _snap_point(_place("cart", Vector2(300, 204)))
-		draw_rect(Rect2(cp + Vector2(-13.0, -25.0), Vector2(26.0, PIXEL)), Color("74492d"))
+		_queue_overlay_rect(Rect2(cp + Vector2(-13.0, -25.0), Vector2(26.0, PIXEL)), Color("74492d"))
 		var bcols: Array[Color] = [Color("d94f3d"), Color("f5c756"), Color("489ca8")]
 		for bi: int in range(5):
 			var tx := cp.x - 12.0 + float(bi) * 6.0
 			var sag := 1.0 if (bi == 1 or bi == 3) else 1.5 if bi == 2 else 0.5
 			var sway := _snap(sin(_time * 4.5 + float(bi)) * 0.5)
 			var bp := _snap_point(Vector2(tx + sway, cp.y - 24.5 + sag))
-			draw_rect(Rect2(bp + Vector2(-1.0, 0.0), Vector2(2.0, 1.5)), bcols[bi % 3])
-			draw_rect(Rect2(bp + Vector2(-0.5, 1.5), Vector2(1.0, 1.0)), bcols[bi % 3])
+			_queue_overlay_rect(Rect2(bp + Vector2(-1.0, 0.0), Vector2(2.0, 1.5)), bcols[bi % 3])
+			_queue_overlay_rect(Rect2(bp + Vector2(-0.5, 1.5), Vector2(1.0, 1.0)), bcols[bi % 3])
 	for plant: Dictionary in ([] if _is_coastal_layout() else _plants):
 		_add_object(_art.plant(int(plant["id"])),plant["p"],100,32.0 if int(plant["id"])>=3 else (6.0 if int(plant["id"])==2 else 7.0),0.5,int(plant["id"])>=3)
 	for i: int in range(0 if _is_coastal_layout() else 19):
@@ -1908,62 +2027,98 @@ func _draw_outdoors() -> void:
 	_draw_farm()
 	_draw_machines()
 	_draw_husbandry_contents()
-	for rock: Dictionary in _state.get("rocks",[]):
-		var p: Vector2 = _snap_point(rock.get("pos",Vector2.ZERO))
-		if p.y < _waterline(p.x): continue
-		if _point_on_walk_surface(p): continue
-		var flipped := bool(rock.get("flipped",false))
-		var rock_tex := _art.tidal_rock(flipped)
-		if rock_tex != null:
-			# Subtle damp tidal sand ring grounding the boulder on the mudflat.
-			draw_rect(Rect2(p - Vector2(4.5, 1.0), Vector2(9.0, 2.0)), Color(0.55, 0.48, 0.34, 0.42))
-			_add_object(rock_tex, p + Vector2(0, 1.0), 12.0, 9.5, 0.5, false, flipped, 0.88 if flipped else 1.0)
-		else:
-			var base: Color = Color("7f877a") if flipped else Color("9b9a83")
-			draw_rect(Rect2(p-Vector2(3,1.5),Vector2(6,2)),Color("62705f"))
-			draw_rect(Rect2(p-Vector2(2.5,2.5),Vector2(5,2.5)),base)
-			draw_rect(Rect2(p-Vector2(1.5,3),Vector2(3,0.5)),Color("d1c9a1"))
-	for bubble: Dictionary in _state.get("bubbles",[]):
-		var p: Vector2 = _snap_point(bubble.get("pos",Vector2.ZERO))
-		if bool(bubble.get("dug",false)) or p.y < _waterline(p.x): continue
-		var phase: int = int(_time * 3.0 + float(int(p.x) % 5)) % 3
-		draw_rect(Rect2(p - Vector2(2.5, 0.5), Vector2(5.0, 1.5)), Color(0.52, 0.46, 0.34, 0.45))
-		var r := 1.5 + float(phase) * 0.5
-		draw_rect(Rect2(p - Vector2(r, 0.5), Vector2(r * 2.0, 1.0)), Color(0.75, 0.90, 0.92, 0.65 - float(phase) * 0.16), false, PIXEL)
-		draw_rect(Rect2(p - Vector2(0.5, 0.5), Vector2(1.0, 1.0)), Color("74a7a2"))
-		draw_rect(Rect2(p + Vector2(0.5, -1.0 - float(phase) * 0.5), Vector2(1.0, 1.0)), Color("e8f6f2"))
-	for bit: Dictionary in _state.get("drift",[]):
-		if bool(bit.get("taken",false)): continue
-		var p: Vector2 = bit.get("pos",Vector2.ZERO)
-		if p.y >= _waterline(p.x):
-			draw_rect(Rect2(_snap_point(p + Vector2(-3.0, -0.5)), Vector2(6.0, 1.5)), Color(0.55, 0.48, 0.34, 0.36))
-			_add_object(_art.item(int(bit.get("icon", 6))), p, 7, 7)
-			if sin(_time * 3.4 + p.x * 0.13) > 0.55:
-				var dg := _snap_point(p + Vector2(1.5, -4.5))
-				draw_rect(Rect2(dg - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color("eefdf8"))
-				draw_rect(Rect2(dg - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color("ffeaa0"))
-	for plot: Dictionary in _state.get("plots",[]):
-		var p: Vector2 = _snap_point(plot.get("pos",Vector2.ZERO))
-		if p.y < _waterline(p.x): continue
-		var occupied := bool(plot.get("occupied",false))
-		var rack_tex := _art.kelp_rack()
-		if rack_tex != null:
-			_add_object(rack_tex, p + Vector2(0, 2.5), 16.0, 11.5, 0.5, false, false, 1.0 if occupied else 0.78)
-		else:
-			_pixel_shadow(p,6,1,Color(0.35,0.27,0.12,0.18))
-			for offset: float in [-6.0,6.0]:
-				draw_rect(Rect2(p+Vector2(offset,-3),Vector2(0.5,6)),Color("9d682f"))
-		if occupied:
-			_add_object(_art.item(int(plot.get("icon",0))), p - Vector2(0, 3.0), 6, 6)
-		if occupied and float(plot.get("growth", 0.0)) >= 0.99:
-			var rg := 0.5 + 0.5 * sin(_time * 3.2 + p.x * 0.15)
-			var gp := _snap_point(p + Vector2(0.0, -6.5))
-			draw_rect(Rect2(gp - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color(0.68, 0.96, 0.88, 0.55 + 0.35 * rg))
-			draw_rect(Rect2(gp - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color(1.0, 0.92, 0.55, 0.45 + 0.35 * rg))
+	var rocks_var: Variant = _state.get("rocks", [])
+	if rocks_var is Array:
+		for raw_rock: Variant in rocks_var:
+			if not raw_rock is Dictionary: continue
+			var rock: Dictionary = raw_rock
+			var rpos: Variant = rock.get("pos")
+			if not _is_finite_vec2(rpos): continue
+			var p: Vector2 = _snap_point(rpos as Vector2)
+			if not vis_rect.has_point(p): continue
+			if p.y < _waterline(p.x): continue
+			if _point_on_walk_surface(p): continue
+			var flipped := _as_bool(rock.get("flipped",false))
+			var rock_tex := _art.tidal_rock(flipped)
+			if rock_tex != null:
+				# Subtle damp tidal sand ring grounding the boulder on the mudflat.
+				draw_rect(Rect2(p - Vector2(4.5, 1.0), Vector2(9.0, 2.0)), Color(0.55, 0.48, 0.34, 0.42))
+				_add_object(rock_tex, p + Vector2(0, 1.0), 12.0, 9.5, 0.5, false, flipped, 0.88 if flipped else 1.0)
+			else:
+				var base: Color = Color("7f877a") if flipped else Color("9b9a83")
+				draw_rect(Rect2(p-Vector2(3,1.5),Vector2(6,2)),Color("62705f"))
+				draw_rect(Rect2(p-Vector2(2.5,2.5),Vector2(5,2.5)),base)
+				draw_rect(Rect2(p-Vector2(1.5,3),Vector2(3,0.5)),Color("d1c9a1"))
+	var bubbles_var: Variant = _state.get("bubbles", [])
+	if bubbles_var is Array:
+		for raw_bubble: Variant in bubbles_var:
+			if not raw_bubble is Dictionary: continue
+			var bubble: Dictionary = raw_bubble
+			if _as_bool(bubble.get("dug",false)): continue
+			var bpos: Variant = bubble.get("pos")
+			if not _is_finite_vec2(bpos): continue
+			var p: Vector2 = _snap_point(bpos as Vector2)
+			if not vis_rect.has_point(p): continue
+			if p.y < _waterline(p.x): continue
+			var phase: int = int(_time * 3.0 + float(int(p.x) % 5)) % 3
+			draw_rect(Rect2(p - Vector2(2.5, 0.5), Vector2(5.0, 1.5)), Color(0.52, 0.46, 0.34, 0.45))
+			var r := 1.5 + float(phase) * 0.5
+			draw_rect(Rect2(p - Vector2(r, 0.5), Vector2(r * 2.0, 1.0)), Color(0.75, 0.90, 0.92, 0.65 - float(phase) * 0.16), false, PIXEL)
+			draw_rect(Rect2(p - Vector2(0.5, 0.5), Vector2(1.0, 1.0)), Color("74a7a2"))
+			draw_rect(Rect2(p + Vector2(0.5, -1.0 - float(phase) * 0.5), Vector2(1.0, 1.0)), Color("e8f6f2"))
+	var drift_var: Variant = _state.get("drift", [])
+	if drift_var is Array:
+		for raw_bit: Variant in drift_var:
+			if not raw_bit is Dictionary: continue
+			var bit: Dictionary = raw_bit
+			if _as_bool(bit.get("taken",false)): continue
+			var dpos: Variant = bit.get("pos")
+			if not _is_finite_vec2(dpos): continue
+			var p: Vector2 = dpos as Vector2
+			if not vis_rect.has_point(p): continue
+			if p.y >= _waterline(p.x):
+				draw_rect(Rect2(_snap_point(p + Vector2(-3.0, -0.5)), Vector2(6.0, 1.5)), Color(0.55, 0.48, 0.34, 0.36))
+				_add_object(_art.item(int(bit.get("icon", 6))), p, 7, 7)
+				if sin(_time * 3.4 + p.x * 0.13) > 0.55:
+					var dg := _snap_point(p + Vector2(1.5, -4.5))
+					_queue_overlay_rect(Rect2(dg - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color("eefdf8"))
+					_queue_overlay_rect(Rect2(dg - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color("ffeaa0"))
+	var plots_var: Variant = _state.get("plots", [])
+	if plots_var is Array:
+		for raw_plot: Variant in plots_var:
+			if not raw_plot is Dictionary: continue
+			var plot: Dictionary = raw_plot
+			var ppos: Variant = plot.get("pos")
+			if not _is_finite_vec2(ppos): continue
+			var p: Vector2 = _snap_point(ppos as Vector2)
+			if not vis_rect.has_point(p): continue
+			if p.y < _waterline(p.x): continue
+			var occupied := _as_bool(plot.get("occupied",false))
+			var rack_tex := _art.kelp_rack()
+			if rack_tex != null:
+				_add_object(rack_tex, p + Vector2(0, 2.5), 16.0, 11.5, 0.5, false, false, 1.0 if occupied else 0.78)
+			else:
+				_pixel_shadow(p,6,1,Color(0.35,0.27,0.12,0.18))
+				for offset: float in [-6.0,6.0]:
+					draw_rect(Rect2(p+Vector2(offset,-3),Vector2(0.5,6)),Color("9d682f"))
+			if occupied:
+				var kelp_tex: Texture2D = _art.item(int(plot.get("icon",0)))
+				if kelp_tex != null and kelp_tex.get_height() > 0:
+					var kratio: float = minf(6.0 / float(kelp_tex.get_width()), 6.0 / float(kelp_tex.get_height()))
+					var ksize := Vector2(_snap(float(kelp_tex.get_width()) * kratio), _snap(float(kelp_tex.get_height()) * kratio))
+					var krect := Rect2(_snap_point(p - Vector2(ksize.x * 0.5, 3.0 + ksize.y)), ksize)
+					_queue_overlay_tex(kelp_tex, krect, Color.WHITE)
+			if occupied and float(plot.get("growth", 0.0)) >= 0.99:
+				var rg := 0.5 + 0.5 * sin(_time * 3.2 + p.x * 0.15)
+				var gp := _snap_point(p + Vector2(0.0, -6.5))
+				_queue_overlay_rect(Rect2(gp - Vector2(0.5, 0.0), Vector2(1.5, PIXEL)), Color(0.68, 0.96, 0.88, 0.55 + 0.35 * rg))
+				_queue_overlay_rect(Rect2(gp - Vector2(0.0, 0.5), Vector2(PIXEL, 1.5)), Color(1.0, 0.92, 0.55, 0.45 + 0.35 * rg))
 
 func _ensure_sea_cache() -> void:
-	var levels: Array = _state.get("waterline_samples", [])
-	var fallback: float = float(_state.get("waterline", 130.0))
+	var levels_var: Variant = _state.get("waterline_samples", [])
+	var levels: Array = levels_var if levels_var is Array else []
+	var fallback_raw: float = float(_state.get("waterline", 130.0))
+	var fallback: float = fallback_raw if is_finite(fallback_raw) else 130.0
 	if not _sea_ys.is_empty():
 		if levels.size() > 1 and is_same(levels, _sea_cache_levels_ref):
 			return
@@ -1972,10 +2127,16 @@ func _ensure_sea_cache() -> void:
 	_sea_cache_levels_ref = levels if levels.size() > 1 else []
 	_sea_cache_waterline = fallback
 	_sea_ys.resize(641)
-	if levels.size() == 641:
+	var valid_samples := levels.size() > 1
+	if valid_samples:
+		for s: Variant in levels:
+			if not (s is float or s is int) or not is_finite(float(s)):
+				valid_samples = false
+				break
+	if valid_samples and levels.size() == 641:
 		for x: int in range(641):
 			_sea_ys[x] = _snap(float(levels[x]))
-	elif levels.size() > 1:
+	elif valid_samples:
 		var spacing: float = 640.0 / float(levels.size() - 1)
 		for x: int in range(641):
 			var index: int = clampi(int(float(x) / spacing), 0, levels.size() - 2)
@@ -2041,19 +2202,20 @@ func _draw_community_rewards() -> void:
 		if pond_ready:
 			var roe := _snap_point((pond as Vector2) + Vector2(3.0, -6.5))
 			roe.y += _snap(0.5 * sin(_time * 2.2))
-			draw_texture_rect(_ensure_glow_tex(), Rect2(roe - Vector2(4, 4), Vector2(8, 8)), false, Color(1.0, 0.91, 0.67, 0.48))
-			_draw_reward_star(roe, Color("ffda80"))
+			_queue_overlay_tex(_ensure_glow_tex(), Rect2(roe - Vector2(4, 4), Vector2(8, 8)), Color(1.0, 0.91, 0.67, 0.48))
+			_queue_overlay_rect(Rect2(roe - Vector2(1.25, 0.25), Vector2(2.5, 0.5)), Color("ffda80"))
+			_queue_overlay_rect(Rect2(roe - Vector2(0.25, 1.25), Vector2(0.5, 2.5)), Color("ffda80"))
 
 func _draw_reward_star(center: Vector2, tint: Color) -> void:
 	draw_rect(Rect2(center - Vector2(1.25, 0.25), Vector2(2.5, 0.5)), tint)
 	draw_rect(Rect2(center - Vector2(0.25, 1.25), Vector2(0.5, 2.5)), tint)
 
 func _greenhouse_entrance() -> Variant:
-	if not bool(_state.get("has_greenhouse", false)): return null
+	if not _as_bool(_state.get("has_greenhouse", false)): return null
 	return _optional_place("greenhouse")
 
 func _coastal_moored_boat_position() -> Variant:
-	if bool(_state.get("in_boat", false)): return null
+	if _as_bool(_state.get("in_boat", false)): return null
 	var geometry: Variant = _state.get("layout_geometry")
 	if not geometry is Dictionary: return null
 	var dock: Variant = geometry.get("dock_water")
@@ -2079,6 +2241,8 @@ func _coastal_decoration_exclusions() -> Dictionary:
 		_cached_static_excl_valid = false
 		_cached_static_excl_rects = []
 		_cached_static_excl_shore = []
+		_cached_semi_refs = []
+		_cached_full_excl_semi_ver = -1
 		var static_areas: Variant = geometry.get("decor_exclusions")
 		if static_areas is Array:
 			var ok := true
@@ -2124,57 +2288,112 @@ func _coastal_decoration_exclusions() -> Dictionary:
 			_cached_static_excl_valid = ok
 	if not _cached_static_excl_valid:
 		return {"valid":false, "rects":[]}
-	var exclusions: Array = _cached_static_excl_rects.duplicate()
-	var shore_targets: Array[Rect2] = _cached_static_excl_shore.duplicate()
-	for key: String in ["rocks", "bubbles", "drift", "plots", "places", "farm", "npcs", "machines", "machine_sites"]:
-		var entities: Variant = _state.get(key)
-		if not entities is Array: return {"valid":false, "rects":[]}
-		for row: Variant in entities:
-			if not row is Dictionary or not row.get("pos") is Vector2: return {"valid":false, "rects":[]}
-			var position: Vector2 = row.pos
-			if not is_finite(position.x) or not is_finite(position.y): return {"valid":false, "rects":[]}
-			# A conservative visual margin, not a collision or interaction radius.
-			var area := Rect2(position - Vector2(16,16), Vector2(32,32))
-			exclusions.append(area)
-			if key in ["rocks","bubbles","drift","plots"]:
-				shore_targets.append(area)
-	# Runtime tree positions, not initial layout seeds, are authoritative
-	# after growth, player placement, and legacy save migration.
-	var trees: Variant = _state.get("fruit_trees", [])
-	if not trees is Array: return {"valid":false, "rects":[]}
-	for tree: Variant in trees:
-		if not tree is Dictionary or not tree.get("pos") is Vector2: return {"valid":false, "rects":[]}
-		var point: Vector2 = tree.pos
-		if not is_finite(point.x) or not is_finite(point.y): return {"valid":false, "rects":[]}
-		exclusions.append(Rect2(point - Vector2(12,22), Vector2(24,26)))
-	var player: Variant = _state.get("player")
-	if not player is Vector2 or not is_finite(player.x) or not is_finite(player.y): return {"valid":false, "rects":[]}
-	exclusions.append(Rect2(player - Vector2(16,16), Vector2(32,32)))
-	return {"valid":true, "rects":exclusions, "shore_targets":shore_targets}
+	var semi_keys: Array[String] = ["rocks", "bubbles", "drift", "plots", "places", "farm", "machines", "machine_sites"]
+	var semi_refs: Array = []
+	for key: String in semi_keys:
+		semi_refs.append(_state.get(key))
+	var trees_var: Variant = _state.get("fruit_trees", [])
+	semi_refs.append(trees_var)
+	var semi_same := _cached_semi_refs.size() == semi_refs.size()
+	if semi_same:
+		for i: int in range(semi_refs.size()):
+			if not is_same(semi_refs[i], _cached_semi_refs[i]):
+				semi_same = false
+				break
+	if not semi_same:
+		_cached_semi_refs = semi_refs
+		_cached_semi_valid = true
+		_cached_semi_rects = _cached_static_excl_rects.duplicate()
+		_cached_semi_shore = _cached_static_excl_shore.duplicate()
+		for i: int in range(semi_keys.size()):
+			var key: String = semi_keys[i]
+			var entities: Variant = semi_refs[i]
+			if not entities is Array:
+				_cached_semi_valid = false
+				break
+			var is_shore_key := key in ["rocks", "bubbles", "drift", "plots"]
+			for row: Variant in entities:
+				if not row is Dictionary or not _is_finite_vec2((row as Dictionary).get("pos")):
+					_cached_semi_valid = false
+					break
+				var position: Vector2 = (row as Dictionary).pos
+				var area := Rect2(position - Vector2(16,16), Vector2(32,32))
+				_cached_semi_rects.append(area)
+				if is_shore_key:
+					_cached_semi_shore.append(area)
+			if not _cached_semi_valid:
+				break
+		if _cached_semi_valid:
+			if not trees_var is Array:
+				_cached_semi_valid = false
+			else:
+				for tree: Variant in trees_var:
+					if not tree is Dictionary or not _is_finite_vec2((tree as Dictionary).get("pos")):
+						_cached_semi_valid = false
+						break
+					var point: Vector2 = (tree as Dictionary).pos
+					_cached_semi_rects.append(Rect2(point - Vector2(12,22), Vector2(24,26)))
+		_cached_semi_version += 1
+	if not _cached_semi_valid:
+		return {"valid":false, "rects":[]}
+	var npcs_var: Variant = _state.get("npcs")
+	var player_var: Variant = _state.get("player")
+	if not npcs_var is Array or not _is_finite_vec2(player_var):
+		return {"valid":false, "rects":[]}
+	var player_pos: Vector2 = player_var
+	if _cached_full_excl_semi_ver == _cached_semi_version and is_same(npcs_var, _cached_full_excl_npcs_ref) and player_pos == _cached_full_excl_player:
+		return _cached_full_excl_result
+	var exclusions: Array = _cached_semi_rects.duplicate()
+	for row: Variant in npcs_var:
+		if not row is Dictionary or not _is_finite_vec2((row as Dictionary).get("pos")):
+			return {"valid":false, "rects":[]}
+		var position: Vector2 = (row as Dictionary).pos
+		exclusions.append(Rect2(position - Vector2(16,16), Vector2(32,32)))
+	exclusions.append(Rect2(player_pos - Vector2(16,16), Vector2(32,32)))
+	var dike_y := float((geometry as Dictionary).get("dike_top", 180.0))
+	var flats_rects: Array = []
+	for area_v: Variant in exclusions:
+		if area_v is Rect2:
+			var r: Rect2 = area_v
+			if r.position.y < dike_y and r.end.y > 0.0:
+				flats_rects.append(r)
+	_excl_version += 1
+	_cached_full_excl_semi_ver = _cached_semi_version
+	_cached_full_excl_npcs_ref = npcs_var
+	_cached_full_excl_player = player_pos
+	_cached_full_excl_result = {"valid":true, "rects":exclusions, "shore_targets":_cached_semi_shore, "flats_rects":flats_rects, "version":_excl_version}
+	return _cached_full_excl_result
 
 func _draw_sea() -> void:
 	# Solid palette bands and discrete reflected pixels; no smooth depth gradient.
 	_ensure_sea_cache()
+	var vis_rect := _visible_world_rect(16.0)
 	var span_count: int = _sea_spans.size()
 	for band: int in range(3):
 		var color: Color = SEA_BAND_COLORS[band]
 		for i: int in range(0, span_count, 3):
 			var sx: float = _sea_spans[i]
 			var sw: float = _sea_spans[i + 1]
+			if sx + sw < vis_rect.position.x or sx > vis_rect.end.x:
+				continue
 			var water_y: float = _sea_spans[i + 2]
 			var top: float = 0.0 if band == 0 else water_y - (12.0 if band == 1 else 4.0)
 			var height: float = maxf(0.0, water_y - 12.0) if band == 0 else (8.0 if band == 1 else 4.0)
 			if height > 0.0:
 				draw_rect(Rect2(sx, top, sw, height), color)
 	var foam_phase: int = int(_time * 2.0)
-	for x: int in range(0, 640, 2):
+	var x0 := maxi(0, int(floorf(vis_rect.position.x / 2.0)) * 2)
+	var x1 := mini(640, int(ceilf(vis_rect.end.x)))
+	for x: int in range(x0, x1, 2):
 		if (x / 2 + foam_phase) % 5 < 3:
 			draw_rect(Rect2(x, _sea_ys[x] - 0.5, 1.5, 0.5), SEA_FOAM_COLOR)
 	var sparkle_phase: int = int(_time * 1.5)
 	for i: int in range(160):
 		var xi: int = (i * 79 + 27) % 635
+		if float(xi) + 3.0 < vis_rect.position.x or float(xi) > vis_rect.end.x:
+			continue
 		var y: float = float((i * 23 + 17) % 175)
-		if y >= _sea_ys[xi] - 6.0:
+		if y >= _sea_ys[xi] - 6.0 or y < vis_rect.position.y or y > vis_rect.end.y:
 			continue
 		var step: float = float((sparkle_phase + i) % 3) * PIXEL
 		var sx: float = float(xi) + step
@@ -2183,12 +2402,21 @@ func _draw_sea() -> void:
 			draw_rect(Rect2(sx + PIXEL, y - PIXEL, PIXEL, PIXEL), SEA_SPARKLE_TOP)
 
 func _waterline(x: float) -> float:
-	var levels: Array = _state.get("waterline_samples",[])
-	if levels.size()>1:
+	var fallback_raw: float = float(_state.get("waterline",130.0))
+	var fallback: float = fallback_raw if is_finite(fallback_raw) else 130.0
+	var raw_levels: Variant = _state.get("waterline_samples",[])
+	if raw_levels is Array and (raw_levels as Array).size() > 1 and is_finite(x):
+		var levels: Array = raw_levels
 		var spacing: float = 640.0/float(levels.size()-1)
 		var index: int = clampi(int(x/spacing),0,levels.size()-2)
-		return lerpf(float(levels[index]),float(levels[index+1]),clampf((x-float(index)*spacing)/spacing,0,1))
-	return float(_state.get("waterline",130.0))
+		var s0: Variant = levels[index]
+		var s1: Variant = levels[index+1]
+		if (s0 is float or s0 is int) and (s1 is float or s1 is int):
+			var f0 := float(s0)
+			var f1 := float(s1)
+			if is_finite(f0) and is_finite(f1):
+				return lerpf(f0, f1, clampf((x-float(index)*spacing)/spacing,0,1))
+	return fallback
 
 func _draw_dike() -> void:
 	draw_rect(Rect2(0,184,640,9),DIKE_BASE)
@@ -2305,42 +2533,126 @@ func _draw_fruit_tree_overlays(scene: String) -> void:
 			draw_rect(Rect2(cue, Vector2(PIXEL, 1.5)), amber)
 			draw_rect(Rect2(cue + Vector2(0, 2), Vector2(PIXEL, PIXEL)), amber)
 
-func _draw_coastal_plant_groups(mask: Dictionary) -> void:
-	var occupied: Array[Rect2] = []
-	for key: String in ["fruit_trees","machines","machine_sites"]:
-		for row: Dictionary in _state.get(key,[]):
-			if not row.get("pos") is Vector2: continue
-			var point: Vector2 = row.pos
-			occupied.append(Rect2(point-Vector2(8,13),Vector2(16,16)))
-	# Lush seasonal coastal shade trees in clear meadow pockets.
+func _ensure_coastal_decor_visibility_cache(mask: Dictionary) -> void:
+	var mask_ver: int = int(mask.get("version", -1))
+	var trees_var: Variant = _state.get("fruit_trees", [])
+	var machines_var: Variant = _state.get("machines", [])
+	var sites_var: Variant = _state.get("machine_sites", [])
+	if _cached_decor_excl_ver == mask_ver and _cached_decor_seed == _terrain_seed and _cached_decor_season == _season and is_same(trees_var, _cached_decor_trees_ref) and is_same(machines_var, _cached_decor_machines_ref) and is_same(sites_var, _cached_decor_sites_ref):
+		return
+	_cached_decor_excl_ver = mask_ver
+	_cached_decor_seed = _terrain_seed
+	_cached_decor_season = _season
+	_cached_decor_trees_ref = trees_var
+	_cached_decor_machines_ref = machines_var
+	_cached_decor_sites_ref = sites_var
+	var entity_occ: Array[Rect2] = []
+	for rows_var: Variant in [trees_var, machines_var, sites_var]:
+		if not rows_var is Array:
+			continue
+		for row_var: Variant in rows_var:
+			if row_var is Dictionary and _is_finite_vec2((row_var as Dictionary).get("pos")):
+				var point: Vector2 = (row_var as Dictionary).pos
+				entity_occ.append(Rect2(point - Vector2(8, 13), Vector2(16, 16)))
+	var full_occ: Array[Rect2] = []
+	for rows_var: Variant in [trees_var, machines_var, sites_var]:
+		if not rows_var is Array:
+			continue
+		for row_var: Variant in rows_var:
+			if row_var is Dictionary and _is_finite_vec2((row_var as Dictionary).get("pos")):
+				var point: Vector2 = (row_var as Dictionary).pos
+				full_occ.append(Rect2(point - Vector2(8, 8), Vector2(16, 16)))
+	if _as_bool(mask.get("valid", false)):
+		for area: Variant in mask.get("rects", []):
+			if area is Rect2:
+				full_occ.append(area as Rect2)
+	_cached_visible_trees = []
 	for tree: Dictionary in _coastal_trees:
+		var fp: Rect2 = tree.footprint
 		var blocked := false
-		for area: Rect2 in occupied:
-			if area.intersects(tree.footprint):
+		for area: Rect2 in entity_occ:
+			if area.intersects(fp):
 				blocked = true
 				break
 		if not blocked:
+			_cached_visible_trees.append(tree)
+	_cached_visible_lamps = []
+	for lp: Vector2 in _coastal_lamps:
+		var lfp := Rect2(lp - Vector2(4, 6), Vector2(8, 8))
+		var blocked := false
+		for area: Rect2 in entity_occ:
+			if area.intersects(lfp):
+				blocked = true
+				break
+		if not blocked:
+			_cached_visible_lamps.append(lp)
+	_cached_visible_road_props = []
+	for rp: Dictionary in _coastal_road_props:
+		var fp: Rect2 = rp.footprint
+		var blocked := false
+		for area: Rect2 in entity_occ:
+			if area.intersects(fp):
+				blocked = true
+				break
+		if not blocked:
+			_cached_visible_road_props.append(rp)
+	_cached_visible_plants = []
+	for plant: Dictionary in _coastal_plant_groups:
+		var fp: Rect2 = plant.footprint
+		var blocked := false
+		for area: Rect2 in entity_occ:
+			if area.intersects(fp):
+				blocked = true
+				break
+		if not blocked:
+			_cached_visible_plants.append(plant)
+	_cached_visible_yards = []
+	for point: Vector2 in _coastal_yard_candidates(mask):
+		var near_group := false
+		for plant: Dictionary in _coastal_plant_groups:
+			if point.distance_squared_to(plant.pos) < 64.0:
+				near_group = true
+				break
+		if not near_group:
+			_cached_visible_yards.append(point)
+	_cached_visible_flowerbeds = []
+	for bed: Dictionary in _coastal_flowerbeds:
+		var fp: Rect2 = bed.footprint
+		var blocked := false
+		for area: Rect2 in full_occ:
+			if area.intersects(fp):
+				blocked = true
+				break
+		if not blocked:
+			_cached_visible_flowerbeds.append(bed)
+	_cached_visible_meadow = []
+	for cl: Dictionary in _coastal_meadow_clusters:
+		var fp: Rect2 = cl.footprint
+		var blocked := false
+		for area: Rect2 in full_occ:
+			if area.intersects(fp):
+				blocked = true
+				break
+		if not blocked:
+			_cached_visible_meadow.append(cl)
+
+func _draw_coastal_plant_groups(mask: Dictionary) -> void:
+	_ensure_coastal_decor_visibility_cache(mask)
+	var vis_rect := _visible_world_rect(48.0)
+	# Lush seasonal coastal shade trees in clear meadow pockets.
+	for tree: Dictionary in _cached_visible_trees:
+		if vis_rect.has_point(tree.pos):
 			_add_object(_art.plant(int(tree.id)), tree.pos, 56.0, float(tree.height), 0.5, true)
 	# Vintage harbor & village street lamp posts.
 	var lamp_tex := _art.lamp_post()
 	if lamp_tex != null:
-		for lp: Vector2 in _coastal_lamps:
-			var blocked := false
-			var lfp := Rect2(lp - Vector2(4, 6), Vector2(8, 8))
-			for area: Rect2 in occupied:
-				if area.intersects(lfp):
-					blocked = true
-					break
-			if not blocked:
+		for lp: Vector2 in _cached_visible_lamps:
+			if vis_rect.has_point(lp):
 				_add_object(lamp_tex, lp, 11.0, 16.5, 0.5, true)
 	# Roadside wayfinding signposts, mooring bollards, benches & flower planters.
-	for rp: Dictionary in _coastal_road_props:
-		var blocked := false
-		for area: Rect2 in occupied:
-			if area.intersects(rp.footprint):
-				blocked = true
-				break
-		if blocked: continue
+	for rp: Dictionary in _cached_visible_road_props:
+		if not vis_rect.has_point(rp.pos):
+			continue
 		var kind: String = str(rp.kind)
 		var rtex: Texture2D = null
 		var rh := 10.0
@@ -2359,22 +2671,12 @@ func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 				rh = 8.0
 		if rtex != null:
 			_add_object(rtex, rp.pos, rh, rh, 0.5, kind != "planter")
-	for plant: Dictionary in _coastal_plant_groups:
-		var blocked := false
-		for area: Rect2 in occupied:
-			if area.intersects(plant.footprint):
-				blocked = true
-				break
-		if not blocked:
-			var tex: Texture2D = _art.flower_bush() if bool(plant.get("prop", false)) else _art.plant(int(plant.id))
+	for plant: Dictionary in _cached_visible_plants:
+		if vis_rect.has_point(plant.pos):
+			var tex: Texture2D = _art.flower_bush() if _as_bool(plant.get("prop", false)) else _art.plant(int(plant.id))
 			_add_object(tex, plant.pos, 14.0, float(plant.height), 0.5, false, false, 1.0, Color.WHITE)
-	for point: Vector2 in _coastal_yard_candidates(mask):
-		var near_group := false
-		for plant: Dictionary in _coastal_plant_groups:
-			if point.distance_squared_to(plant.pos) < 64.0:
-				near_group = true
-				break
-		if not near_group:
+	for point: Vector2 in _cached_visible_yards:
+		if vis_rect.has_point(point):
 			_add_object(_art.plant(0), point, 10.0, 6.0, 0.5, false, false, 1.0, Color.WHITE)
 
 func _flowerbed_blooms() -> Array[Color]:
@@ -2387,15 +2689,8 @@ func _flowerbed_blooms() -> Array[Color]:
 func _draw_coastal_flowerbeds(mask: Dictionary) -> void:
 	if _coastal_flowerbeds.is_empty():
 		return
-	var occupied: Array[Rect2] = []
-	for key: String in ["fruit_trees", "machines", "machine_sites"]:
-		for row: Dictionary in _state.get(key, []):
-			if row.get("pos") is Vector2:
-				occupied.append(Rect2(row.pos - Vector2(8, 8), Vector2(16, 16)))
-	if mask.get("valid", false):
-		for area: Variant in mask.get("rects", []):
-			if area is Rect2:
-				occupied.append(area)
+	_ensure_coastal_decor_visibility_cache(mask)
+	var vis_rect := _visible_world_rect(32.0)
 	var blooms := _flowerbed_blooms()
 	var winter := _season == 3
 	var foliage_dark := Color("3b6a3b") if not winter else Color("3e6d52")
@@ -2403,16 +2698,10 @@ func _draw_coastal_flowerbeds(mask: Dictionary) -> void:
 	var foliage_hi := Color("82bd54") if not winter else Color("dcebf2")
 	var soil_c := Color("4f3622")
 	var soil_hi := Color("69492f")
-	for bed: Dictionary in _coastal_flowerbeds:
-		var fp: Rect2 = bed.footprint
-		var blocked := false
-		for area: Rect2 in occupied:
-			if area.intersects(fp):
-				blocked = true
-				break
-		if blocked:
-			continue
+	for bed: Dictionary in _cached_visible_flowerbeds:
 		var p: Vector2 = _snap_point(bed.pos)
+		if not vis_rect.has_point(p):
+			continue
 		var sz: Vector2 = bed.size
 		var kind: String = str(bed.kind)
 		var variant := int(bed.get("variant", 0))
@@ -2483,39 +2772,79 @@ func _draw_coastal_flowerbeds(mask: Dictionary) -> void:
 func _draw_edge_seawall_extensions(geom: Dictionary) -> void:
 	if not geom.has("beach_top") or not geom.has("dike_top") or not geom.has("village_top"):
 		return
-	var beach := float(geom.beach_top)
-	var crest := float(geom.dike_top)
-	var village := float(geom.village_top)
+	var b_v: Variant = geom.get("beach_top")
+	var c_v: Variant = geom.get("dike_top")
+	var v_v: Variant = geom.get("village_top")
+	if not (b_v is float or b_v is int) or not (c_v is float or c_v is int) or not (v_v is float or v_v is int):
+		return
+	var beach := float(b_v)
+	var crest := float(c_v)
+	var village := float(v_v)
 	if not is_finite(beach) or not is_finite(crest) or not is_finite(village) or beach >= crest or crest >= village:
 		return
 	var sea_edge := maxf(beach, crest - 2.0)
 	var toe := minf(village, crest + 8.0)
 	if toe <= sea_edge:
 		return
+	var vis_rect := _visible_world_rect(16.0)
+	if vis_rect.end.y < sea_edge or vis_rect.position.y > toe + 2.0:
+		return
+	var tc_dark := Color("9bb3c4") if _season == 3 else Color("427433")
+	var tc_hi := Color("dce9f2") if _season == 3 else Color("77b052")
 	for seg: Array in [[-180.0, 180.0], [640.0, 180.0]]:
 		var ex := float(seg[0])
 		var ew := float(seg[1])
+		if ex + ew <= vis_rect.position.x or ex >= vis_rect.end.x:
+			continue
 		draw_rect(Rect2(ex, toe, ew, 1.5), Color(0.14, 0.20, 0.12, 0.26))
 		draw_rect(Rect2(ex, sea_edge, ew, crest - sea_edge), Color("b5bda5"))
 		draw_rect(Rect2(ex, sea_edge, ew, minf(0.5, crest - sea_edge)), Color("65776c"))
 		draw_rect(Rect2(ex, sea_edge + 0.5, ew, minf(0.5, maxf(0.0, crest - sea_edge - 0.5))), Color("e1dac0"))
+		var cap_x := ex + 1.0
+		var cap_i := 0 if ex < 0.0 else 40
+		while cap_x < ex + ew - 1.0:
+			var cw := 13.0 + float(posmod(cap_i * 7, 6))
+			var cap_r := minf(ex + ew - 1.0, cap_x + cw)
+			if cap_r < ex + ew - 1.5:
+				draw_rect(Rect2(cap_r, sea_edge + 0.5, 0.5, maxf(0.5, crest - sea_edge - 0.5)), Color("7d8d7d"))
+			if _season == 3 and cap_i % 3 != 1 and cap_r - cap_x > 3.5:
+				var sw := maxf(3.0, (cap_r - cap_x) - 2.0)
+				draw_rect(Rect2(cap_x + 1.0, sea_edge + 0.5, sw, 0.75), Color("d6ebf7"))
+				draw_rect(Rect2(cap_x + 1.5, sea_edge + 0.25, sw - 1.0, 0.5), Color("eef7fd"))
+			cap_x += cw + 0.5
+			cap_i += 1
 		draw_rect(Rect2(ex, crest, ew, toe - crest), Color("596b63"))
 		draw_rect(Rect2(ex, crest, ew, minf(0.5, toe - crest)), Color("4b5c54"))
 		var row_y := crest + 0.5
 		var r := 0
 		while row_y + 1.5 < toe:
-			var col := Color("c4c0a4") if r % 2 == 0 else Color("aeb39b")
-			draw_rect(Rect2(ex, row_y, ew, 2.0), col)
-			draw_rect(Rect2(ex, row_y, ew, 0.5), Color("dedac0") if r % 2 == 0 else Color("cbc9ad"))
-			var jx := ex + (5.0 if r % 2 == 1 else 0.0)
-			while jx < ex + ew:
-				draw_rect(Rect2(jx, row_y, 0.5, 2.0), Color("596b63"))
-				jx += 12.0
+			var x := ex + (-5.0 if r % 2 == 1 else 0.0)
+			var index := 0 if ex < 0.0 else 45
+			while x < ex + ew:
+				var stone_width := 9.0 + float(posmod(index * 17 + r * 11, 8))
+				var left := maxf(ex, x)
+				var right := minf(ex + ew, x + stone_width)
+				if right > left:
+					var tone_idx := posmod(index * 3 + r * 5, 4)
+					var col := Color("c4c0a4") if tone_idx == 0 else Color("aeb39b") if tone_idx < 3 else Color("949e8a")
+					draw_rect(Rect2(left, row_y, right - left, 2.0), col)
+					draw_rect(Rect2(left, row_y, right - left, 0.5), Color("dedac0") if tone_idx == 0 else Color("cbc9ad"))
+					draw_rect(Rect2(left, row_y + 1.5, right - left, 0.5), Color("6a7d71"))
+				x += stone_width + 0.5
+				index += 1
 			row_y += 2.5
 			r += 1
 		draw_rect(Rect2(ex, toe - 0.5, ew, 0.5), Color("495c55"))
+		var tuft_x := ex + 14.0
+		var tuft_i := 0
+		while tuft_x < ex + ew - 10.0:
+			draw_rect(Rect2(tuft_x, toe + 0.5, 2.5, 0.5), tc_dark)
+			draw_rect(Rect2(tuft_x + 0.5, toe, 1.5, 0.5), tc_hi)
+			tuft_x += 23.0 + float(posmod(tuft_i * 7, 11))
+			tuft_i += 1
 
 func _draw_building_foundations() -> void:
+	var vis_rect := _visible_world_rect(48.0)
 	var winter := _season == 3
 	var tuft_dark := Color("9bb3c4") if winter else Color("427433")
 	var tuft_hi := Color("dce9f2") if winter else Color("77b052")
@@ -2526,12 +2855,14 @@ func _draw_building_foundations() -> void:
 	]
 	for spec: Array in specs:
 		var key: String = str(spec[0])
-		if key == "greenhouse" and not bool(_state.get("has_greenhouse", false)):
+		if key == "greenhouse" and not _as_bool(_state.get("has_greenhouse", false)):
 			continue
 		var anchor: Variant = _optional_place(key)
-		if not anchor is Vector2:
+		if not _is_finite_vec2(anchor):
 			continue
-		var p := _snap_point(anchor)
+		var p := _snap_point(anchor as Vector2)
+		if not vis_rect.has_point(p):
+			continue
 		var w := float(spec[1])
 		var hw := w * 0.5
 		# Grounded shadow apron + subtle recessed masonry sill + grassy corner tufts.
@@ -2545,29 +2876,16 @@ func _draw_building_foundations() -> void:
 func _draw_coastal_meadow_clusters(mask: Dictionary) -> void:
 	if _coastal_meadow_clusters.is_empty():
 		return
-	var occupied: Array[Rect2] = []
-	for key: String in ["fruit_trees", "machines", "machine_sites"]:
-		for row: Dictionary in _state.get(key, []):
-			if row.get("pos") is Vector2:
-				occupied.append(Rect2(row.pos - Vector2(8, 8), Vector2(16, 16)))
-	if mask.get("valid", false):
-		for area: Variant in mask.get("rects", []):
-			if area is Rect2:
-				occupied.append(area)
+	_ensure_coastal_decor_visibility_cache(mask)
+	var vis_rect := _visible_world_rect(24.0)
 	var blooms := _flowerbed_blooms()
 	var winter := _season == 3
 	var grass_d := Color("9bb3c4") if winter else Color("427433")
 	var grass_h := Color("dce9f2") if winter else Color("7eb44d")
-	for cl: Dictionary in _coastal_meadow_clusters:
-		var fp: Rect2 = cl.footprint
-		var blocked := false
-		for area: Rect2 in occupied:
-			if area.intersects(fp):
-				blocked = true
-				break
-		if blocked:
-			continue
+	for cl: Dictionary in _cached_visible_meadow:
 		var p: Vector2 = _snap_point(cl.pos)
+		if not vis_rect.has_point(p):
+			continue
 		var v := int(cl.get("variant", 0))
 		var sway := 0.5 if sin(_time * 1.9 + p.x * 0.22) > 0.35 else 0.0
 		# Tiny mossy coastal stone + soft clover & flower sprigs
@@ -2607,20 +2925,30 @@ func _coastal_farm_boundary() -> Array[PackedVector2Array]:
 	var northeast := corners[1]
 	var southwest := corners[2]
 	var southeast := corners[3]
-	var geometry: Dictionary = _state.get("layout_geometry",{})
+	var raw_geometry: Variant = _state.get("layout_geometry", {})
+	if not (raw_geometry is Dictionary):
+		return edges
+	var geometry: Dictionary = raw_geometry as Dictionary
 	var gate: Variant
 	var best := pow(float(geometry.get("cell_size",8.0))*0.75,2.0)
-	for row: Dictionary in geometry.get("roads",[]):
-		if row.get("id") != "farm_gate_link": continue
-		var points := PackedVector2Array(row.get("points",[]))
-		if points.size() < 2: break
-		for at: Vector2 in [points[0],points[-1]]:
-			var projection := Geometry2D.get_closest_point_to_segment(at,northwest,northeast)
-			var distance := at.distance_squared_to(projection)
-			if distance <= best and projection.x > northwest.x+5.0 and projection.x < northeast.x-5.0:
-				best = distance
-				gate = projection
-		break
+	var raw_roads: Variant = geometry.get("roads", [])
+	if raw_roads is Array:
+		for raw_row: Variant in raw_roads as Array:
+			if not (raw_row is Dictionary): continue
+			var row: Dictionary = raw_row as Dictionary
+			if row.get("id") != "farm_gate_link": continue
+			var raw_points: Variant = row.get("points", [])
+			if not (raw_points is Array): break
+			var points := PackedVector2Array(raw_points as Array)
+			if points.size() < 2: break
+			for at: Vector2 in [points[0],points[-1]]:
+				if not at.is_finite(): continue
+				var projection := Geometry2D.get_closest_point_to_segment(at,northwest,northeast)
+				var distance := at.distance_squared_to(projection)
+				if distance <= best and projection.x > northwest.x+5.0 and projection.x < northeast.x-5.0:
+					best = distance
+					gate = projection
+			break
 	# A grass verge marks the outer cells. The actual road endpoint leaves
 	# a gap in the north edge. All marks stay below the existing cell art.
 	if gate is Vector2:
@@ -2677,30 +3005,36 @@ func _draw_coastal_farm_boundary() -> void:
 			draw_rect(Rect2(p.x - pw * 0.5, p.y - ph + 0.5, pw, 0.5), wood_hi)
 
 func _farm_view_data() -> Dictionary:
-	var focused: Dictionary = _state.get("farm_focus",{})
+	var raw_focus: Variant = _state.get("farm_focus")
+	var focused: Dictionary = raw_focus if raw_focus is Dictionary else {}
 	var greenhouse := str(_state.get("scene_key", "")) == "greenhouse"
 	var domain := str(focused.get("domain", ""))
 	if (greenhouse and domain != "greenhouse") or (not greenhouse and domain not in ["", "outdoor"]): focused = {}
-	var tiles: Array = _state.get("greenhouse_farm",[]) if greenhouse else _state.get("farm",[])
+	var raw_tiles: Variant = _state.get("greenhouse_farm") if greenhouse else _state.get("farm")
+	var tiles: Array = raw_tiles if raw_tiles is Array else []
 	return {"tiles":tiles, "focus":focused, "greenhouse":greenhouse}
 
 func _draw_farm() -> void:
 	var farm_view := _farm_view_data()
 	var focused: Dictionary = farm_view.focus
-	var greenhouse: bool = farm_view.get("greenhouse") is bool and farm_view.get("greenhouse") == true
+	var greenhouse: bool = _as_bool(farm_view.get("greenhouse"))
 	var tiles: Array = farm_view.tiles
-	for tile: Dictionary in tiles:
+	var vis_rect := _visible_world_rect(32.0)
+	for raw_tile: Variant in tiles:
+		if not raw_tile is Dictionary: continue
+		var tile: Dictionary = raw_tile
 		var idx := int(tile.get("index", 0))
 		var raw_pos: Variant = tile.get("pos")
-		if not (raw_pos is Vector2 and is_finite((raw_pos as Vector2).x) and is_finite((raw_pos as Vector2).y)): continue
+		if not _is_finite_vec2(raw_pos): continue
 		var p := _snap_point(raw_pos as Vector2)
-		var wet: bool = tile.get("watered") is bool and tile.get("watered") == true
+		if not greenhouse and not vis_rect.has_point(p): continue
+		var wet: bool = _as_bool(tile.get("watered"))
 		if greenhouse:
 			# Leave half a world unit on each side so the adjacent 8-unit
 			# cells remain individually legible without inventing new geometry.
 			draw_rect(Rect2(p-Vector2(3.5,3),Vector2(7,6)),Color("865d38"))
 			draw_rect(Rect2(p-Vector2(3,2.5),Vector2(6,5)),Color("b48b59"))
-		if (tile.get("tilled") is bool and tile.get("tilled") == true) or int(tile.get("crop",0))>0:
+		if _as_bool(tile.get("tilled")) or int(tile.get("crop",0))>0:
 			var color := FARM_SOIL_WET if wet else FARM_SOIL_DRY
 			var outer := Rect2(p-Vector2(3.5,3),Vector2(7,6)) if greenhouse else Rect2(p-Vector2(4,3.5),Vector2(8,7))
 			var inner := Rect2(p-Vector2(3,2.5),Vector2(6,5)) if greenhouse else Rect2(p-Vector2(3.5,3),Vector2(7,6))
@@ -2712,26 +3046,26 @@ func _draw_farm() -> void:
 				var sheen := 0.5 + 0.5 * sin(_time * 2.4 + float(idx) * 1.3)
 				draw_rect(Rect2(p + Vector2(-1.5, 0.0), Vector2(1.5, PIXEL)), Color(0.76, 0.89, 0.90, 0.16 + sheen * 0.22))
 				draw_rect(Rect2(p+Vector2(2,-2),Vector2(PIXEL,PIXEL)),FARM_WET_DROP)
-			if (tile.get("fertilized") is bool and tile.get("fertilized") == true):
+			if _as_bool(tile.get("fertilized")):
 				for offset: Vector2 in [Vector2(-2.5,-1.5),Vector2(1.5,1.5)]:
 					draw_rect(Rect2(p+offset,Vector2(PIXEL,PIXEL)),FARM_FERT_SPECK)
 			var crop_id := int(tile.get("crop",0))
 			if crop_id>0:
 				var sway := 0.0 if greenhouse else _snap(sin(_time * 2.1 + p.x * 0.08 + p.y * 0.05) * 0.5)
 				var ratio := float(tile.get("stage",0))/maxf(1,float(tile.get("need",1)))
-				if (tile.get("ready") is bool and tile.get("ready") == true):
+				if _as_bool(tile.get("ready")):
 					var halo_a := 0.15 + 0.09 * sin(_time * 3.0 + float(idx))
 					var halo_col := Color(1.0, 0.87, 0.44, halo_a)
 					draw_rect(Rect2(p + Vector2(-3.0, -1.0), Vector2(6.0, 2.5)), halo_col)
 					draw_rect(Rect2(p + Vector2(-2.0, -1.5), Vector2(4.0, 3.5)), halo_col)
-					var giant: bool = (tile.get("giant") is bool and tile.get("giant") == true)
+					var giant: bool = _as_bool(tile.get("giant"))
 					var native_height := 28 if giant else 14
 					_add_object(_art.crop(crop_id,native_height),p+Vector2(0.0 if giant else sway, 1.0),100,float(native_height)*PIXEL)
 					var glint := sin(_time * 3.6 + float(tile.get("index", 0)) * 1.9)
 					if glint > 0.42:
 						var gp := _snap_point(p + Vector2(-2.5 + float(int(tile.get("index", 0)) % 3) * 2.0, -7.5 - glint * 1.5))
-						draw_rect(Rect2(gp - Vector2(0.5, 0), Vector2(1.5, 0.5)), Color("fff6c7"))
-						draw_rect(Rect2(gp - Vector2(0, 0.5), Vector2(0.5, 1.5)), Color("ffd966"))
+						_queue_overlay_rect(Rect2(gp - Vector2(0.5, 0), Vector2(1.5, 0.5)), Color("fff6c7"))
+						_queue_overlay_rect(Rect2(gp - Vector2(0, 0.5), Vector2(0.5, 1.5)), Color("ffd966"))
 				elif ratio>=0.65:
 					_add_object(_art.crop(crop_id,10),p+Vector2(sway, 1.0),100,5)
 				else:
@@ -2749,97 +3083,99 @@ func _draw_farm() -> void:
 				for i: int in range(drops):
 					var angle := _time * 2.2 + float(idx) + TAU * float(i) / float(drops)
 					var drop := _snap_point(center + Vector2(cos(angle) * 5.0, sin(angle) * 3.0))
-					draw_rect(Rect2(drop, Vector2(PIXEL, PIXEL)), Color(0.76, 0.94, 0.98, 0.72 + 0.2 * sin(angle)))
+					_queue_overlay_rect(Rect2(drop, Vector2(PIXEL, PIXEL)), Color(0.76, 0.94, 0.98, 0.72 + 0.2 * sin(angle)))
 		if not focused.is_empty() and int(focused.get("index",-1))==int(tile.get("index",-2)):
 			# Only the current reachable cell is outlined; uncultivated land keeps
 			# its natural ground rather than becoming a permanent checkerboard.
 			for corner: Vector2 in [Vector2(-4,-4),Vector2(3,-4),Vector2(-4,3),Vector2(3,3)]:
-				draw_rect(Rect2(p+corner,Vector2(1,1)),FOCUS_CORNER)
-	if not greenhouse and (_state.get("scarecrow") is bool and _state.get("scarecrow") == true):
+				_queue_overlay_rect(Rect2(p+corner,Vector2(1,1)),FOCUS_CORNER)
+	if not greenhouse and _as_bool(_state.get("scarecrow")):
 		var scare_base: Vector2 = _place("scarecrow", Vector2(20, 268))
-		if scare_base is Vector2 and is_finite(scare_base.x) and is_finite(scare_base.y):
+		if _is_finite_vec2(scare_base):
 			var sway_x := _snap(sin(_time * 1.9) * 0.5)
 			var scare_pos := scare_base + Vector2(sway_x, 0.0)
 			_add_object(_art.scarecrow(), scare_pos, 18.0, 18.5)
 			var s_min := float(_state.get("minute", 720.0))
 			if s_min >= 1040.0 or s_min < 360.0:
 				var lpos := _snap_point(scare_pos + Vector2(5.5, -10.0))
-				draw_texture_rect(_ensure_glow_tex(), Rect2(lpos - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), false, Color(1.0, 0.78, 0.34, 0.35 + 0.08 * sin(_time * 2.7)))
-				draw_rect(Rect2(lpos, Vector2(PIXEL, PIXEL)), Color("ffe382"))
+				_queue_overlay_tex(_ensure_glow_tex(), Rect2(lpos - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), Color(1.0, 0.78, 0.34, 0.35 + 0.08 * sin(_time * 2.7)))
+				_queue_overlay_rect(Rect2(lpos, Vector2(PIXEL, PIXEL)), Color("ffe382"))
 
 func _draw_machines() -> void:
-	for raw_site: Variant in _state.get("machine_sites", []):
-		if not raw_site is Dictionary:
-			continue
-		var site: Dictionary = raw_site
-		var occupied: bool = site.get("occupied") is bool and site.get("occupied") == true
-		if occupied:
-			continue
-		var raw_pos: Variant = site.get("pos")
-		if not raw_pos is Vector2:
-			continue
-		var pos: Vector2 = raw_pos
-		if not (is_finite(pos.x) and is_finite(pos.y)):
-			continue
-		var position: Vector2 = _snap_point(pos)
-		var have_kit: bool = site.get("have_kit") is bool and site.get("have_kit") == true
-		if have_kit:
-			_add_object(_art.machine(int(site.get("kind",0)),28),position,100,14,0.5,false,false,0.45)
-			var pulse := 0.5 + 0.5 * sin(_time * 4.2)
-			draw_rect(Rect2(position + Vector2(-5.0, -3.0), Vector2(10.0, 5.0)), Color(1.0, 0.88, 0.45, 0.35 + 0.25 * pulse), false, PIXEL)
-			draw_rect(Rect2(_snap_point(position + Vector2(-0.5, -16.5 + _snap(sin(_time * 4.2) * 0.75))), Vector2(1.0, 1.5)), Color(1.0, 0.90, 0.48, 0.75))
-		else:
-			# A small illustrated construction plaque is a real, readable plan
-			# point. Empty plans never pretend a finished machine already exists.
-			_pixel_shadow(position, 3.5, 1.5, Color(SHADOW.r, SHADOW.g, SHADOW.b, 0.25))
-			draw_rect(Rect2(position+Vector2(-2.0,-1.0),Vector2(4.0,1.0)),Color("4a7a38"))
-			draw_rect(Rect2(position+Vector2(-0.5,-2.5),Vector2(1.0,2.5)),Color("734128"))
-			draw_rect(Rect2(position+Vector2(-3.0,-5.5),Vector2(6.0,4.0)),Color("734128"))
-			draw_rect(Rect2(position+Vector2(-2.5,-5.0),Vector2(5.0,3.0)),Color("c98d53"))
-			_add_object(_art.machine(int(site.get("kind",0)),6),position-Vector2(0,2),100,3)
-	for raw_machine: Variant in _state.get("machines", []):
-		if not raw_machine is Dictionary:
-			continue
-		var machine: Dictionary = raw_machine
-		var raw_pos: Variant = machine.get("pos")
-		if not raw_pos is Vector2:
-			continue
-		var p: Vector2 = raw_pos
-		if not (is_finite(p.x) and is_finite(p.y)):
-			continue
-		var is_ready: bool = machine.get("ready") is bool and machine.get("ready") == true
-		var is_working: bool = not is_ready and int(machine.get("output", 0)) > 0
-		if is_working:
-			var wphase := sin(_time * 6.4 + p.x * 0.3)
-			var wobble := Vector2(0.0, -PIXEL if wphase > 0.35 else 0.0)
-			_add_object(_art.machine(int(machine.get("kind", 0)), 28), p + wobble, 100, 14, 0.5, true)
-			var wt := fposmod(_time * 0.7 + p.x * 0.17, 1.0)
-			var wp := _snap_point(p + Vector2(sin(_time * 2.5 + p.x) * 1.2, -13.0 - wt * 4.5))
-			draw_rect(Rect2(wp, Vector2(1.0, 1.0)), Color(0.98, 0.94, 0.80, (1.0 - wt) * 0.50))
-			var wt2 := fposmod(_time * 0.7 + p.x * 0.17 + 0.5, 1.0)
-			var wp2 := _snap_point(p + Vector2(-sin(_time * 2.5 + p.x) * 1.1, -13.0 - wt2 * 4.5))
-			draw_rect(Rect2(wp2, Vector2(1.0, 1.0)), Color(0.98, 0.94, 0.80, (1.0 - wt2) * 0.42))
-			var wbp := _snap_point(p + Vector2(-3.0, 0.5))
-			var fill_w := 2.5 + _snap(2.5 * (0.5 + 0.5 * wphase))
-			draw_rect(Rect2(wbp, Vector2(6.0, 1.5 + PIXEL)), Color("3b2418"))
-			draw_rect(Rect2(wbp + Vector2(0.5, 0.5), Vector2(fill_w, 2.0 * PIXEL)), Color("f0b44c"))
-			draw_rect(Rect2(wbp + Vector2(0.5, 0.5), Vector2(fill_w, PIXEL)), Color("fff3cc"))
-		else:
-			_add_object(_art.machine(int(machine.get("kind", 0)), 28), p, 100, 14, 0.5, true)
-		if is_ready:
-			var ha := 0.14 + 0.08 * sin(_time * 3.4 + p.x * 0.2)
-			draw_rect(Rect2(_snap_point(p + Vector2(-4.0, -1.5)), Vector2(8.0, 2.5)), Color(1.0, 0.86, 0.42, ha))
-			var mbob := _snap(sin(_time * 3.2 + p.x * 0.25) * 0.75)
-			var bp := _snap_point(p - Vector2(0, 17.0 - mbob))
-			draw_rect(Rect2(bp - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color("81472c"))
-			draw_rect(Rect2(bp - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color("f6c85f"))
-			draw_rect(Rect2(bp - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), Color("fff5d4"))
-			if sin(_time * 4.2 + p.x * 0.3) > 0.4:
-				var sp := _snap_point(bp + Vector2(3.0, -3.5))
-				draw_rect(Rect2(sp, Vector2(1.0, PIXEL)), Color("fff9d6"))
-				draw_rect(Rect2(sp + Vector2(PIXEL * 0.5, -PIXEL * 0.5), Vector2(PIXEL, 1.5)), Color("ffd966"))
-			var icon := _art._native(_art.item(int(machine.get("output_icon", -1))), 10)
-			_add_object(icon, p - Vector2(0, 14.5 - mbob), 100, 5)
+	var sites_var: Variant = _state.get("machine_sites", [])
+	if sites_var is Array:
+		for raw_site: Variant in sites_var:
+			if not raw_site is Dictionary:
+				continue
+			var site: Dictionary = raw_site
+			if _as_bool(site.get("occupied")):
+				continue
+			var raw_pos: Variant = site.get("pos")
+			if not _is_finite_vec2(raw_pos):
+				continue
+			var position: Vector2 = _snap_point(raw_pos as Vector2)
+			var have_kit: bool = _as_bool(site.get("have_kit"))
+			if have_kit:
+				_add_object(_art.machine(int(site.get("kind",0)),28),position,100,14,0.5,false,false,0.45)
+				var pulse := 0.5 + 0.5 * sin(_time * 4.2)
+				draw_rect(Rect2(position + Vector2(-5.0, -3.0), Vector2(10.0, 5.0)), Color(1.0, 0.88, 0.45, 0.35 + 0.25 * pulse), false, PIXEL)
+				_queue_overlay_rect(Rect2(_snap_point(position + Vector2(-0.5, -16.5 + _snap(sin(_time * 4.2) * 0.75))), Vector2(1.0, 1.5)), Color(1.0, 0.90, 0.48, 0.75))
+			else:
+				# A small illustrated construction plaque is a real, readable plan
+				# point. Empty plans never pretend a finished machine already exists.
+				_pixel_shadow(position, 3.5, 1.5, Color(SHADOW.r, SHADOW.g, SHADOW.b, 0.25))
+				draw_rect(Rect2(position+Vector2(-2.0,-1.0),Vector2(4.0,1.0)),Color("4a7a38"))
+				draw_rect(Rect2(position+Vector2(-0.5,-2.5),Vector2(1.0,2.5)),Color("734128"))
+				draw_rect(Rect2(position+Vector2(-3.0,-5.5),Vector2(6.0,4.0)),Color("734128"))
+				draw_rect(Rect2(position+Vector2(-2.5,-5.0),Vector2(5.0,3.0)),Color("c98d53"))
+				_add_object(_art.machine(int(site.get("kind",0)),6),position-Vector2(0,2),100,3)
+	var machines_var: Variant = _state.get("machines", [])
+	if machines_var is Array:
+		for raw_machine: Variant in machines_var:
+			if not raw_machine is Dictionary:
+				continue
+			var machine: Dictionary = raw_machine
+			var raw_pos: Variant = machine.get("pos")
+			if not _is_finite_vec2(raw_pos):
+				continue
+			var p: Vector2 = raw_pos as Vector2
+			var is_ready: bool = _as_bool(machine.get("ready"))
+			var is_working: bool = not is_ready and int(machine.get("output", 0)) > 0
+			if is_working:
+				var wphase := sin(_time * 6.4 + p.x * 0.3)
+				var wobble := Vector2(0.0, -PIXEL if wphase > 0.35 else 0.0)
+				_add_object(_art.machine(int(machine.get("kind", 0)), 28), p + wobble, 100, 14, 0.5, true)
+				var wt := fposmod(_time * 0.7 + p.x * 0.17, 1.0)
+				var wp := _snap_point(p + Vector2(sin(_time * 2.5 + p.x) * 1.2, -13.0 - wt * 4.5))
+				_queue_overlay_rect(Rect2(wp, Vector2(1.0, 1.0)), Color(0.98, 0.94, 0.80, (1.0 - wt) * 0.50))
+				var wt2 := fposmod(_time * 0.7 + p.x * 0.17 + 0.5, 1.0)
+				var wp2 := _snap_point(p + Vector2(-sin(_time * 2.5 + p.x) * 1.1, -13.0 - wt2 * 4.5))
+				_queue_overlay_rect(Rect2(wp2, Vector2(1.0, 1.0)), Color(0.98, 0.94, 0.80, (1.0 - wt2) * 0.42))
+				var wbp := _snap_point(p + Vector2(-3.0, 0.5))
+				var fill_w := 2.5 + _snap(2.5 * (0.5 + 0.5 * wphase))
+				_queue_overlay_rect(Rect2(wbp, Vector2(6.0, 1.5 + PIXEL)), Color("3b2418"))
+				_queue_overlay_rect(Rect2(wbp + Vector2(0.5, 0.5), Vector2(fill_w, 2.0 * PIXEL)), Color("f0b44c"))
+				_queue_overlay_rect(Rect2(wbp + Vector2(0.5, 0.5), Vector2(fill_w, PIXEL)), Color("fff3cc"))
+			else:
+				_add_object(_art.machine(int(machine.get("kind", 0)), 28), p, 100, 14, 0.5, true)
+			if is_ready:
+				var ha := 0.14 + 0.08 * sin(_time * 3.4 + p.x * 0.2)
+				draw_rect(Rect2(_snap_point(p + Vector2(-4.0, -1.5)), Vector2(8.0, 2.5)), Color(1.0, 0.86, 0.42, ha))
+				var mbob := _snap(sin(_time * 3.2 + p.x * 0.25) * 0.75)
+				var bp := _snap_point(p - Vector2(0, 17.0 - mbob))
+				_queue_overlay_rect(Rect2(bp - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color("81472c"))
+				_queue_overlay_rect(Rect2(bp - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color("f6c85f"))
+				_queue_overlay_rect(Rect2(bp - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), Color("fff5d4"))
+				if sin(_time * 4.2 + p.x * 0.3) > 0.4:
+					var sp := _snap_point(bp + Vector2(3.0, -3.5))
+					_queue_overlay_rect(Rect2(sp, Vector2(1.0, PIXEL)), Color("fff9d6"))
+					_queue_overlay_rect(Rect2(sp + Vector2(PIXEL * 0.5, -PIXEL * 0.5), Vector2(PIXEL, 1.5)), Color("ffd966"))
+				var icon_tex := _art._native(_art.item(int(machine.get("output_icon", -1))), 10)
+				if icon_tex != null and icon_tex.get_height() > 0:
+					var iratio: float = minf(100.0 / float(icon_tex.get_width()), 5.0 / float(icon_tex.get_height()))
+					var isize := Vector2(_snap(float(icon_tex.get_width()) * iratio), _snap(float(icon_tex.get_height()) * iratio))
+					var irect := Rect2(_snap_point(p - Vector2(isize.x * 0.5, 14.5 - mbob + isize.y)), isize)
+					_queue_overlay_tex(icon_tex, irect, Color.WHITE)
 
 func _draw_desert() -> void:
 	# Sweeping coastal sand dunes and sandstone mesa ridges framing the plateau.
@@ -3257,7 +3593,7 @@ func _draw_room(scene: String) -> void:
 	draw_rect(Rect2(3, 4, 155, 95), ROOM_SHADOW)
 	draw_rect(Rect2(4, 3, 152, 94), TIMBER)
 	draw_rect(Rect2(8, 16, 144, 77), theme["wall_bot"])
-	if bool(theme["tile"]):
+	if _as_bool(theme["tile"]):
 		for ty: int in range(13):
 			var y: float = 16.0 + float(ty * 6)
 			var h: float = minf(6.0, 93.0 - y)
@@ -3390,13 +3726,13 @@ func _draw_room(scene: String) -> void:
 		var pet_lift := _snap(maxf(0.0, sin(_time * 2.4)) * 0.5)
 		_add_object(_art.pet(), pet_feet - Vector2(0, pet_lift), 100, 11)
 		var player: Variant = _state.get("player")
-		if player is Vector2 and is_finite(player.x) and is_finite(player.y) and pet_feet.distance_to(player) <= 26.0:
+		if _is_finite_vec2(player) and pet_feet.distance_to(player as Vector2) <= 26.0:
 			var heart := pet_feet - Vector2(0, 15.0 + _snap(sin(_time * 2.0) * 0.5))
 			var pink := Color("ff9ab1")
-			draw_rect(Rect2(heart + Vector2(-1.5, 0), Vector2.ONE), pink)
-			draw_rect(Rect2(heart + Vector2(0.5, 0), Vector2.ONE), pink)
-			draw_rect(Rect2(heart + Vector2(-1, 1), Vector2(2, PIXEL)), pink)
-			draw_rect(Rect2(heart + Vector2(-PIXEL, 1.5), Vector2(1, PIXEL)), pink)
+			_queue_overlay_rect(Rect2(heart + Vector2(-1.5, 0), Vector2.ONE), pink)
+			_queue_overlay_rect(Rect2(heart + Vector2(0.5, 0), Vector2.ONE), pink)
+			_queue_overlay_rect(Rect2(heart + Vector2(-1, 1), Vector2(2, PIXEL)), pink)
+			_queue_overlay_rect(Rect2(heart + Vector2(-PIXEL, 1.5), Vector2(1, PIXEL)), pink)
 	elif scene=="saloon":
 		_furniture(5,Vector2(80,48),36,23)
 		_furniture(4,Vector2(59,28),18,22)
@@ -3409,7 +3745,7 @@ func _draw_room(scene: String) -> void:
 		if board is Vector2: _furniture(11, board, 19, 17)
 	elif scene=="joja":
 		_furniture(5,Vector2(80,48),36,23)
-		if _font != null: draw_string(_font,Vector2(70,34),"潮贸柜台",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("61422e"))
+		if _font != null: _queue_overlay_string(Vector2(70,34), "潮贸柜台", 5, Color("61422e"))
 	elif scene=="museum":
 		for entry: Array in [["museum_artifact", 0], ["museum_mineral", 1]]:
 			var feet: Variant = _optional_place(entry[0])
@@ -3436,29 +3772,41 @@ func _draw_room(scene: String) -> void:
 		draw_rect(Rect2(door_top+Vector2(3,1),Vector2(16,PIXEL)),Color("f4c66a"))
 
 func _draw_husbandry_contents() -> void:
-	var data: Dictionary = _state.get("husbandry",{})
-	var animals: Array = data.get("animals", [])
+	var data_var: Variant = _state.get("husbandry")
+	var data: Dictionary = data_var if data_var is Dictionary else {}
+	var animals_var: Variant = data.get("animals", [])
+	var animals: Array = animals_var if animals_var is Array else []
 	var has_incubating := false
-	for animal: Dictionary in animals:
-		if animal.get("incubating") is bool and animal.get("incubating") == true:
+	for raw_animal: Variant in animals:
+		if raw_animal is Dictionary and _as_bool((raw_animal as Dictionary).get("incubating")):
 			has_incubating = true
 			break
-	for facility: Dictionary in data.get("facilities",[]):
-		var p: Vector2 = facility.get("pos",Vector2.ZERO)
-		if str(facility.get("key","")) == "incubator":
-			var object_count := _objects.size()
-			_add_object(_art.machine(6,24),p,12,12,0.5,true)
-			if has_incubating and _objects.size() > object_count:
-				_objects[object_count]["incubator_light"] = _snap_point(p + Vector2(-0.5, -10.5))
-		elif str(facility.get("key","")) == "auto_feeder":
-			var q := _snap_point(p)
-			draw_rect(Rect2(q+Vector2(-5,-4),Vector2(10,4)),Color("81472c"))
-			draw_rect(Rect2(q+Vector2(-4.5,-3.5),Vector2(9,2)),Color("d6a464"))
-			var auto_feed: bool = data.get("auto_feed") is bool and data.get("auto_feed") == true
-			draw_rect(Rect2(q+Vector2(-4,-3),Vector2(8,1)),Color("f4c66a") if auto_feed else Color("a97845"))
-	for animal: Dictionary in animals:
-		var p: Vector2 = animal.get("pos",Vector2.ZERO)
-		if animal.get("incubating") is bool and animal.get("incubating") == true:
+	var facilities_var: Variant = data.get("facilities", [])
+	if facilities_var is Array:
+		for raw_fac: Variant in facilities_var:
+			if not raw_fac is Dictionary: continue
+			var facility: Dictionary = raw_fac
+			var raw_pos: Variant = facility.get("pos")
+			if not _is_finite_vec2(raw_pos): continue
+			var p: Vector2 = raw_pos
+			if str(facility.get("key","")) == "incubator":
+				var object_count := _objects.size()
+				_add_object(_art.machine(6,24),p,12,12,0.5,true)
+				if has_incubating and _objects.size() > object_count:
+					_objects[object_count]["incubator_light"] = _snap_point(p + Vector2(-0.5, -10.5))
+			elif str(facility.get("key","")) == "auto_feeder":
+				var q := _snap_point(p)
+				draw_rect(Rect2(q+Vector2(-5,-4),Vector2(10,4)),Color("81472c"))
+				draw_rect(Rect2(q+Vector2(-4.5,-3.5),Vector2(9,2)),Color("d6a464"))
+				var auto_feed: bool = _as_bool(data.get("auto_feed"))
+				draw_rect(Rect2(q+Vector2(-4,-3),Vector2(8,1)),Color("f4c66a") if auto_feed else Color("a97845"))
+	for raw_animal: Variant in animals:
+		if not raw_animal is Dictionary: continue
+		var animal: Dictionary = raw_animal
+		var raw_pos: Variant = animal.get("pos")
+		if not _is_finite_vec2(raw_pos): continue
+		var p: Vector2 = raw_pos
+		if _as_bool(animal.get("incubating")):
 			var egg: Texture2D = _art.livestock_product(int(animal.get("incubation_icon",71)))
 			_add_object(egg,p,8,8)
 			continue
@@ -3472,13 +3820,21 @@ func _draw_husbandry_contents() -> void:
 			if animated != null: texture = animated
 		if texture == null: continue
 		var feet: Vector2 = sprite.get("feet",Vector2(texture.get_width()*0.5,texture.get_height()))
-		_add_object(texture,p,texture.get_width()*PIXEL,texture.get_height()*PIXEL,feet.x/float(texture.get_width()),true)
+		_add_object(texture,p,texture.get_width()*PIXEL,texture.get_height()*PIXEL,feet.x/float(texture.get_width()),false)
 
 func _draw_husbandry_badges() -> void:
-	var data: Dictionary = _state.get("husbandry",{})
+	var raw_data: Variant = _state.get("husbandry", {})
+	if not (raw_data is Dictionary): return
+	var data: Dictionary = raw_data as Dictionary
+	var raw_animals: Variant = data.get("animals", [])
+	if not (raw_animals is Array): return
 	var late_indoors: bool = _state.get("scene_key", "") in ["coop", "barn"] and float(_state.get("minute", 720.0)) >= 1260.0
-	for animal: Dictionary in data.get("animals",[]):
-		var p: Vector2 = animal.get("pos",Vector2.ZERO)
+	for raw_animal: Variant in raw_animals as Array:
+		if not (raw_animal is Dictionary): continue
+		var animal: Dictionary = raw_animal as Dictionary
+		var raw_p: Variant = animal.get("pos", Vector2.ZERO)
+		if not _is_finite_vec2(raw_p): continue
+		var p: Vector2 = raw_p as Vector2
 		var sprite: Dictionary = _art.livestock_animal(int(animal.get("kind",-1)))
 		var canvas: Vector2i = sprite.get("canvas",Vector2i(24,20))
 		var top := _snap_point(p-Vector2(0,canvas.y*PIXEL+2))
@@ -3522,13 +3878,19 @@ func _animal_label_rect(text: String, center_x: float, bottom: float) -> Rect2:
 
 func _animal_status_label_rect(text: String, top: Vector2, selected: Dictionary, data: Dictionary) -> Rect2:
 	var rect := _animal_label_rect(text,top.x,top.y-8)
+	var raw_animals: Variant = data.get("animals", [])
+	if not (raw_animals is Array): return rect
 	# Lift the selected label into free space without moving any animal body.
 	for attempt in range(128):
 		var blocked := false
-		for other: Dictionary in data.get("animals",[]):
+		for raw_other: Variant in raw_animals as Array:
+			if not (raw_other is Dictionary): continue
+			var other: Dictionary = raw_other as Dictionary
 			if int(other.get("area_id",-1)) == int(selected.get("area_id",-1)) and int(other.get("index",-1)) == int(selected.get("index",-1)): continue
 			var canvas: Vector2i = _art.livestock_animal(int(other.get("kind",-1))).get("canvas",Vector2i(24,20))
-			var p: Vector2 = other.get("pos",Vector2.ZERO)
+			var raw_p: Variant = other.get("pos", Vector2.ZERO)
+			if not _is_finite_vec2(raw_p): continue
+			var p: Vector2 = raw_p as Vector2
 			var body := Rect2(p-Vector2(canvas.x*PIXEL*0.5,canvas.y*PIXEL),Vector2(canvas)*PIXEL)
 			if rect.intersects(body):
 				blocked = true
@@ -3577,6 +3939,9 @@ func _furniture(id: int, feet: Vector2, _width: float, _height: float) -> void:
 		_add_object(texture,feet,float(texture.get_width())*PIXEL,float(texture.get_height())*PIXEL,0.5,true)
 
 func _draw_sea_shimmer() -> void:
+	var vis_rect := _visible_world_rect(32.0)
+	if vis_rect.position.y > _waterline(320.0) + 10.0:
+		return
 	var weather: String = str(_state.get("weather", "晴"))
 	var minute: float = float(_state.get("minute", 720.0))
 	var wl_mid := _waterline(320.0)
@@ -3699,10 +4064,10 @@ func _draw_route_breadcrumbs(scene: String) -> void:
 func _npc_faces_left(id: int, feet: Vector2, player_pos: Vector2) -> bool:
 	var m: Dictionary = _npc_motion.get(id, {})
 	if float(m.get("move_timer", 0.0)) > 0.0:
-		return bool(m.get("facing_left", false))
+		return _as_bool(m.get("facing_left", false))
 	if feet.distance_to(player_pos) <= 28.0 and absf(player_pos.x - feet.x) >= 2.0:
 		return player_pos.x < feet.x
-	return bool(m.get("facing_left", false))
+	return _as_bool(m.get("facing_left", false))
 
 func _valid_npc_feet(npc_entry: Variant, scene: String) -> Variant:
 	if not npc_entry is Dictionary:
@@ -3721,32 +4086,35 @@ func _valid_npc_feet(npc_entry: Variant, scene: String) -> Variant:
 	return feet
 
 func _draw_people(scene: String) -> void:
-	var player_pos: Vector2 = _snap_point(_state.get("player",Vector2(160,236)))
-	for npc_data: Variant in _state.get("npcs", []):
-		var valid_feet: Variant = _valid_npc_feet(npc_data, scene)
-		if valid_feet == null:
-			continue
-		var feet: Vector2 = valid_feet as Vector2
-		var id: int = int(npc_data.get("id",0))
-		var m: Dictionary = _npc_motion.get(id, {})
-		var moving := float(m.get("move_timer", 0.0)) > 0.0
-		var hop := Vector2(0, _snap(absf(sin(_time * 10.5 + float(id))) * 0.75)) if moving else Vector2(0, _snap(maxf(0.0, sin(_time * 2.1 + float(id) * 1.7)) * 0.5))
-		_add_object(_art.npc(id), feet - hop, 24, 11.0 if id == 21 else 14.0, 0.5, false, _npc_faces_left(id, feet, player_pos))
+	var player_pos: Vector2 = _snap_point(_finite_vec2(_state.get("player"), Vector2(160, 236)))
+	var npcs_var: Variant = _state.get("npcs", [])
+	if npcs_var is Array:
+		for npc_data: Variant in npcs_var:
+			var valid_feet: Variant = _valid_npc_feet(npc_data, scene)
+			if valid_feet == null:
+				continue
+			var feet: Vector2 = valid_feet as Vector2
+			var id: int = int((npc_data as Dictionary).get("id",0))
+			var m: Dictionary = _npc_motion.get(id, {})
+			var moving := float(m.get("move_timer", 0.0)) > 0.0
+			var hop := Vector2(0, _snap(absf(sin(_time * 10.5 + float(id))) * 0.75)) if moving else Vector2(0, _snap(maxf(0.0, sin(_time * 2.1 + float(id) * 1.7)) * 0.5))
+			_add_object(_art.npc(id), feet - hop, 24, 11.0 if id == 21 else 14.0, 0.5, false, _npc_faces_left(id, feet, player_pos))
 	for gh: Dictionary in _dash_ghosts:
 		var k := clampf(float(gh.get("age", 0.0)) / 0.24, 0.0, 1.0)
 		var gsprite: Dictionary = _art.player(float(gh.get("facing", PI * 0.5)), 2)
 		var gtex: Texture2D = gsprite.get("texture") as Texture2D
+		var gpos := _finite_vec2(gh.get("pos"), player_pos)
 		if gtex != null:
-			_add_object(gtex, _snap_point(gh.get("pos", Vector2.ZERO)), 24, 14.0, 0.5, false, bool(gsprite.get("mirror", false)), (1.0 - k) * 0.48, Color("7ee8dc"))
+			_add_object(gtex, _snap_point(gpos), 24, 14.0, 0.5, false, _as_bool(gsprite.get("mirror", false)), (1.0 - k) * 0.48, Color("7ee8dc"))
 	var player_draw_pos: Vector2 = player_pos
 	if _action_pose_age < 0.16:
 		var lk := sin((_action_pose_age / 0.16) * PI)
 		player_draw_pos = _snap_point(player_pos + _action_pose_dir * (1.8 * lk) + Vector2(0.0, -0.8 * lk))
-	var frame: int = int(_time*8.0)%8 if bool(_state.get("moving",false)) else 0
+	var frame: int = int(_time*8.0)%8 if _as_bool(_state.get("moving",false)) else 0
 	var sprite: Dictionary = _art.player(float(_state.get("facing",PI*0.5)),frame)
 	var texture: Texture2D = sprite.get("texture") as Texture2D
 	if texture!=null:
-		_add_object(texture,player_draw_pos,24,14.0,0.5,false,bool(sprite.get("mirror",false)))
+		_add_object(texture,player_draw_pos,24,14.0,0.5,false,_as_bool(sprite.get("mirror",false)))
 		_objects.back()["hurt"] = _hurt_age<0.25
 
 func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height: float, anchor: float = 0.5, occludes: bool = false, mirror: bool = false, opacity: float = 1.0, tint: Color = Color.WHITE) -> void:
@@ -3780,11 +4148,12 @@ func _paint_object(object: Dictionary) -> void:
 	var feet: Vector2 = object["feet"]
 	var rect := _object_rect(object)
 	var tint: Color = object.get("tint",Color.WHITE)
-	if bool(object.get("hurt",false)): tint = HURT_TINT
+	if _as_bool(object.get("hurt",false)): tint = HURT_TINT
 	tint.a = float(object.get("opacity",1.0))
-	var player_pos: Vector2 = _state.get("player",Vector2.ZERO)
-	if bool(object["occludes"]) and player_pos.y<feet.y and rect.has_point(player_pos-Vector2(0,6)): tint.a=0.52
-	if bool(object["mirror"]):
+	var player_pos: Vector2 = _finite_vec2(_state.get("player"), Vector2(-9999.0, -9999.0))
+	if _as_bool(object.get("occludes", false)) and player_pos.y<feet.y and rect.has_point(player_pos-Vector2(0,6)):
+		tint.a = minf(tint.a, 0.52)
+	if _as_bool(object.get("mirror", false)):
 		rect.position.x+=rect.size.x
 		rect.size.x=-rect.size.x
 	draw_texture_rect(texture,rect,false,tint)
@@ -3819,6 +4188,29 @@ func _draw_lantern_halo(center: Vector2, intensity: float, pulse: float) -> void
 	draw_rect(Rect2(p - Vector2(0.5, 0.5), Vector2(1.0, 1.0)), Color(1.0, 0.98, 0.86, minf(1.0, intensity)))
 
 func _draw_evening(scene: String) -> void:
+	if scene == "desert":
+		var d_min: float = float(_state.get("minute", 720.0))
+		var d_dawn := smoothstep(300.0, 380.0, d_min) * (1.0 - smoothstep(400.0, 480.0, d_min))
+		var d_sunset := smoothstep(950.0, 1055.0, d_min) * (1.0 - smoothstep(1090.0, 1185.0, d_min))
+		var d_night := maxf(smoothstep(1035.0, 1245.0, d_min), 1.0 - smoothstep(295.0, 395.0, d_min))
+		if d_dawn > 0.01:
+			draw_rect(Rect2(-160, -130, 480, 360), Color(1.0, 0.72, 0.42, d_dawn * 0.14))
+		if d_sunset > 0.01:
+			draw_rect(Rect2(-160, -130, 480, 360), Color(0.95, 0.46, 0.22, d_sunset * 0.22))
+		if d_night > 0.01:
+			draw_rect(Rect2(-160, -130, 480, 360), Color(0.05, 0.10, 0.24, d_night * 0.50))
+			for si: int in range(14):
+				var sx := 10.0 + float(_hash(si, 83, 521) % 140)
+				var sy := 3.0 + float(_hash(si, 41, 523) % 14)
+				var sa := (0.35 + 0.45 * (0.5 + 0.5 * sin(_time * 2.2 + float(si) * 1.7))) * d_night
+				draw_rect(Rect2(_snap_point(Vector2(sx, sy)), Vector2(PIXEL, PIXEL)), Color(0.98, 0.94, 0.78, sa))
+		var d_lamp := clampf(maxf(d_night * 1.15, d_sunset * 0.75), 0.0, 1.0)
+		if d_lamp > 0.08:
+			var l_glow := _ensure_glow_tex()
+			for lx: float in [69.5, 90.5]:
+				draw_texture_rect(l_glow, Rect2(Vector2(lx, 84.5) - Vector2.ONE * 11.0, Vector2.ONE * 22.0), false, Color(1.0, 0.78, 0.36, 0.30 * d_lamp))
+				draw_rect(Rect2(Vector2(lx - 0.5, 84.0), Vector2(1.0, 1.0)), Color(1.0, 0.92, 0.54, minf(1.0, 0.85 * d_lamp)))
+		return
 	if scene != "overworld": return
 	var minute: float = float(_state.get("minute",720.0))
 	var weather: String = str(_state.get("weather","晴"))
@@ -3853,7 +4245,7 @@ func _draw_evening(scene: String) -> void:
 				"joja": [Vector2(-9, -13), Vector2(9, -13)],
 			}
 			for key: String in building_windows:
-				if key == "greenhouse" and not bool(_state.get("has_greenhouse", false)): continue
+				if key == "greenhouse" and not _as_bool(_state.get("has_greenhouse", false)): continue
 				var anchor: Variant = _optional_place(key)
 				if anchor is Vector2:
 					for off: Vector2 in building_windows[key]:
@@ -3913,7 +4305,7 @@ func _draw_evening(scene: String) -> void:
 				var cbase: Variant = _optional_place(cspec[0])
 				if not cbase is Vector2: continue
 				var origin: Vector2 = cbase + cspec[1]
-				var forge: bool = bool(cspec[2])
+				var forge: bool = _as_bool(cspec[2])
 				for pi: int in range(4):
 					var age := fposmod(_time * 0.55 + float(pi) * 0.25, 1.0)
 					var sx := origin.x + age * 7.0 + sin(_time * 1.8 + float(pi) * 1.5) * 1.2
@@ -4057,7 +4449,8 @@ func _mine_hp_color(ratio: float) -> Color:
 	return Color("eb584e")
 
 func _draw_mine() -> void:
-	var mine: Dictionary = _state.get("mine",{})
+	var mine_var: Variant = _state.get("mine")
+	var mine: Dictionary = mine_var if mine_var is Dictionary else {}
 	var is_skull := str(_state.get("scene_key", "")) == "skull"
 	var floor_number := int(mine.get("floor",1))
 	var depth := 0 if floor_number <= 40 else 1 if floor_number <= 80 else 2
@@ -4154,7 +4547,7 @@ func _draw_mine() -> void:
 	# North wall torches mount cleanly on the exposed north stone pillars (gaps left at i=0,9).
 	for p: Vector2 in [Vector2(24.0, 26.5), Vector2(137.0, 26.5)]:
 		_add_object(_art.mine_prop(10,24),p,100,12)
-	var ladder_pos: Vector2 = _snap_point(mine.get("ladder", Vector2(120, 36)))
+	var ladder_pos: Vector2 = _snap_point(_finite_vec2(mine.get("ladder"), Vector2(120, 36)))
 	var lp := 0.5 + 0.5 * sin(_time * 3.2)
 	draw_rect(Rect2(ladder_pos + Vector2(-5.0, -2.5), Vector2(10.0, 4.0)), Color(1.0, 0.90, 0.58, 0.12 + 0.08 * lp))
 	draw_rect(Rect2(ladder_pos + Vector2(-3.5, -14.0), Vector2(7.0, 12.0)), Color(1.0, 0.95, 0.78, 0.07 + 0.04 * lp))
@@ -4162,7 +4555,7 @@ func _draw_mine() -> void:
 	if str(_state.get("scene_key", "")) == "skull":
 		pass
 	elif int(mine.get("elevator",0)) >= 5:
-		_add_object(_art.mine_prop(1,42),mine.get("lift",Vector2(80,56)),100,21,0.5,true)
+		_add_object(_art.mine_prop(1,42),_finite_vec2(mine.get("lift"), Vector2(80,56)),100,21,0.5,false)
 	else:
 		draw_rect(Rect2(72, 50, 16, 7), Color("807b77"))
 		draw_rect(Rect2(72, 50, 16, PIXEL), Color("aaa39a"))
@@ -4206,53 +4599,66 @@ func _draw_mine() -> void:
 				var radius := _snap(lerpf(1.0, 3.0, drip / 0.55))
 				var extent := Vector2(radius, radius)
 				draw_rect(Rect2(pos - extent, extent * 2.0), Color(0.62, 0.84, 0.83, (0.55 - drip) * 0.65), false, PIXEL)
-	for rock: Dictionary in mine.get("rocks",[]):
-		var p: Vector2 = rock.get("pos",Vector2.ZERO)
-		if bool(rock.get("broken",false)):
-			draw_rect(Rect2(_snap_point(p-Vector2(2,1)),Vector2(2,0.5)),soil.darkened(0.22))
-			draw_rect(Rect2(_snap_point(p+Vector2(1,-0.5)),Vector2(1.5,1)),soil.lightened(0.22))
-		else:
-			var sprite_id := int(rock.get("sprite", 3))
-			_add_object(_art.mine_prop(sprite_id, 20), p, 100, 10)
-			if sprite_id >= 4:
-				var r_idx := int(rock.get("index", 0))
-				var glint := sin(_time * 3.8 + float(r_idx) * 2.1)
-				if glint > 0.45:
-					var gcol := _mine_ore_glint_color(sprite_id, r_idx)
-					if gcol.a > 0.0:
-						var gp := _snap_point(p + Vector2(-2.0 + float(r_idx % 3) * 1.5, -5.5 - (glint - 0.45) * 2.0))
-						draw_rect(Rect2(gp + Vector2(-0.5, 0.0), Vector2(1.5, PIXEL)), gcol)
-						draw_rect(Rect2(gp + Vector2(0.0, -0.5), Vector2(PIXEL, 1.5)), gcol)
-						draw_rect(Rect2(gp, Vector2(PIXEL, PIXEL)), Color("fffdf0"))
-	for mob: Dictionary in mine.get("mobs",[]):
-		if bool(mob.get("dead",false)) or bool(mob.get("fled",false)): continue
-		var p: Vector2 = mob.get("pos",Vector2.ZERO)
-		var idx := int(mob.get("index", -1))
-		var kind := int(mob.get("kind",0))
-		var phase := float(mob.get("phase",0.0))
-		var flashing := float(_mob_flash.get(idx, 0.0)) > 0.0
-		var lift := (0.5 if kind>=5 and int(phase*5)%2 else 0.0) + (1.5 if flashing else 0.0)
-		var mtint := Color(1.85, 1.75, 1.45, 1.0) if flashing else Color.WHITE
-		_add_object(_art.mine_creature(kind,24),p-Vector2(0,lift),100,12,0.5,true,p.x>float((_state.get("player",Vector2.ZERO) as Vector2).x),1.0,mtint)
-		if float(mob.get("windup", 0)) > 0:
-			var aim: Vector2 = _snap_point(mob.get("attack_target", p))
-			var wpulse := 0.5 + 0.5 * sin(_time * 18.0)
-			draw_rect(Rect2(aim - Vector2(6, 3), Vector2(12, 6)), Color(0.95, 0.36, 0.20, 0.20 + 0.18 * wpulse))
-			draw_rect(Rect2(aim - Vector2(6, 3), Vector2(12, 6)), Color(1.0, 0.84, 0.45, 0.75 + 0.25 * wpulse), false, PIXEL)
-			draw_rect(Rect2(_snap_point(p - Vector2(1.0, 18.0)), Vector2(2.0, 5.0)), Color("3a1919"))
-			draw_rect(Rect2(_snap_point(p - Vector2(0.5, 17.5)), Vector2(1.0, 2.5)), Color("ffe27a"))
-			draw_rect(Rect2(_snap_point(p - Vector2(0.5, 14.0)), Vector2(1.0, 1.0)), Color("ffe27a"))
-		if bool(mob.get("fleeing",false)) and _font != null:
-			draw_string(_font,_snap_point(p+Vector2(-3,-15)),"逃",HORIZONTAL_ALIGNMENT_LEFT,-1,5,Color("ffdd91"))
-		if float(mob.get("hp", 1)) < float(mob.get("max_hp", 1)):
-			var amount := clampf(float(mob.get("hp", 0)) / maxf(1.0, float(mob.get("max_hp", 1))), 0.0, 1.0)
-			var bar_pos := _snap_point(p + Vector2(-5.5, 1.5))
-			draw_rect(Rect2(bar_pos, Vector2(11.0, 2.5)), Color("2b1d24"))
-			if amount > 0.0:
-				var fw := maxf(PIXEL, _snap(10.0 * amount))
-				var hcol := _mine_hp_color(amount)
-				draw_rect(Rect2(bar_pos + Vector2(0.5, 0.5), Vector2(fw, 1.5)), hcol)
-				draw_rect(Rect2(bar_pos + Vector2(0.5, 0.5), Vector2(fw, PIXEL)), hcol.lightened(0.28))
+	var rocks_var: Variant = mine.get("rocks",[])
+	if rocks_var is Array:
+		for raw_rock: Variant in rocks_var:
+			if not raw_rock is Dictionary: continue
+			var rock: Dictionary = raw_rock
+			var rpos: Variant = rock.get("pos")
+			if not _is_finite_vec2(rpos): continue
+			var p: Vector2 = rpos as Vector2
+			if _as_bool(rock.get("broken",false)):
+				draw_rect(Rect2(_snap_point(p-Vector2(2,1)),Vector2(2,0.5)),soil.darkened(0.22))
+				draw_rect(Rect2(_snap_point(p+Vector2(1,-0.5)),Vector2(1.5,1)),soil.lightened(0.22))
+			else:
+				var sprite_id := int(rock.get("sprite", 3))
+				_add_object(_art.mine_prop(sprite_id, 20), p, 100, 10)
+				if sprite_id >= 4:
+					var r_idx := int(rock.get("index", 0))
+					var glint := sin(_time * 3.8 + float(r_idx) * 2.1)
+					if glint > 0.45:
+						var gcol := _mine_ore_glint_color(sprite_id, r_idx)
+						if gcol.a > 0.0:
+							var gp := _snap_point(p + Vector2(-2.0 + float(r_idx % 3) * 1.5, -5.5 - (glint - 0.45) * 2.0))
+							_queue_overlay_rect(Rect2(gp + Vector2(-0.5, 0.0), Vector2(1.5, PIXEL)), gcol)
+							_queue_overlay_rect(Rect2(gp + Vector2(0.0, -0.5), Vector2(PIXEL, 1.5)), gcol)
+							_queue_overlay_rect(Rect2(gp, Vector2(PIXEL, PIXEL)), Color("fffdf0"))
+	var mobs_var: Variant = mine.get("mobs",[])
+	var player_x := _finite_vec2(_state.get("player"), Vector2.ZERO).x
+	if mobs_var is Array:
+		for raw_mob: Variant in mobs_var:
+			if not raw_mob is Dictionary: continue
+			var mob: Dictionary = raw_mob
+			if _as_bool(mob.get("dead",false)) or _as_bool(mob.get("fled",false)): continue
+			var mpos: Variant = mob.get("pos")
+			if not _is_finite_vec2(mpos): continue
+			var p: Vector2 = mpos as Vector2
+			var idx := int(mob.get("index", -1))
+			var kind := int(mob.get("kind",0))
+			var phase := float(mob.get("phase",0.0))
+			var flashing := float(_mob_flash.get(idx, 0.0)) > 0.0
+			var lift := (0.5 if kind>=5 and int(phase*5)%2 else 0.0) + (1.5 if flashing else 0.0)
+			var mtint := Color(1.85, 1.75, 1.45, 1.0) if flashing else Color.WHITE
+			_add_object(_art.mine_creature(kind,24),p-Vector2(0,lift),100,12,0.5,false,p.x>player_x,1.0,mtint)
+			if float(mob.get("windup", 0)) > 0:
+				var aim: Vector2 = _snap_point(_finite_vec2(mob.get("attack_target"), p))
+				var wpulse := 0.5 + 0.5 * sin(_time * 18.0)
+				draw_rect(Rect2(aim - Vector2(6, 3), Vector2(12, 6)), Color(0.95, 0.36, 0.20, 0.20 + 0.18 * wpulse))
+				draw_rect(Rect2(aim - Vector2(6, 3), Vector2(12, 6)), Color(1.0, 0.84, 0.45, 0.75 + 0.25 * wpulse), false, PIXEL)
+				_queue_overlay_rect(Rect2(_snap_point(p - Vector2(1.0, 18.0)), Vector2(2.0, 5.0)), Color("3a1919"))
+				_queue_overlay_rect(Rect2(_snap_point(p - Vector2(0.5, 17.5)), Vector2(1.0, 2.5)), Color("ffe27a"))
+				_queue_overlay_rect(Rect2(_snap_point(p - Vector2(0.5, 14.0)), Vector2(1.0, 1.0)), Color("ffe27a"))
+			if _as_bool(mob.get("fleeing",false)) and _font != null:
+				_queue_overlay_string(_snap_point(p+Vector2(-3,-15)), "逃", 5, Color("ffdd91"))
+			if float(mob.get("hp", 1)) < float(mob.get("max_hp", 1)):
+				var amount := clampf(float(mob.get("hp", 0)) / maxf(1.0, float(mob.get("max_hp", 1))), 0.0, 1.0)
+				var bar_pos := _snap_point(p + Vector2(-5.5, 1.5))
+				_queue_overlay_rect(Rect2(bar_pos, Vector2(11.0, 2.5)), Color("2b1d24"))
+				if amount > 0.0:
+					var fw := maxf(PIXEL, _snap(10.0 * amount))
+					var hcol := _mine_hp_color(amount)
+					_queue_overlay_rect(Rect2(bar_pos + Vector2(0.5, 0.5), Vector2(fw, 1.5)), hcol)
+					_queue_overlay_rect(Rect2(bar_pos + Vector2(0.5, 0.5), Vector2(fw, PIXEL)), hcol.lightened(0.28))
 
 func _get_mine_light_texture(radius: float) -> Texture2D:
 	var key := clampi(roundi(radius), 8, 96)
@@ -4298,13 +4704,14 @@ func _mine_torch_palette(floor_number: int, is_skull: bool) -> Dictionary:
 	return {"outer": Color("ff8c2e"), "core": Color("ffe985"), "ember": Color("ffb85c")}
 
 func _draw_mine_light() -> void:
-	var player: Vector2 = _state.get("player", Vector2.ZERO)
-	var radius := float((_state.get("mine", {}) as Dictionary).get("light_radius", 18))
+	var player: Vector2 = _finite_vec2(_state.get("player"), Vector2(80, 56))
+	var mine_raw: Variant = _state.get("mine", {})
+	var mine_data: Dictionary = mine_raw if mine_raw is Dictionary else {}
+	var radius := float(mine_data.get("light_radius", 18))
 	var mask_tex := _get_mine_light_texture(radius)
 	# Single draw call covers the entire cave floor cleanly (replacing 512 per-frame sqrt rects!).
 	draw_texture_rect_region(mask_tex, Rect2(16, 24, 128, 64), Rect2(128.0 - (player.x - 16.0), 64.0 - (player.y - 24.0), 128.0, 64.0))
 	# Smooth radial warm flickering lantern glow around player and both north wall torches.
-	var mine_data: Dictionary = _state.get("mine", {}) as Dictionary
 	var fl := int(mine_data.get("floor", 1))
 	var is_skull := str(_state.get("scene_key", "")) == "skull"
 	var pal: Dictionary = _mine_torch_palette(fl, is_skull)
@@ -4339,7 +4746,7 @@ func _draw_mine_light() -> void:
 			var ey := tp.y - 1.5 - cycle * 6.5
 			draw_rect(Rect2(_snap_point(Vector2(ex, ey)), Vector2(PIXEL, PIXEL)), Color(ember_col, (1.0 - cycle) * 0.85))
 	if not is_skull and int(mine_data.get("elevator", 0)) >= 5:
-		var lift_pos: Vector2 = (mine_data.get("lift", Vector2(80, 56)) as Vector2) + Vector2(0.0, -14.0)
+		var lift_pos: Vector2 = _finite_vec2(mine_data.get("lift"), Vector2(80, 56)) + Vector2(0.0, -14.0)
 		var lr := 13.0 * (1.0 + sin(_time * 4.6) * 0.06)
 		draw_texture_rect(glow, Rect2(lift_pos - Vector2(lr, lr), Vector2(lr * 2.0, lr * 2.0)), false, Color(1.0, 0.80, 0.42, 0.24))
 
@@ -4539,8 +4946,9 @@ func _update_wildlife(dt: float) -> void:
 	if str(_state.get("scene_key", "")) != "overworld" or _state.is_empty():
 		return
 	_ensure_wildlife()
-	var player: Vector2 = _state.get("player", Vector2(-999, -999))
-	var geom: Dictionary = _state.get("layout_geometry", {})
+	var player: Vector2 = _finite_vec2(_state.get("player"), Vector2(-999, -999))
+	var geom_var: Variant = _state.get("layout_geometry", {})
+	var geom: Dictionary = geom_var if geom_var is Dictionary else {}
 	var dike_top := float(geom.get("dike_top", 180.0))
 	for crab: Dictionary in _crabs:
 		var pos := Vector2(float(crab.get("x", 0.0)), float(crab.get("y", 0.0)))
@@ -4568,11 +4976,28 @@ func _update_wildlife(dt: float) -> void:
 		crab["vx"] = vx
 		crab["flee"] = flee
 		crab["phase"] = float(crab.get("phase", 0.0)) + dt * (18.0 if flee > 0.0 else 7.0)
-	if _season in [0, 1]:
-		for bf: Dictionary in _butterflies:
-			var pos: Vector2 = bf.get("pos", Vector2.ZERO)
-			var home: Vector2 = bf.get("home", pos)
-			var vel: Vector2 = bf.get("vel", Vector2.ZERO)
+	for bf: Dictionary in _butterflies:
+		var pos: Vector2 = _finite_vec2(bf.get("pos"), Vector2(160.0, 240.0))
+		var home: Vector2 = _finite_vec2(bf.get("home"), pos)
+		var vel: Vector2 = _finite_vec2(bf.get("vel"), Vector2.ZERO)
+		if _season == 2:
+			var phase := float(bf.get("phase", 0.0)) + dt * 2.1
+			var lx_v := 6.5 + sin(phase * 1.1) * 5.0
+			var ly_v := 7.0 + cos(phase * 1.7) * 2.5
+			var away := pos - player
+			if away.length() < 18.0:
+				lx_v += signf(away.x if absf(away.x) > 0.1 else 1.0) * 14.0
+			pos = Vector2(fposmod(pos.x + lx_v * dt - 24.0, 592.0) + 24.0, fposmod(pos.y + ly_v * dt - 200.0, 140.0) + 200.0)
+			bf["pos"] = pos
+			bf["phase"] = phase
+		elif _season == 3:
+			var phase := float(bf.get("phase", 0.0)) + dt * 1.8
+			var sx_v := sin(phase * 0.8) * 3.5 + 2.0
+			var sy_v := 9.5 + sin(phase * 1.4) * 1.5
+			pos = Vector2(fposmod(pos.x + sx_v * dt - 24.0, 592.0) + 24.0, fposmod(pos.y + sy_v * dt - 200.0, 140.0) + 200.0)
+			bf["pos"] = pos
+			bf["phase"] = phase
+		else:
 			var phase := float(bf.get("phase", 0.0)) + dt * 2.4
 			var target := home + Vector2(sin(phase * 0.9) * 14.0, cos(phase * 1.3) * 8.0)
 			var away := pos - player
@@ -4654,7 +5079,11 @@ func _draw_coastal_butterflies(scene: String) -> void:
 	var bi: int = 0
 	var leaf_cols: Array[Color] = [Color("d96b38"), Color("e5a342"), Color("c44a35")]
 	for bf: Dictionary in _butterflies:
-		var bp: Vector2 = _snap_point(bf.get("pos", Vector2.ZERO))
+		var raw_bp: Variant = bf.get("pos", Vector2.ZERO)
+		if not _is_finite_vec2(raw_bp):
+			bi += 1
+			continue
+		var bp: Vector2 = _snap_point(raw_bp as Vector2)
 		if _season == 2:
 			var lcol: Color = leaf_cols[bi % leaf_cols.size()]
 			var tilt: bool = sin(_time * 4.5 + float(bf.get("phase", 0.0))) >= 0.0
@@ -4686,7 +5115,7 @@ func get_shake_offset() -> Vector2:
 	return Vector2(sin(_time * 95.0) * mag, cos(_time * 118.0) * mag * 0.75)
 
 func spawn_popup(world_pos: Vector2, text: String, color: Color = Color("fff4d6"), big: bool = false) -> void:
-	if text.is_empty():
+	if text.is_empty() or not world_pos.is_finite():
 		return
 	if _popups.size() >= 18:
 		_popups.pop_front()
@@ -4883,9 +5312,13 @@ func _draw_world_bubbles(scene: String) -> void:
 		draw_rect(Rect2(bpos + Vector2(-0.5, 1.0), Vector2(1.0, 1.0)), Color("512e1c"))
 	if _world_hints.is_empty():
 		return
-	var talked: Dictionary = _world_hints.get("talked_npcs", {})
-	var player: Vector2 = _state.get("player", Vector2.ZERO)
-	for npc_data: Variant in _state.get("npcs", []):
+	var raw_talked: Variant = _world_hints.get("talked_npcs", {})
+	var talked: Dictionary = raw_talked as Dictionary if raw_talked is Dictionary else {}
+	var player: Vector2 = _finite_vec2(_state.get("player", Vector2.ZERO), Vector2.ZERO)
+	var raw_npcs: Variant = _state.get("npcs", [])
+	if not (raw_npcs is Array):
+		return
+	for npc_data: Variant in raw_npcs as Array:
 		var valid_feet: Variant = _valid_npc_feet(npc_data, scene)
 		if valid_feet == null:
 			continue
