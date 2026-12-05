@@ -27,6 +27,8 @@ var _recent_events: Dictionary = {}
 var _recent_order: Array[String] = []
 var _closed := false
 var _configured := false
+var _paused := false
+var _bus_restore: Dictionary = {}
 # Bridge session IDs increase throughout this Bridge's lifetime; one live cast at a time.
 var _fish_session := 0
 var _fish_epoch := 0
@@ -39,11 +41,20 @@ func configure(streams: Dictionary) -> bool:
 	add_to_group(OWNER_GROUP)
 	_configured = true
 	_streams = streams.duplicate()
+	_bus_restore.clear()
 	for bus: String in BUS_NAMES.values():
-		if AudioServer.get_bus_index(bus) < 0:
+		var existing_idx := AudioServer.get_bus_index(bus)
+		if existing_idx < 0:
 			AudioServer.add_bus()
-			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
-			AudioServer.set_bus_send(AudioServer.bus_count - 1, "Master")
+			existing_idx = AudioServer.bus_count - 1
+			AudioServer.set_bus_name(existing_idx, bus)
+			AudioServer.set_bus_send(existing_idx, "Master")
+			_bus_restore[bus] = {"db": 0.0, "mute": false}
+		else:
+			_bus_restore[bus] = {
+				"db": AudioServer.get_bus_volume_db(existing_idx),
+				"mute": AudioServer.is_bus_mute(existing_idx)
+			}
 	for kind: String in ["music", "ambience"]:
 		var player := AudioStreamPlayer.new()
 		player.bus = BUS_NAMES[kind]
@@ -67,6 +78,14 @@ func set_volume(kind: String, linear: float) -> bool:
 	AudioServer.set_bus_volume_db(index, linear_to_db(value) if value > 0.0001 else SILENCE_DB)
 	AudioServer.set_bus_mute(index, value <= 0.0001)
 	return true
+
+func set_paused(paused: bool) -> void:
+	if _closed or not _configured:
+		return
+	_paused = paused
+	for ch: Dictionary in _channels.values():
+		var p: AudioStreamPlayer = ch.player
+		p.stream_paused = paused
 
 func update_context(context: Dictionary) -> bool:
 	if _closed or not _configured: return false
@@ -123,7 +142,7 @@ func play_fishing_event(kind: int, epoch: int, session_id: int, fresh_cast: bool
 	return true
 
 func _process(delta: float) -> void:
-	if _closed or not _configured: return
+	if _closed or not _configured or _paused: return
 	for kind: String in ["music", "ambience"]:
 		_advance_channel(kind, maxf(delta, 0.0))
 
@@ -169,17 +188,21 @@ func _background_stream(key: String, source: AudioStream) -> AudioStream:
 	if _loop_streams.has(key):
 		return _loop_streams[key] as AudioStream
 	if source is AudioStreamWAV:
-		var stream: AudioStreamWAV = source.duplicate()
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		stream.loop_begin = 0
-		stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
-		_loop_streams[key] = stream
-		return stream
+		var stream: AudioStreamWAV = source.duplicate() as AudioStreamWAV
+		if stream != null:
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_begin = 0
+			stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+			_loop_streams[key] = stream
+			return stream
 	return source
 
 func _on_finished(kind: String) -> void:
 	if _closed or not _channels.has(kind): return
 	var ch: Dictionary = _channels[kind]
+	if _paused:
+		ch.finished_during_change = true
+		return
 	if ch.current != "" and ch.current == ch.target and ch.player.stream != null:
 		ch.player.play()
 		ch.starts += 1
@@ -189,6 +212,7 @@ func _on_finished(kind: String) -> void:
 func shutdown() -> void:
 	if _closed: return
 	_closed = true
+	_paused = false
 	if is_in_group(OWNER_GROUP): remove_from_group(OWNER_GROUP)
 	_recent_events.clear()
 	_recent_order.clear()
@@ -197,11 +221,21 @@ func shutdown() -> void:
 	set_process(false)
 	for ch: Dictionary in _channels.values():
 		var p: AudioStreamPlayer = ch.player
+		p.stream_paused = false
 		p.stop()
 		p.stream = null
 	for p: AudioStreamPlayer in _voices:
 		p.stop()
 		p.stream = null
+	for bus: String in _bus_restore:
+		var idx := AudioServer.get_bus_index(bus)
+		if idx >= 0:
+			var saved: Dictionary = _bus_restore[bus]
+			var db_val: Variant = saved.get("db", 0.0)
+			var mute_val: Variant = saved.get("mute", false)
+			AudioServer.set_bus_volume_db(idx, float(db_val) if (db_val is float or db_val is int) and is_finite(float(db_val)) else 0.0)
+			AudioServer.set_bus_mute(idx, mute_val is bool and mute_val == true)
+	_bus_restore.clear()
 
 func _exit_tree() -> void:
 	shutdown()
