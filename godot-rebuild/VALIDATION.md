@@ -1,3 +1,20 @@
+# 2026-12-05 游戏逻辑与现实常识逻辑全面审查与完善（#1–#38 + 部分 B 兼容项，v7.1.0）
+
+- **v7.1.0（本轮多提交：`51d58b0` / `752fd72` / `ba019a2` / `cacea53` + 验证文档收尾）· 系统解决《潮间带》物理、潮汐、生态、经济、社交、桥接与视听表现违和问题**:
+  - **C++ 核心与桥接 (`src/*`, `godot-rebuild/bridge/*`, `tests/test_regressions.cpp`)**:
+    - `#1`–`#7` **物理 / 潮汐 / 睡眠与救援**: 涨潮落水与台风滞留海堤以北自动救援冲回岸边并递增 `rescueCount`、禁止小船在旱地通行、深水蟹笼/延绳放行乘船访问并支援诱饵、同日小睡 (`TrySleep(1)`) 改局部恢复、透支/低体累及 `fatigue` 与生食果蔬回体回血、漂流/气泡/挖沙实时水线及 `ForecastLows` 跨日进位修复。
+    - `#8`–`#14` **农耕与畜牧**: 修复 `AdvanceDay()` 跨日序（保存前夜降雨 `wasRain`、按投箱当日结算 `SettleBin` 免 `-3g` 误罚、先结昨日作物再刷次日潮灌）、补齐姜岛农田 (`islandFarm`) 潮灌与降雨、播种/收获保留原有湿润、阻塞晚熟阶段施肥与 `SpeedGro` 免费品质加成（同步调整 [test_regressions.cpp](../tests/test_regressions.cpp#L1685-L1705) 前置阶段断言）、修正 `TickAnimalsDaily` 昨日放牧饱食判定及未收产物保留与猪非冬晴天放牧产松露、同步鸡舍/牲口棚容量 (`8`) 与单蛋孵化限制及套件安装，并排除冬蜂与 `FlowerClam` 花蜜。
+    - `#15`–`#25` **经济 / 配方 / 渔业与矿洞**: 补齐 `Cloth` / `Mayo` / `Cheese` / 高阶农肥套件获取路径、`QuarryRock` 与 `WalnutBush` 体力与频次约束、防误卖已装备物品与孤品 (`GoldenClockKit` / `GalaxyBlade` / `JojaCard`)、消除小桶/罐头/晶锭/菜肴与鱼饵价格倒挂并细分蔬菜汁/浆果酱/陈酿葡萄酒、矿洞入口重置层数与保护 `%10` 里程碑层/一次性 `HolyBlade`、满包前校验防吞掉落、收紧白嫖茶套利与 1 海草 5 倍定价并使 `CropStar`/`StarFruit` 可食用、改进鱼钩渐变与水区生态以及火山强度/锻造梯级/矿球同日随机度。
+    - `#26`–`#31` **社交 / 节庆 / 存档与 Bridge DTO**: `TakeAnyGift` 排除贵重/唯一物品并优先手持、移除春 13 清晨重复赠送草帽、激活 `Flag::HasElevator` 与 Joja 免重复收费、婚约未办婚礼不同居与已婚画师四季在镇、读档回填 `forecast.luck` 与对齐 `RefreshCombatHp` 分支 2、台风禁远礁船与影院心数上限收口；导出 `pop_toasts()`、`knockout_count`/`rescue_count` 与手账 `can_marry`。
+    - 兼容微调：修正城镇 NPC 错位/重叠坐标（`#41`）、巨型作物其余 8 格防套种（`#43`）、次日起轮换悬赏委托（`#45`）、统一 `AncientFruit`/`CropAncient` 与 `StarFruit`/`CropStar` 处理（`#46`）。
+  - **UI、海图与视听流 (`SampleUI.gd`, `CoastalMapView.gd`, `WorldView.gd`, `Main.gd`, `AudioDirector.gd`)**:
+    - `#32`–`#38`: 消费后台 `toasts` 队列与补播击晕回屋/海上救援反馈；修复钓鱼结算窗 `E`/`Enter` 焦点死区；海图过滤室内 NPC 坐标、修正 `户外：荒滩` 与设施译名、点击离线反馈及非交易场景禁用竹筐批量售卖并补全操作提示；冬季雨天视觉转为雪暴/抑制水洼并在室内窗外飘雪、限定温室日光尘与绿洲蜻蜓天候、按地面/水面区分 `Shift` 冲刺粒子与冬季硬地无雪印，增加左/右键指针瞄准复核与拒绝轻量音效。
+- **全套严格无头模式（`--headless --audio-driver Dummy`）与 `.app` 最终验证（零失败、零 `SCRIPT ERROR`、零泄漏）**:
+  - **C++ CTest 全套**: `44/44 passed`（`38.86 sec`）。
+  - **Godot 18 项常驻套件（全绿零泄漏）**: `test_sale_layout_hotfix` (`75/75`)、`test_museum_status_layout` (`27/27`)、`test_unified_ui` (`19/19`)、`test_art_contract` (`1061/1061`)、`test_village` (`6/6`)、`test_chicken_motion_reader` (`62/62`)、`test_farm_layout_and_skills` (`33/33`)、`test_audio_ui` (`69/69`)、`test_audio_main` (`97/97`)、`test_fishing_audio` (`30/30`)、`test_fishing_ui` (`204/204`)、`test_fishing_precast_ui` (`117/117`)、`test_progress_safety` (`92/92`)、`test_husbandry_ui` (`67/67`)、`test_lost_books_ui` (`60/60`)、`test_mining` (`739/739`)、`test_mine_ui` (`46/46`)、`test_farming` (`2397/2397`，全跑完 28 作物无截断)。
+  - **桥接与 `v7.x` 专项全测**: `test_fishing_bridge.gd` (`58/58`)、`test_v700_headless.gd` (`81/81`)、`test_v710_logic_headless.gd` (`102/102`)，全部零 `SCRIPT ERROR` 零泄漏。
+  - **macOS 独立应用包**: `~/Applications/潮间带·海风新章.app` 已用最新源码重打包（`CFBundleVersion=20261205.710`，`codesign -v --deep --strict` 通过，内嵌 `.dylib` `LC_UUID=3EDB264B-190B-39CF-9908-139C1ACB362F` 与工程库完全一致）。
+
 # 2026-12-05 全量代码审查缺陷修复（#1–#23）与 macOS 独立应用重打包（v7.0.0）
 
 - **v7.0.0（本轮多提交：`eb2135e` / `ddc25bb` / `dfe13aa` / `d8eb2c5` + 测试/文档收尾）· 修复全面审查编号 #1–#23 全部核心、界面、世界渲染与循环问题**:
