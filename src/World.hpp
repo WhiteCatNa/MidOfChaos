@@ -619,6 +619,9 @@ struct World {
   bool TryTakeMineElevator(int floor, std::string* msg);
   void KnockOut();
   bool TryUpgradeTool(ToolId id, std::string* msg);
+  bool TryUpgradeWeapon(std::string* msg);
+  static bool ToolUpgradeSpec(int tier, ItemId* bar, int* barCount, int* pay);
+  static bool WeaponUpgradeSpec(ItemId equipped, ItemId* next, ItemId* bar, int* barCount, int* pay);
   bool TrySmelt(std::string* msg);
   bool TryCraftIndex(int recipeIndex, std::string* msg);
   static constexpr int kCartSeedPrice = 24;

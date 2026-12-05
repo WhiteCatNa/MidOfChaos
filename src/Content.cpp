@@ -1,6 +1,7 @@
 #include "Catalog.hpp"
 #include "Content.hpp"
 
+#include <array>
 #include <vector>
 
 namespace tide {
@@ -359,9 +360,14 @@ const ItemInfo& GetItem(ItemId id) {
   if (i < 0 || i >= static_cast<int>(ItemId::COUNT)) return kItems[0];
   if (i <= static_cast<int>(ItemId::Pickle)) return kItems[i];
   if (i < static_cast<int>(ItemId::NAMED_COUNT)) return LookupNamedExtra(id);
-  static ItemInfo gen;
-  FillGeneratedItem(id, gen);
-  return gen;
+  static std::array<ItemInfo, static_cast<size_t>(ItemId::COUNT)> genItems;
+  static std::array<bool, static_cast<size_t>(ItemId::COUNT)> genReady{};
+  const size_t idx = static_cast<size_t>(i);
+  if (!genReady[idx]) {
+    FillGeneratedItem(id, genItems[idx]);
+    genReady[idx] = true;
+  }
+  return genItems[idx];
 }
 
 const char* ItemName(ItemId id) { return GetItem(id).name; }

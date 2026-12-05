@@ -238,6 +238,9 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary hall_donate(int64_t revision, int64_t event_seq);
   godot::Dictionary geode_data() const;
   godot::Dictionary open_geode();
+  godot::Dictionary smelt_ore();
+  godot::Dictionary upgrade_tool(int64_t tool);
+  godot::Dictionary upgrade_weapon();
   godot::Dictionary fishing_data() const;
   godot::Dictionary fishing_begin(int64_t spot_index);
   godot::Dictionary fishing_step(int64_t session_id, int64_t axis, double delta);

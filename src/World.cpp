@@ -1354,7 +1354,7 @@ void World::GenerateMineFloor() {
 }
 
 void World::KnockOut() {
-  money = std::max(0, int(money * (HasProf(SkillId::Combat, true, 1) ? 0.95f : 0.9f)));
+  money = std::max(0, int(double(money) * (HasProf(SkillId::Combat, true, 1) ? 0.95 : 0.9)));
   hp = hpMax * 0.5f;
   stamina = std::max(10.f, stamina * 0.5f);
   Discover("在洞里晕了。有人把你抬回家。");
@@ -1362,6 +1362,7 @@ void World::KnockOut() {
   sitting = false;
   inBoat = false;
   player = InteriorSpawn(Scene::Home);
+  UpdateNpcs();
 }
 
 Vec2 World::ExitPosFor(Scene was) const {
@@ -1496,20 +1497,52 @@ GeodeOpenResult World::OpenGeode() {
     return {GeodeOpenCode::Opened,got,std::string("潮石里是") + ItemName(got) + "。"};
 }
 
+bool World::ToolUpgradeSpec(int tier, ItemId* bar, int* barCount, int* pay) {
+  if (tier < 0 || tier >= 4) return false;
+  static constexpr ItemId kBars[4] = {ItemId::CopperBar, ItemId::IronBar, ItemId::GoldBar,
+                                      ItemId::CrystalBar};
+  if (bar) *bar = kBars[tier];
+  if (barCount) *barCount = 5;
+  if (pay) *pay = 80 * (tier + 1);
+  return true;
+}
+
+bool World::WeaponUpgradeSpec(ItemId equipped, ItemId* next, ItemId* bar, int* barCount, int* pay) {
+  ItemId target = ItemId::None;
+  ItemId mat = ItemId::CopperBar;
+  if (equipped == ItemId::Sword || equipped == ItemId::WeaponPole || equipped == ItemId::Dagger ||
+      equipped == ItemId::Hammer || equipped == ItemId::Sling) {
+    target = ItemId::WeaponCopper;
+    mat = ItemId::CopperBar;
+  } else if (equipped == ItemId::WeaponCopper) {
+    target = ItemId::WeaponIron;
+    mat = ItemId::IronBar;
+  } else if (equipped == ItemId::WeaponIron) {
+    target = ItemId::WeaponGold;
+    mat = ItemId::GoldBar;
+  } else if (equipped == ItemId::WeaponGold) {
+    target = ItemId::WeaponIrid;
+    mat = ItemId::CrystalBar;
+  }
+  if (target == ItemId::None) return false;
+  if (next) *next = target;
+  if (bar) *bar = mat;
+  if (barCount) *barCount = 5;
+  if (pay) *pay = 80;
+  return true;
+}
+
 bool World::TryUpgradeTool(ToolId id, std::string* msg) {
   const int i = (int)id;
   if (i < 0 || i >= (int)ToolId::COUNT) return false;
   const int t = toolTier[i];
-  if (t >= 4) {
+  ItemId bar = ItemId::CopperBar;
+  int cost = 5;
+  int pay = 0;
+  if (!ToolUpgradeSpec(t, &bar, &cost, &pay)) {
     if (msg) *msg = "已经是砗磲了。";
     return false;
   }
-  ItemId bar = ItemId::CopperBar;
-  int cost = 5;
-  int pay = 80 * (t + 1);
-  if (t == 1) bar = ItemId::IronBar, cost = 5;
-  if (t == 2) bar = ItemId::GoldBar, cost = 5;
-  if (t == 3) bar = ItemId::CrystalBar, cost = 5;
   if (CountItem(bar) < cost) {
     if (msg) *msg = std::string("还缺：") + ItemName(bar);
     return false;
@@ -1523,6 +1556,30 @@ bool World::TryUpgradeTool(ToolId id, std::string* msg) {
   toolTier[i] = t + 1;
   CheckSeasonAchievements();
   if (msg) *msg = std::string(ToolName(id)) + "升到" + ToolTierName(toolTier[i]) + "。";
+  return true;
+}
+
+bool World::TryUpgradeWeapon(std::string* msg) {
+  ItemId next = ItemId::None;
+  ItemId bar = ItemId::CopperBar;
+  int barCount = 5;
+  int pay = 80;
+  if (!WeaponUpgradeSpec(weaponEq, &next, &bar, &barCount, &pay)) {
+    if (msg) *msg = "铁还是冷的。";
+    return false;
+  }
+  if (CountItem(bar) < barCount) {
+    if (msg) *msg = std::string("还缺：") + ItemName(bar);
+    return false;
+  }
+  if (money < pay) {
+    if (msg) *msg = "钱不够。";
+    return false;
+  }
+  TakeItem(bar, barCount);
+  money -= pay;
+  weaponEq = next;
+  if (msg) *msg = std::string("兵升到了") + ItemName(next) + "。";
   return true;
 }
 
@@ -1548,7 +1605,7 @@ bool World::TryDonateBundle(std::string* msg) {
           if (b.have[j] == 0) all = false;
         if (all) {
           b.done = true;
-          money += 40;
+          CreditMoney(money, 40);
           Discover("公所木牌上又亮了一格。");
           if (bi == 0) SetFlag(flags, Flag::HasMinecart);
           if (bi == 1) {
@@ -1563,7 +1620,7 @@ bool World::TryDonateBundle(std::string* msg) {
           }
           if (bi == 5) SetFlag(flags, Flag::HasElevator);
           if (BundlesDone() >= kBundleCount) {
-            money += 200;
+            CreditMoney(money, 200);
             Discover("木牌全亮了。镇上把暖棚的料也备上了。");
             SetFlag(flags, Flag::HasGreenhouse);
             SetFlag(flags, Flag::HasBus);
@@ -2021,9 +2078,9 @@ bool World::TryTurnInQuest(int index, std::string* msg) {
     return false;
   }
   TakeItem(q.item, q.qty);
-  money += q.reward;
+  const int gained = CreditMoney(money, q.reward);
   q.completed = true;
-  const std::string text = std::string("交差了。零钱 +") + std::to_string(q.reward);
+  const std::string text = std::string("交差了。零钱 +") + std::to_string(gained);
   if (msg) *msg = text;
   Discover(text);
   if (q.kind == QuestKind::Story) RefreshStoryQuest();
@@ -2037,8 +2094,8 @@ bool World::NoteTalkQuest(NpcId id) {
     if (!q.accepted || q.completed) continue;
     if (q.talkTo != id) continue;
     q.completed = true;
-    money += q.reward;
-    Discover(std::string("话带到了。零钱 +") + std::to_string(q.reward));
+    const int gained = CreditMoney(money, q.reward);
+    Discover(std::string("话带到了。零钱 +") + std::to_string(gained));
     any = true;
   }
   if (any) RefreshStoryQuest();
@@ -2373,21 +2430,26 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
   };
 
   if (scene == Scene::Home) {
-    for (int i = 0; i < (int)npcs.size(); ++i) {
-      Vec2 p = npcs[i].pos;
-      if (p.x < 0.f || p.x > kRoomW || p.y < 0.f || p.y > kRoomH) continue;
-      float dx = pos.x - p.x;
-      float dy = pos.y - p.y;
-      float d2 = dx * dx + dy * dy;
-      if (d2 > 196.f) continue;
-      if (d2 >= bestD2) continue;
-      bestD2 = d2;
-      best.kind = InteractKind::Npc;
-      best.pos = p;
-      best.radius = 14;
-      best.verb = "交谈";
-      best.title = NpcName(npcs[i].id);
-      best.index = i;
+    if (!skipOverworldNpcs) {
+      const int m = static_cast<int>(clock.minute);
+      const bool hasSpouse = HasFlag(flags, Flag::Married) || spouseId != NpcId::COUNT;
+      for (int i = 0; i < (int)npcs.size(); ++i) {
+        if (!hasSpouse || npcs[i].id != spouseId || !(m >= 18 * 60 || m < 9 * 60)) continue;
+        Vec2 p = npcs[i].pos;
+        if (p.x < 0.f || p.x > kRoomW || p.y < 0.f || p.y > kRoomH) continue;
+        float dx = pos.x - p.x;
+        float dy = pos.y - p.y;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > 196.f) continue;
+        if (d2 >= bestD2) continue;
+        bestD2 = d2;
+        best.kind = InteractKind::Npc;
+        best.pos = p;
+        best.radius = 14;
+        best.verb = "交谈";
+        best.title = NpcName(npcs[i].id);
+        best.index = i;
+      }
     }
     {
       Vec2 p = InteriorBed().pos; float r = 12; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::Bed, p, r, "睡觉", "床", 0}; }
@@ -2422,22 +2484,22 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
     return best;
   }
   if (scene == Scene::Shop) {
-    for (int i = 0; i < (int)npcs.size(); ++i) {
-      if (!npcs[i].visitingShop && !(HasFlag(flags, Flag::Married) && npcs[i].id == spouseId)) {
+    if (!skipOverworldNpcs) {
+      for (int i = 0; i < (int)npcs.size(); ++i) {
+        if (!npcs[i].visitingShop) continue;
         if (npcs[i].pos.x < 0.f || npcs[i].pos.x > kRoomW || npcs[i].pos.y < 0.f || npcs[i].pos.y > kRoomH) continue;
+        Vec2 p = npcs[i].pos;
+        float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy;
+        if (d2 > 196.f) continue;
+        if (d2 >= bestD2) continue;
+        bestD2 = d2;
+        best.kind = InteractKind::Npc;
+        best.pos = p;
+        best.radius = 14;
+        best.verb = "交谈";
+        best.title = NpcName(npcs[i].id);
+        best.index = i;
       }
-      if (npcs[i].pos.x < 0.f || npcs[i].pos.x > kRoomW || npcs[i].pos.y < 0.f || npcs[i].pos.y > kRoomH) continue;
-      Vec2 p = npcs[i].pos;
-      float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy;
-      if (d2 > 196.f) continue;
-      if (d2 >= bestD2) continue;
-      bestD2 = d2;
-      best.kind = InteractKind::Npc;
-      best.pos = p;
-      best.radius = 14;
-      best.verb = "交谈";
-      best.title = NpcName(npcs[i].id);
-      best.index = i;
     }
     {
       Place c = InteriorCounter(); Vec2 p = c.pos; float r = c.radius; float dx = pos.x - p.x; float dy = pos.y - p.y; float d2 = dx*dx+dy*dy; if (d2 <= r*r && d2 < bestD2) { bestD2=d2; best={InteractKind::ShopCounter, p, r, shopOpenToday ? "摆摊" : "开门", "柜台", 0}; }
@@ -2649,6 +2711,7 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
     // Off-map town schedules intentionally hide the late-game cast.  Their
     // scene-specific positions are real interactables once the player arrives.
     for (int i = 0; i < (int)npcs.size(); ++i) {
+      if (skipOverworldNpcs) break;
       const Vec2 pp = SpecialNpcPosition(scene, npcs[i].id);
       if (pp.x < 0.f) continue;
       const float r = 14.f;
@@ -3028,7 +3091,7 @@ FestivalClaimCode World::TryClaimFestival(Vec2 actor, std::string* message) {
   }
   festLootDay = AbsDay();
   SetFlag(flags, Flag::FestivalSeen);
-  money += payout;
+  CreditMoney(money, payout);
   UnlockAchievement(FestivalAchievementFor(clock.day), n);
   if (message) {
     if (season == 3 && sd == 15) *message = "夜市人鱼摊。她把精饵放进你手里。";
@@ -3080,6 +3143,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
 
   switch (it.kind) {
     case InteractKind::Npc: {
+      if (it.index < 0 || it.index >= (int)npcs.size()) return "";
       Npc& n = npcs[it.index];
       const Vec2 npcPosition = n.pos;
       n.met = true;
@@ -3104,6 +3168,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
     }
     case InteractKind::Plot: {
       if (!tide.flatsWalkable) return "需要退潮才能下滩。";
+      if (it.index < 0 || it.index >= (int)plots.size()) return "";
       Plot& p = plots[it.index];
       if (p.ruined) {
         const std::string e = tool(4);
@@ -3512,10 +3577,12 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
       else if (weaponEq == ItemId::WeaponGold) dmg += 10.f;
       else if (weaponEq == ItemId::WeaponIron) dmg += 7.f;
       else if (weaponEq == ItemId::WeaponCopper || weaponEq == ItemId::Sword) dmg += 5.f;
-      else if (CountItem(ItemId::WeaponPole) > 0 || weaponEq == ItemId::WeaponPole) dmg += 5.f;
-      if (weaponEq == ItemId::Dagger) dmg += 3.f;
-      if (weaponEq == ItemId::Hammer) dmg += 8.f;
-      if (weaponEq == ItemId::Sling) dmg += 4.f;
+      else if (weaponEq == ItemId::Dagger) dmg += 3.f;
+      else if (weaponEq == ItemId::Hammer) dmg += 8.f;
+      else if (weaponEq == ItemId::Sling) dmg += 4.f;
+      else if (weaponEq == ItemId::WeaponPole ||
+               (WeaponKindOf(weaponEq) == WeaponKind::None && CountItem(ItemId::WeaponPole) > 0))
+        dmg += 5.f;
       if (rings[0] == ItemId::RingAtk || rings[1] == ItemId::RingAtk) dmg += 6.f;
       if (HasProf(SkillId::Combat, false, 1)) dmg *= 1.10f;
       if (HasProf(SkillId::Combat, true, 1)) dmg += dmg * 0.15f;
@@ -3727,25 +3794,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
       for (int i = 0; i < (int)ToolId::COUNT; ++i) {
         if (TryUpgradeTool(static_cast<ToolId>(i), &m)) return m;
       }
-      ItemId next = ItemId::None;
-      if (weaponEq == ItemId::Sword || weaponEq == ItemId::WeaponPole || weaponEq == ItemId::Dagger ||
-          weaponEq == ItemId::Hammer || weaponEq == ItemId::Sling)
-        next = ItemId::WeaponCopper;
-      else if (weaponEq == ItemId::WeaponCopper) next = ItemId::WeaponIron;
-      else if (weaponEq == ItemId::WeaponIron) next = ItemId::WeaponGold;
-      else if (weaponEq == ItemId::WeaponGold) next = ItemId::WeaponIrid;
-      if (next != ItemId::None) {
-        ItemId bar = ItemId::CopperBar;
-        if (next == ItemId::WeaponIron) bar = ItemId::IronBar;
-        if (next == ItemId::WeaponGold) bar = ItemId::GoldBar;
-        if (next == ItemId::WeaponIrid) bar = ItemId::CrystalBar;
-        if (CountItem(bar) >= 5 && money >= 80) {
-          TakeItem(bar, 5);
-          money -= 80;
-          weaponEq = next;
-          return std::string("兵升到了") + ItemName(next) + "。";
-        }
-      }
+      std::string weaponMsg;
+      if (TryUpgradeWeapon(&weaponMsg)) return weaponMsg;
       return m.empty() ? "铁还是冷的。" : m;
     }
     case InteractKind::CarpenterDesk:
@@ -3763,12 +3813,6 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
           TakeItem(hand, 1);
           hutchReady = false;
           return "史莱姆进池了。打赢会结球。";
-        }
-        if (hand == ItemId::SlimeEgg) {
-          hutchCritter = hand;
-          TakeItem(hand, 1);
-          hutchReady = false;
-          return "史莱姆进棚了。";
         }
         if (hand != ItemId::Crab && hand != ItemId::Urchin && hand != ItemId::Snail)
           return "池是空的。丢一只活蟹或海胆。";
@@ -4249,7 +4293,7 @@ void World::CheckSeasonAchievements() {
 bool World::Save(const std::string& path) const {
   // Reject inconsistent S11 state before reserving a temporary or touching an
   // existing record. Dynamic relationship eligibility is deliberately excluded.
-  if (!KnownLayoutId(int(layoutId)) || !SavedClock(clock) || !ValidSave11State(*this) || !ValidMuseumCollection(*this)) return false;
+  if (!KnownLayoutId(int(layoutId)) || !ValidSavedWorld(*this) || !ValidSave11State(*this)) return false;
   std::ostringstream f;
   f << std::setprecision(9);
   // S11 is one combined schema: explicit sap deadlines and delivered content.

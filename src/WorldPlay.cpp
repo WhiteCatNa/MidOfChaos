@@ -1167,7 +1167,6 @@ void World::TickPlayDaily() {
       if (tree.stage == 3 && tree.tapped) tree.sapReadyAbsDay = AbsDay() + 1;
     }
   }
-  if (HasFlag(flags, Flag::HasBus)) desertVisits++;
   Rng ev(Mix(seed ^ uint64_t(AbsDay()) * 99));
   if (ev.Chance(0.004f)) {
     TriggerSecret(1 + ev.Int(0, 3));

@@ -26,6 +26,10 @@ int GridH(const World& w) {
 }  // namespace
 
 std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
+  if (!std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(goal.x) ||
+      !std::isfinite(goal.y) || !std::isfinite(arrive)) {
+    return {};
+  }
   if (Dist(from, goal) <= arrive && w.CanTraverse(from,goal)) return {goal};
 
   const int W = GridW(w);

@@ -55,8 +55,18 @@ const char* SeasonName(Season s) {
 
 const char* SeasonName(int day) { return SeasonName(GetSeason(day)); }
 
+namespace {
+int NormalizeMinute(float minute) {
+  if (!std::isfinite(minute)) return 0;
+  const double wrapped = std::fmod(static_cast<double>(minute), static_cast<double>(kMinutesPerDay));
+  int m = static_cast<int>(wrapped);
+  if (m < 0) m += kMinutesPerDay;
+  return ClampInt(m, 0, kMinutesPerDay - 1);
+}
+}  // namespace
+
 const char* DayPartName(float minute) {
-  const int m = static_cast<int>(minute) % kMinutesPerDay;
+  const int m = NormalizeMinute(minute);
   if (m < 5 * 60) return "夜里";
   if (m < 8 * 60) return "清晨";
   if (m < 11 * 60) return "上午";
@@ -70,13 +80,13 @@ const char* DayPartName(float minute) {
 const char* ShichenName(float minute) {
   static const char* kNames[] = {"子", "丑", "寅", "卯", "辰", "巳",
                                  "午", "未", "申", "酉", "戌", "亥"};
-  const int m = static_cast<int>(minute) % kMinutesPerDay;
+  const int m = NormalizeMinute(minute);
   const int idx = ((m + 60) / 120) % 12;
   return kNames[idx];
 }
 
 std::string FormatClock(const Clock& c) {
-  const int m = static_cast<int>(c.minute) % kMinutesPerDay;
+  const int m = NormalizeMinute(c.minute);
   const int hh = m / 60;
   const int mm = m % 60;
   char buf[96];
@@ -87,7 +97,7 @@ std::string FormatClock(const Clock& c) {
 }
 
 std::string FormatClockShort(const Clock& c) {
-  const int m = static_cast<int>(c.minute) % kMinutesPerDay;
+  const int m = NormalizeMinute(c.minute);
   char buf[48];
   std::snprintf(buf, sizeof(buf), "%s%d日 %02d:%02d", SeasonName(c.day),
                 ((c.day - 1) % kDaysPerSeason) + 1, m / 60, m % 60);

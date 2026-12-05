@@ -369,21 +369,23 @@ const char* AchievementName(int id) {
   return kAchNames[id];
 }
 const char* LostBookTitle(int i) {
-  static char b[32];
-  std::snprintf(b, 32, "失落书页·%d", ClampInt(i, 0, 20) + 1);
-  return b;
+  static char b[21][32];
+  const int idx = ClampInt(i, 0, 20);
+  std::snprintf(b[idx], 32, "失落书页·%d", idx + 1);
+  return b[idx];
 }
 const char* SecretNoteHint(int i) {
-  static char b[40];
-  std::snprintf(b, 40, "秘密纸条·%d：去滩东数步。", ClampInt(i, 0, 24) + 1);
-  return b;
+  static char b[25][40];
+  const int idx = ClampInt(i, 0, 24);
+  std::snprintf(b[idx], 40, "秘密纸条·%d：去滩东数步。", idx + 1);
+  return b[idx];
 }
 const char* FurnitureName(int i) {
-  static char b[24];
+  static char b[kFurnitureN][24];
   const char* k[] = {"椅", "桌", "柜", "灯", "毯", "瓶", "画", "钟", "屏", "凳"};
-  i = ClampInt(i, 0, kFurnitureN - 1);
-  std::snprintf(b, 24, "%s·%d", k[i % 10], i / 10 + 1);
-  return b;
+  const int idx = ClampInt(i, 0, kFurnitureN - 1);
+  std::snprintf(b[idx], 24, "%s·%d", k[idx % 10], idx / 10 + 1);
+  return b[idx];
 }
 const char* FarmLayoutName(FarmLayout l) {
   switch (l) {

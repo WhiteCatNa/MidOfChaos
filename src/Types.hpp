@@ -687,24 +687,29 @@ inline void ClearFlag2(uint64_t& bits, Flag2 f) { bits &= ~static_cast<uint64_t>
 inline int ClampInt(int v, int a, int b) { return std::max(a, std::min(b, v)); }
 
 inline const char* Utf8Next(const char* s, int* cp) {
+  if (!s || !*s) {
+    if (cp) *cp = 0;
+    return s;
+  }
   const auto* p = reinterpret_cast<const unsigned char*>(s);
   if (*p < 0x80) {
-    *cp = *p;
+    if (cp) *cp = *p;
     return s + 1;
   }
-  if ((*p & 0xE0) == 0xC0) {
-    *cp = ((*p & 0x1F) << 6) | (p[1] & 0x3F);
+  if ((*p & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
+    if (cp) *cp = ((*p & 0x1F) << 6) | (p[1] & 0x3F);
     return s + 2;
   }
-  if ((*p & 0xF0) == 0xE0) {
-    *cp = ((*p & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+  if ((*p & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+    if (cp) *cp = ((*p & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
     return s + 3;
   }
-  if ((*p & 0xF8) == 0xF0) {
-    *cp = ((*p & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+  if ((*p & 0xF8) == 0xF0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 &&
+      (p[3] & 0xC0) == 0x80) {
+    if (cp) *cp = ((*p & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
     return s + 4;
   }
-  *cp = 0xFFFD;
+  if (cp) *cp = 0xFFFD;
   return s + 1;
 }
 
