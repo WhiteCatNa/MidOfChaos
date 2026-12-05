@@ -109,6 +109,10 @@ bool equipable(ItemId id) {
 }
 int edible_stamina(ItemId id) {
   if (id == ItemId::None) return 0;
+  if (id == ItemId::StarFruit || id == ItemId::CropStar) return 40;
+  if (id == ItemId::AncientFruit || id == ItemId::CropAncient) return 22;
+  if (id == ItemId::Fruit) return 18;
+  if (id == ItemId::Tea) return 8;
   int recipeN = 0;
   const tide::Recipe* recipes = tide::Recipes(&recipeN);
   const tide::Recipe* meal = nullptr;
@@ -119,7 +123,7 @@ int edible_stamina(ItemId id) {
   }
   const int raw = int(id);
   const bool generated_food = raw >= int(ItemId::FoodFirst) && raw < int(ItemId::FishFirst);
-  if (!meal && !generated_food) return 0;
+  if (!meal && !generated_food) return tide::IsCropHarvest(id) ? 12 : 0;
   const int strength = meal ? meal->buffMin : 4;
   return std::max(8, strength * 2);
 }
@@ -138,7 +142,11 @@ bool act_refused(const std::string& message) {
     "底下已经找过了", "已经挖过了", "已经拾过了", "碎了", "它已经离开了",
     "它已经腻了", "树还小", "树脂还在慢慢积", "还在长", "畦不在了",
     "石头不在了", "缺少机具", "没有这台", "没有这种机具", "这里已经放着",
-    "酿酒桶要", "制罐机要", "回收机要", "孵化器等蛋", "还在做"
+    "酿酒桶要", "制罐机要", "回收机要", "孵化器等蛋", "还在做",
+    "台风天", "蔬菜请放进制罐机", "天寒浪大", "林子里还没有", "孵化器里已经有",
+    "自动喂食器已经在", "需要自动喂食器", "今天的石脉", "这丛金潮果", "巨型作物占着",
+    "这格已经撒过生长激素", "庄稼已经熟了", "粗茶随身", "正穿着或握", "这件要紧",
+    "这件正穿着", "铁还是冷", "公所已经亮"
   };
   for (const char* prefix : kRefusalPrefixes) {
     if (message.rfind(prefix, 0) == 0) return true;
@@ -277,6 +285,7 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("confirm_save","token"),&TideGameBridge::confirm_save);
   ClassDB::bind_method(D_METHOD("cancel_pending_save"),&TideGameBridge::cancel_pending_save);
   ClassDB::bind_method(D_METHOD("load_game"),&TideGameBridge::load_game);
+  ClassDB::bind_method(D_METHOD("pop_toasts"),&TideGameBridge::pop_toasts);
   ClassDB::bind_method(D_METHOD("close_interaction"),&TideGameBridge::close_interaction);
 }
 PackedByteArray TideGameBridge::generate_ground_rgb8(
@@ -906,6 +915,7 @@ Dictionary TideGameBridge::new_game_with_layout(int64_t seed, int64_t farm_layou
   owns_save_=false;owned_save_contents_.clear();cancel_pending_save();
   animal_epoch_ = animal_epoch_ == std::numeric_limits<int64_t>::max() ? 1 : animal_epoch_ + 1;
   selected_animal_area_ = selected_animal_index_ = -1;
+  seen_toasts_.clear();
   invalidate_snapshot_caches();
   Dictionary d=result(true,"");
   d["farm_layout"]=farm_layout;
@@ -1041,9 +1051,7 @@ float TideGameBridge::movement_speed() const {
 }
 bool TideGameBridge::can_traverse(Vector2 from,Vector2 to) const {
   if(!std::isfinite(from.x)||!std::isfinite(from.y)||!std::isfinite(to.x)||!std::isfinite(to.y))return false;
-  return tide::GeometryCanTraverse(world_.layoutId,world_.scene,
-    {float(from.x),float(from.y)},{float(to.x),float(to.y)},world_.forecast.weather,
-    world_.inBoat,world_.WaterlineY(),world_.seed);
+  return world_.CanTraverse({float(from.x),float(from.y)},{float(to.x),float(to.y)});
 }
 void TideGameBridge::move_step(Vector2 step,Vector2 facing) {
   close_interaction();
@@ -1140,7 +1148,7 @@ bool TideGameBridge::npc_visible(int index) const {
     if(!n.visitingShop)return false;
   } else if(world_.scene==Scene::Home) {
     const int minute=int(world_.clock.minute);
-    const bool has_spouse=tide::HasFlag(world_.flags,tide::Flag::Married)||world_.spouseId!=tide::NpcId::COUNT;
+    const bool has_spouse=tide::HasFlag(world_.flags,tide::Flag::Married)&&world_.spouseId!=tide::NpcId::COUNT;
     if(n.visitingShop||!has_spouse||world_.spouseId!=n.id||!(minute>=18*60||minute<9*60))return false;
   } else {
     return false;
@@ -1646,6 +1654,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   }
   s["waterline_samples"]=cached_waterline_samples_;
   s["has_boat"]=world_.hasBoat;s["in_boat"]=world_.inBoat;s["has_bus"]=tide::HasFlag(world_.flags,tide::Flag::HasBus);s["has_greenhouse"]=tide::HasFlag(world_.flags,tide::Flag::HasGreenhouse);s["money"]=world_.money;s["stamina"]=world_.stamina;s["hp"]=world_.hp;s["hp_max"]=world_.hpMax;
+  s["knockout_count"]=world_.knockoutCount;s["rescue_count"]=world_.rescueCount;
   s["food_buff"]=int(world_.foodBuff);s["food_buff_name"]=str(buff_name(world_.foodBuff));s["food_buff_days"]=world_.foodBuffDays;
   s["farm_layout"]=int(world_.farmLayout);s["farm_layout_name"]=str(tide::FarmLayoutName(world_.farmLayout));s["farm_allows_sprinkler"]=tide::FarmLayoutAllowsSprinkler(world_.farmLayout);
   bool pending_ten=false;const int pending_skill=world_.PendingProfession(&pending_ten);
@@ -1975,7 +1984,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
       d["index"]=int(i);d["pos"]=vec(tree.pos);d["stage"]=tree.stage;d["tapped"]=tree.tapped;d["harvested"]=tree.harvested;d["blocked"]=tree.blocked;
       d["sap_kind"]=int(tree.sapKind);d["sap_ready_abs_day"]=tree.sapReadyAbsDay;
       d["sap_ready"]=tree.stage>=3&&tree.tapped&&tree.sapReadyAbsDay>=0&&abs_day>=tree.sapReadyAbsDay;
-      d["fruit_ready"]=tree.stage>=3&&!tree.harvested&&tide::CropSeasonOf(static_cast<tide::CropId>((i%4)+1))==season;
+      d["fruit_ready"]=tree.stage>=3&&!tree.harvested&&tide::FruitTreeSeason(int(i))==season;
       fruit_trees[int(i)]=d;
     }
     cached_trees_=world_.fruitTrees;cached_trees_day_=abs_day;cached_trees_season_=season;cached_trees_array_=fruit_trees;cached_trees_valid_=true;
@@ -2680,6 +2689,7 @@ Dictionary TideGameBridge::load_game(){
     return fishing_error(tide::FishingCode::InvalidArgument,"会话编号已用尽，当前生活已保留。");
   const auto fishing_recovery=candidate.RecoverFishing();
   world_=std::move(candidate);close_interaction();world_.moving=false;
+  seen_toasts_.clear();
   invalidate_snapshot_caches();
   fishing_epoch_=fishing_epoch_==std::numeric_limits<int64_t>::max()?1:fishing_epoch_+1;
   fishing_token_=fishing_busy()?++fishing_token_sequence_:0;
@@ -2696,6 +2706,34 @@ Dictionary TideGameBridge::load_game(){
     loaded["message"]=String(loaded["message"])+" "+str(fishing_recovery.message);
   }
   return loaded;
+}
+
+Array TideGameBridge::pop_toasts() {
+  Array out;
+  const auto& cur = world_.toasts;
+  size_t overlap = 0;
+  const size_t max_overlap = std::min(seen_toasts_.size(), cur.size());
+  for (size_t k = max_overlap; k > 0; --k) {
+    bool match = true;
+    const size_t start = seen_toasts_.size() - k;
+    for (size_t j = 0; j < k; ++j) {
+      if (seen_toasts_[start + j] != cur[j].text) {
+        match = false;
+        break;
+      }
+    }
+    if (match) {
+      overlap = k;
+      break;
+    }
+  }
+  for (size_t i = overlap; i < cur.size(); ++i) {
+    out.append(str(cur[i].text));
+  }
+  seen_toasts_.clear();
+  seen_toasts_.reserve(cur.size());
+  for (const auto& t : cur) seen_toasts_.push_back(t.text);
+  return out;
 }
 
 Dictionary TideGameBridge::query_at(Vector2 at) const {
@@ -2902,6 +2940,7 @@ Dictionary TideGameBridge::journal_data() const {
     if(!n.met&&!knownDedicated)continue;
     Dictionary person;person["id"]=int(n.id);person["name"]=str(tide::NpcName(n.id));person["role"]=str(tide::NpcRole(n.id));
     person["relation"]=n.relation;person["hearts"]=tide::HeartsOf(n.relation);
+    person["can_marry"]=tide::CanMarry(n.id);
     person["gifts_left"]=std::max(0,tide::kGiftsPerWeek-(n.giftWeek==world_.AbsDay()/7?n.giftsThisWeek:0));
     const int birthday=tide::NpcBirthdayDay(n.id);person["birthday"]=str(tide::SeasonName(birthday))+String::num_int64(tide::SeasonDayOf(birthday))+str("日");
     Array memories;const int marks[]={2,4,6,8,10,12};

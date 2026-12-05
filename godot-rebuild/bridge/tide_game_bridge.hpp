@@ -60,6 +60,7 @@ class TideGameBridge : public godot::RefCounted {
   int64_t animal_epoch_ = 0;
   int selected_animal_area_ = -1;
   int selected_animal_index_ = -1;
+  std::vector<std::string> seen_toasts_;
   bool supported_scene(tide::Scene scene) const;
   bool npc_near(int index) const;
   bool npc_visible(int index) const;
@@ -288,5 +289,6 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary confirm_save(int64_t token);
   void cancel_pending_save();
   godot::Dictionary load_game();
+  godot::Array pop_toasts();
   void close_interaction();
 };

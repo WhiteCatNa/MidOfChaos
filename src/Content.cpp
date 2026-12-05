@@ -20,15 +20,15 @@ const ItemInfo kItems[] = {
     {ItemId::Crab, "螃蟹", "深水桩的笼子里最常见。", 16},
     {ItemId::Oyster, "牡蛎", "木桩上挂着养的。", 10},
     {ItemId::Seaweed, "海藻", "天气一变，长势就不一样。", 4},
-    {ItemId::Sandworm, "沙虫", "钓鱼的好饵。", 7},
+    {ItemId::Sandworm, "沙虫", "钓鱼的好饵。", 4},
     {ItemId::Fish, "海鱼", "延绳上碰运气。", 15},
     {ItemId::RareSpecimen, "稀有标本", "给小林看，他会眼睛发亮。", 0},
     {ItemId::SeedClam, "蛤苗", "埋下去，等三天。", 4},
     {ItemId::OysterSpat, "牡蛎苗", "挂到木架上。", 5},
-    {ItemId::BoiledClam, "盐水蛤蜊", "最简单的鲜。", 14},
-    {ItemId::SteamedCrab, "清蒸螃蟹", "秋天的蟹黄最满。", 32},
-    {ItemId::GrandmaClam, "外婆的蛤蜊汤", "手账里那一页。", 0},
-    {ItemId::GrandmaCrab, "蟹粉豆腐", "要秋天的蟹，和一点耐心。", 0},
+    {ItemId::BoiledClam, "盐水蛤蜊", "最简单的鲜。", 36},
+    {ItemId::SteamedCrab, "清蒸螃蟹", "秋天的蟹黄最满。", 24},
+    {ItemId::GrandmaClam, "外婆的蛤蜊汤", "手账里那一页。", 50},
+    {ItemId::GrandmaCrab, "蟹粉豆腐", "要秋天的蟹，和一点耐心。", 48},
     {ItemId::RiceWine, "米酒", "外婆坛子里剩下的。", 0},
     {ItemId::Tea, "粗茶", "铺子里随时能泡。", 0},
     {ItemId::Driftwood, "浮木", "阿强也许用得上。", 2},
@@ -38,7 +38,7 @@ const ItemInfo kItems[] = {
     {ItemId::Plank, "带字木板", "字被水泡花了。", 2},
     {ItemId::SeedVial, "瓶中种子", "种在堤坝边试试。", 0},
     {ItemId::DiaryPage, "航海日记残页", "还能辨认几行字。", 0},
-    {ItemId::Bait, "鱼饵", "老陈和阿海都用这个。", 3},
+    {ItemId::Bait, "鱼饵", "老陈和阿海都用这个。", 5},
     {ItemId::BirdGift, "海鸟衔来的东西", "一小片亮鳞，或一根好线。", 0},
     {ItemId::InjuredBird, "受伤的海鸟", "翅膀湿透。先安置，别装进竹筐。", 0},
     {ItemId::SeedGreens, "青菜籽", "春天撒下去，浇水就会长。", 4},
@@ -58,7 +58,7 @@ const ItemInfo kItems[] = {
     {ItemId::CopperBar, "铜锭", "铁匠炉里炼的。", 40},
     {ItemId::IronBar, "铁锭", "比铜硬。", 60},
     {ItemId::GoldBar, "金锭", "工具升到这一档就不轻。", 100},
-    {ItemId::CrystalBar, "砗磲锭", "镇上最硬的金属。", 180},
+    {ItemId::CrystalBar, "砗磲锭", "镇上最硬的金属。", 260},
     {ItemId::Egg, "鸡蛋", "鸡舍里捡的。", 8},
     {ItemId::Milk, "鲜奶", "牲口棚里挤的。", 14},
     {ItemId::Wool, "羊毛", "还能织。", 12},
@@ -72,29 +72,29 @@ const ItemInfo kItems[] = {
     {ItemId::WeaponPole, "竹矛", "潮窟里防身。", 30},
     {ItemId::Sap, "树脂", "果树上一碗一碗。", 6},
     {ItemId::Fruit, "时鲜果", "自家树上的。", 12},
-    {ItemId::FriedEgg, "煎蛋", "鸡窝里捡的，锅里一煎。", 16},
-    {ItemId::FishSoup, "鱼汤", "海鱼配海藻。", 28},
+    {ItemId::FriedEgg, "煎蛋", "鸡窝里捡的，锅里一煎。", 18},
+    {ItemId::FishSoup, "鱼汤", "海鱼配海藻。", 32},
     {ItemId::TideFlower, "潮花", "四颗心，送出去就是约会。", 0},
     {ItemId::TideFoam, "潮沫", "潮沫棚里过夜结的。", 12},
-    {ItemId::AgedWine, "陈酿", "酱窖里沉过的米酒。", 40},
-    {ItemId::Pickle, "腌果", "酱窖或灶上都能做。", 18},
+    {ItemId::AgedWine, "陈酿", "酱窖里沉过的米酒或果酒。", 180},
+    {ItemId::Pickle, "腌果", "酱窖或灶上都能做。", 55},
 };
 static_assert(sizeof(kItems) / sizeof(kItems[0]) == static_cast<size_t>(ItemId::Pickle) + 1,
               "kItems must match original named items through Pickle");
 
 const Recipe kRecipes[] = {
-    {ItemId::BoiledClam, "盐水蛤蜊", "水开，盐，蛤。就这样。", {ItemId::Clam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true},
-    {ItemId::BoiledClam, "盐水花蛤", "花蛤更适合这样煮。", {ItemId::FlowerClam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true},
-    {ItemId::SteamedCrab, "清蒸螃蟹", "蟹要活的，锅要热的。", {ItemId::Crab, ItemId::None, ItemId::None}, {1, 0, 0}, false, Season::Spring, true},
-    {ItemId::Tea, "粗茶", "开水就行。", {ItemId::None, ItemId::None, ItemId::None}, {0, 0, 0}, false, Season::Spring, true},
-    {ItemId::GrandmaClam, "外婆的蛤蜊汤", "手账写：姜两片，蛤一捧，别煮老。", {ItemId::Clam, ItemId::Seaweed, ItemId::None}, {6, 1, 0}, true, Season::Spring, true},
-    {ItemId::GrandmaCrab, "蟹粉豆腐", "秋蟹黄肥的时候才像那么回事。", {ItemId::Crab, ItemId::None, ItemId::None}, {2, 0, 0}, true, Season::Autumn, false},
-    {ItemId::RiceWine, "温一壶米酒", "坛子见底之前，还能温出几壶。", {ItemId::None, ItemId::None, ItemId::None}, {0, 0, 0}, false, Season::Winter, true},
-    {ItemId::FriedEgg, "煎蛋", "鸡窝里捡的，锅里一煎。", {ItemId::Egg, ItemId::None, ItemId::None}, {1, 0, 0}, false, Season::Spring, true},
-    {ItemId::FishSoup, "鱼汤", "海鱼配海藻，汤是白的。", {ItemId::Fish, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true},
-    {ItemId::Pickle, "腌果", "时鲜果加一把盐。", {ItemId::Fruit, ItemId::None, ItemId::None}, {2, 0, 0}, false, Season::Spring, true},
-    {ItemId::FriedEgg, "蛋炒青菜", "蛋和畦里的菜。", {ItemId::Egg, ItemId::CropGreens, ItemId::None}, {1, 1, 0}, false, Season::Spring, true},
-    {ItemId::FishSoup, "鱼子粥", "鱼子下锅，汤更厚。", {ItemId::Roe, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true},
+    {ItemId::BoiledClam, "盐水蛤蜊", "水开，盐，蛤。就这样。", {ItemId::Clam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true, BuffId::Fishing, 5, false},
+    {ItemId::BoiledClam, "盐水花蛤", "花蛤更适合这样煮。", {ItemId::FlowerClam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true, BuffId::Fishing, 6, false},
+    {ItemId::SteamedCrab, "清蒸螃蟹", "蟹要活的，锅要热的。", {ItemId::Crab, ItemId::None, ItemId::None}, {1, 0, 0}, false, Season::Spring, true, BuffId::Defense, 8, false},
+    {ItemId::Tea, "粗茶", "开水就行。", {ItemId::None, ItemId::None, ItemId::None}, {0, 0, 0}, false, Season::Spring, true, BuffId::None, 0, false},
+    {ItemId::GrandmaClam, "外婆的蛤蜊汤", "手账写：姜两片，蛤一捧，别煮老。", {ItemId::Clam, ItemId::Seaweed, ItemId::None}, {6, 1, 0}, true, Season::Spring, true, BuffId::Luck, 10, true},
+    {ItemId::GrandmaCrab, "蟹粉豆腐", "秋蟹黄肥的时候才像那么回事。", {ItemId::Crab, ItemId::None, ItemId::None}, {2, 0, 0}, true, Season::Autumn, false, BuffId::Attack, 12, true},
+    {ItemId::RiceWine, "温一壶米酒", "坛子见底之前，还能温出几壶。", {ItemId::None, ItemId::None, ItemId::None}, {0, 0, 0}, false, Season::Winter, true, BuffId::Speed, 6, false},
+    {ItemId::FriedEgg, "煎蛋", "鸡窝里捡的，锅里一煎。", {ItemId::Egg, ItemId::None, ItemId::None}, {1, 0, 0}, false, Season::Spring, true, BuffId::Mining, 6, false},
+    {ItemId::FishSoup, "鱼汤", "海鱼配海藻，汤是白的。", {ItemId::Fish, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true, BuffId::Fishing, 10, true},
+    {ItemId::Pickle, "腌果", "时鲜果加一把盐。", {ItemId::Fruit, ItemId::None, ItemId::None}, {2, 0, 0}, false, Season::Spring, true, BuffId::Speed, 5, false},
+    {ItemId::FriedEgg, "蛋炒青菜", "蛋和畦里的菜。", {ItemId::Egg, ItemId::CropGreens, ItemId::None}, {1, 1, 0}, false, Season::Spring, true, BuffId::Attack, 8, false},
+    {ItemId::FishSoup, "鱼子粥", "鱼子下锅，汤更厚。", {ItemId::Roe, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true, BuffId::Luck, 10, true},
 };
 
 const CraftRecipe kCraft[] = {
@@ -112,7 +112,7 @@ const CraftRecipe kCraft[] = {
     {ItemId::IncubatorKit, "孵化器", "木头和铜。", {ItemId::Wood, ItemId::CopperBar, ItemId::None}, {20, 1, 0}},
     {ItemId::RecycleKit, "回收机", "铁锭。", {ItemId::IronBar, ItemId::Stone, ItemId::None}, {1, 10, 0}},
     {ItemId::Sword, "竹剑", "韧竹削成护身的短剑。", {ItemId::Wood, ItemId::Driftwood, ItemId::None}, {12, 2, 0}},
-    {ItemId::Dagger, "短匕", "铜刃配一截硬木柄。", {ItemId::CopperBar, ItemId::HardWood, ItemId::None}, {1, 2, 0}},
+    {ItemId::Dagger, "短匕", "铜刃配木柄。", {ItemId::CopperBar, ItemId::Wood, ItemId::None}, {1, 4, 0}},
     {ItemId::Hammer, "石锤", "石头箍在硬木柄上。", {ItemId::Stone, ItemId::HardWood, ItemId::None}, {18, 3, 0}},
     {ItemId::Sling, "弹弓", "布条和硬木做的远手。", {ItemId::Cloth, ItemId::HardWood, ItemId::None}, {1, 2, 0}},
     {ItemId::ShoeLeather, "皮鞋", "厚布纳成耐走的鞋。", {ItemId::Cloth, ItemId::Wood, ItemId::None}, {2, 4, 0}},
@@ -124,6 +124,16 @@ const CraftRecipe kCraft[] = {
     {ItemId::RingGlow, "光戒", "晶矿磨亮后嵌进铜圈。", {ItemId::CrystalOre, ItemId::CopperBar, ItemId::None}, {1, 1, 0}},
     {ItemId::Wood, "整理浮木", "把浮木整理成一根木材。", {ItemId::Driftwood, ItemId::None, ItemId::None}, {1, 0, 0}},
     {ItemId::Bait, "鱼饵", "把沙虫制成鱼饵。", {ItemId::Sandworm, ItemId::None, ItemId::None}, {1, 0, 0}},
+    {ItemId::Cloth, "织布", "两份羊毛纺成布料。", {ItemId::Wool, ItemId::None, ItemId::None}, {2, 0, 0}},
+    {ItemId::Mayo, "蛋黄酱", "两枚鸡蛋拌成蛋黄酱。", {ItemId::Egg, ItemId::None, ItemId::None}, {2, 0, 0}},
+    {ItemId::Cheese, "奶酪", "鲜奶凝成奶酪。", {ItemId::Milk, ItemId::None, ItemId::None}, {1, 0, 0}},
+    {ItemId::FertilizerFine, "优质肥", "肥泥拌贝壳碎屑。", {ItemId::Fertilizer, ItemId::Clam, ItemId::None}, {1, 1, 0}},
+    {ItemId::FertilizerBest, "高级肥", "优质肥掺入砗磲晶。", {ItemId::FertilizerFine, ItemId::CrystalOre, ItemId::None}, {1, 1, 0}},
+    {ItemId::SpeedGro, "生长激素", "海藻配铜矿催芽。", {ItemId::Seaweed, ItemId::CopperOre, ItemId::None}, {2, 1, 0}},
+    {ItemId::SprinklerFine, "优质潮灌", "潮灌加固金锭。", {ItemId::SprinklerKit, ItemId::GoldBar, ItemId::None}, {1, 1, 0}},
+    {ItemId::SprinklerBest, "砗磲质潮灌", "优质潮灌配砗磲锭。", {ItemId::SprinklerFine, ItemId::CrystalBar, ItemId::None}, {1, 1, 0}},
+    {ItemId::AutoFeedKit, "自动喂食器", "铁锭和木料做自动食槽。", {ItemId::IronBar, ItemId::Wood, ItemId::None}, {2, 20, 0}},
+    {ItemId::AutoCollectKit, "自动收集器", "金锭和布做收货箱。", {ItemId::GoldBar, ItemId::Cloth, ItemId::None}, {1, 1, 0}},
 };
 
 // Collection reading is independent of discovery labels and plot journal pages.
@@ -339,9 +349,9 @@ constexpr ItemId kNpcPreferredGift[] = {
     ItemId::RiceWine,  ItemId::FlowerClam, ItemId::RareSpecimen, ItemId::Driftwood,
     ItemId::BoiledClam, ItemId::Seaweed,    ItemId::Tea,         ItemId::Tea,
     ItemId::SteamedCrab, ItemId::ForeignShell, ItemId::Fish,     ItemId::Bait,
-    ItemId::Cloth, ItemId::Tea, ItemId::Stone, ItemId::Fruit, ItemId::Wool, ItemId::WeaponPole,
-    ItemId::PrismShard, ItemId::JojaCard, ItemId::ForeignShell, ItemId::FriedEgg, ItemId::CopperBar,
-    ItemId::Tea, ItemId::Urchin, ItemId::Walnut, ItemId::Keepsake, ItemId::Slime,
+    ItemId::Cloth, ItemId::Tea, ItemId::Stone, ItemId::Fruit, ItemId::Wool, ItemId::SteamedCrab,
+    ItemId::PrismShard, ItemId::Wine, ItemId::ForeignShell, ItemId::FriedEgg, ItemId::CopperBar,
+    ItemId::Tea, ItemId::Urchin, ItemId::Fruit, ItemId::ForeignShell, ItemId::Slime,
 };
 static_assert(sizeof(kNpcNames) / sizeof(kNpcNames[0]) == static_cast<size_t>(NpcId::COUNT),
               "kNpcNames size mismatch");
@@ -456,6 +466,11 @@ static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, boo
   (void)flags;
   const int m = static_cast<int>(c.minute);
   if (!NpcInTown(id, GetSeason(c.day))) return {-999, -999};
+  if ((f.weather == Weather::Storm || f.weather == Weather::Typhoon) &&
+      id != NpcId::Cart && id != NpcId::Parrot && id != NpcId::QQ &&
+      !(id == NpcId::Lin && lowTide)) {
+    return LegacyNpcHome(id);
+  }
 
   switch (id) {
     case NpcId::Chen:
@@ -491,7 +506,7 @@ static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, boo
       if (m >= 9 * 60 && m < 12 * 60) return {200, 216};
       return LegacyNpcHome(id);
     case NpcId::Painter:
-      if (m >= 8 * 60 && m < 18 * 60) return {500, 188};
+      if (m >= 8 * 60 && m < 18 * 60) return {500, 204};
       return LegacyNpcHome(id);
     case NpcId::Ji:
       if (m >= 16 * 60 && m < 19 * 60) return {40, 192};
@@ -501,45 +516,45 @@ static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, boo
       return LegacyNpcHome(id);
     case NpcId::Mei:  // 阿梅 诊所医生
       if (m >= 9 * 60 && m < 17 * 60) return {360, 268};
-      if (m >= 17 * 60 && m < 19 * 60) return {200, 216};  // 傍晚散步
+      if (m >= 17 * 60 && m < 19 * 60) return {216, 216};  // 傍晚散步
       return LegacyNpcHome(id);
     case NpcId::Yun:  // 小云 书店
       if (m >= 10 * 60 && m < 18 * 60) return {440, 268};
       return LegacyNpcHome(id);
     case NpcId::Shan:  // 阿山 矿工
       if (m >= 7 * 60 && m < 16 * 60) return {420, 300};  // 矿井附近
-      if (lowTide && m >= 16 * 60 && m < 18 * 60) return {300, 140};  // 退潮采集
+      if (lowTide && m >= 16 * 60 && m < 18 * 60) return {316, 140};  // 退潮采集
       return LegacyNpcHome(id);
     case NpcId::He:  // 阿禾 农田
       if (m >= 6 * 60 && m < 12 * 60) return {500, 250};  // 早上田里
       if (m >= 14 * 60 && m < 17 * 60) return {520, 240};  // 下午田边
       return LegacyNpcHome(id);
     case NpcId::Tao:  // 阿桃 木工学徒
-      if (m >= 8 * 60 && m < 17 * 60) return {348, 228};  // 船坞帮工
+      if (m >= 8 * 60 && m < 17 * 60) return {354, 228};  // 船坞帮工
       return LegacyNpcHome(id);
     case NpcId::Jun:  // 阿军 卫兵（不可婚）
       if (m >= 8 * 60 && m < 20 * 60) return {200, 300};  // 公所门口守卫
       if (m >= 20 * 60 || m < 6 * 60) return {180, 288};  // 夜巡
       return LegacyNpcHome(id);
     case NpcId::Xian:  // 仙婆 巫师
-      if (m >= 10 * 60 && m < 17 * 60) return {560, 188};  // 塔中
-      if (m >= 18 * 60 && m < 20 * 60) return {500, 180};  // 黄昏户外
+      if (m >= 10 * 60 && m < 17 * 60) return {560, 208};  // 塔前
+      if (m >= 18 * 60 && m < 20 * 60) return {516, 204};  // 黄昏户外
       return LegacyNpcHome(id);
     case NpcId::JojaClerk:  // 潮贸店员
       if (m >= 9 * 60 && m < 21 * 60) return {360, 300};  // 潮贸商店
       return LegacyNpcHome(id);
     case NpcId::Cart:  // 行商 旅行货车
-      if ((c.day % 7) == 5 && m >= 8 * 60 && m < 17 * 60) return {600, 280};  // 每周五来
+      if ((c.day % 7) == 5 && m >= 8 * 60 && m < 17 * 60) return {564, 280};  // 每周五来
       return {-999, -999};  // 不在镇上
     case NpcId::Kid:  // 乐乐 孩子
-      if (m >= 8 * 60 && m < 15 * 60) return {280, 268};  // 学校
+      if (m >= 8 * 60 && m < 15 * 60) return {292, 268};  // 学校
       if (m >= 15 * 60 && m < 18 * 60) return {200, 200};  // 放学玩耍
       return LegacyNpcHome(id);
     case NpcId::SmithNpc:  // 铁匠
-      if (m >= 9 * 60 && m < 18 * 60) return {420, 250};  // 铁匠铺
+      if (m >= 9 * 60 && m < 18 * 60) return {420, 260};  // 铁匠铺
       return LegacyNpcHome(id);
     case NpcId::Inn:  // 客栈老板
-      if (m >= 11 * 60 && m < 22 * 60) return {248, 220};  // 餐厅营业
+      if (m >= 11 * 60 && m < 22 * 60) return {262, 220};  // 餐厅营业
       return LegacyNpcHome(id);
     case NpcId::Diver:  // 潜水员 夜市/外岛
       if (IsNightMarketDay(c.day) && m >= 18 * 60 && m < 24 * 60) return {100, 200};  // 夜市摊

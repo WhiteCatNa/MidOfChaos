@@ -399,11 +399,9 @@ bool IsGift(ItemId id) {
     case ItemId::ForeignShell:
     case ItemId::Driftwood:
     case ItemId::Plank:
-    case ItemId::Keepsake:
     case ItemId::FriedEgg:
     case ItemId::FishSoup:
     case ItemId::Fruit:
-    case ItemId::TideFlower:
     case ItemId::AgedWine:
     case ItemId::Pickle:
       return true;
@@ -427,7 +425,21 @@ bool ShopKeepsItem(ItemId id) {
     case ItemId::InjuredBird:
     case ItemId::Starfish:
     case ItemId::Bait:
+    case ItemId::BaitDeluxe:
+    case ItemId::CrabPot:
+    case ItemId::HookBarbed:
+    case ItemId::HookQuality:
     case ItemId::Keepsake:
+    case ItemId::TideFlower:
+    case ItemId::WeaponPole:
+    case ItemId::GalaxyBlade:
+    case ItemId::HolyBlade:
+    case ItemId::ObsidianBlade:
+    case ItemId::GoldenClockKit:
+    case ItemId::JojaCard:
+    case ItemId::Walnut:
+    case ItemId::LavaKettle:
+    case ItemId::ParrotToken:
       return true;
     default:
       return false;

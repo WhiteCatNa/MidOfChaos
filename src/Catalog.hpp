@@ -71,6 +71,8 @@ int FestivalDayCount();
 int PlantableCropCount();
 ItemId ProcessKeg(ItemId in);
 ItemId ProcessJar(ItemId in);
+bool IsFruitOrBerry(ItemId in);
+Season FruitTreeSeason(int index);
 ItemId SapOfTree(int sapKind);
 int FarmLayoutTillable(FarmLayout layout);
 bool FarmLayoutAllowsSprinkler(FarmLayout layout);

@@ -554,6 +554,10 @@ struct World {
 
   std::vector<Toast> toasts;
   std::string thought;
+  int knockoutCount = 0;
+  int rescueCount = 0;
+  int quarryDigsToday = 0;
+  int walnutBushToday = 0;
 
   void Init(uint64_t worldSeed);
   void InitForLayout(uint64_t worldSeed, LayoutId layout);
@@ -611,6 +615,7 @@ struct World {
   void ExitInterior();
   bool TryShipSelected(std::string* msg, int count = -1);
   void SettleBin();
+  void SettleBinAt(int settleDay);
   ItemId HotbarItem() const;
   bool IsFestivalToday() const;
   int SkillLevel(SkillId id) const;
@@ -708,7 +713,9 @@ struct World {
   bool FruitTreeSpaceClear(int index) const;
   Place PlayPlace(InteractKind k) const;
   void TickFarmDaily();
+  void TickFarmDaily(bool prevRain);
   void TickAnimalsDaily();
+  void TickAnimalsDaily(bool yesterdayGrazeOk);
   std::string ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* commit = nullptr);
 
   bool Save(const std::string& path) const;

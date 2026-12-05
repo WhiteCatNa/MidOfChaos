@@ -835,6 +835,8 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   if (w.scene == Scene::Mine) {
     const bool notesLeft = w.mineKind == MineKind::Town && w.mineFloor < kMineTownFloors;
     if (w.hp < 28.f || mem.mineN >= (notesLeft ? 30 : 12) || tired) return leave();
+    if (w.mineKind == MineKind::Town && notesLeft && w.mineFloor == 1 && w.mineElevator >= 5)
+      return Go(w.PlayPlace(InteractKind::Elevator).pos, true, "电梯");
     // A few hits per floor, then down: the secret notes sit on every fifth
     // landing to floor 120, and a full clear of each floor never got past 12.
     const int perFloor = !notesLeft ? 99 : (w.mineFloor % 10 == 0 ? 8 : 4);
@@ -1216,7 +1218,9 @@ std::string AutoAct(World& w, AutoMem& mem, const Interactable& it, const char* 
       return result;
     }
   }
-  if (it.kind == InteractKind::ShippingBin) {
+  if (it.kind == InteractKind::Elevator && why && std::strcmp(why, "电梯") == 0) {
+    if (w.TryTakeMineElevator(w.mineElevator, &result)) mem.floorActs = 0;
+  } else if (it.kind == InteractKind::ShippingBin) {
     // Ship only surplus, even when the current hotbar holds a unique reward.
     for (const auto& slot : w.inv) {
       const ItemId id = slot.id;

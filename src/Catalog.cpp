@@ -269,16 +269,42 @@ int FestivalDayCount() {
   return n;
 }
 
+bool IsFruitOrBerry(ItemId in) {
+  if (in == ItemId::Fruit || in == ItemId::AncientFruit || in == ItemId::CropAncient ||
+      in == ItemId::StarFruit || in == ItemId::CropStar || in == ItemId::CropMelon)
+    return true;
+  if (in < ItemId::CropExtraFirst || in >= ItemId::COUNT) return false;
+  const CropId c = static_cast<CropId>(
+      5 + (static_cast<int>(in) - static_cast<int>(ItemId::CropExtraFirst)));
+  return c == CropId::Straw || c == CropId::Blue || c == CropId::Cran ||
+         c == CropId::Grape || c == CropId::CrystalFruit;
+}
+
+Season FruitTreeSeason(int index) {
+  static constexpr Season kSeasons[kFruitTreeN] = {
+      Season::Spring, Season::Summer, Season::Autumn, Season::Autumn};
+  const int i = ((index % kFruitTreeN) + kFruitTreeN) % kFruitTreeN;
+  return kSeasons[i];
+}
+
 ItemId ProcessKeg(ItemId in) {
-  if (in == ItemId::RiceWine) return ItemId::AgedWine;
+  if (in == ItemId::RiceWine || in == ItemId::Wine) return ItemId::AgedWine;
   if (in == ItemId::None) return ItemId::None;
-  return ItemId::Wine;
+  if (IsFruitOrBerry(in)) return ItemId::Wine;
+  if (IsCropHarvest(in)) {
+    const CropId c = static_cast<CropId>(
+        in >= ItemId::CropExtraFirst && in < ItemId::COUNT
+            ? 5 + (static_cast<int>(in) - static_cast<int>(ItemId::CropExtraFirst))
+            : 0);
+    if (c == CropId::Wheat || c == CropId::Rice || c == CropId::Hops || c == CropId::Corn)
+      return ItemId::RiceWine;
+    return ItemId::Pickle;
+  }
+  return ItemId::None;
 }
 
 ItemId ProcessJar(ItemId in) {
-  if (in == ItemId::Fruit || in == ItemId::AncientFruit || in == ItemId::CropAncient ||
-      in == ItemId::CropMelon || in == ItemId::CropStar)
-    return ItemId::Jam;
+  if (IsFruitOrBerry(in)) return ItemId::Jam;
   if (IsCropHarvest(in)) return ItemId::Pickle;
   return ItemId::None;
 }

@@ -15,17 +15,17 @@ const ItemInfo kNamedExtra[] = {
     {ItemId::DinoEgg, "恐龙蛋", "还能孵。", 80},
     {ItemId::RabbitFoot, "兔脚", "毛还是温的。", 36},
     {ItemId::Truffle, "松露", "猪拱出来的。", 50},
-    {ItemId::Mayo, "蛋黄酱", "搅拌出来的。", 22},
+    {ItemId::Mayo, "蛋黄酱", "搅拌出来的。", 24},
     {ItemId::Cheese, "奶酪", "奶结成块。", 28},
-    {ItemId::Cloth, "布", "羊毛织的。", 24},
+    {ItemId::Cloth, "布", "羊毛织的。", 36},
     {ItemId::Honey, "蜂蜜", "蜂箱里刮的。", 20},
     {ItemId::MapleSyrup, "枫糖浆", "树液熬的。", 18},
     {ItemId::OakResin, "橡树树脂", "碗里结的。", 16},
     {ItemId::PineTar, "松焦油", "有一点苦。", 16},
     {ItemId::Caviar, "鱼子酱", "塘里刮了再腌。", 40},
     {ItemId::Mushroom, "蘑菇", "箱里或洞里。", 14},
-    {ItemId::Wine, "果酒", "酿酒桶里出来的。", 36},
-    {ItemId::Jam, "果酱", "制罐机里煮的。", 24},
+    {ItemId::Wine, "果酒", "酿酒桶里出来的。", 120},
+    {ItemId::Jam, "果酱", "制罐机里煮的。", 95},
     {ItemId::FertilizerFine, "优质肥", "品质会高一档。", 20},
     {ItemId::FertilizerBest, "高级肥", "砗磲星也有机会。", 40},
     {ItemId::SpeedGro, "生长激素", "少长一天。", 24},
@@ -40,7 +40,7 @@ const ItemInfo kNamedExtra[] = {
     {ItemId::AutoFeedKit, "自动喂食器", "牲口自己吃。", 120},
     {ItemId::AutoCollectKit, "自动收集器", "蛋和奶会进箱。", 140},
     {ItemId::Sword, "竹剑", "出手快。", 40},
-    {ItemId::Dagger, "短匕", "最快。", 36},
+    {ItemId::Dagger, "短匕", "短快，出手极快。", 42},
     {ItemId::Hammer, "石锤", "范围大。", 44},
     {ItemId::Sling, "弹弓", "远一点。", 28},
     {ItemId::GalaxyBlade, "潮光刃", "棱镜碎片开过光。", 0},
@@ -54,7 +54,7 @@ const ItemInfo kNamedExtra[] = {
     {ItemId::RingMagnet, "磁戒", "掉落会吸过来。", 90},
     {ItemId::RingGlow, "光戒", "潮窟里亮一圈。", 70},
     {ItemId::AncientFruit, "古代水果", "暖棚里最值钱。", 80},
-    {ItemId::StarFruit, "星之果实", "吃了属性会留下。", 0},
+    {ItemId::StarFruit, "星之果实", "吃了永久强身，也能卖好价。", 80},
     {ItemId::PrismShard, "棱镜碎片", "开光潮光刃。", 0},
     {ItemId::JojaCard, "潮贸会员卡", "用钱修镇上的东西。", 0},
     {ItemId::Walnut, "金核桃", "外岛鹦鹉认这个。", 0},
@@ -66,13 +66,13 @@ const ItemInfo kNamedExtra[] = {
     {ItemId::SeedAncient, "古代种子", "暖棚里种。", 30},
     {ItemId::CropAncient, "古代水果", "一季一茬。", 80},
     {ItemId::SeedStar, "星籽", "吃了才知道。", 40},
-    {ItemId::CropStar, "星之果实", "永久加一点力气。", 0},
+    {ItemId::CropStar, "星之果实", "吃了永久强身，也能卖好价。", 80},
     {ItemId::LavaKettle, "熔岩壶", "火山河里浇灭。", 0},
     {ItemId::GoldenClockKit, "金钟", "完美度的最后一格。", 0},
     {ItemId::ParrotToken, "鹦鹉信物", "外岛传送。", 0},
     {ItemId::RecycleKit, "回收机", "垃圾变成材料。", 40},
-    {ItemId::HookBarbed, "倒钩", "钓鱼更难，品质更高。", 20},
-    {ItemId::HookQuality, "精钩", "品质倾向金星。", 40},
+    {ItemId::HookBarbed, "倒钩", "品质略升但鱼更凶，较易脱钩。", 20},
+    {ItemId::HookQuality, "精钩", "品质稳升一档，更易出金星。", 40},
     {ItemId::BaitDeluxe, "精饵", "鱼更肯咬。", 8},
     {ItemId::CrabPot, "蟹笼饵", "隔天收蟹。", 6},
     {ItemId::WeaponCopper, "铜兵", "铜这一档。", 80},
@@ -181,7 +181,7 @@ const FishRow kFish[kFishSpeciesN + kLegendFishN] = {
     {"雪鳕", Season::Winter, 18, 26, false, false, FishSpotKind::Ocean, 36, false},
     {"灯笼鱼", Season::Winter, 20, 26, false, false, FishSpotKind::Ocean, 60, false},
     {"霜鲈", Season::Winter, 10, 16, true, false, FishSpotKind::River, 44, false},
-    {"窟鲦", Season::Spring, 6, 26, false, false, FishSpotKind::Mine, 40, false},
+    {"窟鲦", Season::Spring, 0, 26, false, false, FishSpotKind::Mine, 40, false},
     {"幽灵鱼", Season::Summer, 0, 26, false, false, FishSpotKind::Mine, 65, false},
     {"熔岩鳗", Season::Summer, 6, 26, false, false, FishSpotKind::Mine, 72, false},
     {"阴沟鱼", Season::Spring, 0, 26, false, false, FishSpotKind::Sewer, 50, false},
@@ -190,21 +190,21 @@ const FishRow kFish[kFishSpeciesN + kLegendFishN] = {
     {"海鲤", Season::Spring, 6, 20, false, false, FishSpotKind::Ocean, 24, false},
     {"河鲤", Season::Summer, 6, 20, false, false, FishSpotKind::River, 24, false},
     {"湖鲤", Season::Autumn, 6, 20, false, false, FishSpotKind::Lake, 24, false},
-    {"夜鲈", Season::Winter, 18, 24, false, false, FishSpotKind::Ocean, 46, false},
+    {"夜鲈", Season::Winter, 0, 26, false, false, FishSpotKind::Mine, 46, false},
     {"雨鲫", Season::Spring, 8, 16, true, false, FishSpotKind::Lake, 32, false},
     {"晴鲷", Season::Summer, 10, 16, false, true, FishSpotKind::Ocean, 38, false},
     {"晨鳗", Season::Autumn, 5, 8, false, false, FishSpotKind::River, 41, false},
     {"午鲈", Season::Winter, 11, 14, false, false, FishSpotKind::Lake, 34, false},
     {"潮鱼", Season::Spring, 6, 22, false, false, FishSpotKind::Ocean, 26, false},
-    {"滩鱼", Season::Summer, 6, 22, false, false, FishSpotKind::Ocean, 26, false},
-    {"沟鱼", Season::Autumn, 6, 22, false, false, FishSpotKind::Sewer, 30, false},
-    {"泉鱼", Season::Winter, 6, 22, false, false, FishSpotKind::Lake, 30, false},
-    {"礁鱼", Season::Spring, 12, 18, false, false, FishSpotKind::Ocean, 36, false},
-    {"湾鱼", Season::Autumn, 12, 18, false, false, FishSpotKind::Ocean, 36, false},
+    {"滩鱼", Season::Summer, 0, 26, false, false, FishSpotKind::Sewer, 34, false},
+    {"沟鱼", Season::Autumn, 0, 26, false, false, FishSpotKind::Sewer, 30, false},
+    {"泉鱼", Season::Autumn, 0, 26, false, false, FishSpotKind::Mine, 36, false},
+    {"礁鱼", Season::Spring, 0, 26, false, false, FishSpotKind::Desert, 44, false},
+    {"湾鱼", Season::Winter, 0, 26, false, false, FishSpotKind::Sewer, 36, false},
     {"潮王", Season::Winter, 20, 26, true, false, FishSpotKind::Ocean, 95, true},
     {"堤坝鲈", Season::Summer, 6, 11, false, false, FishSpotKind::River, 92, true},
-    {"暴雨鳗", Season::Spring, 0, 26, false, false, FishSpotKind::Mine, 93, true},
-    {"矿脉鱼", Season::Winter, 6, 16, false, false, FishSpotKind::Lake, 90, true},
+    {"暴雨鳗", Season::Spring, 0, 26, false, false, FishSpotKind::River, 93, true},
+    {"矿脉鱼", Season::Winter, 6, 16, false, false, FishSpotKind::Mine, 90, true},
     {"沙漠骨鱼", Season::Autumn, 12, 16, false, true, FishSpotKind::Desert, 94, true},
 };
 
@@ -229,9 +229,14 @@ Recipe MakeDish(int i) {
   const ItemId needA[] = {ItemId::Clam, ItemId::Egg, ItemId::Fish, ItemId::CropGreens, ItemId::Crab,
                           ItemId::Milk, ItemId::Fruit, ItemId::Seaweed, ItemId::Roe, ItemId::CropTaro};
   r.need[0] = needA[i % 10];
-  r.qty[0] = 1;
-  r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::None;
-  r.qty[1] = (i % 3 == 0) ? 1 : 0;
+  r.qty[0] = (r.need[0] == ItemId::Seaweed) ? 3 : (r.need[0] == ItemId::Clam || r.need[0] == ItemId::Egg ? 2 : 1);
+  if (r.need[0] == ItemId::Seaweed) {
+    r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::Clam;
+    r.qty[1] = (i % 3 == 0) ? 3 : 1;
+  } else {
+    r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::None;
+    r.qty[1] = (i % 3 == 0) ? 1 : 0;
+  }
   r.anySeason = true;
   r.buff = static_cast<BuffId>(1 + (i % 6));
   r.buffMin = 4 + (i % 8);
@@ -518,7 +523,7 @@ void FillGeneratedItem(ItemId id, ItemInfo& out) {
     std::snprintf(names[slot], 48, "文物%d", i - static_cast<int>(ItemId::ArtFirst) + 1);
     out.name = names[slot];
     out.desc = "挖掘或钓鱼宝箱里的旧物。";
-    out.sellPrice = 20;
+    out.sellPrice = 24;
     return;
   }
   if (IsMineral(id)) {
@@ -552,7 +557,7 @@ void FillGeneratedItem(ItemId id, ItemInfo& out) {
     std::snprintf(names[slot], 48, "菜%d", i - static_cast<int>(ItemId::FoodFirst) + 1);
     out.name = names[slot];
     out.desc = "吃了有劲。";
-    out.sellPrice = 20;
+    out.sellPrice = 24;
     return;
   }
   if (i >= static_cast<int>(ItemId::FishFirst) && i < static_cast<int>(ItemId::SeedExtraFirst)) {
