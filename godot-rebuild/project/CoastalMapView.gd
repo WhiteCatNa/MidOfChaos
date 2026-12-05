@@ -5,6 +5,7 @@ class_name CoastalMapView
 ## live villager positions, and player locator.
 
 signal navigate_to(world_pos: Vector2, label: String)
+signal map_blocked(message: String)
 
 var _map_rect := Rect2()
 var _map_scale := Vector2.ONE
@@ -23,9 +24,18 @@ func setup(font: Font) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
+func _current_scene_key(fallback: String = "") -> String:
+	var sk := str(_state.get("scene_key", ""))
+	if not sk.is_empty():
+		return sk
+	var s := str(_state.get("scene", ""))
+	if not s.is_empty():
+		return s
+	return fallback
+
 func set_state(state: Dictionary) -> void:
 	_state = state
-	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if str(_state.get("scene_key", "")) == "overworld" else Control.CURSOR_ARROW
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _current_scene_key("") == "overworld" else Control.CURSOR_ARROW
 	queue_redraw()
 
 func _as_bool(v: Variant) -> bool:
@@ -280,7 +290,7 @@ func _draw() -> void:
 		draw_line(Vector2(ox, ly), Vector2(ox + map_w, ly), grid_col, 1.0)
 
 	# Reserve HUD corner regions before placing dynamic pills/badges so they avoid collisions.
-	var scene := str(_state.get("scene_key", "overworld"))
+	var scene := _current_scene_key("overworld")
 	var center := Vector2(ox + map_w - 28.0, oy + 34.0)
 	var placed_rects: Array[Rect2] = [Rect2(center - Vector2(22.0, 28.0), Vector2(44.0, 50.0))]
 	var brief_text := ""
@@ -332,10 +342,10 @@ func _draw() -> void:
 		["barn", "牲口棚", Vector2(18, 16)],
 		["boatyard", "船坞", Vector2(0, -16)],
 		["shop", "渔具铺", Vector2(0, -15)],
-		["saloon", "海盐酒馆", Vector2(0, 18)],
-		["hall", "市政厅", Vector2(0, -15)],
-		["movie", "影院", Vector2(0, 18)],
-		["museum", "博物馆", Vector2(0, 18)],
+		["saloon", "阿珍的餐厅", Vector2(0, 18)],
+		["hall", "公所", Vector2(0, -15)],
+		["movie", "影院(未开)", Vector2(0, 18)],
+		["museum", "标本屋", Vector2(0, 18)],
 		["smith", "铁匠铺", Vector2(0, -15)],
 		["joja", "潮贸", Vector2(0, 18)],
 		["mine", "潮窟", Vector2(-6, -15)],
@@ -421,27 +431,28 @@ func _draw() -> void:
 		draw_circle(mp, 1.0, Color("eef9ff"))
 		_targets.append({"map_pos": mp, "world_pos": stand_pos, "label": _fish_site_label(site_id), "kind": "fish"})
 
-	# 6. Live villager pins (coastal teal).
-	for npc: Variant in _as_array(_state.get("npcs")):
-		if not npc is Dictionary: continue
-		var ndict := npc as Dictionary
-		var npos_raw: Variant = ndict.get("pos")
-		if not _is_finite_vec2(npos_raw): continue
-		var npos: Vector2 = npos_raw as Vector2
-		if npos.x < 0 or npos.x > 640 or npos.y < 0 or npos.y > 360: continue
-		var mp: Vector2 = to_map.call(npos)
-		draw_circle(mp, 4.0, Color("1a3147"))
-		draw_circle(mp, 2.8, Color("47b8c9"))
+	# 6. Live villager pins (coastal teal, overworld only).
+	if scene == "overworld":
+		for npc: Variant in _as_array(_state.get("npcs")):
+			if not npc is Dictionary: continue
+			var ndict := npc as Dictionary
+			var npos_raw: Variant = ndict.get("pos")
+			if not _is_finite_vec2(npos_raw): continue
+			var npos: Vector2 = npos_raw as Vector2
+			if npos.x < 0 or npos.x > 640 or npos.y < 0 or npos.y > 360: continue
+			var mp: Vector2 = to_map.call(npos)
+			draw_circle(mp, 4.0, Color("1a3147"))
+			draw_circle(mp, 2.8, Color("47b8c9"))
 
-		var npc_name := str(ndict.get("name", "乡邻"))
-		_targets.append({"map_pos": mp, "world_pos": npos, "label": npc_name, "kind": "npc"})
-		if _font != null and not npc_name.is_empty():
-			var next := _font.get_string_size(npc_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(8, 2)
-			var nrect := _pick_badge_rect(next, mp, [Vector2(5, -next.y - 3), Vector2(5, 5), Vector2(-next.x - 5, -next.y - 3), Vector2(-next.x * 0.5, -next.y - 8)], placed_rects)
-			placed_rects.append(nrect)
-			draw_rect(nrect, Color("dcefe0"))
-			draw_rect(nrect, Color("285356"), false, 1.0)
-			draw_string(_font, nrect.position + Vector2(4, 1 + _font.get_ascent(12)), npc_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("285356"))
+			var npc_name := str(ndict.get("name", "乡邻"))
+			_targets.append({"map_pos": mp, "world_pos": npos, "label": npc_name, "kind": "npc"})
+			if _font != null and not npc_name.is_empty():
+				var next := _font.get_string_size(npc_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(8, 2)
+				var nrect := _pick_badge_rect(next, mp, [Vector2(5, -next.y - 3), Vector2(5, 5), Vector2(-next.x - 5, -next.y - 3), Vector2(-next.x * 0.5, -next.y - 8)], placed_rects)
+				placed_rects.append(nrect)
+				draw_rect(nrect, Color("dcefe0"))
+				draw_rect(nrect, Color("285356"), false, 1.0)
+				draw_string(_font, nrect.position + Vector2(4, 1 + _font.get_ascent(12)), npc_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("285356"))
 
 	# 7. Player marker (outdoors exact coordinate; indoors/mine anchored on entrance).
 	var wpos: Variant = _state.get("player")
@@ -455,7 +466,8 @@ func _draw() -> void:
 	draw_circle(p_map, 5.2, Color("c84539"))
 	draw_circle(p_map, 2.0, Color("fff6c7"))
 	if _font != null:
-		var tag := "我在这里" if scene == "overworld" else "室内：%s" % str(_state.get("scene_name", scene))
+		var scene_label := str(_state.get("scene_name", scene))
+		var tag := "我在这里" if scene == "overworld" else ("户外：%s" % scene_label if scene == "desert" else "室内：%s" % scene_label)
 		var tsz := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 		var textent := tsz.ceil() + Vector2(8, 4)
 		var trect := _pick_badge_rect(textent, p_map, [Vector2(-textent.x * 0.5, -textent.y - 9.0), Vector2(-textent.x * 0.5, 9.0)], placed_rects)
@@ -551,8 +563,11 @@ func _gui_input(event: InputEvent) -> void:
 			_hover_index = closest
 			queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if str(_state.get("scene_key", "")) != "overworld":
+		var cur_scene := _current_scene_key("")
+		if cur_scene != "overworld":
 			accept_event()
+			var msg := "荒滩无法直接海图寻路，请先回到潮间村。" if cur_scene == "desert" else "请先走出室外再使用海图寻路。"
+			map_blocked.emit(msg)
 			return
 		var closest := _closest_target(event.position)
 		if closest >= 0:

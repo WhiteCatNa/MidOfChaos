@@ -115,6 +115,8 @@ var _trade_result: Dictionary = {}
 var _trade_context_kind := -1
 var _trade_fish_button: Button
 var _trade_goods_button: Button
+var _bag_sell_fish: Button
+var _bag_sell_goods: Button
 var _museum_list: ItemList
 var _museum_details_scroll: ScrollContainer
 var _museum_details: Label
@@ -292,7 +294,7 @@ var _day_summary_title: Label
 var _day_summary_meta_label: Label
 var _day_summary_body: Label
 var _day_summary_age := 99.0
-const RETRY_CONTROLS_TEXT := "WASD/左键 移动  E/右键 互动  滚轮 切换"
+const RETRY_CONTROLS_TEXT := "WASD/左键 移动  E/右键 互动  滚轮 切换\nShift 冲刺  F 进食  Tab 竹筐  J 手账  M 海图  P 技能"
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 const DEFAULT_FARM_LAYOUTS: Array = [
 	{"id":0,"name":"标准农场","allows_sprinkler":true,"desc":"地势平展，耕作均衡，适合稳妥经营菜畦与潮灌。"},
@@ -824,8 +826,11 @@ func _build_hud() -> void:
 	var controls_pill := PanelContainer.new()
 	controls_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	controls_pill.add_theme_stylebox_override("panel", _hud_pill_style())
-	_place(controls_pill, _hud, Vector2(24, 676), Vector2(0, 24))
-	var controls := _label(RETRY_CONTROLS_TEXT, 13, PAPER_LIGHT)
+	controls_pill.custom_minimum_size = Vector2(336, 0)
+	_place(controls_pill, _hud, Vector2(920, 646), Vector2(336, 0))
+	var controls := _label(RETRY_CONTROLS_TEXT, 12, PAPER_LIGHT)
+	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls_pill.add_child(controls)
 	_objective_panel = _paper(Vector2(972, 158), Vector2(284, 0), PAPER_LIGHT)
 	_objective_panel.custom_minimum_size = Vector2(284, 0)
@@ -1240,7 +1245,7 @@ func refresh(state: Dictionary) -> void:
 				lines.append("本层为电梯层（已达 %d 层）" % elev)
 			else:
 				lines.append("电梯已达 %d 层 · 下阶第 %d 层" % [elev, ((floor_num / 5) + 1) * 5])
-		lines.append("E 敲矿 / 攻击   R 装备   看到蓄力标记请避让")
+		lines.append("E 敲矿 / 攻击   R 装备当前手持   看到蓄力标记请避让")
 		_set_label_text(_farm_hint, "\n".join(lines))
 	else:
 		_set_label_text(_farm_name, "")
@@ -1325,6 +1330,7 @@ func refresh(state: Dictionary) -> void:
 	_set_label_text(_hotbar_names, _format_hotbar_hand(hand))
 	if _modal == "bag" and is_instance_valid(_bag_count):
 		_bag_count.text = "%d / 24 格    零钱 %d 金" % [_used_slots(), _as_int(state.get("money"), 0)]
+		_sync_bag_sell_buttons()
 	if _modal == "seeds":
 		var money_now: int = _as_int(state.get("money"), 0)
 		if is_instance_valid(_seed_gold_pill):
@@ -1851,6 +1857,8 @@ func close_modal() -> void:
 	_recipe_scroll = null
 	_quests_scroll = null
 	_book_tab_scroll = null
+	_bag_sell_fish = null
+	_bag_sell_goods = null
 	if is_instance_valid(_modal_layer):
 		_clear_children(_modal_layer)
 	if is_instance_valid(_shade):
@@ -1914,10 +1922,14 @@ func open_bag() -> void:
 	_detail = VBoxContainer.new()
 	_detail.add_theme_constant_override("separation", 4)
 	detail_panel.add_child(_detail)
-	var sell_fish := _button("1  批量售卖新鲜渔获", func() -> void: command.emit("sell", {"kind": 0}))
-	_place(sell_fish, frame, Vector2(20, 490), Vector2(272, 46))
-	var sell_goods := _button("2  批量售卖可交易物品", func() -> void: command.emit("sell", {"kind": 1}))
-	_place(sell_goods, frame, Vector2(304, 490), Vector2(284, 46))
+	_bag_sell_fish = _button("1  批量售卖新鲜渔获", func() -> void:
+		if _as_int(_state.get("trade_kind"), -1) == 0:
+			command.emit("sell", {"kind": 0}))
+	_place(_bag_sell_fish, frame, Vector2(20, 490), Vector2(272, 46))
+	_bag_sell_goods = _button("2  批量售卖可交易物品", func() -> void:
+		if _as_int(_state.get("trade_kind"), -1) == 1:
+			command.emit("sell", {"kind": 1}))
+	_place(_bag_sell_goods, frame, Vector2(304, 490), Vector2(284, 46))
 	var help_bg := _paper(Vector2(612, 486), Vector2(366, 66), PAPER_LIGHT)
 	help_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
@@ -1941,9 +1953,23 @@ func _bag_total_value(inventory: Array) -> int:
 			total += cnt * val
 	return total
 
+func _sync_bag_sell_buttons() -> void:
+	var tk := _as_int(_state.get("trade_kind"), -1)
+	if is_instance_valid(_bag_sell_fish):
+		var can_fish := tk == 0
+		_bag_sell_fish.disabled = not can_fish
+		_bag_sell_fish.text = "1  批量售卖新鲜渔获" if can_fish else "1  渔获（需餐厅/阿珍）"
+		_bag_sell_fish.tooltip_text = "" if can_fish else "请前往阿珍的餐厅或与阿珍当面交易"
+	if is_instance_valid(_bag_sell_goods):
+		var can_goods := tk == 1
+		_bag_sell_goods.disabled = not can_goods
+		_bag_sell_goods.text = "2  批量售卖可交易物品" if can_goods else "2  物资（需渔具铺柜台）"
+		_bag_sell_goods.tooltip_text = "" if can_goods else "请前往渔具铺柜台批量售卖物资"
+
 func _refresh_bag() -> void:
 	if _modal != "bag" or not is_instance_valid(_detail):
 		return
+	_sync_bag_sell_buttons()
 	var inventory: Array = _as_array(_state.get("inventory"))
 	for index in range(_bag_cells.size()):
 		var item: Dictionary = _as_dict(inventory[index]) if index < inventory.size() else {}
@@ -2047,6 +2073,7 @@ func show_map() -> void:
 	_map_view = CoastalMapSource.new()
 	_map_view.setup(_font)
 	_map_view.navigate_to.connect(func(wpos: Vector2, label: String) -> void: command.emit("map_walk", {"pos": wpos, "label": label}))
+	_map_view.map_blocked.connect(func(msg: String) -> void: show_message(msg))
 	_place(_map_view, frame, Vector2(24, 108), Vector2(928, 466))
 	_map_view.set_state(_state)
 	var legend := _label("海岸潮线与路网随潮汐实时变化，显示村中重要地标与此刻乡邻所在。", 16, MUTED)
@@ -3615,7 +3642,7 @@ func update_fishing_result(result: Dictionary) -> void:
 	var done := _button("返回", close_modal)
 	_place(done, frame, Vector2(28, 380), Vector2(730, 48))
 	_fish_controls = [_fish_result_scroll, done]
-	_fish_result_scroll.grab_focus()
+	done.grab_focus()
 
 func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 	# A progress guard must retain its original sleep panel and focus.
@@ -3822,7 +3849,7 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_ESCAPE: close_modal()
 		elif key == KEY_TAB: _cycle_focus(_fish_controls, key_event.shift_pressed)
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]: _fish_result_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
-		elif key in [KEY_E, KEY_ENTER, KEY_KP_ENTER] and get_viewport().gui_get_focus_owner() is Button: close_modal()
+		elif key in [KEY_E, KEY_ENTER, KEY_KP_ENTER]: close_modal()
 		return true
 	if _modal == "animals":
 		if key == KEY_ESCAPE: close_modal()
@@ -4098,9 +4125,15 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_E or key == KEY_ENTER or key == KEY_KP_ENTER:
 			_activate_selected()
 		elif key == KEY_1:
-			command.emit("sell", {"kind": 0})
+			if _as_int(_state.get("trade_kind"), -1) == 0 and is_instance_valid(_bag_sell_fish) and not _bag_sell_fish.disabled:
+				command.emit("sell", {"kind": 0})
+			else:
+				show_message("批量售卖新鲜渔获需在阿珍的餐厅或与阿珍当面交易。")
 		elif key == KEY_2:
-			command.emit("sell", {"kind": 1})
+			if _as_int(_state.get("trade_kind"), -1) == 1 and is_instance_valid(_bag_sell_goods) and not _bag_sell_goods.disabled:
+				command.emit("sell", {"kind": 1})
+			else:
+				show_message("批量售卖可交易物品需在渔具铺柜台。")
 		elif key == KEY_R:
 			command.emit("equip",{"slot":_selected})
 		elif key == KEY_F:
