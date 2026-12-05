@@ -1,3 +1,29 @@
+# 2026-12-05 全量代码审查缺陷修复（#1–#23）与 macOS 独立应用重打包（v7.0.0）
+
+- **v7.0.0（本轮多提交：`eb2135e` / `ddc25bb` / `dfe13aa` / `d8eb2c5` + 测试/文档收尾）· 修复全面审查编号 #1–#23 全部核心、界面、世界渲染与循环问题**:
+  - **C++ 核心与 GDExtension 桥接 (`src/*`, `godot-rebuild/bridge/*`)**:
+    - `#1` 补全铁砧冶炼与工具/武器升级链（`World::TryUpgradeWeapon` 与 `TideGameBridge::smelt_ore` / `upgrade_tool` / `upgrade_weapon` 及 `geode_data().smith` 契约）；
+    - `#2` 补齐 `InteractKind::FruitTree` 交互路由；`#3` 收口商店/住宅隐身 NPC 遮罩并在异常命中时回退重查可见目标；
+    - `#17` 统一桥接 DTO（`tide_phase`/`tide_name`、`in_boat`、可食用物品 `stamina`、庆典 `kind="festival"` 及 `World::Act` 拒绝返回 `ok=false`）；
+    - `#18` / `#19` / `#23` 修复 UTF-8 与静止缓冲区/越界隐患、`Dagger`/`Hammer`/`Sling` 武器叠伤、统一经由 `CreditMoney()` 入账、强化 `World::Save` / `KnockOut` 与清理死分支。
+  - **UI 与海图 (`godot-rebuild/project/SampleUI.gd`, `CoastalMapView.gd`)**:
+    - `#1` 铁砧弹窗渲染冶炼及工具/武器升级按钮；`#4` 消除裸 `bool(...)` 并补齐 `Dictionary`/`Array`/`Vector2` 防护；
+    - `#7` / `#8` 补全 `cook`/`craft`/`quests`/`restart`/`seeds`/`dialog`/`journal`/`elevator`/`pause`/`hall`/`sleep` 键盘焦点闭环、解除垂钓 `KEY_Q` 误关并隔离 `_note_feedback_panel` 遮罩与 HUD 弹窗重入；
+    - `#9` / `#17` / `#20` 消除牧场入口/提示/对话/背包与榜单遮挡、对齐 `12/10` 心数上限与 `tide_phase` 回退、`ready is bool` 校验，并强化海图避让标注、色块图例与室内锁定。
+  - **世界渲染与美术 (`godot-rebuild/project/WorldView.gd`, `Art.gd`)**:
+    - `#4` / `#5` / `#22` 加固 Godot 4.7.2 类型与有限坐标防护、图像/图集空句柄与负缓存、`player()` 宽度约束及完整多边形 `_walk_surface_key`；
+    - `#13`–`#16` / `#20` 开放四季白昼微生态（秋叶/冬雪）、独立 `_world_overlays` 修正 Y-sort 与浮空阴影、补全荒漠夜灯星空、缓存排除区/浅滩并烘焙海堤纹理、补充视口裁剪与四季水岸积雪细节。
+  - **主循环与音频 (`godot-rebuild/project/Main.gd`, `AudioDirector.gd`)**:
+    - `#1` / `#17` 路由 `smith_smelt` / `smith_upgrade_tool` / `smith_upgrade_weapon`、严格 `ready is bool` 判定并兼容宠物 `"喉咙里响"` 反馈；
+    - `#10`–`#12` / `#20` / `#23` 修复 `_follow_route` 空路径误交互、`tick` 时序与 `_hold_interact_timer`/修饰键防护、焦点切换暂停音频 (`set_paused`)、退出树安全防护及音频总线退出恢复。
+  - **测试卫生与 macOS 应用重构 (`godot-rebuild/tests/test_mine_ui.gd`, `test_fishing_bridge.gd`)**:
+    - `#21` 修复 `test_mine_ui.gd` 音频退出关闭等待以消除 `2 ObjectDB / 1 resource` 泄漏，修正 `test_fishing_bridge.gd` 动态标准钓点与 `CHAOjian 12/13` 前瞻存档断言并消除 L69 `SCRIPT ERROR`。
+    - `#6` 重新构建 `godot-rebuild/project/bin/libtide_game.dylib` 并执行 `godot-rebuild/tools/pack_macos.py` 更新 `~/Applications/潮间带·海风新章.app`（`CFBundleVersion=20261205.700`，内嵌原生库 Mach-O UUID 与工程现行库一致且通过严格 `codesign` 校验）。
+- **全套严格无头模式（`--headless`）最终回归（零失败、零 `SCRIPT ERROR`、零泄漏）**:
+  - **C++ CTest 全套**: `44/44 passed`（`39.46 sec`）。
+  - **Godot 无头自动化全套（18 项常驻套件全绿，零泄漏）**: `test_sale_layout_hotfix.gd` (`75/75`)、`test_museum_status_layout.gd` (`27/27`)、`test_unified_ui.gd` (`19/19`)、`test_art_contract.gd` (`1061/1061`)、`test_village.gd` (`6/6`)、`test_chicken_motion_reader.gd` (`62/62`)、`test_farm_layout_and_skills.gd` (`33/33`)、`test_mining.gd` (`739/739`)、`test_farming.gd` (`2413/2413`，无 `--quit-after` 截断跑全 28 作物)、`test_audio_ui.gd` (`69/69`)、`test_audio_main.gd` (`97/97`)、`test_fishing_audio.gd` (`30/30`)、`test_fishing_ui.gd` (`204/204`)、`test_mine_ui.gd` (`46/46`，0 ObjectDB 泄漏)、`test_fishing_precast_ui.gd` (`117/117`)、`test_progress_safety.gd` (`92/92`)、`test_husbandry_ui.gd` (`67/67`)、`test_lost_books_ui.gd` (`60/60`)。
+  - **桥接修复与专项无头自测**: `test_fishing_bridge.gd`（`58/58` 通过，0 `SCRIPT ERROR`）；`test_v700_headless.gd`（`81/81` 通过，0 `SCRIPT ERROR`，0 泄漏）。
+
 # 2026-12-04 荒漠绿洲翠蜓、深穴紫金秘法光晕与巴士夜灯星夜（v6.6.0 · Antigravity 设计 / Codex CLI 实作）
 
 - **v6.6.0（本提交）· 海岸荒漠昼夜生态氛围与头骨洞穴入口视觉预告 ([WorldView.gd](project/WorldView.gd))**:

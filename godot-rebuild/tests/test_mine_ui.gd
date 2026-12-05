@@ -60,6 +60,19 @@ func capture_sizes(label: String) -> void:
 		DisplayServer.window_set_size(dimensions)
 		await capture("%s-%dx%d" % [label, dimensions.x, dimensions.y])
 
+func finish(code: int) -> void:
+	if is_instance_valid(game):
+		if game.has_method("_shutdown_audio"):
+			game.call("_shutdown_audio")
+		var audio_deadline := Time.get_ticks_usec() + 500000
+		while Time.get_ticks_usec() < audio_deadline:
+			await process_frame
+		game.queue_free()
+		game = null
+		await process_frame
+		await process_frame
+	quit(code)
+
 func run() -> void:
 	directory = OS.get_environment("MOC_CAPTURE_DIR")
 	if directory.is_empty(): directory = OS.get_cache_dir().path_join("moc-mine-ui-%d" % OS.get_process_id())
@@ -76,12 +89,12 @@ func run() -> void:
 	for place: Dictionary in state().get("places", []):
 		if place.get("key") == "mine": entrance = place.get("pos")
 	if not check(entrance != Vector2.ZERO and walk(entrance), "Reach actual mine entrance"):
-		quit(1)
+		await finish(1)
 		return
 	game._apply_result(game.bridge.interact())
 	game._refresh()
 	if not check(state().get("scene_key") == "mine", "Enter mine through actual interaction"):
-		quit(1)
+		await finish(1)
 		return
 	game.ui.show_message("这是较长的矿洞提示。".repeat(18))
 	await process_frame
@@ -226,6 +239,4 @@ func run() -> void:
 		check(game.ui._elevator_buttons.size() == rows.size(), "All fixture stops remain available at " + str(size))
 	game.ui.close_modal()
 	print("MINE_UI checks=", checks, " failures=", failures, " captures=", directory)
-	game.queue_free()
-	await process_frame
-	quit(1 if failures else 0)
+	await finish(1 if failures else 0)

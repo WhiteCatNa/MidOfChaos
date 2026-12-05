@@ -27,14 +27,22 @@ func walk(goal: Vector2) -> bool:
 			return false
 	b.move(Vector2.ZERO,.025)
 	return true
+func spot_standing(spot_id: String, fallback: Vector2) -> Vector2:
+	var geom: Variant = b.snapshot().get("layout_geometry", {})
+	if geom is Dictionary:
+		for site: Variant in geom.get("fish_sites", []):
+			if site is Dictionary and str(site.get("id", "")) == spot_id and site.get("standing") is Vector2:
+				return site.get("standing") as Vector2
+	return fallback
+
 func other_supported_spots() -> void:
 	b.new_game(20261106)
-	for entry in [[Vector2(100,188),1],[Vector2(240,304),2]]:
+	for entry in [[spot_standing("fish_river", Vector2(230,180)),1],[spot_standing("fish_lake", Vector2(292,328)),2]]:
 		if not walk(entry[0]): return
 		check(b.query_at(b.snapshot().player).index==entry[1],"canonical visible spot index")
 		var begun: Dictionary = b.fishing_begin(entry[1])
-		check(begun.ok and begun.state.spot_index==entry[1],"public River/Lake cast begins")
-		if begun.ok: check(b.fishing_cancel(begun.session_id).ok,"cancel supported water cast")
+		check(bool(begun.get("ok",false)) and begun.get("state") is Dictionary and begun.state.spot_index==entry[1],"public River/Lake cast begins")
+		if bool(begun.get("ok",false)): check(b.fishing_cancel(begun.session_id).ok,"cancel supported water cast")
 	var entrance := Vector2.ZERO
 	for place: Dictionary in b.snapshot().places:
 		if place.key=="mine": entrance=place.pos
@@ -54,19 +62,20 @@ func run() -> void:
 	b = ClassDB.instantiate("TideGameBridge")
 	b.new_game(123)
 	check(b.fishing_data().active==false,"idle data is available")
-	if not walk(Vector2(144,220)):
+	if not walk(spot_standing("fish_ocean", Vector2(104,150))):
 		b = null
 		quit(1)
 		return
 	var before: Dictionary = b.snapshot()
 	var begun: Dictionary = b.interact()
-	check(begun.ok and begun.kind=="fishing" and begun.code=="active","real interact begins fishing")
-	if not begun.ok:
+	var begun_ok: bool = begun.get("ok") is bool and begun.get("ok") == true and str(begun.get("kind",""))=="fishing" and str(begun.get("code",""))=="active" and begun.get("state") is Dictionary
+	check(begun_ok,"real interact begins fishing")
+	if not begun_ok:
 		printerr(begun)
 		b = null
 		quit(1)
 		return
-	check(begun.state.bait_policy_label=="从快捷栏选饵；无饵也可","UTF-8 bait policy label")
+	check(begun.state.get("bait_policy_label","")=="从快捷栏选饵；无饵也可","UTF-8 bait policy label")
 	var token: int = begun.session_id
 	check(before.stamina-b.snapshot().stamina==8,"one entry cost")
 	check(not begun.state.has("fish_id") and not begun.state.has("fish_name"),"active species remains hidden")
@@ -100,7 +109,7 @@ func run() -> void:
 	check(restored.paused and abs(restored.progress-saved.progress)<.00001,"restored progress is frozen")
 	check(b.fishing_confirm(token).code=="stale_session","old token cannot act on restored cast")
 	var serialized := FileAccess.get_file_as_string(slot)
-	var future := serialized.replace("CHAOjian 11","CHAOjian 12")
+	var future := serialized.replace("CHAOjian 12","CHAOjian 13").replace("CHAOjian 11","CHAOjian 12")
 	file=FileAccess.open(output.path_join("future.txt"),FileAccess.WRITE);file.store_string(future);file.close()
 	b.set_save_path(output.path_join("future.txt"));frozen=JSON.stringify(b.snapshot())
 	check(not b.load_game().ok,"future writer rejected while cast paused")
