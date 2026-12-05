@@ -145,7 +145,7 @@ bool act_refused(const std::string& message) {
     "酿酒桶要", "制罐机要", "回收机要", "孵化器等蛋", "还在做",
     "台风天", "蔬菜请放进制罐机", "天寒浪大", "林子里还没有", "孵化器里已经有",
     "自动喂食器已经在", "需要自动喂食器", "今天的石脉", "这丛金潮果", "巨型作物占着",
-    "这格已经撒过生长激素", "庄稼已经熟了", "粗茶随身", "正穿着或握", "这件要紧",
+    "这格已经撒过生长激素", "庄稼已经熟了", "庄稼已经长出苗", "粗茶随身", "正穿着或握", "这件要紧",
     "这件正穿着", "铁还是冷", "公所已经亮"
   };
   for (const char* prefix : kRefusalPrefixes) {
@@ -1141,7 +1141,7 @@ bool TideGameBridge::npc_visible(int index) const {
   const auto& n=world_.npcs[size_t(index)];
   const bool social=n.id==tide::NpcId::Zhou||n.id==tide::NpcId::Ji||n.id==tide::NpcId::Hai||
     n.id==tide::NpcId::Mei||n.id==tide::NpcId::Yun||n.id==tide::NpcId::Shan||n.id==tide::NpcId::Tao;
-  const bool cast=social||n.id==tide::NpcId::Chen||n.id==tide::NpcId::Zhen||n.id==tide::NpcId::Lin||n.id==tide::NpcId::Qiang||n.id==tide::NpcId::Po||n.id==tide::NpcId::Mayor;
+  const bool cast=social||n.id==tide::NpcId::Chen||n.id==tide::NpcId::Zhen||n.id==tide::NpcId::Lin||n.id==tide::NpcId::Qiang||n.id==tide::NpcId::Po||n.id==tide::NpcId::Mayor||(tide::HasFlag(world_.flags,tide::Flag::Married)&&n.id==world_.spouseId);
   if(!cast)return false;
   if(world_.scene==Scene::Overworld)return n.pos.x>=0&&n.pos.x<=640&&n.pos.y>=0&&n.pos.y<=360;
   if(world_.scene==Scene::Shop) {

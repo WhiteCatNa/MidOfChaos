@@ -1689,12 +1689,16 @@ int main() {
     auto& tile = w.farm[0];
     tile.tilled = true;
     tile.crop = CropId::Greens;
-    tile.stage = w.GrowNeed(tile.crop);
+    tile.stage = 0;
     CHECK(w.AddItem(ItemId::SpeedGro, 2, w.AbsDay()) == 2);
     w.hotbarSel = 0;
     w.ActFarmTile(tile, false);
-    CHECK(tile.speedGro && tile.fertilized && w.CountItem(ItemId::SpeedGro) == 1);
+    CHECK(tile.speedGro && !tile.fertilized && w.CountItem(ItemId::SpeedGro) == 1);
     const float stamina = w.stamina;
+    w.ActFarmTile(tile, false);
+    CHECK(tile.crop == CropId::Greens && tile.speedGro && w.CountItem(ItemId::SpeedGro) == 1);
+    CHECK(w.stamina == stamina);
+    tile.stage = w.GrowNeed(tile.crop);
     w.ActFarmTile(tile, false);
     CHECK(tile.crop == CropId::Greens && tile.speedGro && w.CountItem(ItemId::SpeedGro) == 1);
     CHECK(w.stamina == stamina);

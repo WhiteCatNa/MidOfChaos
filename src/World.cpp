@@ -1985,11 +1985,12 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* c
   }
   const ItemId hand = HotbarItem();
   if (FarmFertilizer(hand) && t.tilled) {
+    if (t.crop != CropId::None && t.stage > 0)
+      return "庄稼已经长出苗了，现在没法施肥。";
     if (hand == ItemId::SpeedGro) {
       if (t.speedGro) return "这格已经撒过生长激素了。";
       TakeItem(hand, 1);
       t.speedGro = true;
-      t.fertilized = true;
       AddSkillXp(SkillId::Farming, 2);
       return "生长激素洒上了。";
     }
@@ -2049,7 +2050,7 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* c
     const std::string name = CropName(t.crop);
     t.crop = CropId::None;
     t.stage = 0;
-    t.watered = t.sprinkler || t.sprinklerTier > 0;
+    t.watered = t.watered || t.sprinkler || t.sprinklerTier > 0;
     t.fertilized = false;
     t.fertTier = 0;
     t.speedGro = false;
@@ -2600,11 +2601,31 @@ bool World::CanTraverse(Vec2 from, Vec2 to) const {
   if (!GeometryCanTraverse(layoutId, scene, from, to, forecast.weather, inBoat, WaterlineY(), seed))
     return false;
   if (scene == Scene::Overworld && inBoat) {
-    const float wl = layoutId == LayoutId::Legacy
-                         ? WaterlineY()
-                         : GeometryWaterline(layoutId, WaterlineY(), to.x, seed);
-    const float boundary = std::max(wl + 14.f, Geometry(layoutId).beachTop);
-    if (from.y < boundary && to.y >= boundary) return false;
+    const auto& g = Geometry(layoutId);
+    const float base = WaterlineY();
+    auto inBoatWater = [&](Vec2 p) {
+      const float wl = layoutId == LayoutId::Legacy
+                           ? base
+                           : GeometryWaterline(layoutId, base, p.x, seed);
+      if (p.y > g.deepTop - 8.f && p.y < std::max(wl, g.flatsTop)) return true;
+      if (layoutId == LayoutId::Coastal) {
+        for (const auto& body : g.waterBodies)
+          if (body.kind != FishSpotKind::Ocean && GeometryContains(body.polygon, p)) return true;
+      }
+      return false;
+    };
+    if (inBoatWater(from)) {
+      if (!inBoatWater(to)) return false;
+      const float distance = Dist(from, to);
+      const int n = std::max(1, int(std::ceil(distance / 0.5f)));
+      for (int i = 1; i < n; ++i) {
+        const Vec2 p{from.x + (to.x - from.x) * float(i) / n,
+                     from.y + (to.y - from.y) * float(i) / n};
+        if (!inBoatWater(p)) return false;
+      }
+    } else if (from.y < g.dikeTop && !inBoatWater(to) && to.y >= from.y) {
+      return false;
+    }
   }
   return true;
 }
@@ -5679,6 +5700,18 @@ bool World::LoadInPlace(const std::string& path, LayoutLoadReport* report) {
   if (!completeNpcPositions) UpdateNpcs();
   if(ver==12&&!parsedLayout)return false;
   if(!MigrateWorldLayout(*this,sourceLayout,kCurrentLayoutId,report))return false;
+  if (HasFlag(flags, Flag::Married) && spouseId != NpcId::COUNT &&
+      size_t(spouseId) < npcs.size() && npcs[size_t(spouseId)].pos.x < 0.f) {
+    auto& sp = npcs[size_t(spouseId)];
+    const int m = static_cast<int>(clock.minute);
+    sp.pos = NpcPlaceAt(sp.id, clock, forecast, tide.flatsWalkable, flags, layoutId);
+    if (sp.pos.x < 0.f) sp.pos = NpcHome(sp.id, layoutId);
+    if (scene == Scene::Home && (m >= 18 * 60 || m < 9 * 60))
+      sp.pos = {100.f, 56.f};
+    else if (m >= 18 * 60 || m < 9 * 60)
+      sp.pos = layoutId == LayoutId::Legacy ? Vec2{80.f, 248.f}
+                                            : Vec2{HomeRect(layoutId).pos.x + 8.f, HomeRect(layoutId).pos.y + 8.f};
+  }
   return true;
 }
 
