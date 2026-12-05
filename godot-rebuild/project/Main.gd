@@ -50,8 +50,11 @@ var _fx_mobs: Dictionary = {}
 var _fx_rocks_broken := 0
 var _fx_broken_rocks: Dictionary = {}
 var _fx_pending_prof := -1
+var _fx_knockout_count := 0
+var _fx_rescue_count := 0
 var _suppress_next_pickup_fx := false
 var _pending_click_interact := false
+var _pending_click_target: Dictionary = {}
 var _hold_interact_timer := 0.0
 var _quest_sync_day := -1
 var _quest_sync_scene := ""
@@ -345,7 +348,66 @@ func _clear_route() -> void:
 	_route_blocked_time = 0.0
 	_route_replanned = false
 	_pending_click_interact = false
+	_pending_click_target.clear()
 	_sync_route_visual()
+
+func _query_click_target(world_pt: Vector2) -> Dictionary:
+	if not (is_finite(world_pt.x) and is_finite(world_pt.y)):
+		return {}
+	if bridge != null and bridge.has_method("query_at"):
+		var q: Variant = bridge.call("query_at", world_pt)
+		if q is Dictionary:
+			var qd: Dictionary = q as Dictionary
+			var qkind := _int_or(qd.get("kind"), 0)
+			var qtitle := str(qd.get("title", ""))
+			if qkind != 0 and not qtitle.is_empty():
+				return {
+					"kind": qkind,
+					"index": _int_or(qd.get("index"), -1),
+					"animal_area": _int_or(qd.get("animal_area"), -1),
+					"pos": _finite_vec2(qd.get("pos"), world_pt),
+					"radius": maxf(8.0, _float_or(qd.get("radius"), 14.0)),
+					"title": qtitle,
+					"exact": true
+				}
+	if _click_hits_interactable(world_pt):
+		return {
+			"kind": -1,
+			"index": -1,
+			"animal_area": -1,
+			"pos": world_pt,
+			"radius": 14.0,
+			"title": "",
+			"exact": false
+		}
+	return {}
+
+func _target_matches_prompt(target: Dictionary, prompt_dict: Dictionary) -> bool:
+	if target.is_empty() or str(prompt_dict.get("title", "")).is_empty():
+		return false
+	var tk := _int_or(target.get("kind"), -1)
+	var ti := _int_or(target.get("index"), -1)
+	var pk := _int_or(prompt_dict.get("kind"), -1)
+	var pi := _int_or(prompt_dict.get("index"), -1)
+	if tk > 0:
+		if pk != tk:
+			return false
+		if ti >= 0 and pi != ti:
+			return false
+		return true
+	var tpos: Vector2 = _finite_vec2(target.get("pos"), Vector2.INF)
+	var ppos: Vector2 = _finite_vec2(prompt_dict.get("pos"), Vector2.INF)
+	return is_finite(tpos.x) and is_finite(ppos.x) and ppos.distance_to(tpos) <= 14.0
+
+func _face_toward(target_pos: Vector2) -> void:
+	if bridge == null or _as_bool(state.get("sitting", false)):
+		return
+	if not (is_finite(target_pos.x) and is_finite(target_pos.y)):
+		return
+	var ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
+	var delta := target_pos - ppos
+	if is_finite(delta.x) and is_finite(delta.y) and delta.length_squared() > 1.0:
+		bridge.move(delta, 0.00001)
 
 func _click_hits_interactable(world_pt: Vector2) -> bool:
 	if not is_finite(world_pt.x) or not is_finite(world_pt.y):
@@ -428,12 +490,17 @@ func _follow_route(delta: float) -> void:
 		_sync_route_visual()
 	if route.is_empty():
 		var do_interact := _pending_click_interact
+		var target_meta: Dictionary = _pending_click_target.duplicate()
 		_pending_click_interact = false
+		_pending_click_target.clear()
 		bridge.move(Vector2.ZERO,delta)
 		if do_interact and _session_started and ui != null and not ui.is_modal_open():
 			_refresh(true)
 			var prompt_dict: Dictionary = _as_dict(state.get("prompt"))
-			if not str(prompt_dict.get("title", "")).is_empty():
+			if _target_matches_prompt(target_meta, prompt_dict):
+				var tpos: Vector2 = _finite_vec2(prompt_dict.get("pos"), Vector2.INF)
+				if is_finite(tpos.x):
+					_face_toward(tpos)
 				_apply_result(_interact_with_audio())
 
 # A live fishing cast owns world time; never run the ordinary tick/movement path.
@@ -793,8 +860,28 @@ func _reset_fx_baseline(s: Dictionary) -> void:
 	_fx_rocks_broken = _int_or(mine_info.get("broken"), 0)
 	_fx_broken_rocks = _as_dict(mine_info.get("broken_rocks"))
 	_fx_pending_prof = _int_or(s.get("pending_profession_skill"), -1)
+	_fx_knockout_count = _int_or(s.get("knockout_count"), 0)
+	_fx_rescue_count = _int_or(s.get("rescue_count"), 0)
+	if bridge != null and bridge.has_method("pop_toasts"):
+		bridge.call("pop_toasts")
 	_suppress_next_pickup_fx = false
 	_fx_initialized = true
+
+func _drain_toasts() -> void:
+	if bridge == null or ui == null or not _session_started or not _fx_initialized:
+		return
+	if not bridge.has_method("pop_toasts"):
+		return
+	var raw_toasts: Variant = bridge.call("pop_toasts")
+	if not raw_toasts is Array:
+		return
+	var msgs: Array[String] = []
+	for entry: Variant in (raw_toasts as Array):
+		var msg := str(entry).strip_edges()
+		if not msg.is_empty() and not msgs.has(msg):
+			msgs.append(msg)
+	if not msgs.is_empty():
+		ui.show_message("  ".join(msgs))
 
 func _process_state_feedback(s: Dictionary) -> void:
 	if not _session_started or world_view == null:
@@ -814,8 +901,23 @@ func _process_state_feedback(s: Dictionary) -> void:
 		if ui != null and ui.has_method("pulse_money"):
 			ui.call("pulse_money")
 	_fx_money = money
+	var knockout_count := _int_or(s.get("knockout_count"), 0)
+	var knocked_out := knockout_count > _fx_knockout_count
+	if knocked_out:
+		_play_sfx("hurt")
+		world_view.spawn_popup(player + Vector2(0, -16), "体力不支晕倒！", Color("ff6b6b"), true)
+		world_view.spawn_burst(player + Vector2(0, -6), "hit")
+		world_view.trigger_shake(3.0, 0.28)
+	_fx_knockout_count = knockout_count
+	var rescue_count := _int_or(s.get("rescue_count"), 0)
+	if rescue_count > _fx_rescue_count:
+		_play_sfx("water")
+		world_view.spawn_popup(player + Vector2(0, -16), "潮汐救援上岸！", Color("7fe6dc"), true)
+		world_view.spawn_burst(player + Vector2(0, -4), "ripple")
+		world_view.trigger_shake(1.8, 0.16)
+	_fx_rescue_count = rescue_count
 	var hp := _float_or(s.get("hp"), 100.0)
-	if hp < _fx_hp - 0.1 and scene == _fx_scene:
+	if hp < _fx_hp - 0.1 and scene == _fx_scene and not knocked_out:
 		var dmg := maxi(1, roundi(_fx_hp - hp))
 		_play_sfx("hurt")
 		world_view.spawn_popup(player + Vector2(0, -14), "-%d" % dmg, Color("ff6b6b"), true)
@@ -998,6 +1100,7 @@ func _refresh(check_disk: bool = true) -> void:
 	ui.refresh(state)
 	world_view.update_state(state,0)
 	_process_state_feedback(state)
+	_drain_toasts()
 	var qday := _int_or(state.get("day"), -1)
 	if qday != _talked_day:
 		_talked_day = qday
@@ -1056,7 +1159,19 @@ func _input(event: InputEvent) -> void:
 		_play_sfx("swing")
 		if world_view != null:
 			var dpos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
-			world_view.spawn_burst(dpos, "till")
+			var dash_scene := str(state.get("scene_key", "overworld"))
+			var dash_style := "till"
+			if _as_bool(state.get("in_boat", false)):
+				dash_style = "ripple"
+			elif dash_scene in ["mine", "skull"]:
+				dash_style = "dust"
+			elif dash_scene != "overworld":
+				dash_style = "step"
+			elif world_view.has_method("is_hard_surface") and _as_bool(world_view.call("is_hard_surface", dpos)):
+				dash_style = "dust"
+			elif _int_or(state.get("season"), 0) == 3:
+				dash_style = "snow"
+			world_view.spawn_burst(dpos, dash_style)
 			world_view.spawn_dash_ghost(dpos, _float_or(state.get("facing"), PI * 0.5))
 		if ui.has_method("dismiss_day_summary"):
 			ui.call("dismiss_day_summary")
@@ -1086,7 +1201,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _dash_timer > 0.0:
 			return
 		if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
+			var r_world_pt := get_viewport().get_canvas_transform().affine_inverse() * mouse_event.position
+			var r_target: Dictionary = _query_click_target(r_world_pt)
+			var r_ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
+			var r_prompt: Dictionary = _as_dict(state.get("prompt"))
+			if not r_target.is_empty() and _as_bool(r_target.get("exact", false)):
+				var t_pos: Vector2 = _finite_vec2(r_target.get("pos"), r_world_pt)
+				var t_rad: float = maxf(8.0, _float_or(r_target.get("radius"), 14.0))
+				if r_ppos.distance_to(t_pos) <= maxf(t_rad + 8.0, 24.0):
+					if _target_matches_prompt(r_target, r_prompt):
+						_clear_route()
+						_face_toward(t_pos)
+						_apply_result(_interact_with_audio())
+					else:
+						var r_route: Array = bridge.path_to(t_pos)
+						if r_route.is_empty() and t_pos.distance_to(r_world_pt) > 0.5:
+							r_route = bridge.path_to(r_world_pt)
+						if not r_route.is_empty():
+							_clear_route()
+							route = r_route
+							_pending_click_interact = true
+							_pending_click_target = r_target
+							_sync_route_visual()
+						else:
+							_clear_route()
+							_face_toward(t_pos)
+							_apply_result(_interact_with_audio())
+					get_viewport().set_input_as_handled()
+					return
 			_clear_route()
+			if is_finite(r_world_pt.x) and is_finite(r_world_pt.y):
+				_face_toward(r_world_pt)
 			_apply_result(_interact_with_audio())
 			get_viewport().set_input_as_handled()
 			return
@@ -1096,29 +1241,28 @@ func _unhandled_input(event: InputEvent) -> void:
 			var world_pt := get_viewport().get_canvas_transform().affine_inverse() * mouse_event.position
 			if world_view != null:
 				world_view.spawn_burst(world_pt, "click")
-			var hits := _click_hits_interactable(world_pt)
+			var target_info: Dictionary = _query_click_target(world_pt)
+			var hits: bool = not target_info.is_empty()
 			var ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 			var prompt_dict: Dictionary = _as_dict(state.get("prompt"))
-			var prompt_pos: Vector2 = _finite_vec2(prompt_dict.get("pos"), Vector2.INF)
-			var prompt_matches_click := false
-			if not str(prompt_dict.get("title", "")).is_empty():
-				if is_finite(prompt_pos.x) and prompt_pos.distance_to(world_pt) <= 12.0:
-					prompt_matches_click = true
-				elif bridge != null and bridge.has_method("query_at"):
-					var cq: Dictionary = _as_dict(bridge.call("query_at", world_pt))
-					if _int_or(cq.get("kind"), -1) == _int_or(prompt_dict.get("kind"), -2) and _int_or(cq.get("index"), -1) == _int_or(prompt_dict.get("index"), -2):
-						prompt_matches_click = true
-			if hits and prompt_matches_click and ppos.distance_to(world_pt) <= 16.0:
+			var prompt_matches_click: bool = _target_matches_prompt(target_info, prompt_dict)
+			var target_pos: Vector2 = _finite_vec2(target_info.get("pos"), world_pt) if hits else world_pt
+			var target_rad: float = maxf(14.0, _float_or(target_info.get("radius"), 16.0)) if hits else 16.0
+			if hits and prompt_matches_click and ppos.distance_to(target_pos) <= target_rad + 2.0:
 				_clear_route()
+				_face_toward(target_pos)
 				_apply_result(_interact_with_audio())
 			else:
 				_clear_route()
 				route = bridge.path_to(world_pt)
+				if route.is_empty() and hits and target_pos.distance_to(world_pt) > 0.5:
+					route = bridge.path_to(target_pos)
 				_sync_route_visual()
 				if route.is_empty():
 					ui.show_message("暂时走不过去，沿路再靠近一点。")
 				else:
 					_pending_click_interact = hits
+					_pending_click_target = target_info if hits else {}
 			get_viewport().set_input_as_handled()
 
 func _is_successful_minecart(result: Dictionary) -> bool:
@@ -1130,6 +1274,8 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 	var message: String = str(result.get("message",""))
 	if not message.is_empty():
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
+		if not _as_bool(result.get("ok", false)) and not message.begins_with("附近没有可交互的对象"):
+			_play_sfx("ui_tick", 0.78)
 	match str(result.get("kind","")):
 		"hall": _hall_page(result.get("data", {}), str(result.get("message", "")), true)
 		"museum": _museum_page(result.get("data", {}), str(result.get("message", "")), true)

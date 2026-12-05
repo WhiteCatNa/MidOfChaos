@@ -117,7 +117,7 @@ func handle_event(event: String, succeeded: bool, event_id: String = "", pitch: 
 	_voice_index = (_voice_index + 1) % _voices.size()
 	player.stop()
 	player.stream = stream
-	player.pitch_scale = clampf(pitch, 0.75, 1.55)
+	player.pitch_scale = clampf(pitch, 0.75, 1.55) if is_finite(pitch) else 1.0
 	player.play()
 	return true
 

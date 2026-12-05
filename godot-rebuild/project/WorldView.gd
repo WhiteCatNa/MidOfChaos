@@ -331,7 +331,7 @@ func advance_time(delta: float) -> void:
 	_footsteps = kept_steps
 	var scene_k := str(_state.get("scene_key", ""))
 	var player_raw: Variant = _state.get("player")
-	if _as_bool(_state.get("moving", false)) and scene_k in ["overworld", "desert"] and _is_finite_vec2(player_raw):
+	if _as_bool(_state.get("moving", false)) and not _as_bool(_state.get("in_boat", false)) and scene_k in ["overworld", "desert"] and _is_finite_vec2(player_raw):
 		_step_emit_accum += dt
 		if _step_emit_accum >= 0.18:
 			_step_emit_accum = 0.0
@@ -340,9 +340,10 @@ func advance_time(delta: float) -> void:
 			var geom: Dictionary = geom_var if geom_var is Dictionary else {}
 			var dike_y := float(geom.get("dike_top", 180.0))
 			var wet := scene_k == "overworld" and p.y < dike_y and p.y >= _waterline(p.x) - 1.5
+			var hard := scene_k == "overworld" and is_hard_surface(p)
 			if _footsteps.size() >= 16:
 				_footsteps.pop_front()
-			_footsteps.append({"pos": p, "age": 0.0, "wet": wet})
+			_footsteps.append({"pos": p, "age": 0.0, "wet": wet, "hard": hard})
 	else:
 		_step_emit_accum = 0.12
 	_update_wildlife(dt)
@@ -1767,6 +1768,42 @@ func _point_on_walk_surface(point: Vector2) -> bool:
 			if Geometry2D.is_point_in_polygon(point + off, polygon): return true
 	return false
 
+func is_hard_surface(point: Vector2) -> bool:
+	if not (is_finite(point.x) and is_finite(point.y)):
+		return false
+	if _point_on_walk_surface(point):
+		return true
+	var geometry: Variant = _state.get("layout_geometry")
+	if geometry is Dictionary:
+		var geom: Dictionary = geometry as Dictionary
+		var beach_v: Variant = geom.get("beach_top")
+		var dike_v: Variant = geom.get("dike_top")
+		var village_v: Variant = geom.get("village_top")
+		if (beach_v is float or beach_v is int) and (dike_v is float or dike_v is int) and (village_v is float or village_v is int):
+			var sea_edge := maxf(float(beach_v), float(dike_v) - 2.0)
+			var toe := minf(float(village_v), float(dike_v) + 8.0)
+			if point.y >= sea_edge and point.y <= toe:
+				return true
+		if _is_coastal_layout():
+			if Rect2(104.0, 214.0, 42.0, 36.0).has_point(point) or Rect2(242.0, 252.0, 56.0, 36.0).has_point(point):
+				return true
+			for seg: Dictionary in _road_segments(geom.get("roads", [])):
+				if str(seg.get("style", "")) != "village":
+					continue
+				var bounds: Rect2 = seg["bounds"]
+				if not bounds.grow(1.0).has_point(point):
+					continue
+				var a: Vector2 = seg["a"]
+				var delta_seg: Vector2 = seg["delta"]
+				var len_sq := delta_seg.length_squared()
+				var t := clampf((point - a).dot(delta_seg) / len_sq, 0.0, 1.0) if len_sq > 0.0001 else 0.0
+				var closest := a + delta_seg * t
+				if point.distance_to(closest) <= float(seg["radius"]) + 0.5:
+					return true
+	elif point.y >= 178.0 and point.y <= 198.0:
+		return true
+	return false
+
 func _draw_projected_water_and_paths(mask: Dictionary = {}) -> void:
 	var geometry: Dictionary = _state.get("layout_geometry", {})
 	# The band positions come from Core. Raised surfaces below cover the
@@ -1784,6 +1821,8 @@ func _draw_projected_water_and_paths(mask: Dictionary = {}) -> void:
 	_draw_coastal_access_thresholds(mask)
 
 func _draw_rain_puddles() -> void:
+	if _season == 3:
+		return
 	var weather := str(_state.get("weather", "晴"))
 	if not (weather.contains("雨") or weather.contains("风")):
 		return
@@ -3218,14 +3257,16 @@ func _draw_desert() -> void:
 		draw_rect(Rect2(glint, Vector2(1.5, PIXEL)), Color("86e3df"))
 		draw_rect(Rect2(glint + Vector2(PIXEL, -PIXEL), Vector2.ONE * PIXEL), Color("ebfffb"))
 	var d_min := float(_state.get("minute", 720.0))
-	if d_min >= 390.0 and d_min < 1060.0:
+	var d_weather := str(_state.get("weather", "晴"))
+	var d_storm := d_weather.contains("风") or d_weather.contains("雷") or d_weather.contains("雨")
+	if _season != 3 and not d_storm and d_min >= 390.0 and d_min < 1060.0:
 		for di: int in range(2):
 			var t_df := _time * (1.6 + float(di) * 0.35) + float(di) * 2.4
 			var dfp := _snap_point(oasis_c + Vector2(sin(t_df) * 4.5, sin(t_df * 2.0) * 3.0))
 			draw_rect(Rect2(dfp, Vector2(1.5, PIXEL)), Color("36b8b0"))
 			var wing_up := int(_time * 18.0 + float(di)) % 2 == 0
 			draw_rect(Rect2(dfp + Vector2(0.0, -PIXEL if wing_up else PIXEL), Vector2(PIXEL, 1.0)), Color("dffbff"))
-	if d_min >= 540.0 and d_min <= 1020.0:
+	if _season != 3 and not d_storm and d_min >= 540.0 and d_min <= 1020.0:
 		for i: int in range(7):
 			var wave := _time * 1.2 + float(i) * 1.7
 			var ridge := _snap_point(Vector2(28.0 + 16.0 * i + cos(wave), 20.0 + 2.0 * sin(wave)))
@@ -3580,11 +3621,15 @@ func _draw_room_decor(scene: String) -> void:
 				_add_object(fern_tex, fpos, 10.0, 10.5, 0.50, false, false)
 
 		_draw_farm()
-		for i: int in range(12):
-			var phase := _time * 0.55 + float(i)
-			var px := 19.0 + float(_hash(i, 23, 131) % 122) + 2.0 * sin(phase)
-			var py := 26.0 + float(_hash(i, 41, 173) % 57) + 1.5 * cos(phase)
-			draw_rect(Rect2(_snap_point(Vector2(px, py)), Vector2.ONE), Color(1.0, 0.92, 0.64, 0.30 + 0.14 * sin(phase)))
+		var gh_min := float(_state.get("minute", 720.0))
+		var gh_weather := str(_state.get("weather", "晴"))
+		var gh_storm := gh_weather.contains("风") or gh_weather.contains("雷") or gh_weather.contains("雨")
+		if gh_min >= 360.0 and gh_min < 1140.0 and not gh_storm:
+			for i: int in range(12):
+				var phase := _time * 0.55 + float(i)
+				var px := 19.0 + float(_hash(i, 23, 131) % 122) + 2.0 * sin(phase)
+				var py := 26.0 + float(_hash(i, 41, 173) % 57) + 1.5 * cos(phase)
+				draw_rect(Rect2(_snap_point(Vector2(px, py)), Vector2.ONE), Color(1.0, 0.92, 0.64, 0.30 + 0.14 * sin(phase)))
 
 func _draw_room(scene: String) -> void:
 	var theme: Dictionary = _room_palette(scene)
@@ -3641,16 +3686,17 @@ func _draw_room(scene: String) -> void:
 		draw_rect(Rect2(x, 2, PIXEL, 15), ROOM_PILLAR_HI)
 	var room_minute := float(_state.get("minute", 720.0))
 	var room_weather := str(_state.get("weather", "晴"))
-	var is_rainy := room_weather.contains("雨") or room_weather.contains("风")
+	var is_rainy := room_weather.contains("雨") or room_weather.contains("风") or room_weather.contains("雷")
+	var is_winter := _season == 3
 	var is_day := room_minute >= 380.0 and room_minute < 1090.0
 	var is_twilight := (room_minute >= 340.0 and room_minute < 430.0) or (room_minute >= 1040.0 and room_minute < 1160.0)
 	for x: float in [25.0, 113.0]:
 		draw_rect(Rect2(x - 1, 5, 21, 10), TIMBER)
-		var sky_hi := Color("6f8fa4") if is_rainy else Color("e8a87c") if is_twilight else Color("79bed6") if is_day else Color("1e3452")
-		var sky_lo := Color("5e7e92") if is_rainy else Color("f6d49b") if is_twilight else Color("9cd5e3") if is_day else Color("2c476b")
+		var sky_hi := Color("7d98ab") if (is_rainy and is_winter) else Color("6f8fa4") if is_rainy else Color("e8a87c") if is_twilight else Color("79bed6") if is_day else Color("1e3452")
+		var sky_lo := Color("9bb4c4") if (is_rainy and is_winter) else Color("5e7e92") if is_rainy else Color("f6d49b") if is_twilight else Color("9cd5e3") if is_day else Color("2c476b")
 		draw_rect(Rect2(x + 1, 6, 17, 4), sky_hi)
 		draw_rect(Rect2(x + 1, 10, 17, 3), sky_lo)
-		if is_rainy:
+		if is_rainy and not is_winter:
 			for ri: int in range(4):
 				var rx := x + 3.0 + float(ri) * 3.8 - fposmod(_time * 3.0 + float(ri), 1.5)
 				var ry := 6.0 + fposmod(_time * 9.0 + float(ri) * 1.9 + x * 0.07, 5.5)
@@ -3658,19 +3704,29 @@ func _draw_room(scene: String) -> void:
 				var streak_h := minf(1.5, 12.0 - streak_pos.y)
 				if streak_h >= PIXEL:
 					draw_rect(Rect2(streak_pos, Vector2(PIXEL, streak_h)), Color("c8dfe8"))
-		elif is_day:
-			var c1x := x + 1.5 + fposmod(1.5 + _time * 0.45 + x * 0.05, 11.5)
-			var c2x := x + 1.5 + fposmod(9.5 + _time * 0.32 + x * 0.08, 12.0)
-			draw_rect(Rect2(_snap_point(Vector2(c1x, 7.5)), Vector2(4.0, 1.5)), Color("edf7fa"))
-			draw_rect(Rect2(_snap_point(Vector2(c2x, 8.5)), Vector2(3.5, 1.0)), Color("edf7fa"))
-			draw_rect(Rect2(x + 1.0, 11.0, 16.5, 1.0), Color("45899e") if not is_twilight else Color("857c96"))
 		else:
-			var star_coords: Array[Vector2] = [Vector2(x + 4.0, 7.5), Vector2(x + 11.5, 7.0), Vector2(x + 14.5, 8.5)]
-			for si: int in range(star_coords.size()):
-				var st_alpha := 0.45 + 0.50 * (0.5 + 0.5 * sin(_time * 2.4 + float(si) * 1.9 + x * 0.1))
-				var scol := Color("f8dc93") if si == 2 else Color("eef7fd")
-				scol.a = st_alpha
-				draw_rect(Rect2(star_coords[si], Vector2(PIXEL, PIXEL)), scol)
+			if not is_rainy and is_day:
+				var c1x := x + 1.5 + fposmod(1.5 + _time * 0.45 + x * 0.05, 11.5)
+				var c2x := x + 1.5 + fposmod(9.5 + _time * 0.32 + x * 0.08, 12.0)
+				draw_rect(Rect2(_snap_point(Vector2(c1x, 7.5)), Vector2(4.0, 1.5)), Color("edf7fa"))
+				draw_rect(Rect2(_snap_point(Vector2(c2x, 8.5)), Vector2(3.5, 1.0)), Color("edf7fa"))
+				draw_rect(Rect2(x + 1.0, 11.0, 16.5, 1.0), Color("85a8b8") if is_winter else (Color("45899e") if not is_twilight else Color("857c96")))
+			elif not is_rainy:
+				var star_coords: Array[Vector2] = [Vector2(x + 4.0, 7.5), Vector2(x + 11.5, 7.0), Vector2(x + 14.5, 8.5)]
+				for si: int in range(star_coords.size()):
+					var st_alpha := 0.45 + 0.50 * (0.5 + 0.5 * sin(_time * 2.4 + float(si) * 1.9 + x * 0.1))
+					var scol := Color("f8dc93") if si == 2 else Color("eef7fd")
+					scol.a = st_alpha
+					draw_rect(Rect2(star_coords[si], Vector2(PIXEL, PIXEL)), scol)
+			if is_winter:
+				var flake_count := 7 if is_rainy else 4
+				var drift_speed := 3.2 if is_rainy else 0.8
+				var fall_speed := 4.5 if is_rainy else 2.2
+				for sfi: int in range(flake_count):
+					var fx := x + 1.5 + fposmod(float(sfi) * 2.7 + _time * drift_speed + sin(_time * 1.5 + float(sfi)) * 1.2, 15.5)
+					var fy := 6.0 + fposmod(float(sfi) * 1.7 + _time * fall_speed + x * 0.05, 6.2)
+					var fpos := _snap_point(Vector2(clampf(fx, x + 1.5, x + 17.0), clampf(fy, 6.0, 12.0)))
+					draw_rect(Rect2(fpos, Vector2(PIXEL, PIXEL)), Color(0.95, 0.98, 1.0, 0.90 if is_rainy else 0.78))
 		draw_rect(Rect2(x + 1, 6, 17, PIXEL), Color(1.0, 1.0, 1.0, 0.25))
 		draw_rect(Rect2(x + 8.5, 6, PIXEL, 7), ROOM_WIN_FRAME)
 		draw_rect(Rect2(x + 1, 9.5, 17, PIXEL), ROOM_WIN_FRAME)
@@ -4000,10 +4056,13 @@ func _draw_footsteps(scene: String) -> void:
 		var k := clampf(age / 0.55, 0.0, 1.0)
 		var alpha := (1.0 - k) * 0.55
 		var is_wet: bool = step.get("wet") is bool and step.get("wet") == true
+		var is_hard: bool = (step.get("hard") is bool and step.get("hard") == true) if step.has("hard") else (scene == "overworld" and is_hard_surface(pos))
 		if is_wet:
 			var rw := 2.0 + k * 4.5
 			draw_rect(Rect2(p - Vector2(rw * 0.5, 0.5), Vector2(rw, 1.0)), Color(0.84, 0.96, 0.96, alpha), false, PIXEL)
 		elif scene == "overworld" and _season == 3:
+			if is_hard:
+				continue
 			var snow_a := (1.0 - k) * 0.68
 			draw_rect(Rect2(p + Vector2(-1.5, -0.5), Vector2(1.0, 1.0)), Color(0.60, 0.72, 0.83, snow_a))
 			draw_rect(Rect2(p + Vector2(-1.5, -0.5), Vector2(1.0, PIXEL)), Color(0.97, 0.99, 1.0, snow_a * 0.85))
@@ -4382,29 +4441,49 @@ func _draw_evening(scene: String) -> void:
 				var sx := fposmod(float(i * 73 + 13) + sin(_time * 0.8 + float(i)) * 5.0 + _time * (3.0 if fast else 1.5), 640.0)
 				var sy := fposmod(float(i * 29 + 7) + _time * (14.0 if fast else 8.0), 360.0)
 				draw_rect(Rect2(_snap_point(Vector2(sx, sy)), Vector2(1.0 if fast else 0.5, 1.0 if fast else 0.5)), Color(0.95, 0.98, 1.0, 0.78 if fast else 0.52))
-	# 4. Rain & coastal storm streaks + subtle ground/water splashes.
+	# 4. Rain & coastal storm streaks + subtle ground/water splashes (winter turns to snow/blizzard).
 	if rainy:
-		draw_rect(Rect2(-180,-90,1000,560), Color(0.14, 0.23, 0.35, 0.13))
-		if storm:
-			for i: int in range(4):
-				var x := _snap(38.0 + i * 145.0 + 22.0 * sin(_time * 0.18 + i))
-				var y := 140.0 + i * 20.0
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(x - 34, y + 3), Vector2(x + 12, y), Vector2(x + 95, y + 2),
-					Vector2(x + 133, y + 5), Vector2(x + 42, y + 4)
-				]), Color(0.83, 0.91, 0.94, 0.07))
-			if sin(_time * 0.7) > 0.96 and sin(_time * 17.0) > 0.6:
-				draw_rect(Rect2(0, 0, 640, 120), Color(0.84, 0.93, 1.0, 0.10))
-		for i: int in range(110):
-			var p: Vector2 = _snap_point(Vector2(fposmod(float(i*83)+_time*14.0,640.0),fposmod(float(i*29)+_time*72.0,360.0)))
-			draw_rect(Rect2(p,Vector2(PIXEL,2.0)),Color(0.76,0.90,0.98,0.48))
-			draw_rect(Rect2(p+Vector2(-PIXEL,2.0),Vector2(PIXEL,1.0)),Color(0.76,0.90,0.98,0.28))
-		var splash_phase := int(_time * 6.0)
-		for i: int in range(24):
-			var idx := (i + splash_phase) % 24
-			var sx := float((idx * 131 + splash_phase * 29) % 620 + 10)
-			var sy := float((idx * 67 + splash_phase * 17) % 340 + 10)
-			draw_rect(Rect2(_snap_point(Vector2(sx - 1.0, sy)), Vector2(2.0, 0.5)), Color(0.84, 0.94, 0.98, 0.36))
+		if _season == 3:
+			draw_rect(Rect2(-180,-90,1000,560), Color(0.18, 0.26, 0.36, 0.11))
+			if storm:
+				for i: int in range(4):
+					var x := _snap(38.0 + i * 145.0 + 22.0 * sin(_time * 0.18 + i))
+					var y := 140.0 + i * 20.0
+					draw_colored_polygon(PackedVector2Array([
+						Vector2(x - 34, y + 3), Vector2(x + 12, y), Vector2(x + 95, y + 2),
+						Vector2(x + 133, y + 5), Vector2(x + 42, y + 4)
+					]), Color(0.90, 0.96, 1.0, 0.09))
+			var flake_n := 110 if storm else 84
+			var h_drift := 28.0 if storm else 8.0
+			var v_fall := 32.0 if storm else 20.0
+			for i: int in range(flake_n):
+				var fast := i % 3 == 0
+				var sx := fposmod(float(i * 79 + 13) + sin(_time * 1.1 + float(i)) * 4.0 + _time * (h_drift + (8.0 if fast else 0.0)), 640.0)
+				var sy := fposmod(float(i * 31 + 7) + _time * (v_fall + (10.0 if fast else 0.0)), 360.0)
+				var fsz := 1.0 if fast else 0.5
+				draw_rect(Rect2(_snap_point(Vector2(sx, sy)), Vector2(fsz, fsz)), Color(0.96, 0.99, 1.0, 0.85 if fast else 0.62))
+		else:
+			draw_rect(Rect2(-180,-90,1000,560), Color(0.14, 0.23, 0.35, 0.13))
+			if storm:
+				for i: int in range(4):
+					var x := _snap(38.0 + i * 145.0 + 22.0 * sin(_time * 0.18 + i))
+					var y := 140.0 + i * 20.0
+					draw_colored_polygon(PackedVector2Array([
+						Vector2(x - 34, y + 3), Vector2(x + 12, y), Vector2(x + 95, y + 2),
+						Vector2(x + 133, y + 5), Vector2(x + 42, y + 4)
+					]), Color(0.83, 0.91, 0.94, 0.07))
+				if sin(_time * 0.7) > 0.96 and sin(_time * 17.0) > 0.6:
+					draw_rect(Rect2(0, 0, 640, 120), Color(0.84, 0.93, 1.0, 0.10))
+			for i: int in range(110):
+				var p: Vector2 = _snap_point(Vector2(fposmod(float(i*83)+_time*14.0,640.0),fposmod(float(i*29)+_time*72.0,360.0)))
+				draw_rect(Rect2(p,Vector2(PIXEL,2.0)),Color(0.76,0.90,0.98,0.48))
+				draw_rect(Rect2(p+Vector2(-PIXEL,2.0),Vector2(PIXEL,1.0)),Color(0.76,0.90,0.98,0.28))
+			var splash_phase := int(_time * 6.0)
+			for i: int in range(24):
+				var idx := (i + splash_phase) % 24
+				var sx := float((idx * 131 + splash_phase * 29) % 620 + 10)
+				var sy := float((idx * 67 + splash_phase * 17) % 340 + 10)
+				draw_rect(Rect2(_snap_point(Vector2(sx - 1.0, sy)), Vector2(2.0, 0.5)), Color(0.84, 0.94, 0.98, 0.36))
 
 func play_mine_effect(kind: String, at: Vector2) -> void:
 	_mine_effect = kind
@@ -5145,6 +5224,10 @@ func spawn_burst(world_pos: Vector2, style: String) -> void:
 		count = 1
 	elif style == "ripple":
 		count = 1
+	elif style in ["step", "dust"]:
+		count = 6
+	elif style == "snow":
+		count = 7
 	for i: int in range(count):
 		if _particles.size() >= 96:
 			_particles.pop_front()
@@ -5188,6 +5271,23 @@ func spawn_burst(world_pos: Vector2, style: String) -> void:
 			vel = Vector2(cos(angle) * 14.0, -24.0 - float(h % 10))
 			grav = 68.0
 			ttl = 0.48
+		elif style == "step":
+			col = Color("efe4c8", 0.72) if i % 2 == 0 else Color("d8c5a0", 0.65)
+			vel = Vector2(cos(angle) * speed * 0.55, sin(angle) * speed * 0.28 - 7.0)
+			grav = 16.0
+			ttl = 0.28 + float((h >> 7) % 10) * 0.012
+			sz = 1.0
+		elif style == "dust":
+			col = Color("dce3e8", 0.78) if i % 2 == 0 else Color("a8b2bc", 0.70)
+			vel = Vector2(cos(angle) * speed * 0.65, sin(angle) * speed * 0.32 - 8.0)
+			grav = 18.0
+			ttl = 0.30 + float((h >> 7) % 10) * 0.012
+			sz = 1.0
+		elif style == "snow":
+			col = Color("f4faff") if i % 2 == 0 else Color("cbe1f2")
+			vel = Vector2(cos(angle) * speed * 0.75, sin(angle) * speed * 0.40 - 10.0)
+			grav = 26.0
+			ttl = 0.36 + float((h >> 7) % 12) * 0.014
 		_particles.append({"style": style, "pos": world_pos, "vel": vel, "grav": grav, "color": col, "age": 0.0, "ttl": ttl, "size": sz})
 
 func _draw_particles() -> void:
