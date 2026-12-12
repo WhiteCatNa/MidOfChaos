@@ -216,6 +216,16 @@ struct FarmTile {
   uint8_t quality = 0;
   bool giant = false;
   bool speedGro = false;
+
+  bool HasSprinkler() const { return sprinkler || sprinklerTier > 0; }
+  void ClearCrop() {
+    crop = CropId::None;
+    stage = 0;
+    fertilized = false;
+    fertTier = 0;
+    speedGro = false;
+    giant = false;
+  }
 };
 
 struct MineRock {
@@ -722,6 +732,7 @@ struct World {
   const char* FarmVerb(const FarmTile& tile) const;
   CropId FarmPlantingCrop(bool greenhouse) const;
   uint8_t RollQuality(bool forage, bool fertilized, int fertTier) const;
+  uint8_t RollQuality(bool forage, bool fertilized, int fertTier, uint64_t salt) const;
   ItemId AnimalProduct(AnimalKind k) const;
   void RefreshCombatHp();
   bool FruitTreeSpaceClear(int index) const;
@@ -768,6 +779,7 @@ struct World {
   void InitAnimals();
   ItemId MineDropForFloor(int floor, Rng& rng) const;
   bool LoadInPlace(const std::string& path, LayoutLoadReport* report = nullptr);
+  void InitBaseForLoad(uint64_t worldSeed, LayoutId layout);
   float ToolStaminaScale(ToolId id) const;
   std::string ActCarpenter();
   Vec2 ExitPosFor(Scene was) const;
