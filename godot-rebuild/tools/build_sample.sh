@@ -29,7 +29,8 @@ case "$moc_os" in
       cmake_gen=(-G Ninja)
     fi
     cmake -S "$moc_root/godot-rebuild" -B "$moc_build" ${cmake_gen[@]+"${cmake_gen[@]}"} \
-      -DCMAKE_BUILD_TYPE=Release -DGODOT_CPP_DIR="$moc_cpp"
+      -DCMAKE_BUILD_TYPE=Release -DGODOT_CPP_DIR="$moc_cpp" \
+      -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-Bsymbolic -Wl,--exclude-libs,ALL"
     cmake --build "$moc_build" -j "$moc_jobs"
     moc_bin="$moc_root/godot-rebuild/project/bin/libtide_game.so"
     ;;
