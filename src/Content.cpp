@@ -29,7 +29,7 @@ const ItemInfo kItems[] = {
     {ItemId::SteamedCrab, "清蒸螃蟹", "秋天的蟹黄最满。", 24},
     {ItemId::GrandmaClam, "外婆的蛤蜊汤", "手账里那一页。", 50},
     {ItemId::GrandmaCrab, "蟹粉豆腐", "要秋天的蟹，和一点耐心。", 48},
-    {ItemId::RiceWine, "米酒", "外婆坛子里剩下的。", 0},
+    {ItemId::RiceWine, "米酒", "外婆坛子里剩下的。", 60},
     {ItemId::Tea, "粗茶", "铺子里随时能泡。", 0},
     {ItemId::Driftwood, "浮木", "阿强也许用得上。", 2},
     {ItemId::Bottle, "塑料瓶", "捡起来，海会干净一点。", 0},
@@ -57,7 +57,7 @@ const ItemInfo kItems[] = {
     {ItemId::Geode, "潮石", "敲开才知道里面是什么。", 15},
     {ItemId::CopperBar, "铜锭", "铁匠炉里炼的。", 40},
     {ItemId::IronBar, "铁锭", "比铜硬。", 60},
-    {ItemId::GoldBar, "金锭", "工具升到这一档就不轻。", 100},
+    {ItemId::GoldBar, "金锭", "工具升到这一档就不轻。", 120},
     {ItemId::CrystalBar, "砗磲锭", "镇上最硬的金属。", 260},
     {ItemId::Egg, "鸡蛋", "鸡舍里捡的。", 8},
     {ItemId::Milk, "鲜奶", "牲口棚里挤的。", 14},
@@ -768,7 +768,7 @@ std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int 
       L.push_back({n, "深水壶是潜水时捡到的。卖你一个，记得小心熔岩。"});
       break;
     case NpcId::Parrot:
-      L.push_back({n, "呱——金潮果！金潮果换船票！"});
+      L.push_back({n, "呱——金潮果！十枚金潮果开火礁的路！"});
       break;
     case NpcId::GrannyShop:
       L.push_back({n, "红线是老传统了。十二颗心，诚心诚意，才能送出手。"});

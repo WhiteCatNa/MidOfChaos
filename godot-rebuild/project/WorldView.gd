@@ -81,6 +81,9 @@ var _village_harbor_sites: Array[Dictionary] = []
 var _village_harbor_selected_anchor: Variant
 var _coastal_access_rows: Array[PackedVector2Array] = []
 var _cached_roads_ref: Array = []
+var _cached_hard_roads_ref: Variant = null
+var _cached_hard_road_segs: Array[Dictionary] = []
+var _last_scene_location := ""
 var _cached_roads_seed: int = -1
 var _road_edge_cache: Array[PackedVector2Array] = []
 var _road_edge_styles: Array[String] = []
@@ -361,7 +364,31 @@ func _sync_places(state: Dictionary) -> void:
 				if not k.is_empty():
 					_places_map[k] = p.get("pos")
 
+func clear_transient_fx() -> void:
+	_particles.clear()
+	_popups.clear()
+	_footsteps.clear()
+	_dash_ghosts.clear()
+	_mob_flash.clear()
+	_mine_effect_age = 1.0
+	_npc_motion.clear()
+	_hold_item_icon = -1
+	_hold_item_age = 1.0
+
 func update_state(state: Dictionary, delta: float) -> void:
+	var scene_key := str(state.get("scene_key", "overworld"))
+	var mine_var: Variant = state.get("mine")
+	var mine_floor := int((mine_var as Dictionary).get("floor", 0)) if mine_var is Dictionary and scene_key in ["mine", "skull"] else 0
+	var scene_location := "%s:%d" % [scene_key, mine_floor]
+	if not _last_scene_location.is_empty() and scene_location != _last_scene_location:
+		_particles.clear()
+		_popups.clear()
+		_footsteps.clear()
+		_dash_ghosts.clear()
+		_mob_flash.clear()
+		_mine_effect_age = 1.0
+		_npc_motion.clear()
+	_last_scene_location = scene_location
 	var current_positions: Dictionary = {}
 	_animal_moving.clear()
 	var husbandry_var: Variant = state.get("husbandry")
@@ -569,7 +596,8 @@ func _make_ground(world_seed: int) -> void:
 	_village_harbor_sites = []
 	_coastal_access_rows = []
 	if _is_coastal_layout():
-		var geometry: Dictionary = _state.get("layout_geometry", {})
+		var geometry_var: Variant = _state.get("layout_geometry")
+		var geometry: Dictionary = geometry_var as Dictionary if geometry_var is Dictionary else {}
 		var image: Image = _make_coastal_ground(geometry, broad, world_seed)
 		_terrain = ImageTexture.create_from_image(image)
 		return
@@ -1787,25 +1815,32 @@ func is_hard_surface(point: Vector2) -> bool:
 		if _is_coastal_layout():
 			if Rect2(104.0, 214.0, 42.0, 36.0).has_point(point) or Rect2(242.0, 252.0, 56.0, 36.0).has_point(point):
 				return true
-			for seg: Dictionary in _road_segments(geom.get("roads", [])):
-				if str(seg.get("style", "")) != "village":
-					continue
-				var bounds: Rect2 = seg["bounds"]
-				if not bounds.grow(1.0).has_point(point):
-					continue
-				var a: Vector2 = seg["a"]
-				var delta_seg: Vector2 = seg["delta"]
-				var len_sq := delta_seg.length_squared()
-				var t := clampf((point - a).dot(delta_seg) / len_sq, 0.0, 1.0) if len_sq > 0.0001 else 0.0
-				var closest := a + delta_seg * t
-				if point.distance_to(closest) <= float(seg["radius"]) + 0.5:
-					return true
+			var roads_var: Variant = geom.get("roads")
+			if roads_var is Array:
+				if not is_same(roads_var, _cached_hard_roads_ref):
+					_cached_hard_roads_ref = roads_var
+					_cached_hard_road_segs.clear()
+					for seg: Dictionary in _road_segments(roads_var as Array):
+						if str(seg.get("style", "")) == "village":
+							_cached_hard_road_segs.append(seg)
+				for seg: Dictionary in _cached_hard_road_segs:
+					var bounds: Rect2 = seg["bounds"]
+					if not bounds.grow(1.0).has_point(point):
+						continue
+					var a: Vector2 = seg["a"]
+					var delta_seg: Vector2 = seg["delta"]
+					var len_sq := delta_seg.length_squared()
+					var t := clampf((point - a).dot(delta_seg) / len_sq, 0.0, 1.0) if len_sq > 0.0001 else 0.0
+					var closest := a + delta_seg * t
+					if point.distance_to(closest) <= float(seg["radius"]) + 0.5:
+						return true
 	elif point.y >= 178.0 and point.y <= 198.0:
 		return true
 	return false
 
 func _draw_projected_water_and_paths(mask: Dictionary = {}) -> void:
-	var geometry: Dictionary = _state.get("layout_geometry", {})
+	var geometry_var: Variant = _state.get("layout_geometry")
+	var geometry: Dictionary = geometry_var as Dictionary if geometry_var is Dictionary else {}
 	# The band positions come from Core. Raised surfaces below cover the
 	# seawall only where Core projects a real bridge or other walk surface.
 	_art.draw_coastal_dike(self, geometry, 640.0)
@@ -1956,7 +1991,7 @@ func _draw_outdoors() -> void:
 	_add_object(_art.mine_entrance(), _place("mine", Vector2(568, 292)), 46.0, 34.0, 0.5, true)
 	if not _is_coastal_layout(): _draw_legacy_pier()
 	var has_boat: bool = _as_bool(_state.get("has_boat"))
-	if has_boat:
+	if has_boat and not _as_bool(_state.get("in_boat")):
 		var boat_pos: Variant = _coastal_moored_boat_position() if _is_coastal_layout() else _place("boat_dock", Vector2(112, 224))
 		var bob := Vector2(0, sin(_time * 2.2) * 0.45)
 		if _is_finite_vec2(boat_pos):
@@ -4231,7 +4266,8 @@ func _optional_place(key: String) -> Variant:
 	if found is Vector2:
 		return found
 	if _is_coastal_layout():
-		var geometry: Dictionary = _state.get("layout_geometry", {})
+		var geometry_var: Variant = _state.get("layout_geometry")
+		var geometry: Dictionary = geometry_var as Dictionary if geometry_var is Dictionary else {}
 		for landmark: Variant in geometry.get("landmarks", []):
 			if landmark is Dictionary and str(landmark.get("id", "")) == key and landmark.get("pos") is Vector2:
 				return landmark.pos
@@ -4850,7 +4886,9 @@ func _draw_mine_effect() -> void:
 		draw_rect(Rect2(ap, Vector2(1.5, 1.0)), ink)
 		var inner := _snap_point(p + Vector2(0.0, -4.0) + Vector2(cos(a) * (rad - 1.5), sin(a) * (rad - 1.5) * 0.76))
 		draw_rect(Rect2(inner, Vector2(1.0, PIXEL)), Color(1.0, 0.99, 0.92, alpha * 0.75))
-	var icon: Texture2D = _art.item(int((_state.get("mine", {}) as Dictionary).get("weapon_icon", 6011)))
+	var mine_dict_var: Variant = _state.get("mine")
+	var mine_dict: Dictionary = mine_dict_var as Dictionary if mine_dict_var is Dictionary else {}
+	var icon: Texture2D = _art.item(int(mine_dict.get("weapon_icon", 6011)))
 	if is_atk and icon != null:
 		draw_texture_rect(icon, Rect2(_snap_point(p + Vector2(3, -11 + u * 4.0)), Vector2(icon.get_width() * 0.3, 7)), false, Color(1, 1, 1, alpha))
 
@@ -4990,7 +5028,8 @@ func _ensure_wildlife() -> void:
 	if _wildlife_ready or _state.is_empty():
 		return
 	_wildlife_ready = true
-	var geom: Dictionary = _state.get("layout_geometry", {})
+	var geom_var: Variant = _state.get("layout_geometry")
+	var geom: Dictionary = geom_var as Dictionary if geom_var is Dictionary else {}
 	var dike_top := float(geom.get("dike_top", 180.0))
 	_crabs.clear()
 	for i: int in range(6):
@@ -5370,7 +5409,8 @@ func _draw_target_reticle(scene: String) -> void:
 	var pulse := 0.5 + 0.5 * sin(_time * 5.2)
 	var col := Color(1.0, 0.89, 0.45, 0.55 + pulse * 0.35)
 	var kind: int = int(prompt.get("kind", -1))
-	var compact := kind in [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 56, 57, 58, 59, 60, 72, 74]
+	# Compact focus targets (InteractKind enum in src/World.hpp; excludes Elevator(60), DesertBus(72), GrandpaShrine(74)).
+	var compact := kind in [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 41, 54, 55, 56, 57, 58, 59, 71, 73, 75]
 	var expand := _snap(pulse * 0.5)
 	var rx := (6.5 if compact else 8.5) + expand
 	var ry := (4.5 if compact else 6.0) + expand * 0.5

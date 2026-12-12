@@ -11,6 +11,7 @@ var _map_rect := Rect2()
 var _map_scale := Vector2.ONE
 var _targets: Array[Dictionary] = []
 var _hover_index: int = -1
+var _last_scene_key: String = ""
 var _state: Dictionary = {}
 var _font: Font
 
@@ -35,7 +36,11 @@ func _current_scene_key(fallback: String = "") -> String:
 
 func set_state(state: Dictionary) -> void:
 	_state = state
-	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _current_scene_key("") == "overworld" else Control.CURSOR_ARROW
+	var sk := _current_scene_key("")
+	if sk != _last_scene_key:
+		_last_scene_key = sk
+		_hover_index = -1
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if sk == "overworld" else Control.CURSOR_ARROW
 	queue_redraw()
 
 func _as_bool(v: Variant) -> bool:
@@ -295,6 +300,9 @@ func _draw() -> void:
 	var placed_rects: Array[Rect2] = [Rect2(center - Vector2(22.0, 28.0), Vector2(44.0, 50.0))]
 	var brief_text := ""
 	var brief_rect := Rect2()
+	var forecast_text := ""
+	var forecast_rect := Rect2()
+	var forecast_spring := false
 	var leg_items: Array = [
 		{"dot": Color("c84539"), "shape": "circle", "text": "自己"},
 		{"dot": Color("47b8c9"), "shape": "circle", "text": "乡邻"},
@@ -314,11 +322,37 @@ func _draw() -> void:
 				parts.append(part)
 		if flats:
 			parts.append("可赶海")
+		if _state.has("ecology_percent") or _state.has("ecology"):
+			var eco_pct := _as_int(_state.get("ecology_percent"), roundi(clampf(_as_float(_state.get("ecology"), 0.72), 0.0, 1.0) * 100.0))
+			var eco_grade := str(_state.get("ecology_grade", ""))
+			parts.append("生态 %d%%%s" % [eco_pct, ("(" + eco_grade + ")") if not eco_grade.is_empty() else ""])
 		brief_text = " · ".join(parts)
 		if not brief_text.is_empty():
 			var bext := _font.get_string_size(brief_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(8, 2)
 			brief_rect = Rect2(Vector2(ox + 12.0, oy + 12.0).clamp(_map_rect.position, (_map_rect.end - bext).max(_map_rect.position)).floor(), bext)
 			placed_rects.append(brief_rect)
+		var forecast_arr: Array = _as_array(_state.get("tide_forecast"))
+		if not forecast_arr.is_empty():
+			var day_tags: Array[String] = ["今", "明", "后"]
+			var fparts := PackedStringArray()
+			for fi: int in range(mini(3, forecast_arr.size())):
+				if not (forecast_arr[fi] is Dictionary):
+					continue
+				var fd := forecast_arr[fi] as Dictionary
+				var ttxt := str(fd.get("time_text", ""))
+				if ttxt.is_empty():
+					continue
+				var is_sp := _as_bool(fd.get("is_spring_tide"))
+				if is_sp:
+					forecast_spring = true
+				var prefix: String = day_tags[fi] if fi < day_tags.size() else ("+%d日" % fi)
+				fparts.append("%s %s%s" % [prefix, ttxt, "★" if is_sp else ""])
+			if not fparts.is_empty():
+				forecast_text = "低潮预报：" + " · ".join(fparts) + ("  (★大潮)" if forecast_spring else "")
+				var fext := _font.get_string_size(forecast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(8, 2)
+				var fy := (brief_rect.end.y + 4.0) if not brief_text.is_empty() else (oy + 12.0)
+				forecast_rect = Rect2(Vector2(ox + 12.0, fy).clamp(_map_rect.position, (_map_rect.end - fext).max(_map_rect.position)).floor(), fext)
+				placed_rects.append(forecast_rect)
 		var leg_w := 8.0
 		var leg_h := _font.get_height(12)
 		for li: int in range(leg_items.size()):
@@ -493,6 +527,10 @@ func _draw() -> void:
 			draw_rect(brief_rect, Color(0.98, 0.93, 0.79, 0.92))
 			draw_rect(brief_rect, Color("512e1c"), false, 1.0)
 			draw_string(_font, brief_rect.position + Vector2(4, 1 + _font.get_ascent(12)), brief_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
+		if not forecast_text.is_empty():
+			draw_rect(forecast_rect, Color(0.99, 0.94, 0.80, 0.93))
+			draw_rect(forecast_rect, Color("a65329") if forecast_spring else Color("512e1c"), false, 1.2 if forecast_spring else 1.0)
+			draw_string(_font, forecast_rect.position + Vector2(4, 1 + _font.get_ascent(12)), forecast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8c3e1d") if forecast_spring else Color("512e1c"))
 
 		draw_rect(leg_box, Color(0.98, 0.93, 0.79, 0.92))
 		draw_rect(leg_box, Color(0.51, 0.28, 0.17, 0.55), false, 1.0)

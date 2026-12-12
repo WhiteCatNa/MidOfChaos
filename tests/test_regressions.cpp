@@ -1813,6 +1813,359 @@ int main() {
     }
   }
 
+  // Island sprinklers must match the 4x3 islandFarm array (kIslandFarmN == 12)
+  // without reading/writing adjacent World fields, and Beach outdoor farm must
+  // ignore sprinkler bits in TickFarmDaily.
+  {
+    World w;
+    w.Init(12201);
+    const bool autoBefore = w.autoCollect;
+    const int jojaBefore = w.jojaBought;
+    const NpcId guestBefore = w.movieGuest;
+    const int movieBefore = w.movieDay;
+    const uint64_t cookBefore = w.cookLearned;
+    const uint64_t cookHiBefore = w.cookLearnedHi;
+    w.ApplySprinklers();
+    CHECK(w.autoCollect == autoBefore && w.jojaBought == jojaBefore &&
+          w.movieGuest == guestBefore && w.movieDay == movieBefore &&
+          w.cookLearned == cookBefore && w.cookLearnedHi == cookHiBefore);
+    for (int i = 0; i < kIslandFarmN; ++i) CHECK(!w.islandFarm[i].watered);
+
+    w.islandFarm[5].tilled = true;
+    w.islandFarm[5].sprinkler = true;
+    w.islandFarm[5].sprinklerTier = 1;
+    w.ApplySprinklers();
+    CHECK(w.islandFarm[5].watered && w.islandFarm[1].watered && w.islandFarm[9].watered &&
+          w.islandFarm[4].watered && w.islandFarm[6].watered);
+    CHECK(!w.islandFarm[0].watered && !w.islandFarm[11].watered);
+
+    World beach;
+    beach.Init(12202);
+    beach.farmLayout = FarmLayout::Beach;
+    beach.forecast.weather = Weather::Clear;
+    beach.farm[0].tilled = true;
+    beach.farm[0].crop = CropId::Greens;
+    beach.farm[0].stage = 0;
+    beach.farm[0].watered = false;
+    beach.farm[0].sprinkler = true;
+    beach.farm[0].sprinklerTier = 2;
+    beach.TickFarmDaily(false);
+    CHECK(beach.farm[0].stage == 0 && !beach.farm[0].watered);
+  }
+
+  // Cooked meals and raw/artisan edibles restore HP as well as stamina, while
+  // free Tea restores stamina only.
+  {
+    World w;
+    w.Init(12203);
+    w.inv = {};
+    w.hp = 40.f;
+    w.stamina = 40.f;
+    CHECK(w.AddItem(ItemId::Fruit, 1, w.AbsDay()) == 1);
+    w.hotbarSel = 0;
+    CHECK(w.TryEatSelected(nullptr));
+    CHECK(w.hp > 40.f && w.stamina > 40.f);
+
+    w.inv = {};
+    w.hp = 40.f;
+    w.stamina = 40.f;
+    CHECK(w.AddItem(ItemId::GrandmaClam, 1, w.AbsDay()) == 1);
+    w.hotbarSel = 0;
+    CHECK(w.TryEatSelected(nullptr));
+    CHECK(w.hp >= 60.f && w.stamina >= 60.f && w.foodBuff == BuffId::Luck);
+
+    w.inv = {};
+    w.hp = 40.f;
+    w.stamina = 40.f;
+    CHECK(w.AddItem(ItemId::Cheese, 1, w.AbsDay()) == 1);
+    w.hotbarSel = 0;
+    CHECK(w.TryEatSelected(nullptr));
+    CHECK(w.hp > 40.f && w.stamina > 40.f);
+
+    w.inv = {};
+    w.hp = 40.f;
+    w.stamina = 40.f;
+    CHECK(w.AddItem(ItemId::Tea, 1, w.AbsDay()) == 1);
+    w.hotbarSel = 0;
+    CHECK(w.TryEatSelected(nullptr));
+    CHECK(w.hp == 40.f && w.stamina == 48.f);
+  }
+
+  // Grain keg outputs and gold smelting must have positive value-add without
+  // breaking shop gift preservation.
+  {
+    for (CropId c : {CropId::Corn, CropId::Hops, CropId::Wheat, CropId::Rice}) {
+      const ItemId harvest = CropHarvestOf(c);
+      const ItemId kegged = ProcessKeg(harvest);
+      CHECK(kegged == ItemId::RiceWine);
+      CHECK(SellPrice(kegged, 0, 0) > SellPrice(harvest, 0, 0));
+    }
+    CHECK(ShopKeepsItem(ItemId::RiceWine));
+    CHECK(SellPrice(ItemId::GoldBar, 0, 0) > 5 * SellPrice(ItemId::GoldOre, 0, 0));
+  }
+
+  // SpeedGro accelerates crop maturity by exactly one day ("少长一天"), not 2x.
+  {
+    World w;
+    w.Init(12204);
+    w.forecast.weather = Weather::Clear;
+    auto& tile = w.ghFarm[0];
+    tile = {};
+    tile.tilled = true;
+    tile.crop = CropId::Ancient;  // 6-day crop -> 5 days with SpeedGro
+    tile.speedGro = true;
+    tile.stage = 0;
+    for (int d = 1; d <= 4; ++d) {
+      tile.watered = true;
+      w.TickFarmDaily(false);
+    }
+    CHECK(tile.stage == 5 && !w.FarmReady(tile));
+    tile.watered = true;
+    w.TickFarmDaily(false);
+    CHECK(tile.stage == 6 && w.FarmReady(tile));
+  }
+
+  // Combat level-ups immediately refresh hpMax and saturate XP safely.
+  {
+    World w;
+    w.Init(12205);
+    const float baseHp = w.hpMax;
+    w.AddSkillXp(SkillId::Combat, 100);  // level 0 -> 1
+    CHECK(w.SkillLevel(SkillId::Combat) == 1 && w.hpMax == baseHp + 5.f);
+    w.AddSkillXp(SkillId::Combat, std::numeric_limits<int>::max());
+    CHECK(w.skillXp[int(SkillId::Combat)] <= std::numeric_limits<int>::max() - 10000);
+    const std::string path = tide_test::SavePath("combat_xp_cap");
+    CHECK(w.Save(path));
+    std::remove(path.c_str());
+  }
+
+  // GetCropDef and FishOf return stable per-ID references without aliasing.
+  {
+    const CropDef& greens = GetCropDef(CropId::Greens);
+    const CropDef& melon = GetCropDef(CropId::Melon);
+    CHECK(greens.id == CropId::Greens && melon.id == CropId::Melon && greens.id != melon.id);
+    const FishDef& f0 = FishOf(0);
+    const FishDef& f1 = FishOf(1);
+    CHECK(f0.index == 0 && f1.index == 1 && std::string(f0.name) != f1.name);
+  }
+
+  // WalnutBush does not waste stamina when full/capped; single incubator blocks
+  // simultaneous eggs across coop and barn; Parrot dialogue matches journal;
+  // low-stamina effort builds fatigue; ForecastLows stays valid across year-end.
+  {
+    World w;
+    w.Init(12206);
+    w.scene = Scene::Island;
+    w.walnuts = kWalnutGoal;
+    const float st0 = w.stamina;
+    w.Act({InteractKind::WalnutBush, w.PlayPlace(InteractKind::WalnutBush).pos, 10, "", "", 0}, nullptr);
+    CHECK(w.stamina == st0 && w.walnutBushToday == 0);
+    w.walnuts = 0;
+    CHECK(FillInventory(w));
+    w.Act({InteractKind::WalnutBush, w.PlayPlace(InteractKind::WalnutBush).pos, 10, "", "", 0}, nullptr);
+    CHECK(w.stamina == st0 && w.walnutBushToday == 0);
+
+    World inc;
+    inc.Init(12207);
+    inc.EnterScene(Scene::Coop);
+    inc.inv = {};
+    CHECK(inc.AddItem(ItemId::Egg, 1, inc.AbsDay()) == 1);
+    CHECK(inc.AddItem(ItemId::DinoEgg, 1, inc.AbsDay()) == 1);
+    inc.hotbarSel = 0;
+    CHECK(inc.TryIncubate(nullptr));
+    inc.hotbarSel = 1;
+    CHECK(!inc.TryIncubate(nullptr) && inc.CountItem(ItemId::DinoEgg) == 1);
+
+    const auto lines = TalkLines(NpcId::Parrot, {1, 1, 600.f}, {}, 0, 0, false, ItemId::None);
+    CHECK(!lines.empty() && std::string(lines[0].text).find("船票") == std::string::npos);
+
+    World tired;
+    tired.Init(12208);
+    tired.stamina = 25.f;
+    tired.fatigue = 0.f;
+    CHECK(tired.TrySpendStamina(8.f, nullptr));
+    CHECK(tired.fatigue > 0.f);
+
+    const auto yearEnd = ForecastLows({1, kDaysPerYear, 6 * 60.f}, 5);
+    CHECK(yearEnd.size() == 5);
+    for (const auto& m : yearEnd)
+      CHECK(m.year >= 1 && m.day >= 1 && m.day <= kDaysPerYear && m.minuteOfDay >= 0 &&
+            m.minuteOfDay < kMinutesPerDay);
+  }
+
+  // AutoDecide / AutoRun regressions:
+  // 1) FruitTree #3 is Autumn (FruitTreeSeason), not Winter, and unready tapped sap is skipped.
+  // 2) Island Volcano entry allows mem.mineN == 12 left over from an earlier 07:00 town mine trip.
+  // 3) Idle morning wait on a Clear Autumn day with bus & Fishing >= 6 waits for the 12:00
+  //    desert legend window instead of sleeping to dawn at ~10 AM.
+  {
+    World wt;
+    wt.Init(12209);
+    wt.clock.day = 90;  // Winter
+    wt.clock.minute = 13 * 60.f;
+    wt.tide.flatsWalkable = false;
+    wt.shopOpenToday = true;
+    wt.pondFish = ItemId::Fish;
+    wt.pondRoe = false;
+    for (auto& t : wt.fruitTrees) {
+      t.stage = 3;
+      t.harvested = false;
+      t.tapped = true;
+      t.sapReadyAbsDay = wt.AbsDay() + 1;
+    }
+    for (auto& n : wt.npcs) n.lastTalkDay = wt.AbsDay();
+    for (auto& a : wt.coopAnimals) { a.fed = true; a.produceReady = false; }
+    for (auto& a : wt.barnAnimals) { a.fed = true; a.produceReady = false; }
+    wt.inv = {};
+    AutoMem mem;
+    mem.day = wt.AbsDay();
+    mem.fishN = 6;
+    mem.mineN = 30;
+    mem.talkN = 6;
+    mem.openedShop = true;
+    const AutoGoal gTree = AutoDecide(wt, mem);
+    CHECK(!gTree.why || std::strcmp(gTree.why, "果树") != 0);
+
+    World isl;
+    isl.Init(12210);
+    isl.EnterScene(Scene::Island);
+    isl.walnuts = kWalnutGoal;
+    isl.qiQuests = 4;
+    isl.stamina = 60.f;
+    isl.hp = 100.f;
+    isl.inv = {};
+    CHECK(isl.AddItem(ItemId::PrismShard, 1, isl.AbsDay()) == 1);
+    for (auto& n : isl.npcs) n.lastTalkDay = isl.AbsDay();
+    AutoMem imem;
+    imem.day = isl.AbsDay();
+    imem.mineN = 12;
+    const AutoGoal gVolc = AutoDecide(isl, imem);
+    CHECK(gVolc.why && std::strcmp(gVolc.why, "火礁") == 0);
+
+    World leg;
+    leg.Init(12211);
+    leg.clock.day = 60;  // Autumn
+    leg.clock.minute = 9 * 60.f;
+    leg.forecast.weather = Weather::Clear;
+    leg.tide.flatsWalkable = false;
+    leg.shopOpenToday = true;
+    leg.pondFish = ItemId::Fish;
+    leg.pondRoe = false;
+    leg.sitting = true;
+    SetFlag(leg.flags, Flag::HasBus);
+    leg.skillXp[static_cast<size_t>(SkillId::Fishing)] = 2000;
+    leg.legendCaught = 0x0Fu;  // only desert legend (bit 4, 12:00-16:00 Clear Autumn) left
+    for (auto& t : leg.fruitTrees) { t.harvested = true; t.tapped = false; t.sapReadyAbsDay = -1; }
+    for (auto& n : leg.npcs) n.lastTalkDay = leg.AbsDay();
+    for (auto& a : leg.coopAnimals) { a.fed = true; a.produceReady = false; }
+    for (auto& a : leg.barnAnimals) { a.fed = true; a.produceReady = false; }
+    leg.inv = {};
+    AutoMem lmem;
+    lmem.day = leg.AbsDay();
+    lmem.fishN = 6;
+    lmem.mineN = 30;
+    lmem.talkN = 6;
+    lmem.openedShop = true;
+    const int startDay = leg.AbsDay();
+    AutoRunStats st{};
+    AutoRun(leg, lmem, 65, 1, &st, nullptr);
+    CHECK(st.sleeps == 0);
+    CHECK(leg.AbsDay() == startDay);
+    CHECK(leg.clock.minute >= 12 * 60.f);
+    CHECK(leg.desertVisits >= 1);
+  }
+
+  // W3-1 / v7.2.0: TideLowHeight / IsSpringTideLow harmonic spring tide detection.
+  {
+    const auto day1Lows = ForecastLows(Clock{1, 1, 6 * 60.f}, 3);
+    CHECK(day1Lows.size() == 3);
+    CHECK(TideLowHeight(day1Lows[0]) <= kSpringTideLowThreshold);
+    CHECK(IsSpringTideLow(day1Lows[0]));
+    int springBySeason[4] = {0, 0, 0, 0};
+    int normalBySeason[4] = {0, 0, 0, 0};
+    for (int day = 1; day <= kDaysPerYear; ++day) {
+      const auto lows = ForecastLows(Clock{1, day, 6 * 60.f}, 1);
+      CHECK(lows.size() == 1);
+      const float h = TideLowHeight(lows[0]);
+      CHECK(h >= 0.02f && h <= 0.45f);
+      const int sIdx = static_cast<int>(GetSeason(day));
+      if (IsSpringTideLow(lows[0])) springBySeason[sIdx]++;
+      else normalBySeason[sIdx]++;
+    }
+    for (int s = 0; s < 4; ++s) {
+      CHECK(springBySeason[s] >= 4 && springBySeason[s] <= 12);
+      CHECK(normalBySeason[s] >= 15);
+    }
+  }
+
+  // W3-1 / v7.2.0 (UX-04): Structured shipping bin ledger in memory, save-format neutral.
+  {
+    World w;
+    w.Init(72001);
+    CHECK(w.lastBinSettlement.settleDay == -1);
+    CHECK(w.lastBinSettlement.totalEarned == 0);
+    CHECK(w.lastBinSettlement.totalItems == 0);
+    CHECK(w.lastBinSettlement.entries.empty());
+
+    const int shipDay = w.AbsDay();
+    w.bin = {};
+    // Slot 0 and Slot 1: same item, quality, and freshness day -> merged into one row.
+    w.bin[0] = InvSlot{ItemId::Clam, 2, shipDay, 0};
+    w.bin[1] = InvSlot{ItemId::Clam, 3, shipDay, 0};
+    // Slot 2: same item, gold quality -> distinct row.
+    w.bin[2] = InvSlot{ItemId::Clam, 1, shipDay, 2};
+    // Slot 3: distinct item -> distinct row.
+    w.bin[3] = InvSlot{ItemId::CropRadish, 4, shipDay, 0};
+
+    const int moneyBefore = w.money;
+    const int expectedClam0 = w.ValueOf(ItemId::Clam, 0, 0);
+    const int expectedClam2 = w.ValueOf(ItemId::Clam, 0, 2);
+    const int expectedRadish = w.ValueOf(ItemId::CropRadish, 0, 0);
+    const int expectedTotal = expectedClam0 * 5 + expectedClam2 * 1 + expectedRadish * 4;
+
+    w.AdvanceTo(6 * 60.f, 1);
+    CHECK(w.lastBinSettlement.settleDay == w.AbsDay());
+    CHECK(w.money - moneyBefore == expectedTotal);
+    CHECK(w.lastBinSettlement.totalEarned == expectedTotal);
+    CHECK(w.lastBinSettlement.totalItems == 10);
+    CHECK(w.lastBinSettlement.entries.size() == 3);
+    int sumSub = 0;
+    bool sawMergedClam = false, sawGoldClam = false, sawRadish = false;
+    for (const auto& e : w.lastBinSettlement.entries) {
+      CHECK(e.subtotal == e.unitPrice * e.count);
+      sumSub += e.subtotal;
+      if (e.id == ItemId::Clam && e.quality == 0) {
+        CHECK(e.count == 5 && e.unitPrice == expectedClam0);
+        sawMergedClam = true;
+      } else if (e.id == ItemId::Clam && e.quality == 2) {
+        CHECK(e.count == 1 && e.unitPrice == expectedClam2);
+        sawGoldClam = true;
+      } else if (e.id == ItemId::CropRadish && e.quality == 0) {
+        CHECK(e.count == 4 && e.unitPrice == expectedRadish);
+        sawRadish = true;
+      }
+    }
+    CHECK(sumSub == expectedTotal);
+    CHECK(sawMergedClam && sawGoldClam && sawRadish);
+
+    // Save/load preserves CHAOjian 12 compatibility and leaves transient ledger clear on load.
+    const std::string tmpSave = "/tmp/moc_w3_1_bin_ledger_test.txt";
+    CHECK(w.Save(tmpSave));
+    World loaded;
+    CHECK(loaded.Load(tmpSave));
+    CHECK(loaded.money == w.money);
+    CHECK(loaded.lastBinSettlement.settleDay == -1);
+    CHECK(loaded.lastBinSettlement.entries.empty());
+    std::remove(tmpSave.c_str());
+
+    // Next morning with an empty bin clears previous day's ledger cleanly.
+    w.AdvanceTo(6 * 60.f, 1);
+    CHECK(w.lastBinSettlement.settleDay == w.AbsDay());
+    CHECK(w.lastBinSettlement.totalEarned == 0);
+    CHECK(w.lastBinSettlement.totalItems == 0);
+    CHECK(w.lastBinSettlement.entries.empty());
+  }
+
   if (gFails) {
     std::printf("test_regressions: %d checks failed\n", gFails);
     return 1;

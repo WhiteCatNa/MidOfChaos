@@ -256,11 +256,27 @@ std::vector<TideLowMark> ForecastLows(const Clock& from, int daysAhead) {
     Clock snap{year, day, 6.f * 60.f};
     const auto nxt = NextExtremum(AbsoluteMinutes(snap), false, 18 * 60);
     int clock = 6 * 60 + static_cast<int>(std::lround(nxt.first));
-    while (clock >= kMinutesPerDay) clock -= kMinutesPerDay;
+    while (clock >= kMinutesPerDay) {
+      clock -= kMinutesPerDay;
+      day++;
+      if (day > kDaysPerYear) {
+        day = 1;
+        year++;
+      }
+    }
     while (clock < 0) clock += kMinutesPerDay;
     out.push_back(TideLowMark{year, day, clock});
   }
   return out;
+}
+
+float TideLowHeight(const TideLowMark& m) {
+  Clock snap{m.year, m.day, static_cast<float>(m.minuteOfDay)};
+  return RawTideHeight(AbsoluteMinutes(snap));
+}
+
+bool IsSpringTideLow(const TideLowMark& m) {
+  return TideLowHeight(m) <= kSpringTideLowThreshold;
 }
 
 std::string FormatTideLow(const TideLowMark& m) {

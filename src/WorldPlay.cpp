@@ -262,8 +262,9 @@ Place World::PlayPlace(InteractKind k) const {
 void World::ApplySprinklers() {
   auto water = [&](auto& tiles, int cols, int rows, bool allow) {
     if (!allow) return;
+    const int total = std::min(cols * rows, static_cast<int>(tiles.size()));
     int dx[32], dy[32], n = 0;
-    for (int i = 0; i < cols * rows; ++i) {
+    for (int i = 0; i < total; ++i) {
       int tier = tiles[i].sprinklerTier;
       if (tier <= 0 && tiles[i].sprinkler) tier = 1;
       if (tier <= 0) continue;
@@ -272,14 +273,16 @@ void World::ApplySprinklers() {
       for (int k = 0; k < n; ++k) {
         const int c = c0 + dx[k], r = r0 + dy[k];
         if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
-        tiles[r * cols + c].watered = true;
+        const int target = r * cols + c;
+        if (target >= 0 && target < total) tiles[target].watered = true;
       }
       tiles[i].watered = true;
     }
   };
+  static_assert(kIslandFarmN == 4 * 3, "islandFarm sprinkler grid must match kIslandFarmN");
   water(farm, kFarmCols, kFarmRows, FarmLayoutAllowsSprinkler(farmLayout));
   water(ghFarm, kGhCols, kGhRows, true);
-  water(islandFarm, 4, 4, true);
+  water(islandFarm, 4, 3, true);
 }
 
 void World::TryFormGiantCrops(bool greenhouse) {
@@ -1043,10 +1046,12 @@ bool World::TryIncubate(std::string* msg) {
     return false;
   }
   auto& dest = (hand == ItemId::DinoEgg) ? barnAnimals : coopAnimals;
-  for (const auto& existing : dest) {
-    if (existing.incubating) {
-      if (msg) *msg = "孵化器里已经有蛋在孵了。";
-      return false;
+  for (const auto* herd : {&coopAnimals, &barnAnimals}) {
+    for (const auto& existing : *herd) {
+      if (existing.incubating) {
+        if (msg) *msg = "孵化器里已经有蛋在孵了。";
+        return false;
+      }
     }
   }
   constexpr size_t kAnimalCapacity = 8;
@@ -1368,6 +1373,8 @@ std::string World::ActPlayKind(const Interactable& it) {
       return grandpaCandles >= 4 ? "四盏都亮。" : "龛上的灯还不全。";
     case InteractKind::WalnutBush: {
       if (walnutBushToday >= 10) return "这丛金潮果今天已经摘得差不多了，明天再来。";
+      if (walnuts >= kWalnutGoal) return "鹦鹉已经认全了。";
+      if (!CanAddItem(ItemId::Walnut, 1, AbsDay())) return "背包满了，装不下金潮果。";
       std::string blocked;
       if (!TrySpendStamina(2.f, &blocked)) return blocked;
       if (TryCollectWalnut(&m)) walnutBushToday++;

@@ -1,3 +1,22 @@
+# 2026-12-12 Track 5B 深度审计修复与 v7.2.0 玩法回归、构建与门禁补全（未提交工作区验收）
+
+- **基线与原生库**: `main @ 827215c` + 未提交 Track 5B / v7.2.0 改动，工程原生扩展库 [libtide_game.dylib](project/bin/libtide_game.dylib)（`LC_UUID=C0E839BE-5A8E-3398-AA49-ECDA645EA137`）。
+- **构建脚本与门禁补全 ([Makefile](../Makefile), [verify_sample.sh](tools/verify_sample.sh))**:
+  - 修复 [Makefile](../Makefile#L14-L16) `SIM_SRC` 缺失 `src/Geometry.cpp` 与 `src/LayoutMigration.cpp` 的链接问题，补齐后与 [CMakeLists.txt](../CMakeLists.txt#L53-L64) 10 个核心 `.cpp` 完全一致；以 `Makefile` 编译参数隔离链接 `tests/test_regressions.cpp` 至 `/tmp/moc-wave2-ctest/make_link_test_regressions` 零警告通过（`test_regressions: all checks passed`）。
+  - 在 [verify_sample.sh](tools/verify_sample.sh#L254-L281) 追加无头执行 `test_track5b_audit_fixes.gd`（隔离输出至 `MOC_TRACK5B_DIR="$moc_output/track5b"`）与 `test_v72_features.gd`，并在日志错误关键字正则中补入 `TRACK5B_FAIL|V72_FEATURES_FAIL`，`bash -n` 语法校验通过。
+- **C++ 核心与 Python 契约全量 CTest 隔离回归（产物全部隔离在 `/tmp`，零仓库构建污染）**:
+  - **隔离核心套件**（`cmake -S . -B /tmp/moc-wave2-ctest -DINTERTIDAL_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/local/bin/python3 && cmake --build /tmp/moc-wave2-ctest -j4 && ctest --test-dir /tmp/moc-wave2-ctest --output-on-failure -j4`）：`43/43 passed`（`13.99 sec`，覆盖 `tests/test_regressions.cpp` Track 5B/v7.2.0 新增断言、`assets`、`art`、`glyphs` 与 `auto` 100% 完美度回归；注：显式指定带 Pillow 的 Python 3.13.3 解释器以避开无 `PIL` 的 Homebrew Python 3.15）。
+  - **补验第 44 项桌面输入回归**（`-DINTERTIDAL_BUILD_APP=ON`，隔离在 `/tmp/moc-wave2-ctest-app`）：`game_input` `1/1 passed`（`0.59 sec`）；合计全量 CTest `44/44 passed`。
+- **Godot 严格无头模式（`--headless --audio-driver Dummy`，输出隔离至 `/tmp/moc-wave2-godot`）实测结果**:
+  - **18 项常驻套件（`18/18` 全绿、零 `SCRIPT ERROR`、零 `ERROR:`、零泄漏，共 `5199/5199` 断言 + `38/38` 多进程阶段断言）**：
+    - `test_sale_layout_hotfix.gd`（`75/75`, `1.12s`）、`test_museum_status_layout.gd`（`27/27`, `0.53s`）、`test_unified_ui.gd`（`19/19`, `0.43s`）、`test_art_contract.gd`（`1061/1061`, `3.71s`）、`coastal_village_art/test_village.gd`（`6/6`, `0.24s`）、`test_chicken_motion_reader.gd`（`62/62`, `0.24s`）、`test_farm_layout_and_skills.gd`（`33/33`, `4.91s`）、`test_audio_ui.gd`（`69/69`, `0.43s`）、`test_audio_main.gd`（`97/97`, `21.80s`）、`test_fishing_audio.gd`（`30/30`, `0.85s`）、`test_fishing_ui.gd`（`204/204`, `0.73s`）、`test_fishing_precast_ui.gd`（`117/117`, `0.54s`，显式传入 `MOC_PRECAST_FONT=godot-rebuild/project/assets/fonts/FusionPixel-12px-Proportional-zh-Hans.otf`）、`test_progress_safety.gd`（`suite` `92/92`, `21.70s`；独立多进程 `save_process` `16/16` / `1.90s`、`reopen_process` `14/14` / `5.50s`、`startup_close_process` `8/8` / `4.34s`）、`test_husbandry_ui.gd`（`67/67`, `0.45s`）、`test_lost_books_ui.gd`（`60/60`, `0.92s`）、`test_mining.gd`（`739/739`, `1.59s`）、`test_mine_ui.gd`（`46/46`, `1.81s`）、`test_farming.gd`（`2397/2397`, `17.60s`，全跑完 28 作物无截断）。
+  - **Track 5B / v7.2.0 / 桥接与兼容专项（全绿零泄漏）**：
+    - `test_track5b_audit_fixes.gd`（`82/82`, `5.65s`）、`test_v72_features.gd`（`91/91`, `25.06s`）、`test_fishing_bridge.gd`（`58/58`, `0.25s`）、`test_compat.gd`（`3045/3045`, `5.81s`）。
+  - **实测发现的既有旧测试漂移与待办（如实记录）**：
+    - `test_save11.gd`（全隔离目录实测）：`163/173` 通过、`10` 项失败（零 `SCRIPT ERROR`、零源码目录 `.bak` 污染）；全部 10 项失败均为 [test_save11.gd](tests/test_save11.gd#L85) 仍写死旧版本头 `"CHAOjian 11\n"`（`experimental writer is11`），而 C++ Core [World.cpp](../src/World.cpp#L4637) 与 [test_save11.cpp](../tests/test_save11.cpp#L6) 已升级为 `"CHAOjian 12\n"`，需后续将 `test_save11.gd:85,92` 同步至 `CHAOjian 12` / `future13`。
+    - `verify_sample.sh` 中另有 4 项旧脚本（`test_movement.gd`、`test_seasons_journal.gd`、`test_husbandry_gameplay.gd`、`test_husbandry_art.gd`）因历史布局 v2 坐标与 v7.1.0 畜牧未收产物规则变更存在既有失败，待后续专项对齐。
+    - `~/Applications/潮间带·海风新章.app` 仍停留在 v7.1.0（`CFBundleVersion=20261205.710`，`LC_UUID=3EDB264B-190B-39CF-9908-139C1ACB362F`），待用户确认提交与潮汐预报可见性契约后重打包。
+
 # 2026-12-05 游戏逻辑与现实常识逻辑全面审查与完善（#1–#38 + 部分 B 兼容项，v7.1.0）
 
 - **v7.1.0（本轮多提交：`51d58b0` / `752fd72` / `ba019a2` / `cacea53` + 验证文档收尾）· 系统解决《潮间带》物理、潮汐、生态、经济、社交、桥接与视听表现违和问题**:

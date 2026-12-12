@@ -1125,7 +1125,8 @@ void World::TickFarmDaily() {
 void World::TickFarmDaily(bool prevRain) {
   const bool newRain = forecast.weather == Weather::Rain || forecast.weather == Weather::Storm ||
                        forecast.weather == Weather::Typhoon;
-  auto grow = [&](FarmTile& t, bool allSeason, bool rainAllowed) {
+  const bool allowMainSprinkler = FarmLayoutAllowsSprinkler(farmLayout);
+  auto grow = [&](FarmTile& t, bool allSeason, bool rainAllowed, bool sprinklerAllowed) {
     const Season s = GetSeason(clock.day);
     if (t.crop != CropId::None && !allSeason && !CropAnySeason(t.crop) && CropSeasonOf(t.crop) != s) {
       t.crop = CropId::None;
@@ -1138,22 +1139,24 @@ void World::TickFarmDaily(bool prevRain) {
       return;
     }
     if (t.crop == CropId::None) return;
-    const bool wet = t.watered || (rainAllowed && prevRain) || t.sprinkler || t.sprinklerTier > 0;
+    const bool wet = t.watered || (rainAllowed && prevRain) ||
+                     (sprinklerAllowed && (t.sprinkler || t.sprinklerTier > 0));
     if (!wet) return;
     int add = 1;
-    if (t.speedGro) add++;
+    if (t.speedGro && t.stage == 0) add++;
     if (HasProf(SkillId::Farming, true, 2) && (AbsDay() + int(t.crop)) % 10 == 0) add++;
     t.stage = std::min(12, t.stage + add);
   };
-  for (auto& t : farm) grow(t, false, true);
-  for (auto& t : ghFarm) grow(t, true, false);
-  for (auto& t : islandFarm) grow(t, true, true);
-  auto resetWater = [&](FarmTile& t, bool rainAllowed) {
-    t.watered = (rainAllowed && newRain && t.tilled) || t.sprinkler || t.sprinklerTier > 0;
+  for (auto& t : farm) grow(t, false, true, allowMainSprinkler);
+  for (auto& t : ghFarm) grow(t, true, false, true);
+  for (auto& t : islandFarm) grow(t, true, true, true);
+  auto resetWater = [&](FarmTile& t, bool rainAllowed, bool sprinklerAllowed) {
+    t.watered = (rainAllowed && newRain && t.tilled) ||
+                (sprinklerAllowed && (t.sprinkler || t.sprinklerTier > 0));
   };
-  for (auto& t : farm) resetWater(t, true);
-  for (auto& t : ghFarm) resetWater(t, false);
-  for (auto& t : islandFarm) resetWater(t, true);
+  for (auto& t : farm) resetWater(t, true, allowMainSprinkler);
+  for (auto& t : ghFarm) resetWater(t, false, true);
+  for (auto& t : islandFarm) resetWater(t, true, true);
   ApplySprinklers();
   if (!scarecrowOnFarm && !HasFlag(flags, Flag::HasScarecrow)) {
     Rng rng(Mix(seed ^ uint64_t(AbsDay()) * 17));
@@ -1310,9 +1313,11 @@ void World::AddSkillXp(SkillId id, int xp) {
   const int i = (int)id;
   if (i < 0 || i >= (int)SkillId::COUNT || xp <= 0) return;
   const int before = SkillLevelFromXp(skillXp[i]);
-  skillXp[i] += xp;
+  constexpr int kMaxSkillXp = std::numeric_limits<int>::max() - 10000;
+  skillXp[i] = std::min(kMaxSkillXp, skillXp[i] + std::min(xp, std::max(0, kMaxSkillXp - skillXp[i])));
   const int after = SkillLevelFromXp(skillXp[i]);
   if (after > before) {
+    if (id == SkillId::Combat) RefreshCombatHp();
     Discover(std::string(SkillName(id)) + "升到 " + std::to_string(after) + " 级。");
     if (after >= 5 && skillProf5[i] == 0)
       Discover(std::string(SkillName(id)) + "到五级了。P 选专精。");
@@ -2080,7 +2085,9 @@ bool World::TrySpendStamina(float cost, std::string* blocked) {
   const float before = stamina;
   stamina = std::max(0.f, stamina - cost);
   if (before < cost || stamina <= 0.f) {
-    fatigue = std::min(100.f, fatigue + std::max(0.f, cost - before) * 2.5f + 5.f);
+    fatigue = std::min(100.f, fatigue + std::max(0.f, cost - before) * 2.5f + 10.f);
+  } else if (before <= 30.f) {
+    fatigue = std::min(100.f, fatigue + cost * 1.2f);
   }
   if (stamina <= 0.f && !HasFlag(flags, Flag::TiredHint)) {
     SetFlag(flags, Flag::TiredHint);
@@ -4263,7 +4270,9 @@ bool World::TryEatSelected(std::string* msg) {
   const bool generatedFood = raw >= static_cast<int>(ItemId::FoodFirst) &&
                              raw < static_cast<int>(ItemId::FishFirst);
   const bool rawEdible = id == ItemId::Fruit || id == ItemId::AncientFruit ||
-                         id == ItemId::CropAncient || IsCropHarvest(id);
+                         id == ItemId::CropAncient || id == ItemId::Mushroom ||
+                         id == ItemId::Honey || id == ItemId::Cheese || id == ItemId::Mayo ||
+                         id == ItemId::Jam || IsCropHarvest(id);
   if (!meal && !generatedFood && !rawEdible) {
     if (msg) *msg = "快捷栏里没有能吃的东西。";
     return false;
@@ -4273,9 +4282,12 @@ bool World::TryEatSelected(std::string* msg) {
     return false;
   }
   if (rawEdible && !meal && !generatedFood) {
-    const float gain = (id == ItemId::AncientFruit || id == ItemId::CropAncient) ? 22.f
-                       : (id == ItemId::Fruit ? 18.f : 12.f);
+    const float gain = (id == ItemId::AncientFruit || id == ItemId::CropAncient ||
+                        id == ItemId::Cheese || id == ItemId::Jam) ? 22.f
+                       : (id == ItemId::Fruit || id == ItemId::Mayo || id == ItemId::Honey) ? 18.f
+                       : 12.f;
     stamina = std::min(kStaminaMax, stamina + gain);
+    hp = std::min(hpMax, hp + std::floor(gain * 0.5f));
     if (msg) *msg = std::string("吃下了") + ItemName(id) + "。力气回来一些。";
     return true;
   }
@@ -4289,7 +4301,9 @@ bool World::TryEatSelected(std::string* msg) {
     foodBuffDays = meal->plated ? 2 : 1;
   }
   const int strength = meal ? meal->buffMin : 4;
-  stamina = std::min(kStaminaMax, stamina + float(std::max(8, strength * 2)));
+  const float recover = float(std::max(8, strength * 2));
+  stamina = std::min(kStaminaMax, stamina + recover);
+  hp = std::min(hpMax, hp + (meal && meal->plated ? std::max(20.f, recover) : recover));
   if (msg) {
     *msg = std::string("吃下了") + (meal ? meal->name : ItemName(id)) +
            (foodBuff != BuffId::None ? "。身上有了食效。" : "。力气回来一些。");
@@ -5790,14 +5804,43 @@ bool World::TryShipSelected(std::string* msg, int count) {
 void World::SettleBin() { SettleBinAt(AbsDay()); }
 
 void World::SettleBinAt(int settleDay) {
+  lastBinSettlement = {};
+  lastBinSettlement.settleDay = AbsDay();
   int64_t total = 0;
+  int64_t totalItems = 0;
   for (auto& s : bin) {
     if (s.count <= 0) continue;
     const int p = ValueOf(s.id, ItemFreshnessDays(s.id, s.day, settleDay), s.quality);
     AddSaleValue(total, p, s.count);
+    totalItems = std::min<int64_t>(std::numeric_limits<int>::max(), totalItems + s.count);
+    const int64_t line =
+        (p > 0) ? static_cast<int64_t>(p) * static_cast<int64_t>(s.count) : 0;
+    bool merged = false;
+    for (auto& e : lastBinSettlement.entries) {
+      if (e.id == s.id && e.quality == s.quality && e.unitPrice == p) {
+        e.count = static_cast<int>(std::min<int64_t>(
+            std::numeric_limits<int>::max(), static_cast<int64_t>(e.count) + s.count));
+        e.subtotal = static_cast<int>(std::min<int64_t>(
+            std::numeric_limits<int>::max(), static_cast<int64_t>(e.subtotal) + line));
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) {
+      BinLedgerEntry entry;
+      entry.id = s.id;
+      entry.quality = s.quality;
+      entry.count = s.count;
+      entry.unitPrice = p;
+      entry.subtotal = static_cast<int>(
+          std::min<int64_t>(std::numeric_limits<int>::max(), line));
+      lastBinSettlement.entries.push_back(entry);
+    }
     s = {};
   }
   const int gained = CreditMoney(money, total);
+  lastBinSettlement.totalEarned = gained;
+  lastBinSettlement.totalItems = static_cast<int>(totalItems);
   if (gained > 0) {
     Discover(std::string("出货箱结了账。+") + std::to_string(gained));
   }

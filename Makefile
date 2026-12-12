@@ -11,7 +11,8 @@ ifeq ($(UNAME_S),Darwin)
   RAYLIB_LIBS += -framework OpenGL -framework Cocoa -framework IOKit -framework CoreAudio -framework CoreVideo
 endif
 
-SIM_SRC := src/Sim.cpp src/Content.cpp src/World.cpp src/WorldPlay.cpp \
+SIM_SRC := src/Sim.cpp src/Geometry.cpp src/LayoutMigration.cpp \
+	 src/Content.cpp src/World.cpp src/WorldPlay.cpp \
 	 src/Catalog.cpp src/Play.cpp src/Path.cpp src/Auto.cpp
 APP_SRC := src/main.cpp src/Game.cpp src/Render.cpp $(SIM_SRC)
 APP_OBJ := $(APP_SRC:.cpp=.o)

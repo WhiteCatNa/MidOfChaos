@@ -3,10 +3,18 @@ extends Node2D
 const WorldSource = preload("res://WorldView.gd")
 const UISource = preload("res://SampleUI.gd")
 const AudioSource = preload("res://AudioDirector.gd")
+# Repeatable gather/farm/machine/mine InteractKind enum values (matches src/World.hpp):
+# Plot(2), Rock(3), Bubble(4), Drift(5), ShellBed(10), Sand(11), StrangePlant(14),
+# Farm(16), MineRock(32), MineMob(34), FruitTree(41), Cask(54), Hive(55), Tapper(56),
+# Keg(57), Jar(58), MushroomBox(59), RecycleBin(71), QuarryRock(73), WalnutBush(75).
+# Excludes modals/teleports such as Elevator(60), DesertBus(72), GrandpaShrine(74).
+const HOLD_INTERACT_KINDS: Array[int] = [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 41, 54, 55, 56, 57, 58, 59, 71, 73, 75]
 ## Tests and alternate profiles set this absolute path before add_child/ready.
 ## The normal application uses its own user directory when it is empty.
 @export var save_path_override: String = ""
 @export var audio_settings_path_override: String = ""
+@export var gameplay_settings_path_override: String = ""
+@export var morning_autosave_override: int = -1
 var bridge: TideGameBridge
 var world_view: SampleWorldView
 var ui: SampleUI
@@ -28,6 +36,7 @@ var _quitting := false
 var _sleep_previews: Array = []
 var _mine_story_seen := 0
 var _session_started := false
+var _morning_autosave_enabled := false
 var _progress_kind := ""
 var _save_intent := ""
 var _pending_save_token := 0
@@ -42,6 +51,7 @@ var _note_event_seq := 0
 var _sfx_serial := 0
 var _fx_initialized := false
 var _fx_scene := ""
+var _fx_day := -1
 var _fx_money := 0
 var _fx_hp := 100.0
 var _fx_inv: Dictionary = {}
@@ -132,6 +142,9 @@ func _ready() -> void:
 	ui.set_portrait_provider(world_view.portrait)
 	ui.command.connect(_command)
 	_setup_audio()
+	_load_gameplay_settings()
+	if ui.has_method("set_morning_autosave"):
+		ui.call("set_morning_autosave", _morning_autosave_enabled)
 	_refresh()
 	_session_started = str(state.get("save_status","unavailable")) == "missing"
 	if _session_started:
@@ -149,6 +162,78 @@ func _configured_audio_settings_path() -> String:
 	if not audio_settings_path_override.is_empty():
 		return audio_settings_path_override if audio_settings_path_override.is_absolute_path() else ""
 	return ProjectSettings.globalize_path("user://audio-settings.cfg")
+
+func _configured_gameplay_settings_path() -> String:
+	if not gameplay_settings_path_override.is_empty():
+		return gameplay_settings_path_override if gameplay_settings_path_override.is_absolute_path() else ""
+	if not save_path_override.is_empty() or DisplayServer.get_name() == "headless":
+		return ""
+	return ProjectSettings.globalize_path("user://gameplay-settings.cfg")
+
+func _load_gameplay_settings() -> void:
+	if morning_autosave_override == 0:
+		_morning_autosave_enabled = false
+		return
+	if morning_autosave_override == 1:
+		_morning_autosave_enabled = true
+		return
+	var path := _configured_gameplay_settings_path()
+	if path.is_empty():
+		_morning_autosave_enabled = false
+		return
+	_morning_autosave_enabled = true
+	var config := ConfigFile.new()
+	if config.load(path) != OK:
+		return
+	var version: Variant = config.get_value("gameplay", "version", 0)
+	if typeof(version) != TYPE_INT or int(version) != 1:
+		return
+	var saved: Variant = config.get_value("gameplay", "morning_autosave", true)
+	if saved is bool:
+		_morning_autosave_enabled = saved
+
+func _save_gameplay_settings(enabled: bool) -> bool:
+	var path := _configured_gameplay_settings_path()
+	if path.is_empty():
+		return true
+	var parent := path.get_base_dir()
+	while not parent.is_empty():
+		if FileAccess.file_exists(parent) and not DirAccess.dir_exists_absolute(parent):
+			return false
+		var next := parent.get_base_dir()
+		if next == parent:
+			break
+		parent = next
+	if DirAccess.make_dir_recursive_absolute(path.get_base_dir()) != OK:
+		return false
+	var temporary := path + ".tmp-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var config := ConfigFile.new()
+	config.set_value("gameplay", "version", 1)
+	config.set_value("gameplay", "morning_autosave", enabled)
+	var error := config.save(temporary)
+	if error == OK:
+		var validation := ConfigFile.new()
+		error = validation.load(temporary)
+		if error == OK:
+			var verified: Variant = validation.get_value("gameplay", "morning_autosave", null)
+			if not (verified is bool) or verified != enabled:
+				error = ERR_INVALID_DATA
+	if error == OK:
+		error = DirAccess.rename_absolute(temporary, path)
+	if FileAccess.file_exists(temporary):
+		DirAccess.remove_absolute(temporary)
+	return error == OK
+
+func is_morning_autosave_enabled() -> bool:
+	return _morning_autosave_enabled
+
+func set_morning_autosave(enabled: bool, persist: bool = true) -> bool:
+	if persist and not _save_gameplay_settings(enabled):
+		return false
+	_morning_autosave_enabled = enabled
+	if ui != null and ui.has_method("set_morning_autosave"):
+		ui.call("set_morning_autosave", _morning_autosave_enabled)
+	return true
 
 func _audio_value_valid(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(value)) and float(value) >= 0.0 and float(value) <= 1.0
@@ -748,7 +833,7 @@ func _physics_process(delta: float) -> void:
 			_hold_interact_timer = 0.0
 			var prompt_dict: Dictionary = _as_dict(state.get("prompt"))
 			var pkind := _int_or(prompt_dict.get("kind"), -1)
-			if pkind in [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 41, 56, 57, 58, 59, 60, 72, 74]:
+			if pkind in HOLD_INTERACT_KINDS:
 				_apply_result(_interact_with_audio())
 	else:
 		_hold_interact_timer = 0.0
@@ -803,6 +888,8 @@ func _snapshot_inv_map(inv: Array) -> Dictionary:
 	return counts
 
 func _snapshot_farm_map(s: Dictionary, scene: String) -> Dictionary:
+	if scene != "overworld" and scene != "greenhouse":
+		return {}
 	var arr: Variant = s.get("greenhouse_farm", []) if scene == "greenhouse" else s.get("farm", [])
 	var map: Dictionary = {}
 	if not arr is Array: return map
@@ -851,6 +938,7 @@ func _snapshot_mine_state(s: Dictionary) -> Dictionary:
 func _reset_fx_baseline(s: Dictionary) -> void:
 	var scene := str(s.get("scene_key", "overworld"))
 	_fx_scene = scene
+	_fx_day = _int_or(s.get("day"), -1)
 	_fx_money = _int_or(s.get("money"), 0)
 	_fx_hp = _float_or(s.get("hp"), 100.0)
 	_fx_inv = _snapshot_inv_map(_as_array(s.get("inventory")))
@@ -931,7 +1019,10 @@ func _process_state_feedback(s: Dictionary) -> void:
 			ui.call("show_celebration", "技能达到专精门槛", "按 P 选择你的海岸专精路线！")
 	_fx_pending_prof = prof_skill
 	var farm_harvested := false
-	if scene != _fx_scene:
+	var cur_day := _int_or(s.get("day"), _fx_day)
+	var day_changed := cur_day != _fx_day
+	_fx_day = cur_day
+	if scene != _fx_scene or day_changed:
 		_fx_scene = scene
 		_fx_farm = _snapshot_farm_map(s, scene)
 		var ms := _snapshot_mine_state(s)
@@ -1186,7 +1277,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if ui == null or ui.is_modal_open() or not _session_started or not _progress_kind.is_empty():
+	if ui == null or _fish_active or ui.is_modal_open() or not _session_started or not _progress_kind.is_empty():
 		return
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
@@ -1394,9 +1485,11 @@ func _geode_page(value: Variant, message: String, opening: bool = false) -> void
 func _apply_smith_result(raw_res: Variant, sfx_key: String) -> void:
 	var result: Dictionary = _as_dict(raw_res)
 	_refresh()
+	var msg := str(result.get("message", ""))
 	if _as_bool(result.get("ok", false)):
 		_play_sfx(sfx_key)
-	var msg := str(result.get("message", ""))
+	elif not msg.is_empty():
+		_play_sfx("ui_tick", 0.78)
 	var gdata: Variant = result.get("data", {})
 	if (not gdata is Dictionary or (gdata as Dictionary).is_empty()) and bridge.has_method("geode_data"):
 		gdata = bridge.call("geode_data")
@@ -1415,6 +1508,7 @@ func _show_sleep_previews() -> void:
 
 func _reset_transient_session_state() -> void:
 	_fx_initialized = false
+	_fx_day = -1
 	_suppress_next_pickup_fx = false
 	_hold_interact_timer = 0.0
 	_dash_timer = 0.0
@@ -1423,14 +1517,20 @@ func _reset_transient_session_state() -> void:
 	_dash_ghost_accum = 0.0
 	_action_combo = 0
 	_action_combo_timer = 0.0
-	if world_view != null and world_view.has_method("set_dash_ratio"):
-		world_view.call("set_dash_ratio", 1.0)
+	if world_view != null:
+		if world_view.has_method("set_dash_ratio"):
+			world_view.call("set_dash_ratio", 1.0)
+		if world_view.has_method("clear_transient_fx"):
+			world_view.call("clear_transient_fx")
 	_talked_npcs_today.clear()
 	_talked_day = -1
 	_quest_sync_day = -1
 	_sync_world_hints()
-	if ui != null and ui.has_method("dismiss_day_summary"):
-		ui.call("dismiss_day_summary")
+	if ui != null:
+		if ui.has_method("reset_session_ui"):
+			ui.call("reset_session_ui")
+		elif ui.has_method("dismiss_day_summary"):
+			ui.call("dismiss_day_summary")
 
 func _command(action: String,payload: Dictionary) -> void:
 	if _quitting: return
@@ -1463,6 +1563,7 @@ func _command(action: String,payload: Dictionary) -> void:
 			_route_blocked_time = 0.0
 			_route_replanned = false
 			_pending_click_interact = false
+			_pending_click_target.clear()
 			if world_view != null:
 				world_view.spawn_burst(target, "ripple")
 			_play_sfx("ui_tick")
@@ -1652,6 +1753,8 @@ func _command(action: String,payload: Dictionary) -> void:
 			var emsg := str(result.get("message", ""))
 			if not emsg.is_empty():
 				ui.show_message(emsg, true)
+				if not _as_bool(result.get("ok", false)):
+					_play_sfx("ui_tick", 0.78)
 			return
 		"elevator":
 			result = bridge.take_elevator(_int_or(payload.get("floor"), 0))
@@ -1707,14 +1810,21 @@ func _command(action: String,payload: Dictionary) -> void:
 			return
 		"sleep":
 			var before_day := _int_or(state.get("day"), 0)
-			var before_money := _int_or(state.get("money"), 0)
 			result = bridge.sleep(_int_or(payload.get("kind"), 0))
 			if _as_bool(result.get("ok", false)):
 				_sleep_previews.clear()
 				ui.close_modal()
 				_refresh(true)
 				if _int_or(state.get("day"), 0) > before_day:
-					var earned := maxi(0, _int_or(state.get("money"), 0) - before_money)
+					var cur_day := _int_or(state.get("day"), 0)
+					var bin_report := _as_dict(state.get("last_bin_settlement"))
+					var earned := 0
+					var bin_items := 0
+					var bin_entries: Array = []
+					if _int_or(bin_report.get("settle_day"), -1) == cur_day:
+						earned = maxi(0, _int_or(bin_report.get("total_earned"), 0))
+						bin_items = maxi(0, _int_or(bin_report.get("total_items"), 0))
+						bin_entries = _as_array(bin_report.get("entries"))
 					var mature := 0
 					var dry := 0
 					for t: Variant in _as_array(state.get("farm")):
@@ -1732,16 +1842,56 @@ func _command(action: String,payload: Dictionary) -> void:
 					if dry > 0: notes.append("户外菜畦共有 %d 株等待浇水" % dry)
 					if mready > 0: notes.append("加工机有 %d 件成品已酿造完成" % mready)
 					if _as_bool(state.get("cart_today", false)): notes.append("货郎今日摆摊到访村口")
+					var next_low_time := ""
+					var is_spring := _as_bool(state.get("is_spring_tide", false))
+					var fc_arr := _as_array(state.get("tide_forecast"))
+					if not fc_arr.is_empty() and fc_arr[0] is Dictionary:
+						next_low_time = str((fc_arr[0] as Dictionary).get("time_text", ""))
+					if is_spring:
+						var sp_window := ("（低潮 " + next_low_time + "）") if not next_low_time.is_empty() else ""
+						notes.append("今日天文大潮%s，深滩礁石将大面积露出" % sp_window)
+					elif _as_bool(state.get("spring_tide_soon", false)):
+						for fi: int in range(1, fc_arr.size()):
+							if fc_arr[fi] is Dictionary and _as_bool((fc_arr[fi] as Dictionary).get("is_spring_tide", false)):
+								var flabel := str((fc_arr[fi] as Dictionary).get("label", ""))
+								if not flabel.is_empty():
+									notes.append("潮汐预告：%s 将迎天文大潮" % flabel)
+								break
+					var autosaved := false
+					if _morning_autosave_enabled and _session_started:
+						var auto_res: Dictionary = bridge.save_game()
+						if _as_bool(auto_res.get("ok", false)):
+							autosaved = true
+							_refresh(true)
+							notes.append("已自动保存今日清晨进度")
+						elif str(auto_res.get("kind", "")) == "overwrite":
+							bridge.cancel_pending_save()
+							notes.append("未自动覆盖既有记录（手动按 Esc → S 可确认保存）")
+						else:
+							notes.append("清晨自动存档未成功（请手动按 Esc → S 保存）")
 					if ui.has_method("show_day_summary"):
 						ui.call("show_day_summary", {
 							"clock": str(state.get("clock", "")),
 							"earned": earned,
+							"bin_items": bin_items,
+							"bin_entries": bin_entries,
 							"money": _int_or(state.get("money"), 0),
 							"weather": str(state.get("weather", "晴")),
 							"tide": str(state.get("tide_phase", "")),
+							"next_low_time": next_low_time,
+							"is_spring_tide": is_spring,
+							"ecology_percent": _int_or(state.get("ecology_percent"), 72),
+							"ecology_grade": str(state.get("ecology_grade", "")),
+							"autosaved": autosaved,
 							"notes": notes
 						})
 					_play_sfx("levelup" if earned > 0 else "fest")
+				else:
+					var smsg := str(result.get("message", ""))
+					if not smsg.is_empty():
+						ui.show_message(smsg)
+					_play_sfx("ui_tick")
+				_note_feedback(result)
 				return
 			else:
 				# Keep the same preview data and let the sleep UI retain its focus.
@@ -1754,8 +1904,10 @@ func _command(action: String,payload: Dictionary) -> void:
 			ui.show_recipes(bridge.craft_list(),true)
 		"buy_seed":
 			result = bridge.buy_seed()
-			_refresh()
+			_refresh(true)
 			_show_seed_cart()
+			_apply_result(result, false)
+			return
 		"buy_fishing_supply":
 			if not bridge.has_method("buy_fishing_supply"): return
 			result = _as_dict(bridge.call("buy_fishing_supply", _int_or(payload.get("offer_id"), -1), _int_or(payload.get("revision"), -1)))
@@ -1793,6 +1945,15 @@ func _command(action: String,payload: Dictionary) -> void:
 			ui.show_quests(qlist)
 		"save":
 			_request_save("stay")
+			return
+		"toggle_morning_autosave":
+			var next_enabled := not _morning_autosave_enabled
+			if set_morning_autosave(next_enabled, true):
+				_play_sfx("ui_tick")
+				ui.show_message("清晨自动存档已开启（醒来时安全保存）。" if _morning_autosave_enabled else "清晨自动存档已关闭。")
+			else:
+				_play_sfx("ui_tick", 0.72)
+				ui.show_message("未能保存清晨自动存档设置，已保留原状态。")
 			return
 		"load":
 			_end_journal()

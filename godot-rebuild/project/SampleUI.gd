@@ -62,8 +62,11 @@ var _detail: VBoxContainer
 var _swap_button: Button
 var _date: Label
 var _weather: Label
+var _tide_sign: PanelContainer
 var _tide: Label
 var _tide_bar: ProgressBar
+var _tide_meta: Label
+var _tide_bar_style := -1
 var _money: Label
 var _energy: Label
 var _energy_bar: ProgressBar
@@ -251,6 +254,8 @@ var _progress_choice_pending := false
 var _pause_buttons: Array[Button] = []
 var _pause_snap_label: Label
 var _pause_return_audio_focus := false
+var _autosave_button: Button
+var _morning_autosave_enabled := false
 var _recipe_scroll: ScrollContainer
 var _recipe_controls: Array[Control] = []
 var _quests_scroll: ScrollContainer
@@ -275,6 +280,7 @@ var _skills_badge: Button
 var _skills_data: Dictionary = {}
 var _skills_controls: Array[Control] = []
 var _map_view: CoastalMapSource
+var _map_legend: Label
 var _objective_panel: PanelContainer
 var _objective_lines: Array[Label] = []
 var _objective_enabled := true
@@ -292,8 +298,10 @@ var _fish_last_pos := 0.5
 var _day_summary_panel: PanelContainer
 var _day_summary_title: Label
 var _day_summary_meta_label: Label
+var _day_summary_scroll: ScrollContainer
 var _day_summary_body: Label
 var _day_summary_age := 99.0
+var _day_summary_duration := 8.5
 const RETRY_CONTROLS_TEXT := "WASD/左键 移动  E/右键 互动  滚轮 切换\nShift 冲刺  F 进食  Tab 竹筐  J 手账  M 海图  P 技能"
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 const DEFAULT_FARM_LAYOUTS: Array = [
@@ -569,13 +577,13 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_day_summary_panel):
 		if not modal_open:
 			_day_summary_age += delta
-		_day_summary_panel.visible = _day_summary_age < 8.5 and not modal_open and _progress_guard_kind.is_empty()
+		_day_summary_panel.visible = _day_summary_age < _day_summary_duration and not modal_open and _progress_guard_kind.is_empty()
 		if _day_summary_panel.visible:
 			var sum_y := 118.0
 			if is_instance_valid(_celebration_panel) and _celebration_panel.visible:
 				sum_y = maxf(sum_y, _celebration_panel.position.y + _celebration_panel.size.y + 8.0)
 			_day_summary_panel.position.y = sum_y
-			_day_summary_panel.modulate.a = minf(1.0, (8.5 - _day_summary_age) / 0.6)
+			_day_summary_panel.modulate.a = minf(1.0, (_day_summary_duration - _day_summary_age) / 0.6)
 	_message_age += delta
 	_notice.visible = _message_age < _message_duration
 	if _notice.visible:
@@ -763,19 +771,26 @@ func _build_hud() -> void:
 	_farm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	farm_rows.add_child(_farm_hint)
 	_farm_panel.visible = false
-	var tide_sign := _paper(Vector2(24, 22), Vector2(232, 76))
-	_hud.add_child(tide_sign)
+	_tide_sign = _paper(Vector2(24, 22), Vector2(236, 84))
+	_hud.add_child(_tide_sign)
 	var tide_rows := VBoxContainer.new()
-	tide_rows.add_theme_constant_override("separation", 7)
-	tide_sign.add_child(tide_rows)
+	tide_rows.add_theme_constant_override("separation", 4)
+	_tide_sign.add_child(tide_rows)
 	_tide = _label("", 18)
+	_tide.custom_minimum_size.x = 212
+	_tide.clip_text = true
 	tide_rows.add_child(_tide)
 	_tide_bar = ProgressBar.new()
 	_tide_bar.show_percentage = false
 	_tide_bar.max_value = 1.0
-	_tide_bar.custom_minimum_size = Vector2(204, 12)
+	_tide_bar.custom_minimum_size = Vector2(212, 10)
 	_tide_bar.add_theme_stylebox_override("fill", _box(Color("5b9ab3")))
+	_tide_bar_style = 0
 	tide_rows.add_child(_tide_bar)
+	_tide_meta = _label("", 12, MUTED)
+	_tide_meta.custom_minimum_size = Vector2(212, 16)
+	_tide_meta.clip_text = true
+	tide_rows.add_child(_tide_meta)
 
 	var calendar := _paper(Vector2(972, 20), Vector2(284, 128))
 	_hud.add_child(calendar)
@@ -885,10 +900,15 @@ func _build_hud() -> void:
 	_day_summary_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_day_summary_meta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sum_meta_card.add_child(_day_summary_meta_label)
+	_day_summary_scroll = ScrollContainer.new()
+	_day_summary_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_day_summary_scroll.custom_minimum_size = Vector2(520, 92)
+	sum_rows.add_child(_day_summary_scroll)
 	_day_summary_body = _label("", 15, INK)
-	_day_summary_body.custom_minimum_size = Vector2(520, 0)
+	_day_summary_body.custom_minimum_size = Vector2(506, 0)
+	_day_summary_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_day_summary_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sum_rows.add_child(_day_summary_body)
+	_day_summary_scroll.add_child(_day_summary_body)
 	var sum_close := _button("收起（移动即可关闭）", dismiss_day_summary, true)
 	sum_close.focus_mode = Control.FOCUS_NONE
 	sum_close.custom_minimum_size.y = 38
@@ -1256,8 +1276,10 @@ func refresh(state: Dictionary) -> void:
 	var tide_name := str(state.get("tide_phase", ""))
 	if tide_name.is_empty():
 		tide_name = str(state.get("tide_name", ""))
-	_set_label_text(_tide, tide_name + (" · 可赶海" if _as_bool(state.get("flats_walkable")) else ""))
+	var flats_ok := _as_bool(state.get("flats_walkable"))
+	_set_label_text(_tide, tide_name + (" · 可赶海" if flats_ok else ""))
 	_tide_bar.value = _as_float(state.get("tide_height"), 0.0)
+	_refresh_tide_meta(state, flats_ok)
 	_set_label_text(_money, "零钱  %d 金" % _as_int(state.get("money"), 0))
 	var stamina: float = _as_float(state.get("stamina"), 0.0)
 	_set_label_text(_energy, "力气  %d" % roundi(stamina))
@@ -1340,23 +1362,24 @@ func refresh(state: Dictionary) -> void:
 		if is_instance_valid(_seed_buy_button) and money_now < _seed_price:
 			_seed_buy_button.disabled = true
 	if _modal == "trade" and is_instance_valid(_trade_summary):
+		var trade_money := _as_int(state.get("money"), 0)
 		if is_instance_valid(_trade_gold_label):
-			_trade_gold_label.text = "零钱 %d 金" % int(state.get("money", 0))
-		var current_kind := int(state.get("trade_kind", -1))
+			_trade_gold_label.text = "零钱 %d 金" % trade_money
+		var current_kind := _as_int(state.get("trade_kind"), -1)
 		if current_kind != _trade_context_kind:
 			_trade_result.clear()
 			_trade_context_kind = current_kind
 		var is_zhen := current_kind == 0
-		var description := "渔具铺柜台可售卖物资。\n随身物品  %d / 24 格\n零钱  %d 金" % [_used_slots(), int(state.get("money", 0))]
+		var description := "渔具铺柜台可售卖物资。\n随身物品  %d / 24 格\n零钱  %d 金" % [_used_slots(), trade_money]
 		if is_zhen:
-			var lines: Array[String] = ["阿珍的收购 · 随身 %d / 24 格 · 零钱 %d 金" % [_used_slots(), int(state.get("money", 0))]]
+			var lines: Array[String] = ["阿珍的收购 · 随身 %d / 24 格 · 零钱 %d 金" % [_used_slots(), trade_money]]
 			for item in inventory:
-				if not (item is Dictionary) or int(item.get("count", 0)) <= 0: continue
-				var status := str(item.get("zhen_sale_status", ""))
+				if not (item is Dictionary) or _as_int((item as Dictionary).get("count"), 0) <= 0: continue
+				var status := str((item as Dictionary).get("zhen_sale_status", ""))
 				if status == "empty": continue
-				var explanation := str(item.get("zhen_sale_text", "")) if status in ["accepted", "not_bought", "not_fresh"] else ""
+				var explanation := str((item as Dictionary).get("zhen_sale_text", "")) if status in ["accepted", "not_bought", "not_fresh"] else ""
 				if explanation.is_empty(): explanation = "收购情况暂不可用"
-				lines.append("%s × %d：%s" % [str(item.get("name", "物品")), int(item.get("count", 0)), explanation])
+				lines.append("%s × %d：%s" % [str((item as Dictionary).get("name", "物品")), _as_int((item as Dictionary).get("count"), 0), explanation])
 			if lines.size() == 1: lines.append("竹筐里没有物品。")
 			description = "\n".join(lines)
 		var result_lines: Array[String] = []
@@ -1377,9 +1400,13 @@ func refresh(state: Dictionary) -> void:
 		_trade_scroll_hint.visible = is_zhen or not result_lines.is_empty()
 	if _modal == "map" and is_instance_valid(_map_view):
 		_map_view.set_state(state)
+		if is_instance_valid(_map_legend):
+			_set_label_text(_map_legend, _format_map_tide_legend(state))
 	if _modal == "pause":
 		if is_instance_valid(_load_button):
 			_load_button.disabled = not _as_bool(state.get("has_save"))
+		if is_instance_valid(_autosave_button):
+			_autosave_button.text = _morning_autosave_label()
 		if is_instance_valid(_pause_snap_label):
 			var clock_str := str(state.get("clock", ""))
 			var money_val: int = _as_int(state.get("money"), 0)
@@ -1454,29 +1481,156 @@ func show_celebration(title: String, detail: String = "") -> void:
 	_celebration_panel.visible = _progress_guard_kind.is_empty()
 	_celebration_panel.modulate.a = 1.0
 
+func _format_tide_tooltip(state: Dictionary) -> String:
+	var lines: Array[String] = []
+	var hint := str(state.get("tide_hint", ""))
+	if not hint.is_empty():
+		lines.append(hint)
+	if state.has("ecology_percent") or state.has("ecology"):
+		var eco_pct := _as_int(state.get("ecology_percent"), roundi(clampf(_as_float(state.get("ecology"), 0.72), 0.0, 1.0) * 100.0))
+		var eco_grade := str(state.get("ecology_grade", ""))
+		lines.append("滩涂生态：%d%%%s" % [eco_pct, ("（" + eco_grade + "）") if not eco_grade.is_empty() else ""])
+	var fc := _as_array(state.get("tide_forecast"))
+	if not fc.is_empty():
+		lines.append("未来三日低潮预报：")
+		for raw_item: Variant in fc:
+			if not (raw_item is Dictionary):
+				continue
+			var item := raw_item as Dictionary
+			var lbl := str(item.get("label", ""))
+			if lbl.is_empty():
+				lbl = str(item.get("time_text", ""))
+			if not lbl.is_empty():
+				lines.append("  · %s%s" % [lbl, "  ★天文大潮" if _as_bool(item.get("is_spring_tide")) else ""])
+	return "\n".join(lines)
+
+func _format_map_tide_legend(state: Dictionary) -> String:
+	var parts: Array[String] = []
+	var fc := _as_array(state.get("tide_forecast"))
+	var day_tags: Array[String] = ["今", "明", "后"]
+	var fparts: Array[String] = []
+	for i: int in range(mini(3, fc.size())):
+		if not (fc[i] is Dictionary):
+			continue
+		var entry := fc[i] as Dictionary
+		var ttxt := str(entry.get("time_text", ""))
+		if ttxt.is_empty():
+			continue
+		var tag: String = day_tags[i] if i < day_tags.size() else ("+%d日" % i)
+		fparts.append("%s %s%s" % [tag, ttxt, "(大潮)" if _as_bool(entry.get("is_spring_tide")) else ""])
+	if not fparts.is_empty():
+		parts.append("三日低潮：" + " · ".join(fparts))
+	if state.has("ecology_percent") or state.has("ecology"):
+		var eco_pct := _as_int(state.get("ecology_percent"), roundi(clampf(_as_float(state.get("ecology"), 0.72), 0.0, 1.0) * 100.0))
+		var eco_grade := str(state.get("ecology_grade", ""))
+		parts.append("滩涂生态 %d%%%s（翻礁放回可养海）" % [eco_pct, ("(" + eco_grade + ")") if not eco_grade.is_empty() else ""])
+	if parts.is_empty():
+		return "海岸潮线与路网随潮汐实时变化，显示村中重要地标与此刻乡邻所在。"
+	return "  |  ".join(parts)
+
+func _refresh_tide_meta(state: Dictionary, flats_ok: bool) -> void:
+	if not is_instance_valid(_tide_meta):
+		return
+	var typhoon := _as_bool(state.get("tide_typhoon_surge"))
+	var spring := _as_bool(state.get("is_spring_tide"))
+	var has_eco := state.has("ecology_percent") or state.has("ecology")
+	var eco_pct := _as_int(state.get("ecology_percent"), roundi(clampf(_as_float(state.get("ecology"), 0.72), 0.0, 1.0) * 100.0))
+	var eco_grade := str(state.get("ecology_grade", ""))
+	var eco_short := "生态 %d%%" % eco_pct
+	var eco_full := "生态 %d%%%s" % [eco_pct, ("(" + eco_grade + ")") if not eco_grade.is_empty() else ""]
+	var low_time := ""
+	var fc := _as_array(state.get("tide_forecast"))
+	if not fc.is_empty() and fc[0] is Dictionary:
+		low_time = str((fc[0] as Dictionary).get("time_text", ""))
+	var bar_style := 3 if typhoon else 2 if spring else 1 if flats_ok else 0
+	if bar_style != _tide_bar_style and is_instance_valid(_tide_bar):
+		_tide_bar_style = bar_style
+		var bar_col := RUST if bar_style == 3 else Color("d68a2c") if bar_style == 2 else Color("4a9980") if bar_style == 1 else Color("5b9ab3")
+		_tide_bar.add_theme_stylebox_override("fill", _box(bar_col))
+	var meta := ""
+	var meta_col := MUTED
+	if typhoon:
+		meta = "台风禁滩" + (" · " + eco_full if has_eco else "")
+		meta_col = RUST
+	elif spring:
+		var lead := "★大潮可赶海" if flats_ok else ("★大潮 " + low_time if not low_time.is_empty() else "★天文大潮")
+		meta = lead + (" · " + eco_short if has_eco else "")
+		meta_col = ACCENT
+	elif flats_ok:
+		meta = "可下滩赶海" + (" · " + eco_full if has_eco else "")
+		meta_col = Color("3b7534")
+	else:
+		var lead := ("低潮 " + low_time) if not low_time.is_empty() else "待退潮"
+		meta = lead + (" · " + eco_full if has_eco else "")
+		meta_col = MUTED
+	_set_label_text(_tide_meta, meta)
+	_tide_meta.add_theme_color_override("font_color", meta_col)
+	if is_instance_valid(_tide_sign):
+		_tide_sign.tooltip_text = _format_tide_tooltip(state)
+
 func show_day_summary(summary: Dictionary) -> void:
 	if not is_instance_valid(_day_summary_panel):
 		return
 	var clock: String = str(summary.get("clock", "新的一天"))
-	var earned: int = int(summary.get("earned", 0))
-	var money: int = int(summary.get("money", 0))
+	var earned: int = _as_int(summary.get("earned"), 0)
+	var money: int = _as_int(summary.get("money"), 0)
 	var weather: String = str(summary.get("weather", "晴"))
 	var tide: String = str(summary.get("tide", ""))
-	var notes: Array = summary.get("notes", [])
+	var notes: Array = _as_array(summary.get("notes"))
+	var bin_entries: Array = _as_array(summary.get("bin_entries"))
+	var bin_items: int = _as_int(summary.get("bin_items"), 0)
+	var is_spring := _as_bool(summary.get("is_spring_tide"))
 	_day_summary_title.text = "海风晨报 · %s" % clock
-	var meta_text := "今日天时：%s  ·  %s" % [weather, tide] if not tide.is_empty() else "今日天时：%s" % weather
+	var meta_parts: Array[String] = ["今日天时：%s" % weather]
+	if not tide.is_empty():
+		meta_parts.append(tide)
+	var next_low_time := str(summary.get("next_low_time", ""))
+	if not next_low_time.is_empty():
+		meta_parts.append("低潮 %s%s" % [next_low_time, "★大潮" if is_spring else ""])
+	elif is_spring:
+		meta_parts.append("★天文大潮")
+	if summary.has("ecology_percent"):
+		var eco_pct := _as_int(summary.get("ecology_percent"), 72)
+		var eco_grade := str(summary.get("ecology_grade", ""))
+		meta_parts.append("生态 %d%%%s" % [eco_pct, ("(" + eco_grade + ")") if not eco_grade.is_empty() else ""])
 	if is_instance_valid(_day_summary_meta_label):
-		_day_summary_meta_label.text = meta_text
+		_day_summary_meta_label.text = "  ·  ".join(meta_parts)
 	var lines: Array[String] = []
-	if earned > 0:
+	var item_lines: Array[String] = []
+	var computed_items := 0
+	for raw_entry: Variant in bin_entries:
+		if not (raw_entry is Dictionary):
+			continue
+		var entry := raw_entry as Dictionary
+		var cnt := _as_int(entry.get("count"), 0)
+		if cnt <= 0:
+			continue
+		computed_items += cnt
+		var ename := str(entry.get("name", "物资"))
+		var q := _as_int(entry.get("quality"), 0)
+		var qname := str(entry.get("quality_name", ""))
+		var label_name := "%s（%s）" % [ename, qname] if (q > 0 and not qname.is_empty()) else ename
+		var unit := _as_int(entry.get("unit_price"), 0)
+		var sub := _as_int(entry.get("subtotal"), unit * cnt)
+		item_lines.append("  · %s × %d  （%d金/件 = +%d金）" % [label_name, cnt, unit, sub])
+	if not item_lines.is_empty():
+		var total_cnt := bin_items if bin_items > 0 else computed_items
+		lines.append("昨日出货账单：共 %d 件，结算 +%d 金   （零钱 %d 金）" % [total_cnt, earned, money])
+		lines.append_array(item_lines)
+	elif earned > 0:
 		lines.append("昨日出货结算：+%d 金   （当前零钱 %d 金）" % [earned, money])
 	else:
-		lines.append("新的一天开始了   ·   当前零钱 %d 金" % money)
+		lines.append("昨日无出货记录   ·   当前零钱 %d 金" % money)
 	for note: Variant in notes:
 		var s: String = str(note)
 		if not s.is_empty():
 			lines.append("• " + s)
 	_day_summary_body.text = "\n".join(lines)
+	if is_instance_valid(_day_summary_scroll):
+		var target_h := clampf(float(lines.size()) * 22.0 + 12.0, 68.0, 210.0)
+		_day_summary_scroll.custom_minimum_size = Vector2(520, target_h)
+		_day_summary_scroll.scroll_vertical = 0
+	_day_summary_duration = 14.0 if not item_lines.is_empty() else 8.5
 	_day_summary_age = 0.0
 	_day_summary_panel.reset_size()
 	_day_summary_panel.visible = not is_modal_open() and _progress_guard_kind.is_empty()
@@ -1486,6 +1640,26 @@ func dismiss_day_summary() -> void:
 	_day_summary_age = 99.0
 	if is_instance_valid(_day_summary_panel):
 		_day_summary_panel.visible = false
+
+func reset_session_ui() -> void:
+	_book_tab = 0
+	_book_page = 0
+	_book_selected_key = ""
+	_selected = 0
+	_trade_result.clear()
+	_trade_context_kind = -1
+	_celebration_age = 99.0
+	if is_instance_valid(_celebration_panel):
+		_celebration_panel.visible = false
+	dismiss_day_summary()
+	_objective_quests.clear()
+	_objective_sig = ""
+	if is_instance_valid(_objective_panel):
+		_objective_panel.visible = false
+	if is_instance_valid(_notice_text):
+		_notice_text.text = ""
+	if is_instance_valid(_notice):
+		_notice.visible = false
 
 func pulse_money() -> void:
 	_money_pulse_age = 0.0
@@ -2076,8 +2250,9 @@ func show_map() -> void:
 	_map_view.map_blocked.connect(func(msg: String) -> void: show_message(msg))
 	_place(_map_view, frame, Vector2(24, 108), Vector2(928, 466))
 	_map_view.set_state(_state)
-	var legend := _label("海岸潮线与路网随潮汐实时变化，显示村中重要地标与此刻乡邻所在。", 16, MUTED)
-	_place(legend, frame, Vector2(24, 582), Vector2(928, 24))
+	_map_legend = _label(_format_map_tide_legend(_state), 16, MUTED)
+	_map_legend.clip_text = true
+	_place(_map_legend, frame, Vector2(24, 582), Vector2(928, 24))
 
 func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
@@ -2286,9 +2461,9 @@ func set_trade_result(result: Dictionary) -> void:
 func show_trade() -> void:
 	_start_modal("trade")
 	_trade_result.clear()
-	_trade_context_kind = int(_state.get("trade_kind", -1))
+	_trade_context_kind = _as_int(_state.get("trade_kind"), -1)
 	var frame := _modal_frame("今日收购", "先看看竹筐里的收获，再决定换些什么", Vector2(215, 80), Vector2(850, 560))
-	_trade_gold_label = _header_pill(frame, Vector2(584, 22), "零钱 %d 金" % int(_state.get("money", 0)), 14, ACCENT, GOLD)
+	_trade_gold_label = _header_pill(frame, Vector2(584, 22), "零钱 %d 金" % _as_int(_state.get("money"), 0), 14, ACCENT, GOLD)
 	var trade_card := _paper(Vector2(18, 110), Vector2(772, 264), PAPER_LIGHT)
 	trade_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(trade_card)
@@ -2303,25 +2478,34 @@ func show_trade() -> void:
 	_trade_scroll_hint = _label("↑↓ / PageUp、PageDown  查看收购说明", 12, MUTED)
 	_place(_trade_scroll_hint, frame, Vector2(24, 375), Vector2(760, 18))
 	_trade_fish_button = _button("1  售卖全部新鲜渔获", func() -> void: command.emit("sell", {"kind": 0}), true)
-	_trade_fish_button.disabled = int(_state.get("trade_kind", -1)) != 0
+	_trade_fish_button.disabled = _as_int(_state.get("trade_kind"), -1) != 0
 	_place(_trade_fish_button, frame, Vector2(24, 402), Vector2(370, 48))
 	_trade_goods_button = _button("2  售卖可交易物资", func() -> void: command.emit("sell", {"kind": 1}))
-	_trade_goods_button.disabled = int(_state.get("trade_kind", -1)) != 1
+	_trade_goods_button.disabled = _as_int(_state.get("trade_kind"), -1) != 1
 	_place(_trade_goods_button, frame, Vector2(410, 402), Vector2(370, 48))
 	var back := _button("Esc  返回", close_modal)
 	_place(back, frame, Vector2(24, 472), Vector2(756, 42))
 	refresh(_state)
 
+func _morning_autosave_label() -> String:
+	return "清晨自动存档：开启" if _morning_autosave_enabled else "清晨自动存档：关闭"
+
+func set_morning_autosave(enabled: bool) -> void:
+	_morning_autosave_enabled = enabled
+	if _modal == "pause" and is_instance_valid(_autosave_button):
+		_autosave_button.text = _morning_autosave_label()
+
 func show_pause() -> void:
 	_start_modal("pause")
 	_pause_buttons.clear()
-	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 74), Vector2(520, 572))
+	_autosave_button = null
+	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 52), Vector2(520, 616))
 	var snap_card := _paper(Vector2(28, 98), Vector2(416, 38), PAPER_LIGHT)
 	snap_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	snap_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
 	frame.add_child(snap_card)
 	var clock_str := str(_state.get("clock", ""))
-	var money_val := int(_state.get("money", 0))
+	var money_val := _as_int(_state.get("money"), 0)
 	var used_val := _used_slots()
 	var snap_txt := "%s  ·  %d 金  ·  竹筐 %d/24" % [clock_str, money_val, used_val] if not clock_str.is_empty() else "零钱 %d 金  ·  竹筐 %d/24" % [money_val, used_val]
 	_pause_snap_label = _label(snap_txt, 15, INK)
@@ -2330,8 +2514,8 @@ func show_pause() -> void:
 	_pause_snap_label.clip_text = true
 	snap_card.add_child(_pause_snap_label)
 	var buttons := VBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 6)
-	_place(buttons, frame, Vector2(28, 144), Vector2(416, 388))
+	buttons.add_theme_constant_override("separation", 5)
+	_place(buttons, frame, Vector2(28, 142), Vector2(416, 396))
 	var resume := _button("E  继续游玩", func() -> void:
 		close_modal()
 		command.emit("resume", {}), true)
@@ -2345,9 +2529,11 @@ func show_pause() -> void:
 	_pause_buttons.append(_button("声音", func() -> void: command.emit("audio_settings", {})))
 	_pause_buttons.append(_button("重新开始", show_restart_confirm))
 	_pause_buttons.append(_button("P  技能与专精", func() -> void: command.emit("skills", {})))
+	_autosave_button = _button(_morning_autosave_label(), func() -> void: command.emit("toggle_morning_autosave", {}))
+	_pause_buttons.append(_autosave_button)
 	_pause_buttons.append(_button("Q  离开游戏", func() -> void: command.emit("quit", {})))
 	for button: Button in _pause_buttons:
-		button.custom_minimum_size.y = 44
+		button.custom_minimum_size.y = 42
 		buttons.add_child(button)
 	_pause_buttons[3 if _pause_return_audio_focus else 0].grab_focus()
 	_pause_return_audio_focus = false
@@ -2679,7 +2865,10 @@ func update_joja(data: Dictionary, message: String = "") -> void:
 		var name: String = offer.name if member == true else "潮贸会员"
 		lines.append("%s：%d 金" % [name, offer.price])
 		if not offer.reason.is_empty(): lines.append(offer.reason)
-		_joja_action.text = ("购买 %s · %d 金" % [name, offer.price]) if member == true else ("确认入会 · %d 金" % offer.price)
+		if member == true:
+			_joja_action.text = ("核销 %s · 免费" % name) if int(offer.price) == 0 else ("购买 %s · %d 金" % [name, offer.price])
+		else:
+			_joja_action.text = "确认入会 · %d 金" % offer.price
 		_joja_action.disabled = not offer.available
 	else:
 		lines.append("没有可购买的设施。" if member == true and offer == null and valid else "购买资料暂不可用。")
@@ -3179,7 +3368,7 @@ func show_animal_targets(data: Dictionary) -> void:
 	_animal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_animal_scroll.focus_mode = Control.FOCUS_ALL
 	_place(_animal_scroll, frame, Vector2(24, 510), Vector2(846, 58))
-	var herd: Dictionary = _state.get("husbandry", {})
+	var herd: Dictionary = _as_dict(_state.get("husbandry"))
 	_animal_message = _label(str(herd.get("pasture_reason", "")), 18, RUST)
 	_animal_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_animal_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3773,9 +3962,13 @@ func handle_key(event: InputEvent) -> bool:
 	if key == 0:
 		key = key_event.keycode
 	if _modal == "fishing" and _progress_guard_kind.is_empty():
+		if key_event.pressed and (key_event.ctrl_pressed or key_event.meta_pressed or key_event.alt_pressed):
+			return false
 		return _handle_fishing_key(key_event, key)
 	if not key_event.pressed or key_event.echo:
 		return is_modal_open()
+	if key_event.ctrl_pressed or key_event.meta_pressed or key_event.alt_pressed:
+		return false
 	if not _progress_guard_kind.is_empty():
 		if _progress_choice_pending: return true
 		if key == KEY_TAB:
@@ -4140,9 +4333,9 @@ func handle_key(event: InputEvent) -> bool:
 			command.emit("eat",{"slot":_selected})
 		return true
 	if _modal == "trade":
-		if key == KEY_1 and int(_state.get("trade_kind", -1)) == 0 and is_instance_valid(_trade_fish_button) and not _trade_fish_button.disabled:
+		if key == KEY_1 and _as_int(_state.get("trade_kind"), -1) == 0 and is_instance_valid(_trade_fish_button) and not _trade_fish_button.disabled:
 			command.emit("sell", {"kind": 0})
-		elif key == KEY_2 and int(_state.get("trade_kind", -1)) == 1 and is_instance_valid(_trade_goods_button) and not _trade_goods_button.disabled:
+		elif key == KEY_2 and _as_int(_state.get("trade_kind"), -1) == 1 and is_instance_valid(_trade_goods_button) and not _trade_goods_button.disabled:
 			command.emit("sell", {"kind": 1})
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_trade_scroll):
 			_trade_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
@@ -4156,7 +4349,7 @@ func handle_key(event: InputEvent) -> bool:
 		_open_animals()
 		return true
 	if key == KEY_R:
-		command.emit("equip",{"slot":int(_state.get("hotbar",0))})
+		command.emit("equip",{"slot":_as_int(_state.get("hotbar"), 0)})
 		return true
 	if key >= KEY_1 and key <= KEY_9:
 		command.emit("select_hotbar", {"slot": int(key - KEY_1)})
@@ -4207,7 +4400,7 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 14)
 		card.add_child(row)
-		var icon := _icon(int(recipe.get("icon", -1)))
+		var icon := _icon(_as_int(recipe.get("icon"), -1))
 		if craft_mode or icon != null:
 			var icon_frame := PanelContainer.new()
 			icon_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
@@ -4265,7 +4458,7 @@ func show_machine_plan(data: Dictionary) -> void:
 	detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(detail_card)
 	var picture := TextureRect.new()
-	picture.texture = _icon(int(data.get("icon",-1)))
+	picture.texture = _icon(_as_int(data.get("icon"), -1))
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_place(picture,frame,Vector2(28,130),Vector2(112,112))
@@ -4332,13 +4525,13 @@ func show_seed_cart(data: Dictionary) -> void:
 		vframe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(vframe)
 		var picture := TextureRect.new()
-		picture.texture = _icon(int(variety.get("icon",-1)))
+		picture.texture = _icon(_as_int(variety.get("icon"), -1))
 		picture.custom_minimum_size = Vector2(40,40)
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		vframe.add_child(picture)
-		var owned: int = int(variety.get("owned", 0))
-		_book_text(row,"%s  ·  生长 %d 天  ·  竹筐有 %d 粒种苗" % [variety.get("name",""),variety.get("days",0),owned],22)
+		var owned: int = _as_int(variety.get("owned"), 0)
+		_book_text(row,"%s  ·  生长 %d 天  ·  竹筐有 %d 粒种苗" % [str(variety.get("name","")),_as_int(variety.get("days"),0),owned],22)
 		var badge := PanelContainer.new()
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -4881,7 +5074,9 @@ func show_skills(data: Dictionary) -> void:
 	backdrop.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 2) if not pending.is_empty() else _box(PAPER, WOOD, 1))
 	_place(backdrop, frame, Vector2(20, 350), Vector2(812, 104))
 	for i: int in range(skills.size()):
-		var s: Dictionary = skills[i]
+		if not skills[i] is Dictionary:
+			continue
+		var s: Dictionary = skills[i] as Dictionary
 		var p5_pending: bool = s.get("pending_5") is bool and s.get("pending_5") == true
 		var p10_pending: bool = s.get("pending_10") is bool and s.get("pending_10") == true
 		var y := 102.0 + float(i) * 48.0
@@ -4890,7 +5085,7 @@ func show_skills(data: Dictionary) -> void:
 		var rbox := Control.new()
 		rbox.custom_minimum_size = Vector2(780, 26)
 		row_bg.add_child(rbox)
-		var lvl := int(s.get("level", 0))
+		var lvl := _as_int(s.get("level"), 0)
 		_place(_label("%s  Lv.%d" % [str(s.get("name", "")), lvl], 18, INK), rbox, Vector2(6, 0), Vector2(140, 26))
 		for pip: int in range(10):
 			var milestone := pip == 4 or pip == 9
@@ -4909,9 +5104,9 @@ func show_skills(data: Dictionary) -> void:
 		p10_label.clip_text = true
 		_place(p10_label, rbox, Vector2(532, 0), Vector2(242, 26))
 	if not pending.is_empty():
-		var sid := int(pending.get("skill_id", -1))
+		var sid := _as_int(pending.get("skill_id"), -1)
 		var ten: bool = pending.get("ten") is bool and pending.get("ten") == true
-		var tier := int(pending.get("tier", 5))
+		var tier := _as_int(pending.get("tier"), 5)
 		var sname := str(pending.get("skill_name", ""))
 		_place(_label("待选专精 · %s（%d 级）：按 1 / 2 或点击下方分支" % [sname, tier], 18, ACCENT), frame, Vector2(24, 356), Vector2(804, 30))
 		var branches: Array = _as_array(pending.get("branches"))

@@ -251,6 +251,10 @@ if len({r["pid"] for r in results}) != len(results):
     raise SystemExit("Progress phases must run in separate OS processes")
 (out / "progress-processes.json").write_text(json.dumps(results, indent=2) + "\n")
 PYPROCESS
+MOC_TRACK5B_DIR="$moc_output/track5b" "$moc_engine" --headless --audio-driver Dummy --path "$moc_project" \
+  --script ../tests/test_track5b_audit_fixes.gd > "$moc_output/track5b.log" 2>&1
+"$moc_engine" --headless --audio-driver Dummy --path "$moc_project" \
+  --script ../tests/test_v72_features.gd > "$moc_output/v72-features.log" 2>&1
 if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
   MOC_PROGRESS_PHASE=suite MOC_PROGRESS_DIR="$moc_output/progress-window" \
     "$moc_engine" --path "$moc_project" --script ../tests/test_progress_safety.gd \
@@ -271,7 +275,7 @@ if [[ "${MOC_RUN_UI:-0}" == 1 ]]; then
 fi
 moc_snapshot "$moc_output/candidate-after.json"
 moc_compare "$moc_output/candidate-before.json" "$moc_output/candidate-after.json" binary
-if rg -n 'HUSBANDRY_GAMEPLAY_FAIL|HUSBANDRY_BRIDGE_FAIL|HUSBANDRY_UI_FAIL|HUSBANDRY_ART_FAIL|INCUBATION_BRIDGE_FAIL|PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL' "$moc_output"/*.log; then
+if rg -n 'HUSBANDRY_GAMEPLAY_FAIL|HUSBANDRY_BRIDGE_FAIL|HUSBANDRY_UI_FAIL|HUSBANDRY_ART_FAIL|INCUBATION_BRIDGE_FAIL|PROGRESS_SAFETY_FAIL|SCRIPT ERROR|ERROR:|WARNING:|FAIL:|UI_FAIL|COMPAT_FAIL|MOVEMENT_FAIL|ART_FAIL|SEASON_JOURNAL_FAIL|VISUAL_FAIL|FARMING_FAIL|MINING_FAIL|MINE_UI_FAIL|TRACK5B_FAIL|V72_FEATURES_FAIL' "$moc_output"/*.log; then
   echo "Verification log contains errors; see $moc_output" >&2
   exit 1
 fi

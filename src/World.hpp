@@ -396,6 +396,19 @@ struct GeodeOpenResult {
   ItemId item = ItemId::None;
   std::string message;
 };
+struct BinLedgerEntry {
+  ItemId id = ItemId::None;
+  uint8_t quality = 0;
+  int count = 0;
+  int unitPrice = 0;
+  int subtotal = 0;
+};
+struct BinSettlementReport {
+  int settleDay = -1;
+  int totalEarned = 0;
+  int totalItems = 0;
+  std::vector<BinLedgerEntry> entries;
+};
 
 struct World {
   friend bool MigrateWorldLayout(World&, LayoutId, LayoutId, LayoutLoadReport*);
@@ -558,6 +571,7 @@ struct World {
   int rescueCount = 0;
   int quarryDigsToday = 0;
   int walnutBushToday = 0;
+  BinSettlementReport lastBinSettlement{};
 
   void Init(uint64_t worldSeed);
   void InitForLayout(uint64_t worldSeed, LayoutId layout);

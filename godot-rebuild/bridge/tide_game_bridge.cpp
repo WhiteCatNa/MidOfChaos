@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -21,6 +22,18 @@ namespace {
 String str(const std::string& s) { return String::utf8(s.c_str()); }
 String str(const char* s) { return String::utf8(s ? s : ""); }
 Vector2 vec(tide::Vec2 p) { return {p.x,p.y}; }
+const char* ecology_grade_label(float ecology) {
+  if (ecology >= 0.85f) return "丰茂";
+  if (ecology >= 0.65f) return "清润";
+  if (ecology >= 0.45f) return "平稳";
+  return "偏弱";
+}
+String format_hhmm(int minute_of_day) {
+  const int wrapped = ((minute_of_day % tide::kMinutesPerDay) + tide::kMinutesPerDay) % tide::kMinutesPerDay;
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%02d:%02d", wrapped / 60, wrapped % 60);
+  return str(buf);
+}
 const char* display_verb(const tide::World& world,const tide::Interactable& target) {
   switch(target.kind){
     case InteractKind::Minecart:return tide::HasFlag(world.flags,tide::Flag::HasMinecart)?"乘坐":"未修好";
@@ -1612,6 +1625,7 @@ void TideGameBridge::invalidate_snapshot_caches() const {
   cached_places_valid_=false; cached_places_=Array();
   cached_layout_valid_=false; cached_layout_dict_=Dictionary();
   cached_waterline_valid_=false; cached_waterline_samples_=Array();
+  cached_forecast_valid_=false; cached_forecast_year_=-1; cached_forecast_day_=-1; cached_today_spring_tide_=false; cached_spring_tide_soon_=false; cached_forecast_array_=Array();
   cached_inv_valid_=false; cached_inv_array_=Array();
   cached_farm_valid_=false; cached_farm_array_=Array();
   cached_gh_farm_valid_=false; cached_gh_farm_array_=Array();
@@ -1647,6 +1661,69 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   s["tide_phase"]=tide_label;s["tide_name"]=tide_label;s["tide_height"]=world_.tide.height;
   const float waterline_y=world_.WaterlineY();
   s["waterline"]=waterline_y;s["flats_walkable"]=world_.tide.flatsWalkable;
+  s["tide_deep_exposed"]=world_.tide.deepExposed;
+  s["tide_typhoon_surge"]=world_.tide.typhoonSurge;
+  s["tide_hint"]=str(tide::TideHint(world_.tide));
+  s["tide_forecast_unlocked"]=world_.TideForecastUnlocked();
+  s["minutes_to_next_low"]=world_.tide.minutesToNextLow;
+  s["minutes_to_next_high"]=world_.tide.minutesToNextHigh;
+  const int next_low_raw=int(std::lround(world_.clock.minute+world_.tide.minutesToNextLow));
+  s["next_low_tide_minute"]=((next_low_raw%tide::kMinutesPerDay)+tide::kMinutesPerDay)%tide::kMinutesPerDay;
+  if(!cached_forecast_valid_ || cached_forecast_year_!=world_.clock.year || cached_forecast_day_!=world_.clock.day){
+    const auto lows=tide::ForecastLows(world_.clock,3);
+    Array fc;fc.resize(int(lows.size()));
+    bool today_spring=false;bool soon_spring=false;
+    for(size_t i=0;i<lows.size();++i){
+      const auto& m=lows[i];
+      const float low_h=tide::TideLowHeight(m);
+      const bool spring=tide::IsSpringTideLow(m);
+      if(i==0)today_spring=spring;
+      if(spring)soon_spring=true;
+      Dictionary entry;
+      entry["day_offset"]=int(i);
+      entry["year"]=m.year;
+      entry["day"]=m.day;
+      entry["season_name"]=str(tide::SeasonName(m.day));
+      entry["season_day"]=tide::SeasonDayOf(m.day);
+      entry["minute"]=m.minuteOfDay;
+      entry["time_text"]=format_hhmm(m.minuteOfDay);
+      entry["label"]=str(tide::FormatTideLow(m));
+      entry["low_height"]=low_h;
+      entry["is_spring_tide"]=spring;
+      fc[int(i)]=entry;
+    }
+    cached_forecast_array_=fc;cached_today_spring_tide_=today_spring;cached_spring_tide_soon_=soon_spring;
+    cached_forecast_year_=world_.clock.year;cached_forecast_day_=world_.clock.day;cached_forecast_valid_=true;
+  }
+  s["is_spring_tide"]=cached_today_spring_tide_;
+  s["spring_tide_soon"]=cached_spring_tide_soon_;
+  s["tide_forecast"]=cached_forecast_array_;
+  const float eco_clamped=std::isfinite(world_.ecology)?std::clamp(world_.ecology,0.0f,1.0f):0.72f;
+  s["ecology"]=eco_clamped;
+  s["ecology_percent"]=int(std::lround(eco_clamped*100.0f));
+  s["ecology_grade"]=str(ecology_grade_label(eco_clamped));
+  {
+    Dictionary bin_report;
+    bin_report["settle_day"]=world_.lastBinSettlement.settleDay;
+    bin_report["total_earned"]=world_.lastBinSettlement.totalEarned;
+    bin_report["total_items"]=world_.lastBinSettlement.totalItems;
+    Array bin_entries;
+    bin_entries.resize(int(world_.lastBinSettlement.entries.size()));
+    for(size_t i=0;i<world_.lastBinSettlement.entries.size();++i){
+      const auto& e=world_.lastBinSettlement.entries[i];
+      Dictionary d;
+      d["id"]=int(e.id);
+      d["name"]=str(tide::ItemName(e.id));
+      d["quality"]=int(e.quality);
+      d["quality_name"]=str(tide::QualityName(e.quality));
+      d["count"]=e.count;
+      d["unit_price"]=e.unitPrice;
+      d["subtotal"]=e.subtotal;
+      bin_entries[int(i)]=d;
+    }
+    bin_report["entries"]=bin_entries;
+    s["last_bin_settlement"]=bin_report;
+  }
   if(!cached_waterline_valid_ || cached_waterline_layout_!=world_.layoutId || cached_waterline_seed_!=world_.seed || cached_waterline_y_!=waterline_y){
     Array water;water.resize(641);
     for(int x=0;x<=640;++x)water[x]=tide::GeometryWaterline(world_.layoutId,waterline_y,float(x),world_.seed);
@@ -1674,7 +1751,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   community["pond_ready"]=world_.pondRoe;
   community["pond_upgraded"]=(world_.flags2&static_cast<uint64_t>(tide::Flag2::PondUpgraded))!=0;
   s["community_rewards"]=community;
-  s["player"]=vec(world_.player);s["facing"]=world_.facing;s["moving"]=world_.moving;
+  s["player"]=vec(world_.player);s["facing"]=world_.facing;s["moving"]=world_.moving;s["sitting"]=world_.sitting;
   s["trade_kind"]=-1;
   if(npc_near(active_npc_)&&world_.npcs[size_t(active_npc_)].id==tide::NpcId::Zhen)s["trade_kind"]=0;
   else if(trade_open_)s["trade_kind"]=trade_kind_;
@@ -2135,7 +2212,7 @@ Dictionary TideGameBridge::joja_data() {
   membership["reason"]=member?str("已经入会。"):hall_complete?str("公所已经完成，不能入会。"):world_.money<membership_price?str("钱不够办理会员。"):!room?str("背包满了，装不下会员卡。"):String("");d["membership"]=membership;
   int next=-1;for(int i=0;i<6;++i)if((world_.jojaBought&(1<<i))==0){next=i;break;}
   if(next<0)d["next_repair"]=Variant();
-  else{const int price=tide::World::JojaRepairPrice(next);const bool active[]={tide::HasFlag(world_.flags,tide::Flag::HasMinecart),tide::HasFlag(world_.flags,tide::Flag::HasGreenhouse),tide::HasFlag(world_.flags,tide::Flag::HasQuarry),tide::HasFlag(world_.flags,tide::Flag::HasBus),tide::HasFlag(world_.flags,tide::Flag::HasElevator),(world_.flags2&static_cast<uint64_t>(tide::Flag2::PondUpgraded))!=0};Dictionary repair;repair["id"]=next;repair["name"]=str(names[next]);repair["price"]=price;repair["facility_available"]=active[next];repair["available"]=member&&world_.money>=price;String reason=!member?str("请先办理会员。"):world_.money<price?str("钱不够。"):String("");if(active[next]){if(!reason.is_empty())reason+=str(" ");reason+=str("设施当前已开放；此项为潮贸购置，仍按标价收费。");}repair["reason"]=reason;d["next_repair"]=repair;}
+  else{const int price=tide::World::JojaRepairPrice(next);const bool active[]={tide::HasFlag(world_.flags,tide::Flag::HasMinecart),tide::HasFlag(world_.flags,tide::Flag::HasGreenhouse),tide::HasFlag(world_.flags,tide::Flag::HasQuarry),tide::HasFlag(world_.flags,tide::Flag::HasBus),tide::HasFlag(world_.flags,tide::Flag::HasElevator),(world_.flags2&static_cast<uint64_t>(tide::Flag2::PondUpgraded))!=0};const bool already_done=active[next];const int effective_price=already_done?0:price;Dictionary repair;repair["id"]=next;repair["name"]=str(names[next]);repair["price"]=effective_price;repair["facility_available"]=already_done;repair["available"]=member&&(already_done||world_.money>=price);String reason=!member?str("请先办理会员。"):(!already_done&&world_.money<price?str("钱不够。"):String(""));if(already_done){if(!reason.is_empty())reason+=str(" ");reason+=str("设施已通过公所修复，潮贸将免费核销。");}repair["reason"]=reason;d["next_repair"]=repair;}
   return d;
 }
 Dictionary TideGameBridge::joja_join(int64_t revision,int64_t event_seq) {

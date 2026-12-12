@@ -1,5 +1,6 @@
 #include "Catalog.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -66,18 +67,26 @@ int CropDays(CropId c) {
 }
 
 const CropDef& GetCropDef(CropId c) {
-  static CropDef d{};
-  d = {};
-  d.id = c;
-  d.season = CropSeasonOf(c);
-  d.anySeason = CropAnySeason(c);
-  d.giant = CropCanGiant(c);
-  d.days = CropDays(c);
-  d.seed = CropSeedOf(c);
-  d.harvest = CropHarvestOf(c);
-  d.name = CropName(c);
-  d.sell = SellPrice(d.harvest, 0, 0);
-  return d;
+  static std::array<CropDef, static_cast<size_t>(CropId::COUNT)> cache{};
+  static std::array<bool, static_cast<size_t>(CropId::COUNT)> ready{};
+  const int raw = static_cast<int>(c);
+  const size_t idx = (raw >= 0 && raw < static_cast<int>(CropId::COUNT)) ? static_cast<size_t>(raw) : 0u;
+  if (!ready[idx]) {
+    const CropId id = static_cast<CropId>(idx);
+    CropDef d{};
+    d.id = id;
+    d.season = CropSeasonOf(id);
+    d.anySeason = CropAnySeason(id);
+    d.giant = CropCanGiant(id);
+    d.days = CropDays(id);
+    d.seed = CropSeedOf(id);
+    d.harvest = CropHarvestOf(id);
+    d.name = CropName(id);
+    d.sell = SellPrice(d.harvest, 0, 0);
+    cache[idx] = d;
+    ready[idx] = true;
+  }
+  return cache[idx];
 }
 
 bool NpcCanMarry(NpcId id) { return CanMarry(id); }
@@ -97,30 +106,36 @@ bool IsMetalBarItem(ItemId id) {
 }
 
 const FishDef& FishOf(int index) {
-  static FishDef d{};
+  static std::array<FishDef, kFishSpeciesN + kLegendFishN> cache{};
+  static std::array<bool, kFishSpeciesN + kLegendFishN> ready{};
   index = ClampInt(index, 0, FishSpeciesCount() - 1);
-  d = {};
-  d.index = index;
-  d.name = FishName(index);
-  d.season = FishSeason(index);
-  // Every row in kFish declares a season, including the five legendary fish.
-  // Keeping legends seasonal here matches World::PickFishIndex.
-  d.anySeason = false;
-  d.hour0 = FishHourMin(index);
-  d.hour1 = FishHourMax(index);
-  d.t0 = FishHourMin(index) * 60;
-  d.t1 = FishHourMax(index) * 60;
-  d.weatherMask = 0x1f;
-  if (FishNeedsRain(index)) d.weatherMask = (1 << int(Weather::Rain)) | (1 << int(Weather::Storm)) |
-                                            (1 << int(Weather::Typhoon));
-  if (FishNeedsSun(index)) d.weatherMask = 1 << int(Weather::Clear);
-  d.spot = FishLocation(index);
-  d.difficulty = FishDifficulty(index);
-  d.behavior = d.difficulty > 70 ? 2 : (d.difficulty > 40 ? 1 : 0);
-  d.legendary = FishIsLegend(index);
-  d.rainOnly = FishNeedsRain(index);
-  d.sunOnly = FishNeedsSun(index);
-  return d;
+  const size_t idx = static_cast<size_t>(index);
+  if (!ready[idx]) {
+    FishDef d{};
+    d.index = index;
+    d.name = FishName(index);
+    d.season = FishSeason(index);
+    // Every row in kFish declares a season, including the five legendary fish.
+    // Keeping legends seasonal here matches World::PickFishIndex.
+    d.anySeason = false;
+    d.hour0 = FishHourMin(index);
+    d.hour1 = FishHourMax(index);
+    d.t0 = FishHourMin(index) * 60;
+    d.t1 = FishHourMax(index) * 60;
+    d.weatherMask = 0x1f;
+    if (FishNeedsRain(index)) d.weatherMask = (1 << int(Weather::Rain)) | (1 << int(Weather::Storm)) |
+                                              (1 << int(Weather::Typhoon));
+    if (FishNeedsSun(index)) d.weatherMask = 1 << int(Weather::Clear);
+    d.spot = FishLocation(index);
+    d.difficulty = FishDifficulty(index);
+    d.behavior = d.difficulty > 70 ? 2 : (d.difficulty > 40 ? 1 : 0);
+    d.legendary = FishIsLegend(index);
+    d.rainOnly = FishNeedsRain(index);
+    d.sunOnly = FishNeedsSun(index);
+    cache[idx] = d;
+    ready[idx] = true;
+  }
+  return cache[idx];
 }
 
 bool FishAvailable(int index, const Clock& c, Weather w, FishSpotKind spot) {

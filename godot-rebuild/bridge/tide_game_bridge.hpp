@@ -88,6 +88,12 @@ class TideGameBridge : public godot::RefCounted {
   mutable uint64_t cached_waterline_seed_ = 0;
   mutable float cached_waterline_y_ = 0.f;
   mutable godot::Array cached_waterline_samples_;
+  mutable bool cached_forecast_valid_ = false;
+  mutable int cached_forecast_year_ = -1;
+  mutable int cached_forecast_day_ = -1;
+  mutable bool cached_today_spring_tide_ = false;
+  mutable bool cached_spring_tide_soon_ = false;
+  mutable godot::Array cached_forecast_array_;
   mutable bool cached_inv_valid_ = false;
   mutable std::array<tide::InvSlot, tide::kInvSlots> cached_inv_slots_{};
   mutable int cached_inv_day_ = -1;

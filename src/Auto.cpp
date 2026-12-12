@@ -234,6 +234,32 @@ const FishSpotDef* AutoLegendSpot(const World& w) {
   return nullptr;
 }
 
+// Earliest start minute later today for an uncaught, reachable legend fish
+// (e.g. 沙漠骨鱼 12:00-16:00 on a clear Autumn day). Prevents idle morning waits
+// from sleeping straight through today's bite window.
+int AutoNextLegendMinuteToday(const World& w) {
+  if (w.SkillLevel(SkillId::Fishing) < 6) return -1;
+  int best = -1;
+  for (int i = 0; i < FishSpeciesCount(); ++i) {
+    if (!FishIsLegend(i)) continue;
+    const int li = LegendIndex(i);
+    if (li < 0 || (w.legendCaught & (1u << li))) continue;
+    const FishDef& f = FishOf(i);
+    const int startMin = f.hour0 * 60;
+    if (startMin <= int(w.clock.minute) || startMin >= kMinutesPerDay) continue;
+    Clock probe = w.clock;
+    probe.minute = float(startMin + 5);
+    for (const auto& d : FishSpots(w.layoutId)) {
+      if (d.scene == Scene::Desert && !HasFlag(w.flags, Flag::HasBus)) continue;
+      if (FishAvailable(i, probe, w.forecast.weather, d.water)) {
+        if (best < 0 || startMin < best) best = startMin;
+        break;
+      }
+    }
+  }
+  return best;
+}
+
 // 潮石 only open at the smith's furnace; ore there also smelts into bars.
 bool AutoSmithWork(const World& w) {
   if (AutoCountSlots(w) >= kInvSlots - 2) return false;
@@ -878,7 +904,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (w.walnuts >= 30 && w.qiQuests < 4 && mem.islandN < 44)
       return Go(w.PlayPlace(InteractKind::QiBoard).pos, true, "雾灯人");
     if (!(w.achBits & (1ull << 33)) && w.CountItem(ItemId::PrismShard) > 0 &&
-        w.stamina > 35.f && w.hp > 50.f && mem.mineN < 12)
+        w.stamina > 35.f && w.hp > 50.f && mem.mineN < 14)
       return Go(w.PlayPlace(InteractKind::VolcanoDoor).pos, true, "火礁");
     return leave();
   }
@@ -1138,7 +1164,8 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     for (int i = 0; i < (int)w.fruitTrees.size(); ++i) {
       const auto& t = w.fruitTrees[i];
       if (t.stage >= 3 &&
-          ((!t.harvested && CropSeasonOf(static_cast<CropId>((i % 4) + 1)) == season) || t.tapped))
+          ((!t.harvested && FruitTreeSeason(i) == season) ||
+           (t.tapped && t.sapReadyAbsDay >= 0 && w.AbsDay() >= t.sapReadyAbsDay)))
         return Go(t.pos, true, "果树");
     }
   }
@@ -1375,8 +1402,16 @@ int AutoRun(World& w, AutoMem& mem, int maxSteps, int wantDays, AutoRunStats* st
       w.Tick(8.f / kGameMinutesPerRealSecond, true, sit);
       stuck++;
       if (stuck > 24) {
-        AutoSleepDawn(w);
-        stats->sleeps++;
+        const int legendMin = (mem.legendN < 8 && w.stamina >= 20.f)
+                                  ? AutoNextLegendMinuteToday(w)
+                                  : -1;
+        if (legendMin >= 0) {
+          const float waitMin = std::min(60.f, float(legendMin + 5) - w.clock.minute);
+          if (waitMin > 0.f) w.Tick(waitMin / kGameMinutesPerRealSecond, true, 1.f);
+        } else {
+          AutoSleepDawn(w);
+          stats->sleeps++;
+        }
         stuck = 0;
       }
       continue;

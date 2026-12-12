@@ -45,7 +45,10 @@ struct TideLowMark {
   int day = 1;
   int minuteOfDay = 0;
 };
+constexpr float kSpringTideLowThreshold = 0.085f;
 std::vector<TideLowMark> ForecastLows(const Clock& from, int daysAhead = 3);
+float TideLowHeight(const TideLowMark& m);
+bool IsSpringTideLow(const TideLowMark& m);
 std::string FormatTideLow(const TideLowMark& m);
 
 struct DayForecast {
