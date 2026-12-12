@@ -370,14 +370,16 @@ const ItemInfo& GetItem(ItemId id) {
   if (i < 0 || i >= static_cast<int>(ItemId::COUNT)) return kItems[0];
   if (i <= static_cast<int>(ItemId::Pickle)) return kItems[i];
   if (i < static_cast<int>(ItemId::NAMED_COUNT)) return LookupNamedExtra(id);
-  static std::array<ItemInfo, static_cast<size_t>(ItemId::COUNT)> genItems;
-  static std::array<bool, static_cast<size_t>(ItemId::COUNT)> genReady{};
-  const size_t idx = static_cast<size_t>(i);
-  if (!genReady[idx]) {
-    FillGeneratedItem(id, genItems[idx]);
-    genReady[idx] = true;
-  }
-  return genItems[idx];
+  static const auto genItems = [] {
+    constexpr int kBase = static_cast<int>(ItemId::NAMED_COUNT);
+    constexpr int kGenN = static_cast<int>(ItemId::COUNT) - kBase;
+    std::array<ItemInfo, kGenN> arr{};
+    for (int k = 0; k < kGenN; ++k) {
+      FillGeneratedItem(static_cast<ItemId>(kBase + k), arr[static_cast<size_t>(k)]);
+    }
+    return arr;
+  }();
+  return genItems[static_cast<size_t>(i - static_cast<int>(ItemId::NAMED_COUNT))];
 }
 
 const char* ItemName(ItemId id) { return GetItem(id).name; }
@@ -391,31 +393,35 @@ int SellPrice(ItemId id, int freshnessDays, int quality) {
 }
 
 const Recipe* Recipes(int* count) {
-  static std::vector<Recipe> all;
-  if (all.empty()) {
+  static const std::vector<Recipe> all = [] {
+    std::vector<Recipe> v;
     const int n0 = static_cast<int>(sizeof(kRecipes) / sizeof(kRecipes[0]));
-    all.insert(all.end(), kRecipes, kRecipes + n0);
     const int n1 = ExtraRecipeCount();
+    v.reserve(static_cast<size_t>(n0 + n1));
+    v.insert(v.end(), kRecipes, kRecipes + n0);
     const Recipe* extra = ExtraRecipes();
-    all.insert(all.end(), extra, extra + n1);
-  }
-  *count = static_cast<int>(all.size());
+    v.insert(v.end(), extra, extra + n1);
+    return v;
+  }();
+  if (count) *count = static_cast<int>(all.size());
   return all.data();
 }
 
 const CraftRecipe* CraftRecipes(int* count) {
-  *count = static_cast<int>(sizeof(kCraft) / sizeof(kCraft[0]));
+  if (count) *count = static_cast<int>(sizeof(kCraft) / sizeof(kCraft[0]));
   return kCraft;
 }
 
 const JournalPage* JournalPages(int* count) {
-  static std::vector<JournalPage> all;
-  if (all.empty()) {
+  static const std::vector<JournalPage> all = [] {
+    std::vector<JournalPage> v;
     const int n0 = static_cast<int>(sizeof(kPages) / sizeof(kPages[0]));
-    all.insert(all.end(), kPages, kPages + n0);
-    AppendGeneratedJournal(all);
-  }
-  *count = static_cast<int>(all.size());
+    v.reserve(static_cast<size_t>(n0 + 5));
+    v.insert(v.end(), kPages, kPages + n0);
+    AppendGeneratedJournal(v);
+    return v;
+  }();
+  if (count) *count = static_cast<int>(all.size());
   return all.data();
 }
 
@@ -561,13 +567,11 @@ static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, boo
       if (HasFlag(flags, Flag::IslandOpen)) return {-999, -999};  // 去了外岛
       return LegacyNpcHome(id);
     case NpcId::Parrot:  // 鹦鹉人 外岛
-      if (HasFlag(flags, Flag::IslandOpen) && m >= 8 * 60 && m < 18 * 60) return {-999, -999};  // 外岛
-      return {-999, -999};  // 不在镇上
+      return {-999, -999};  // 外岛或不在镇上
     case NpcId::GrannyShop:  // 海边老人 卖潮誓坠
       if (m >= 10 * 60 && m < 17 * 60) return {36, 200};  // 海边摊位
       return LegacyNpcHome(id);
     case NpcId::QQ:  // 雾灯人 赌场/任务
-      if (m >= 20 * 60 || m < 5 * 60) return {-999, -999};  // 神秘地点
       return {-999, -999};  // 难以捉摸
     default:
       return LegacyNpcHome(id);
@@ -581,24 +585,140 @@ static Vec2 ClearNpcFoot(LayoutId layout,Vec2 p){
   for(int step=0;step<32&&GeometryBuildingContains(layout,p,1.f);++step)p.y+=1.f;
   return p;
 }
+
+namespace {
+
+struct LayoutPlaces {
+  Place shop, home, restaurant, boatyard, lab, dikeSit, shellBed;
+  Place stove, bed, journal, strangePlant, questBoard, shippingBin, festivalStall;
+  Place boatDock, mineEntrance, coop, barn, smith, carpenter, saloon, hall, museum, greenhouse;
+  Place fishPond, travelCart, horse, scarecrow, hutch;
+  Vec2 chenHome{};
+  Vec2 shanMineWork{};
+  Vec2 chenDike{};
+  Vec2 linFlats{};
+  Vec2 qiangBoatyard{};
+  Vec2 zhenDay{};
+  Vec2 zhenEvening{};
+  std::array<Vec2, static_cast<size_t>(NpcId::COUNT)> npcHomes{};
+  bool hasChenHome = false;
+  bool hasShanMineWork = false;
+  bool hasChenDike = false;
+  bool hasLinFlats = false;
+  bool hasQiangBoatyard = false;
+  bool hasZhenDay = false;
+  bool hasZhenEvening = false;
+};
+
+Place ResolvePlace(LayoutId layout, const char* key, const char* label) {
+  const auto* p = FindLandmark(layout, key);
+  return p ? Place{label, p->pos, p->radius} : Place{label, {}, 0.f};
+}
+
+LayoutPlaces BuildLayoutPlaces(LayoutId layout) {
+  LayoutPlaces lp{};
+  lp.shop = ResolvePlace(layout, "shop", "渔具铺");
+  lp.home = ResolvePlace(layout, "home", "外婆的小屋");
+  lp.restaurant = ResolvePlace(layout, "restaurant", "阿珍的餐厅");
+  lp.boatyard = ResolvePlace(layout, "boatyard", "船坞");
+  lp.lab = ResolvePlace(layout, "lab", "小林租的房子");
+  lp.dikeSit = ResolvePlace(layout, "dike_sit", "堤坝");
+  lp.shellBed = ResolvePlace(layout, "shell_bed", "贝壳床");
+  lp.stove = ResolvePlace(layout, "outdoor_stove", "灶台");
+  lp.bed = ResolvePlace(layout, "outdoor_bed", "床");
+  lp.journal = ResolvePlace(layout, "outdoor_journal", "外婆的手账");
+  lp.strangePlant = ResolvePlace(layout, "strange_plant", "堤坝花畦");
+  lp.questBoard = ResolvePlace(layout, "board", "告示板");
+  lp.shippingBin = ResolvePlace(layout, "shipping", "出货箱");
+  lp.festivalStall = ResolvePlace(layout, "festival", "灯笼摊");
+  lp.boatDock = ResolvePlace(layout, "dock", "小船");
+  lp.mineEntrance = ResolvePlace(layout, "mine", "潮窟");
+  lp.coop = ResolvePlace(layout, "coop", "鸡舍");
+  lp.barn = ResolvePlace(layout, "barn", "牲口棚");
+  lp.smith = ResolvePlace(layout, "smith", "铁匠铺");
+  lp.carpenter = ResolvePlace(layout, "carpenter", "木工棚");
+  lp.saloon = ResolvePlace(layout, "saloon", "阿珍的餐厅");
+  lp.hall = ResolvePlace(layout, "hall", "公所");
+  lp.museum = ResolvePlace(layout, "museum", "标本屋");
+  lp.greenhouse = ResolvePlace(layout, "greenhouse", "暖棚");
+  lp.fishPond = ResolvePlace(layout, "pond", "鱼塘");
+  lp.travelCart = ResolvePlace(layout, "cart", "货郎担");
+  lp.horse = ResolvePlace(layout, "horse", "骡");
+  lp.scarecrow = ResolvePlace(layout, "scarecrow", "草人");
+  lp.hutch = ResolvePlace(layout, "hutch", "潮沫棚");
+  if (const auto* p = FindLandmark(layout, "chen_home")) {
+    lp.chenHome = p->pos;
+    lp.hasChenHome = true;
+  }
+  if (const auto* p = FindLandmark(layout, "shan_mine_work")) {
+    lp.shanMineWork = p->pos;
+    lp.hasShanMineWork = true;
+  }
+  if (const auto* p = FindNpcAnchor(layout, "chen_dike")) {
+    lp.chenDike = p->pos;
+    lp.hasChenDike = true;
+  }
+  if (const auto* p = FindNpcAnchor(layout, "lin_flats")) {
+    lp.linFlats = p->pos;
+    lp.hasLinFlats = true;
+  }
+  if (const auto* p = FindNpcAnchor(layout, "qiang_boatyard")) {
+    lp.qiangBoatyard = p->pos;
+    lp.hasQiangBoatyard = true;
+  }
+  if (const auto* p = FindNpcAnchor(layout, "zhen_day")) {
+    lp.zhenDay = p->pos;
+    lp.hasZhenDay = true;
+  }
+  if (const auto* p = FindNpcAnchor(layout, "zhen_evening")) {
+    lp.zhenEvening = p->pos;
+    lp.hasZhenEvening = true;
+  }
+  for (int i = 0; i < static_cast<int>(NpcId::COUNT); ++i) {
+    const auto id = static_cast<NpcId>(i);
+    if (layout == LayoutId::Coastal && id == NpcId::Chen && lp.hasChenHome) {
+      lp.npcHomes[static_cast<size_t>(i)] = lp.chenHome;
+    } else {
+      lp.npcHomes[static_cast<size_t>(i)] =
+          ClearNpcFoot(layout, GeometryMapLegacyPoint(layout, kNpcHomes[i]));
+    }
+  }
+  return lp;
+}
+
+const LayoutPlaces& PlacesFor(LayoutId layout) {
+  static const LayoutPlaces legacy = BuildLayoutPlaces(LayoutId::Legacy);
+  static const LayoutPlaces coastal = BuildLayoutPlaces(LayoutId::Coastal);
+  if (layout == LayoutId::Legacy) return legacy;
+  if (layout == LayoutId::Coastal) return coastal;
+  Geometry(layout);  // Validate unknown IDs by throwing std::invalid_argument.
+  return coastal;
+}
+
+}  // namespace
+
 Vec2 NpcHome(NpcId id, LayoutId layout) {
-  if(layout==LayoutId::Coastal&&id==NpcId::Chen)return FindLandmark(layout,"chen_home")->pos;
-  const auto old=LegacyNpcHome(id);
-  return ClearNpcFoot(layout,GeometryMapLegacyPoint(layout,old));
+  const auto& lp = PlacesFor(layout);
+  const int i = static_cast<int>(id);
+  if (i >= 0 && i < static_cast<int>(NpcId::COUNT)) return lp.npcHomes[static_cast<size_t>(i)];
+  return ClearNpcFoot(layout, GeometryMapLegacyPoint(layout, LegacyNpcHome(id)));
 }
 Vec2 NpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, uint64_t flags, LayoutId layout) {
-  const auto p=LegacyNpcPlaceAt(id,c,f,lowTide,flags);
-  if(layout==LayoutId::Legacy||p.x<0||p.y<0)return p;
-  if(id==NpcId::Shan&&p.x==420&&p.y==300)return FindLandmark(layout,"shan_mine_work")->pos;
-  const auto home=LegacyNpcHome(id);
-  if(id==NpcId::Chen&&p.x==home.x&&p.y==home.y)return NpcHome(id,layout);
-  const char* key=nullptr;
-  if(id==NpcId::Chen&&p.x==128&&p.y==204)key="chen_dike";
-  if(id==NpcId::Lin&&p.x==300&&p.y==130)key="lin_flats";
-  if(id==NpcId::Qiang&&p.x==340&&p.y==228)key="qiang_boatyard";
-  if(id==NpcId::Zhen&&p.x==248&&p.y==220)key="zhen_day";
-  if(id==NpcId::Zhen&&p.x==248&&p.y==236)key="zhen_evening";
-  return key?FindNpcAnchor(layout,key)->pos:ClearNpcFoot(layout,GeometryMapLegacyPoint(layout,p));
+  const auto p = LegacyNpcPlaceAt(id, c, f, lowTide, flags);
+  if (layout == LayoutId::Legacy || p.x < 0 || p.y < 0) return p;
+  const auto& lp = PlacesFor(layout);
+  if (id == NpcId::Shan && p.x == 420 && p.y == 300 && lp.hasShanMineWork) return lp.shanMineWork;
+  if (id == NpcId::Chen && p.x == 128 && p.y == 204 && lp.hasChenDike) return lp.chenDike;
+  if (id == NpcId::Lin && p.x == 300 && p.y == 130 && lp.hasLinFlats) return lp.linFlats;
+  if (id == NpcId::Qiang && p.x == 340 && p.y == 228 && lp.hasQiangBoatyard) return lp.qiangBoatyard;
+  if (id == NpcId::Zhen && p.x == 248 && p.y == 220 && lp.hasZhenDay) return lp.zhenDay;
+  if (id == NpcId::Zhen && p.x == 248 && p.y == 236 && lp.hasZhenEvening) return lp.zhenEvening;
+  const auto home = LegacyNpcHome(id);
+  if (p.x == home.x && p.y == home.y) {
+    const int i = static_cast<int>(id);
+    if (i >= 0 && i < static_cast<int>(NpcId::COUNT)) return lp.npcHomes[static_cast<size_t>(i)];
+  }
+  return ClearNpcFoot(layout, GeometryMapLegacyPoint(layout, p));
 }
 
 ItemId PreferredGift(NpcId id) {
@@ -609,13 +729,7 @@ ItemId PreferredGift(NpcId id) {
 
 int GiftRelationBoost(NpcId id, ItemId gift) {
   if (gift == ItemId::None) return 0;
-  switch (GiftTasteOf(id, gift)) {
-    case GiftTaste::Love: return 14;
-    case GiftTaste::Like: return 8;
-    case GiftTaste::Dislike: return -2;
-    case GiftTaste::Hate: return -8;
-    default: return 3;
-  }
+  return GiftBoostForTaste(GiftTasteOf(id, gift), false);
 }
 
 std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int relation,
@@ -765,7 +879,7 @@ std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int 
       L.push_back({n, "今天的特价是盐水蛤蜊。新鲜的，阿珍刚送来的。"});
       break;
     case NpcId::Diver:
-      L.push_back({n, "深水壶是潜水时捡到的。卖你一个，记得小心熔岩。"});
+      L.push_back({n, "熔岩壶是潜水时捡到的。卖你一个，记得小心熔岩。"});
       break;
     case NpcId::Parrot:
       L.push_back({n, "呱——金潮果！十枚金潮果开火礁的路！"});
@@ -808,35 +922,40 @@ const char* MineStoryText(int chapter) {
   return chapter >= 0 && chapter < kMineStoryCount ? lines[chapter] : "";
 }
 
-Place ShopRect(LayoutId layout) { const auto* p=FindLandmark(layout,"shop"); return {"渔具铺",p->pos,p->radius}; }
-Place HomeRect(LayoutId layout) { const auto* p=FindLandmark(layout,"home"); return {"外婆的小屋",p->pos,p->radius}; }
-Place RestaurantRect(LayoutId layout) { const auto* p=FindLandmark(layout,"restaurant"); return {"阿珍的餐厅",p->pos,p->radius}; }
-Place BoatyardRect(LayoutId layout) { const auto* p=FindLandmark(layout,"boatyard"); return {"船坞",p->pos,p->radius}; }
-Place LabRect(LayoutId layout) { const auto* p=FindLandmark(layout,"lab"); return {"小林租的房子",p->pos,p->radius}; }
-Place DikeSit(LayoutId layout) { const auto* p=FindLandmark(layout,"dike_sit"); return {"堤坝",p->pos,p->radius}; }
-Place ShellBed(LayoutId layout) { const auto* p=FindLandmark(layout,"shell_bed"); return {"贝壳床",p->pos,p->radius}; }
-Place StovePlace(LayoutId layout) { const auto* p=FindLandmark(layout,"outdoor_stove"); return {"灶台",p->pos,p->radius}; }
-Place BedPlace(LayoutId layout) { const auto* p=FindLandmark(layout,"outdoor_bed"); return {"床",p->pos,p->radius}; }
-Place JournalPlace(LayoutId layout) { const auto* p=FindLandmark(layout,"outdoor_journal"); return {"外婆的手账",p->pos,p->radius}; }
-Place StrangePlantSpot(LayoutId layout) { const auto* p=FindLandmark(layout,"strange_plant"); return {"堤坝花畦",p->pos,p->radius}; }
-Place QuestBoardPlace(LayoutId layout) { const auto* p=FindLandmark(layout,"board"); return {"告示板",p->pos,p->radius}; }
-Place ShippingBinPlace(LayoutId layout) { const auto* p=FindLandmark(layout,"shipping"); return {"出货箱",p->pos,p->radius}; }
-Place FestivalStallPlace(LayoutId layout) { const auto* p=FindLandmark(layout,"festival"); return {"灯笼摊",p->pos,p->radius}; }
-Place BoatDock(LayoutId layout) { const auto* p=FindLandmark(layout,"dock"); return {"小船",p->pos,p->radius}; }
-Place MineEntrance(LayoutId layout) { const auto* p=FindLandmark(layout,"mine"); return {"潮窟",p->pos,p->radius}; }
-Place CoopRect(LayoutId layout) { const auto* p=FindLandmark(layout,"coop"); return {"鸡舍",p->pos,p->radius}; }
-Place BarnRect(LayoutId layout) { const auto* p=FindLandmark(layout,"barn"); return {"牲口棚",p->pos,p->radius}; }
-Place SmithRect(LayoutId layout) { const auto* p=FindLandmark(layout,"smith"); return {"铁匠铺",p->pos,p->radius}; }
-Place CarpenterRect(LayoutId layout) { const auto* p=FindLandmark(layout,"carpenter"); return {"木工棚",p->pos,p->radius}; }
-Place SaloonRect(LayoutId layout) { const auto* p=FindLandmark(layout,"saloon"); return {"阿珍的餐厅",p->pos,p->radius}; }
-Place HallRect(LayoutId layout) { const auto* p=FindLandmark(layout,"hall"); return {"公所",p->pos,p->radius}; }
-Place MuseumRect(LayoutId layout) { const auto* p=FindLandmark(layout,"museum"); return {"标本屋",p->pos,p->radius}; }
-Place GreenhouseRect(LayoutId layout) { const auto* p=FindLandmark(layout,"greenhouse"); return {"暖棚",p->pos,p->radius}; }
+Place ShopRect(LayoutId layout) { return PlacesFor(layout).shop; }
+Place HomeRect(LayoutId layout) { return PlacesFor(layout).home; }
+Place RestaurantRect(LayoutId layout) { return PlacesFor(layout).restaurant; }
+Place BoatyardRect(LayoutId layout) { return PlacesFor(layout).boatyard; }
+Place LabRect(LayoutId layout) { return PlacesFor(layout).lab; }
+Place DikeSit(LayoutId layout) { return PlacesFor(layout).dikeSit; }
+Place ShellBed(LayoutId layout) { return PlacesFor(layout).shellBed; }
+Place StovePlace(LayoutId layout) { return PlacesFor(layout).stove; }
+Place BedPlace(LayoutId layout) { return PlacesFor(layout).bed; }
+Place JournalPlace(LayoutId layout) { return PlacesFor(layout).journal; }
+Place StrangePlantSpot(LayoutId layout) { return PlacesFor(layout).strangePlant; }
+Place QuestBoardPlace(LayoutId layout) { return PlacesFor(layout).questBoard; }
+Place ShippingBinPlace(LayoutId layout) { return PlacesFor(layout).shippingBin; }
+Place FestivalStallPlace(LayoutId layout) { return PlacesFor(layout).festivalStall; }
+Place BoatDock(LayoutId layout) { return PlacesFor(layout).boatDock; }
+Place MineEntrance(LayoutId layout) { return PlacesFor(layout).mineEntrance; }
+Place CoopRect(LayoutId layout) { return PlacesFor(layout).coop; }
+Place BarnRect(LayoutId layout) { return PlacesFor(layout).barn; }
+Place SmithRect(LayoutId layout) { return PlacesFor(layout).smith; }
+Place CarpenterRect(LayoutId layout) { return PlacesFor(layout).carpenter; }
+Place SaloonRect(LayoutId layout) { return PlacesFor(layout).saloon; }
+Place HallRect(LayoutId layout) { return PlacesFor(layout).hall; }
+Place MuseumRect(LayoutId layout) { return PlacesFor(layout).museum; }
+Place GreenhouseRect(LayoutId layout) { return PlacesFor(layout).greenhouse; }
 const std::vector<FishSpotDef>& FishSpots(LayoutId layout) {
   auto make=[](LayoutId id){
-    static const char* names[]={"钓点","河边钓点","湖边钓点","矿洞钓点","深穴钓点","水道钓点","荒滩钓点"};
+    static constexpr const char* names[]={"钓点","河边钓点","湖边钓点","矿洞钓点","深穴钓点","水道钓点","荒滩钓点"};
+    constexpr size_t kNameCount = sizeof(names) / sizeof(names[0]);
     std::vector<FishSpotDef> result; size_t i=0;
-    for(const auto& p:Geometry(id).fishingSites) result.push_back({p.scene,{names[i++],p.standing,p.radius},p.kind});
+    for(const auto& p:Geometry(id).fishingSites) {
+      const char* label = i < kNameCount ? names[i] : "钓点";
+      ++i;
+      result.push_back({p.scene,{label,p.standing,p.radius},p.kind});
+    }
     return result;
   };
   static const auto legacy=make(LayoutId::Legacy),coastal=make(LayoutId::Coastal);
@@ -846,25 +965,26 @@ const std::vector<FishSpotDef>& FishSpots(LayoutId layout) {
 }
 
 FishSpotKind FishWaterAt(Scene scene, Vec2 pos, LayoutId layout) {
+  const auto& spots = FishSpots(layout);
   const FishSpotDef* nearest = nullptr;
-  float distance = 48.f;
-  for (const auto& spot : FishSpots(layout)) {
+  float bestDistSq = 48.f * 48.f;
+  for (const auto& spot : spots) {
     if (spot.scene != scene) continue;
     // Each interior has one water type. Keep legacy scripted fishing poses
     // valid while actual player interactions use the landmark's smaller radius.
     if (scene != Scene::Overworld) return spot.water;
-    const float d = Dist(pos, spot.place.pos);
-    if (d <= distance) { nearest = &spot; distance = d; }
+    const float d2 = DistSq(pos, spot.place.pos);
+    if (d2 <= bestDistSq) { nearest = &spot; bestDistSq = d2; }
   }
-  return nearest ? nearest->water : FishSpots(layout).front().water;
+  return nearest ? nearest->water : spots.front().water;
 }
 
 Place FishSpotPlace(LayoutId layout) { return FishSpots(layout).front().place; }
-Place FishPondPlace(LayoutId layout) { const auto* p=FindLandmark(layout,"pond"); return {"鱼塘",p->pos,p->radius}; }
-Place TravelCartPlace(LayoutId layout) { const auto* p=FindLandmark(layout,"cart"); return {"货郎担",p->pos,p->radius}; }
-Place HorsePlace(LayoutId layout) { const auto* p=FindLandmark(layout,"horse"); return {"骡",p->pos,p->radius}; }
-Place ScarecrowPlace(LayoutId layout) { const auto* p=FindLandmark(layout,"scarecrow"); return {"草人",p->pos,p->radius}; }
-Place HutchRect(LayoutId layout) { const auto* p=FindLandmark(layout,"hutch"); return {"潮沫棚",p->pos,p->radius}; }
+Place FishPondPlace(LayoutId layout) { return PlacesFor(layout).fishPond; }
+Place TravelCartPlace(LayoutId layout) { return PlacesFor(layout).travelCart; }
+Place HorsePlace(LayoutId layout) { return PlacesFor(layout).horse; }
+Place ScarecrowPlace(LayoutId layout) { return PlacesFor(layout).scarecrow; }
+Place HutchRect(LayoutId layout) { return PlacesFor(layout).hutch; }
 Place InteriorBed() { return {"床", {36, 40}, 12}; }
 Place InteriorStove() { return {"灶台", {112, 40}, 12}; }
 Place InteriorJournal() { return {"外婆的手账", {72, 52}, 10}; }
@@ -954,7 +1074,7 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::Lin: return "小林让你看一页笔记。字很密，海很空。他说你外婆教过他认潮水。";
       case NpcId::Qiang: return "阿强在刨木头。他头也不抬地说：你那铺子，门框该换了。";
       case NpcId::Po: return "阿婆问你，外婆的蛤蜊汤还记得味道吗。她说记得就好。";
-      case NpcId::Fu: return "老福把一把青菜递过来。说地里多的，拿去。不要钱。";
+      case NpcId::Fu: return "阿福把一把青菜递过来。说地里多的，拿去。不要钱。";
       case NpcId::Mei: return "阿梅给你看诊所后院的药草。她说有些东西，海边也有。";
       case NpcId::Yun: return "小云从书架上抽出一本旧书。说你外婆常借这本。现在给你。";
       case NpcId::Shan: return "阿山从矿里上来，手里攥着一块石头。他说，送你的。";
@@ -976,7 +1096,7 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::Lin: return "小林指着礁石区的一片水洼。他说那里有你外婆发现的物种，还没命名。";
       case NpcId::Qiang: return "阿强停下手里的活。他说，你那船，龙骨是你外婆留的料。现在该给你了。";
       case NpcId::Po: return "阿婆把你拉到一边。她说，外婆的贝壳床在沙地东边。雨后去挖，会有花蛤。";
-      case NpcId::Fu: return "老福说他年轻时想出海，但腿脚不好。你外婆总给他带海货。现在他还你菜。";
+      case NpcId::Fu: return "阿福说他年轻时想出海，但腿脚不好。你外婆总给他带海货。现在他还你菜。";
       case NpcId::Mei: return "阿梅说，镇上人少，她有时候很闲。如果你累了，诊所的门一直开着。";
       case NpcId::Yun: return "小云翻开一本旧账本。上面是你外婆借过的所有书。她说，现在轮到你了。";
       case NpcId::Shan: return "阿山说，矿下一百层有条暗河。他带你下去过一次，水声像潮汐。";
@@ -998,7 +1118,7 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::Lin: return "小林的论文写完了。他说，致谢里写了你外婆的名字。没有她，写不出来。";
       case NpcId::Qiang: return "阿强把一块刨好的木头塞给你。说手熟了，心也会稳。他难得笑了一下。";
       case NpcId::Po: return "阿婆说，你外婆走的那天，她在贝壳床边坐了一夜。潮水来了又去。";
-      case NpcId::Fu: return "老福说，他这辈子没出过海，但不后悔。地里的菜，也是一种守望。";
+      case NpcId::Fu: return "阿福说，他这辈子没出过海，但不后悔。地里的菜，也是一种守望。";
       case NpcId::Mei: return "阿梅说，她来镇上三年了。这里人少，但心近。她说，会一直开着诊所。";
       case NpcId::Yun: return "小云说，书店不赚钱，但她不关。因为你外婆说过，镇上需要一家书店。";
       case NpcId::Shan: return "阿山说，他在矿下见过奇怪的光。他不知道那是什么，但不害怕。";
@@ -1020,7 +1140,7 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::Lin: return "八颗心。小林说，他会留在镇上。因为这片滩涂，还有很多秘密。";
       case NpcId::Qiang: return "八颗心。阿强说，船造好了。龙骨是你外婆的，船身是他的，现在是你的。";
       case NpcId::Po: return "八颗心。阿婆说，你外婆留下的，不只是铺子，还有这片滩涂的记忆。";
-      case NpcId::Fu: return "八颗心。老福说，地里的菜，海里的货，都是一样的。都是活着的证明。";
+      case NpcId::Fu: return "八颗心。阿福说，地里的菜，海里的货，都是一样的。都是活着的证明。";
       case NpcId::Mei: return "八颗心。阿梅说，她想一直开着诊所。因为这里需要她，就像需要你一样。";
       case NpcId::Yun: return "八颗心。小云说，书店会一直开着。因为这是你外婆的愿望。";
       case NpcId::Shan: return "八颗心。阿山说，他在矿下找到了一条暗河。那里的水，流向大海。";
@@ -1042,7 +1162,7 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::Lin: return "十颗心。小林说，他会留在这里。因为这片滩涂，就是他的论文，也是他的家。";
       case NpcId::Qiang: return "十颗心。阿强说，他这辈子造过很多船，但你的这条，他最满意。";
       case NpcId::Po: return "十颗心。阿婆说，你外婆走的时候，她说过，铺子会有人回来的。现在，你回来了。";
-      case NpcId::Fu: return "十颗心。老福说，他这辈子种地，你外婆这辈子赶海，都是一样的。都是守着这片地方。";
+      case NpcId::Fu: return "十颗心。阿福说，他这辈子种地，你外婆这辈子赶海，都是一样的。都是守着这片地方。";
       case NpcId::Mei: return "十颗心。阿梅说，她会一直在镇上。因为这里需要医生，也需要朋友。";
       case NpcId::Yun: return "十颗心。小云说，书店不关。因为这是镇上唯一的灯塔，在陆地上的那种。";
       case NpcId::Shan: return "十颗心。阿山说，他在矿下找到了一条路，通向海。他说，所有的路，最后都通向海。";
@@ -1064,7 +1184,7 @@ const char* HeartEventText(NpcId id, int hearts) {
       case NpcId::Lin: return "十二颗心。小林说，他的论文，你们一起写。因为这片滩涂，是你们的。";
       case NpcId::Qiang: return "十二颗心。阿强说，他会造更多船。因为你们的孩子，也需要船。";
       case NpcId::Po: return "十二颗心。阿婆说，你外婆在天上看着，她会笑的。";
-      case NpcId::Fu: return "十二颗心。老福说，他的菜，你们的海货，镇上的灯，都还亮着。";
+      case NpcId::Fu: return "十二颗心。阿福说，他的菜，你们的海货，镇上的灯，都还亮着。";
       case NpcId::Mei: return "十二颗心。阿梅说，诊所会一直开着。因为你们，镇上又多了一个家。";
       case NpcId::Yun: return "十二颗心。小云说，书店会一直开着。因为你们的孩子，也需要书。";
       case NpcId::Shan: return "十二颗心。阿山说，矿下的暗河，他想带你们一起去看。那里很安静。";
@@ -1208,16 +1328,15 @@ void AllContentStrings(std::vector<const char*>& out) {
   add("睡一觉，力气会回来。出货箱结了账。灯会的摊子。红线也在这里。今晚灯是给海看的。");
   add(FishSpotPlace().name);
   add(FishPondPlace().name);
-  add("进屋 出门 出货箱 存入 灯笼摊 秋汛 灯会 快捷栏 柜台 门 潮窟 鸡舍 牲口棚 铁匠 公所");
-  add("睡一觉，力气会回来。出货箱结了账。灯会的摊子。红线也在这里。今晚灯是给海看的。");
   add("不太新鲜 生机 瓶子 力气 气血 农事 开石 拾荒 讨海 防身");
   for (const auto& it : kItems) add(it.name), add(it.desc);
   for (int i = 0, n = (int)(sizeof(kRecipes) / sizeof(kRecipes[0])); i < n; ++i)
     add(kRecipes[i].name), add(kRecipes[i].desc);
   for (int i = 0, n = (int)(sizeof(kCraft) / sizeof(kCraft[0])); i < n; ++i)
     add(kCraft[i].name), add(kCraft[i].desc);
-  for (int i = 0, n = (int)(sizeof(kPages) / sizeof(kPages[0])); i < n; ++i)
-    add(kPages[i].title), add(kPages[i].body);
+  int jn = 0;
+  const JournalPage* jp = JournalPages(&jn);
+  for (int i = 0; i < jn; ++i) add(jp[i].title), add(jp[i].body);
   for (int i = 0; i < kLostBookN; ++i)
     add(LostBookReadingTitle(i)), add(LostBookReadingText(i));
   for (int i = 0; i < kSecretNoteN; ++i) {

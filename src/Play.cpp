@@ -1,6 +1,7 @@
 #include "Catalog.hpp"
 #include "World.hpp"
 
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -65,7 +66,7 @@ const ItemInfo kNamedExtra[] = {
     {ItemId::HardWood, "硬木", "林子里偶尔有。", 8},
     {ItemId::SeedAncient, "古代种子", "暖棚里种。", 30},
     {ItemId::CropAncient, "古代水果", "一季一茬。", 80},
-    {ItemId::SeedStar, "星籽", "吃了才知道。", 40},
+    {ItemId::SeedStar, "星籽", "夏天的畦或暖棚里种。", 40},
     {ItemId::CropStar, "星之果实", "吃了永久强身，也能卖好价。", 80},
     {ItemId::LavaKettle, "熔岩壶", "火山河里浇灭。", 0},
     {ItemId::GoldenClockKit, "金钟", "完美度的最后一格。", 0},
@@ -94,14 +95,14 @@ struct CropRow {
   ItemId harvest;
 };
 
-ItemId ExtraSeed(CropId c) {
+constexpr ItemId ExtraSeed(CropId c) {
   return static_cast<ItemId>(static_cast<int>(ItemId::SeedExtraFirst) + static_cast<int>(c) - 5);
 }
-ItemId ExtraHarvest(CropId c) {
+constexpr ItemId ExtraHarvest(CropId c) {
   return static_cast<ItemId>(static_cast<int>(ItemId::CropExtraFirst) + static_cast<int>(c) - 5);
 }
 
-const CropRow kCrops[] = {
+constexpr CropRow kCrops[] = {
     {CropId::Greens, Season::Spring, false, false, ItemId::SeedGreens, ItemId::CropGreens},
     {CropId::Melon, Season::Summer, false, true, ItemId::SeedMelon, ItemId::CropMelon},
     {CropId::Taro, Season::Autumn, false, false, ItemId::SeedTaro, ItemId::CropTaro},
@@ -135,11 +136,26 @@ const CropRow kCrops[] = {
 };
 static_assert(sizeof(kCrops) / sizeof(kCrops[0]) == static_cast<size_t>(CropId::COUNT) - 1,
               "every CropId except None needs a row");
+static_assert(static_cast<int>(CropId::Potato) == 5 &&
+                  static_cast<int>(CropId::Beet) - static_cast<int>(CropId::Potato) + 1 == kExtraCropN &&
+                  static_cast<int>(ItemId::CropExtraFirst) - static_cast<int>(ItemId::SeedExtraFirst) == kExtraCropN &&
+                  static_cast<int>(ItemId::COUNT) - static_cast<int>(ItemId::CropExtraFirst) == kExtraCropN,
+              "extra crop enum/item layout must stay aligned");
+static_assert(static_cast<int>(ItemId::SeedRadish) - static_cast<int>(ItemId::SeedGreens) == 3 &&
+                  static_cast<int>(ItemId::CropRadish) - static_cast<int>(ItemId::CropGreens) == 3,
+              "base crop seeds/harvests must stay contiguous");
+
+constexpr bool CropsOrdered() {
+  for (int i = 1; i < static_cast<int>(CropId::COUNT); ++i)
+    if (static_cast<int>(kCrops[i - 1].id) != i) return false;
+  return true;
+}
+static_assert(CropsOrdered(), "kCrops must be indexed by int(CropId) - 1");
 
 const CropRow* FindCrop(CropId c) {
-  for (const auto& r : kCrops)
-    if (r.id == c) return &r;
-  return nullptr;
+  const int idx = static_cast<int>(c);
+  if (idx <= 0 || idx >= static_cast<int>(CropId::COUNT)) return nullptr;
+  return &kCrops[idx - 1];
 }
 
 const char* kExtraCropNames[] = {
@@ -160,7 +176,7 @@ struct FishRow {
   bool legend;
 };
 
-const FishRow kFish[kFishSpeciesN + kLegendFishN] = {
+constexpr FishRow kFish[kFishSpeciesN + kLegendFishN] = {
     {"鲤", Season::Spring, 6, 20, false, false, FishSpotKind::River, 20, false},
     {"鲫", Season::Spring, 6, 18, false, false, FishSpotKind::Lake, 18, false},
     {"鲈", Season::Spring, 12, 22, false, false, FishSpotKind::Ocean, 28, false},
@@ -207,6 +223,15 @@ const FishRow kFish[kFishSpeciesN + kLegendFishN] = {
     {"矿脉鱼", Season::Winter, 6, 16, false, false, FishSpotKind::Mine, 90, true},
     {"沙漠骨鱼", Season::Autumn, 12, 16, false, true, FishSpotKind::Desert, 94, true},
 };
+constexpr bool LegendsContiguous() {
+  for (int i = 0; i < kFishSpeciesN; ++i)
+    if (kFish[i].legend) return false;
+  for (int i = kFishSpeciesN; i < kFishSpeciesN + kLegendFishN; ++i)
+    if (!kFish[i].legend) return false;
+  return true;
+}
+static_assert(LegendsContiguous(),
+              "legend fish must occupy [kFishSpeciesN, kFishSpeciesN + kLegendFishN)");
 
 const char* kAchNames[kAchievementN] = {
     "全作物",   "十二家常菜", "全钓鱼",   "全收集",   "满级农事", "满级开石", "满级拾荒", "满级讨海",
@@ -217,41 +242,52 @@ const char* kAchNames[kAchievementN] = {
     "QQ",       "陨石",     "女巫",     "UFO",      "石猫头鹰", "回收",     "酿酒",     "养蜂",
 };
 
-Recipe MakeDish(int i) {
-  Recipe r;
-  r.result = static_cast<ItemId>(static_cast<int>(ItemId::FoodFirst) + (i % kCookFoodN));
-  static char names[80][24];
-  static char descs[80][40];
-  std::snprintf(names[i], 24, "灶上·%d", i + 1);
-  std::snprintf(descs[i], 40, "电视、村民或铺子学来的。");
-  r.name = names[i];
-  r.desc = descs[i];
-  const ItemId needA[] = {ItemId::Clam, ItemId::Egg, ItemId::Fish, ItemId::CropGreens, ItemId::Crab,
-                          ItemId::Milk, ItemId::Fruit, ItemId::Seaweed, ItemId::Roe, ItemId::CropTaro};
-  r.need[0] = needA[i % 10];
-  r.qty[0] = (r.need[0] == ItemId::Seaweed) ? 3 : (r.need[0] == ItemId::Clam || r.need[0] == ItemId::Egg ? 2 : 1);
-  if (r.need[0] == ItemId::Seaweed) {
-    r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::Clam;
-    r.qty[1] = (i % 3 == 0) ? 3 : 1;
-  } else {
-    r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::None;
-    r.qty[1] = (i % 3 == 0) ? 1 : 0;
+constexpr const char* kExtraDishDesc = "电视、村民或铺子学来的。";
+
+struct ExtraRecipeTable {
+  std::array<std::array<char, 24>, kCookFoodN> names{};
+  std::array<Recipe, kCookFoodN> recipes{};
+  ExtraRecipeTable() {
+    constexpr ItemId needA[] = {ItemId::Clam, ItemId::Egg, ItemId::Fish, ItemId::CropGreens,
+                                ItemId::Crab, ItemId::Milk, ItemId::Fruit, ItemId::Seaweed,
+                                ItemId::Roe, ItemId::CropTaro};
+    for (int i = 0; i < kCookFoodN; ++i) {
+      auto& r = recipes[static_cast<size_t>(i)];
+      auto& nameBuf = names[static_cast<size_t>(i)];
+      std::snprintf(nameBuf.data(), nameBuf.size(), "灶上·%d", i + 1);
+      r.result = static_cast<ItemId>(static_cast<int>(ItemId::FoodFirst) + (i % kCookFoodN));
+      r.name = nameBuf.data();
+      r.desc = kExtraDishDesc;
+      r.need[0] = needA[i % 10];
+      r.qty[0] = (r.need[0] == ItemId::Seaweed)
+                     ? 3
+                     : (r.need[0] == ItemId::Clam || r.need[0] == ItemId::Egg ? 2 : 1);
+      if (r.need[0] == ItemId::Seaweed) {
+        if (i % 3 == 0) {
+          r.qty[0] = 6;
+          r.need[1] = ItemId::None;
+          r.qty[1] = 0;
+        } else {
+          r.need[1] = ItemId::Clam;
+          r.qty[1] = 1;
+        }
+      } else {
+        r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::None;
+        r.qty[1] = (i % 3 == 0) ? 1 : 0;
+      }
+      r.anySeason = true;
+      r.buff = static_cast<BuffId>(1 + (i % 6));
+      r.buffMin = 4 + (i % 8);
+      r.plated = (i % 7 == 0);
+    }
   }
-  r.anySeason = true;
-  r.buff = static_cast<BuffId>(1 + (i % 6));
-  r.buffMin = 4 + (i % 8);
-  r.plated = (i % 7 == 0);
-  return r;
-}
+  ExtraRecipeTable(const ExtraRecipeTable&) = delete;
+  ExtraRecipeTable& operator=(const ExtraRecipeTable&) = delete;
+};
 
 const Recipe* BuiltExtra() {
-  static Recipe extra[80];
-  static bool once = false;
-  if (!once) {
-    for (int i = 0; i < 80; ++i) extra[i] = MakeDish(i);
-    once = true;
-  }
-  return extra;
+  static const ExtraRecipeTable table;
+  return table.recipes.data();
 }
 
 }  // namespace
@@ -282,8 +318,13 @@ ItemId CropHarvestOf(CropId c) {
   return r ? r->harvest : ItemId::None;
 }
 CropId CropFromSeed(ItemId id) {
-  for (const auto& r : kCrops)
-    if (r.seed == id) return r.id;
+  const int i = static_cast<int>(id);
+  if (i >= static_cast<int>(ItemId::SeedGreens) && i <= static_cast<int>(ItemId::SeedRadish))
+    return static_cast<CropId>(1 + (i - static_cast<int>(ItemId::SeedGreens)));
+  if (id == ItemId::SeedAncient) return CropId::Ancient;
+  if (id == ItemId::SeedStar) return CropId::Starfruit;
+  if (i >= static_cast<int>(ItemId::SeedExtraFirst) && i < static_cast<int>(ItemId::CropExtraFirst))
+    return static_cast<CropId>(5 + (i - static_cast<int>(ItemId::SeedExtraFirst)));
   return CropId::None;
 }
 const char* CropName(CropId c) {
@@ -348,8 +389,6 @@ GiftTaste GiftTasteOf(NpcId id, ItemId gift) {
   if (gift == ItemId::BoiledClam || gift == ItemId::SteamedCrab || gift == ItemId::FriedEgg ||
       gift == ItemId::Wine || gift == ItemId::AgedWine)
     return GiftTaste::Like;
-  if (gift == ItemId::Tea) return GiftTaste::Neutral;
-  (void)id;
   return GiftTaste::Neutral;
 }
 
@@ -374,23 +413,32 @@ const char* AchievementName(int id) {
   return kAchNames[id];
 }
 const char* LostBookTitle(int i) {
-  static char b[21][32];
-  const int idx = ClampInt(i, 0, 20);
-  std::snprintf(b[idx], 32, "失落书页·%d", idx + 1);
-  return b[idx];
+  static const auto table = [] {
+    std::array<std::array<char, 32>, kLostBookN> b{};
+    for (int idx = 0; idx < kLostBookN; ++idx)
+      std::snprintf(b[static_cast<size_t>(idx)].data(), 32, "失落书页·%d", idx + 1);
+    return b;
+  }();
+  return table[static_cast<size_t>(ClampInt(i, 0, kLostBookN - 1))].data();
 }
 const char* SecretNoteHint(int i) {
-  static char b[25][40];
-  const int idx = ClampInt(i, 0, 24);
-  std::snprintf(b[idx], 40, "秘密纸条·%d：去滩东数步。", idx + 1);
-  return b[idx];
+  static const auto table = [] {
+    std::array<std::array<char, 40>, kSecretNoteN> b{};
+    for (int idx = 0; idx < kSecretNoteN; ++idx)
+      std::snprintf(b[static_cast<size_t>(idx)].data(), 40, "秘密纸条·%d：去滩东数步。", idx + 1);
+    return b;
+  }();
+  return table[static_cast<size_t>(ClampInt(i, 0, kSecretNoteN - 1))].data();
 }
 const char* FurnitureName(int i) {
-  static char b[kFurnitureN][24];
-  const char* k[] = {"椅", "桌", "柜", "灯", "毯", "瓶", "画", "钟", "屏", "凳"};
-  const int idx = ClampInt(i, 0, kFurnitureN - 1);
-  std::snprintf(b[idx], 24, "%s·%d", k[idx % 10], idx / 10 + 1);
-  return b[idx];
+  static const auto table = [] {
+    std::array<std::array<char, 24>, kFurnitureN> b{};
+    static constexpr const char* k[] = {"椅", "桌", "柜", "灯", "毯", "瓶", "画", "钟", "屏", "凳"};
+    for (int idx = 0; idx < kFurnitureN; ++idx)
+      std::snprintf(b[static_cast<size_t>(idx)].data(), 24, "%s·%d", k[idx % 10], idx / 10 + 1);
+    return b;
+  }();
+  return table[static_cast<size_t>(ClampInt(i, 0, kFurnitureN - 1))].data();
 }
 const char* FarmLayoutName(FarmLayout l) {
   switch (l) {
@@ -426,11 +474,8 @@ bool FishNeedsSun(int species) { return kFish[ClampInt(species, 0, FishSpeciesCo
 FishSpotKind FishLocation(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].loc; }
 int FishDifficulty(int species) { return kFish[ClampInt(species, 0, FishSpeciesCount() - 1)].diff; }
 int LegendIndex(int species) {
-  if (!FishIsLegend(species)) return -1;
-  int n = 0;
-  for (int i = 0; i < species; ++i)
-    if (kFish[i].legend) n++;
-  return n;
+  if (species < kFishSpeciesN || species >= kFishSpeciesN + kLegendFishN) return -1;
+  return species - kFishSpeciesN;
 }
 FishSpotKind FishSpotOfPlace(int place) {
   if (place == 1) return FishSpotKind::River;
@@ -490,14 +535,16 @@ bool IsAnimalProduct(ItemId id) {
   }
 }
 bool IsCropHarvest(ItemId id) {
-  for (const auto& r : kCrops)
-    if (r.harvest == id) return true;
-  return false;
+  const int i = static_cast<int>(id);
+  return (i >= static_cast<int>(ItemId::CropGreens) && i <= static_cast<int>(ItemId::CropRadish)) ||
+         id == ItemId::CropAncient || id == ItemId::CropStar ||
+         id == ItemId::AncientFruit || id == ItemId::StarFruit ||
+         (i >= static_cast<int>(ItemId::CropExtraFirst) && i < static_cast<int>(ItemId::COUNT));
 }
 bool IsCookFood(ItemId id) {
   const int i = static_cast<int>(id);
   return id == ItemId::BoiledClam || id == ItemId::FriedEgg || id == ItemId::FishSoup ||
-         id == ItemId::GrandmaClam || id == ItemId::SteamedCrab ||
+         id == ItemId::GrandmaClam || id == ItemId::GrandmaCrab || id == ItemId::SteamedCrab ||
          (i >= static_cast<int>(ItemId::FoodFirst) && i < static_cast<int>(ItemId::FishFirst));
 }
 WeaponKind WeaponKindOf(ItemId id) {
@@ -513,75 +560,93 @@ WeaponKind WeaponKindOf(ItemId id) {
 }
 
 void FillGeneratedItem(ItemId id, ItemInfo& out) {
-  static char names[640][48];
+  constexpr int kBase = static_cast<int>(ItemId::NAMED_COUNT);
+  constexpr int kGenN = static_cast<int>(ItemId::COUNT) - kBase;
+  struct GenTable {
+    std::array<std::array<char, 48>, kGenN> names{};
+    std::array<ItemInfo, kGenN> items{};
+    GenTable() {
+      for (int slot = 0; slot < kGenN; ++slot) {
+        const int i = kBase + slot;
+        const ItemId itemId = static_cast<ItemId>(i);
+        auto& info = items[static_cast<size_t>(slot)];
+        auto& nameBuf = names[static_cast<size_t>(slot)];
+        info.id = itemId;
+        info.desc = "";
+        info.sellPrice = 10;
+        if (IsArtifact(itemId)) {
+          std::snprintf(nameBuf.data(), nameBuf.size(), "文物%d",
+                        i - static_cast<int>(ItemId::ArtFirst) + 1);
+          info.name = nameBuf.data();
+          info.desc = "挖掘或钓鱼宝箱里的旧物。";
+          info.sellPrice = 24;
+        } else if (IsMineral(itemId)) {
+          std::snprintf(nameBuf.data(), nameBuf.size(), "矿物%d",
+                        i - static_cast<int>(ItemId::MinFirst) + 1);
+          info.name = nameBuf.data();
+          info.desc = "采矿或潮石里的晶。";
+          info.sellPrice = 18;
+        } else if (i >= static_cast<int>(ItemId::BookFirst) &&
+                   i < static_cast<int>(ItemId::NoteFirst)) {
+          std::snprintf(nameBuf.data(), nameBuf.size(), "失落书页%d",
+                        i - static_cast<int>(ItemId::BookFirst) + 1);
+          info.name = nameBuf.data();
+          info.desc = "拼起来是镇子的旧事。";
+          info.sellPrice = 0;
+        } else if (i >= static_cast<int>(ItemId::NoteFirst) &&
+                   i < static_cast<int>(ItemId::FurnFirst)) {
+          std::snprintf(nameBuf.data(), nameBuf.size(), "秘密纸条%d",
+                        i - static_cast<int>(ItemId::NoteFirst) + 1);
+          info.name = nameBuf.data();
+          info.desc = "有人把藏宝写在纸上。";
+          info.sellPrice = 0;
+        } else if (i >= static_cast<int>(ItemId::FurnFirst) &&
+                   i < static_cast<int>(ItemId::FoodFirst)) {
+          info.name = FurnitureName(i - static_cast<int>(ItemId::FurnFirst));
+          info.desc = "屋里能摆。";
+          info.sellPrice = 15;
+        } else if (i >= static_cast<int>(ItemId::FoodFirst) &&
+                   i < static_cast<int>(ItemId::FishFirst)) {
+          std::snprintf(nameBuf.data(), nameBuf.size(), "菜%d",
+                        i - static_cast<int>(ItemId::FoodFirst) + 1);
+          info.name = nameBuf.data();
+          info.desc = "吃了有劲。";
+          info.sellPrice = 24;
+        } else if (i >= static_cast<int>(ItemId::FishFirst) &&
+                   i < static_cast<int>(ItemId::SeedExtraFirst)) {
+          const int species = i - static_cast<int>(ItemId::FishFirst);
+          info.name = FishName(species);
+          info.desc = "钓上来的。";
+          info.sellPrice = 12 + FishDifficulty(species);
+        } else if (i >= static_cast<int>(ItemId::SeedExtraFirst) &&
+                   i < static_cast<int>(ItemId::CropExtraFirst)) {
+          const int c = i - static_cast<int>(ItemId::SeedExtraFirst);
+          std::snprintf(nameBuf.data(), nameBuf.size(), "%s籽",
+                        kExtraCropNames[ClampInt(c, 0, kExtraCropN - 1)]);
+          info.name = nameBuf.data();
+          info.desc = "按季节下种。";
+          info.sellPrice = 6;
+        } else if (i >= static_cast<int>(ItemId::CropExtraFirst) &&
+                   i < static_cast<int>(ItemId::COUNT)) {
+          const int c = i - static_cast<int>(ItemId::CropExtraFirst);
+          info.name = kExtraCropNames[ClampInt(c, 0, kExtraCropN - 1)];
+          info.desc = "畦里收的。";
+          info.sellPrice = 12 + c;
+        } else {
+          info.name = "未知";
+        }
+      }
+    }
+    GenTable(const GenTable&) = delete;
+    GenTable& operator=(const GenTable&) = delete;
+  };
+  static const GenTable table;
   const int i = static_cast<int>(id);
-  const int slot = ClampInt(i, 0, 639);
-  out.id = id;
-  out.desc = "";
-  out.sellPrice = 10;
-  if (IsArtifact(id)) {
-    std::snprintf(names[slot], 48, "文物%d", i - static_cast<int>(ItemId::ArtFirst) + 1);
-    out.name = names[slot];
-    out.desc = "挖掘或钓鱼宝箱里的旧物。";
-    out.sellPrice = 24;
+  if (i >= kBase && i < static_cast<int>(ItemId::COUNT)) {
+    out = table.items[static_cast<size_t>(i - kBase)];
     return;
   }
-  if (IsMineral(id)) {
-    std::snprintf(names[slot], 48, "矿物%d", i - static_cast<int>(ItemId::MinFirst) + 1);
-    out.name = names[slot];
-    out.desc = "采矿或潮石里的晶。";
-    out.sellPrice = 18;
-    return;
-  }
-  if (i >= static_cast<int>(ItemId::BookFirst) && i < static_cast<int>(ItemId::NoteFirst)) {
-    std::snprintf(names[slot], 48, "失落书页%d", i - static_cast<int>(ItemId::BookFirst) + 1);
-    out.name = names[slot];
-    out.desc = "拼起来是镇子的旧事。";
-    out.sellPrice = 0;
-    return;
-  }
-  if (i >= static_cast<int>(ItemId::NoteFirst) && i < static_cast<int>(ItemId::FurnFirst)) {
-    std::snprintf(names[slot], 48, "秘密纸条%d", i - static_cast<int>(ItemId::NoteFirst) + 1);
-    out.name = names[slot];
-    out.desc = "有人把藏宝写在纸上。";
-    out.sellPrice = 0;
-    return;
-  }
-  if (i >= static_cast<int>(ItemId::FurnFirst) && i < static_cast<int>(ItemId::FoodFirst)) {
-    out.name = FurnitureName(i - static_cast<int>(ItemId::FurnFirst));
-    out.desc = "屋里能摆。";
-    out.sellPrice = 15;
-    return;
-  }
-  if (i >= static_cast<int>(ItemId::FoodFirst) && i < static_cast<int>(ItemId::FishFirst)) {
-    std::snprintf(names[slot], 48, "菜%d", i - static_cast<int>(ItemId::FoodFirst) + 1);
-    out.name = names[slot];
-    out.desc = "吃了有劲。";
-    out.sellPrice = 24;
-    return;
-  }
-  if (i >= static_cast<int>(ItemId::FishFirst) && i < static_cast<int>(ItemId::SeedExtraFirst)) {
-    out.name = FishName(i - static_cast<int>(ItemId::FishFirst));
-    out.desc = "钓上来的。";
-    out.sellPrice = 12 + FishDifficulty(i - static_cast<int>(ItemId::FishFirst));
-    return;
-  }
-  if (i >= static_cast<int>(ItemId::SeedExtraFirst) && i < static_cast<int>(ItemId::CropExtraFirst)) {
-    const int c = i - static_cast<int>(ItemId::SeedExtraFirst);
-    std::snprintf(names[slot], 48, "%s籽", kExtraCropNames[ClampInt(c, 0, kExtraCropN - 1)]);
-    out.name = names[slot];
-    out.desc = "按季节下种。";
-    out.sellPrice = 6;
-    return;
-  }
-  if (i >= static_cast<int>(ItemId::CropExtraFirst) && i < static_cast<int>(ItemId::COUNT)) {
-    const int c = i - static_cast<int>(ItemId::CropExtraFirst);
-    out.name = kExtraCropNames[ClampInt(c, 0, kExtraCropN - 1)];
-    out.desc = "畦里收的。";
-    out.sellPrice = 12 + c;
-    return;
-  }
-  out.name = "未知";
+  out = {id, "未知", "", 10};
 }
 
 const ItemInfo* NamedExtraItem(int index) {
@@ -592,7 +657,7 @@ const ItemInfo* NamedExtraItem(int index) {
 const ItemInfo& LookupNamedExtra(ItemId id) {
   const int i = static_cast<int>(id) - static_cast<int>(ItemId::Pickle) - 1;
   const ItemInfo* p = NamedExtraItem(i);
-  return p ? *p : kNamedExtra[0];
+  return p ? *p : GetItem(ItemId::None);
 }
 
 

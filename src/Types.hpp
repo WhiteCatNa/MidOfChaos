@@ -501,11 +501,13 @@ struct Vec2 {
   }
 };
 
-inline float Dist(Vec2 a, Vec2 b) {
+inline float DistSq(Vec2 a, Vec2 b) {
   const float dx = a.x - b.x;
   const float dy = a.y - b.y;
-  return std::sqrt(dx * dx + dy * dy);
+  return dx * dx + dy * dy;
 }
+
+inline float Dist(Vec2 a, Vec2 b) { return std::sqrt(DistSq(a, b)); }
 
 inline uint64_t Mix(uint64_t x) {
   x += 0x9e3779b97f4a7c15ULL;
@@ -548,30 +550,32 @@ inline bool IsNightMarketDay(int day) {
   return season == 3 && (sd == 15 || sd == 16 || sd == 17);
 }
 
-inline bool IsFestivalDay(int day) {
-  const int sd = SeasonDayOf(day);
-  const int season = ((day - 1) / kDaysPerSeason) % 4;
-  if (season == 0) return sd == 13 || sd == 24;
-  if (season == 1) return sd == 11 || sd == 28;
-  if (season == 2) return sd == 15 || sd == 16 || sd == 27;
-  return sd == 8 || sd == 15 || sd == 16 || sd == 17 || sd == 25;
-}
-
 inline const char* FestivalName(int day) {
-  if (!IsFestivalDay(day)) return "";
   const int sd = SeasonDayOf(day);
   const int season = ((day - 1) / kDaysPerSeason) % 4;
-  if (season == 0) return sd == 13 ? "蛋节" : "花舞";
-  if (season == 1) return sd == 11 ? "海宴" : "水母夜";
+  if (season == 0) {
+    if (sd == 13) return "蛋节";
+    if (sd == 24) return "花舞";
+    return "";
+  }
+  if (season == 1) {
+    if (sd == 11) return "海宴";
+    if (sd == 28) return "水母夜";
+    return "";
+  }
   if (season == 2) {
     if (sd == 15) return "灯会";
     if (sd == 16) return "农展";
-    return "鬼潮";
+    if (sd == 27) return "鬼潮";
+    return "";
   }
   if (sd == 8) return "冰钓";
   if (sd == 15 || sd == 16 || sd == 17) return "夜市";
-  return "冬宴";
+  if (sd == 25) return "冬宴";
+  return "";
 }
+
+inline bool IsFestivalDay(int day) { return FestivalName(day)[0] != '\0'; }
 
 inline const char* QualityName(int q) {
   if (q <= 0) return "普通";
@@ -590,11 +594,10 @@ inline float QualityPriceMul(int q) {
 inline bool IsTravelCartDay(int day) { return (day % 7) == 5; }
 
 inline int SkillLevelFromXp(int xp) {
-  static const int kNeed[11] = {0, 100, 280, 530, 870, 1330, 1920, 2660, 3560, 4660, 6000};
-  int lv = 0;
+  static constexpr int kNeed[11] = {0, 100, 280, 530, 870, 1330, 1920, 2660, 3560, 4660, 6000};
   for (int i = 1; i <= kSkillMaxLevel; ++i)
-    if (xp >= kNeed[i]) lv = i;
-  return lv;
+    if (xp < kNeed[i]) return i - 1;
+  return kSkillMaxLevel;
 }
 
 inline const char* SkillName(SkillId s) {
@@ -656,16 +659,38 @@ inline float ValueNoise(float x, float y, uint64_t seed) {
 inline float ShoreJog(float x, uint64_t seed) {
   float j = 14.f * std::sin(x * 0.021f + 0.3f);
   j += 9.f * std::sin(x * 0.047f + 1.9f);
-  auto bump = [&](float cx, float amp, float w) -> float {
-    const float d = (x - cx) / w;
+  auto bump = [&](float cx, float amp, float invW) -> float {
+    const float d = (x - cx) * invW;
     const float d2 = d * d;
     if (d2 > 16.f) return 0.f;  // exp(-16) is negligible; skip far bumps
     return amp * std::exp(-d2);
   };
-  j += bump(90.f, 20.f, 34.f);
-  j += bump(248.f, -16.f, 38.f);
-  j += bump(430.f, 22.f, 42.f);
-  j += (ValueNoise(x * 0.035f, 4.2f, seed) - 0.5f) * 12.f;
+  constexpr float kInv34 = 1.f / 34.f;
+  constexpr float kInv38 = 1.f / 38.f;
+  constexpr float kInv42 = 1.f / 42.f;
+  j += bump(90.f, 20.f, kInv34);
+  j += bump(248.f, -16.f, kInv38);
+  j += bump(430.f, 22.f, kInv42);
+  // Constant y = 4.2f specialization of ValueNoise(x * 0.035f, 4.2f, seed).
+  constexpr float kFy = 4.2f - 4.f;
+  constexpr float kTy = kFy * kFy * (3.f - 2.f * kFy);
+  constexpr uint64_t kHy0 = uint64_t(4) * 0x119de1f3ULL;
+  constexpr uint64_t kHy1 = uint64_t(5) * 0x119de1f3ULL;
+  const float nx = x * 0.035f;
+  const int x0 = static_cast<int>(std::floor(nx));
+  const float fx = nx - float(x0);
+  const float tx = fx * fx * (3.f - 2.f * fx);
+  const uint64_t hx0 = seed ^ (uint64_t(x0) * 0x45d9f3bULL);
+  const uint64_t hx1 = seed ^ (uint64_t(x0 + 1) * 0x45d9f3bULL);
+  auto hash01 = [](uint64_t k) -> float {
+    return static_cast<float>(Mix(k) & 0xFFFFFFu) * (1.f / 16777215.f);
+  };
+  const float a = hash01(hx0 ^ kHy0);
+  const float b = hash01(hx1 ^ kHy0);
+  const float c = hash01(hx0 ^ kHy1);
+  const float d = hash01(hx1 ^ kHy1);
+  const float noise = a + (b - a) * tx + (c - a) * kTy + (a - b - c + d) * tx * kTy;
+  j += (noise - 0.5f) * 12.f;
   return j;
 }
 

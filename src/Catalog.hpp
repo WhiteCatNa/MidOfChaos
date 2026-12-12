@@ -58,6 +58,7 @@ struct FishDef {
 
 const FishDef& FishOf(int index);
 bool FishAvailable(int index, const Clock& c, Weather w, FishSpotKind spot);
+bool FishAvailable(const FishDef& f, Season s, float minute, Weather w, FishSpotKind spot);
 int LegendFishIndex(int n);
 
 void AppendGeneratedRecipes(std::vector<Recipe>& out);

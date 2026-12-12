@@ -2,7 +2,6 @@
 
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -67,25 +66,26 @@ int CropDays(CropId c) {
 }
 
 const CropDef& GetCropDef(CropId c) {
-  static std::array<CropDef, static_cast<size_t>(CropId::COUNT)> cache{};
-  static std::array<bool, static_cast<size_t>(CropId::COUNT)> ready{};
+  static const auto cache = [] {
+    std::array<CropDef, static_cast<size_t>(CropId::COUNT)> table{};
+    for (size_t idx = 0; idx < table.size(); ++idx) {
+      const CropId id = static_cast<CropId>(idx);
+      CropDef d{};
+      d.id = id;
+      d.season = CropSeasonOf(id);
+      d.anySeason = CropAnySeason(id);
+      d.giant = CropCanGiant(id);
+      d.days = CropDays(id);
+      d.seed = CropSeedOf(id);
+      d.harvest = CropHarvestOf(id);
+      d.name = CropName(id);
+      d.sell = SellPrice(d.harvest, 0, 0);
+      table[idx] = d;
+    }
+    return table;
+  }();
   const int raw = static_cast<int>(c);
   const size_t idx = (raw >= 0 && raw < static_cast<int>(CropId::COUNT)) ? static_cast<size_t>(raw) : 0u;
-  if (!ready[idx]) {
-    const CropId id = static_cast<CropId>(idx);
-    CropDef d{};
-    d.id = id;
-    d.season = CropSeasonOf(id);
-    d.anySeason = CropAnySeason(id);
-    d.giant = CropCanGiant(id);
-    d.days = CropDays(id);
-    d.seed = CropSeedOf(id);
-    d.harvest = CropHarvestOf(id);
-    d.name = CropName(id);
-    d.sell = SellPrice(d.harvest, 0, 0);
-    cache[idx] = d;
-    ready[idx] = true;
-  }
   return cache[idx];
 }
 
@@ -106,36 +106,36 @@ bool IsMetalBarItem(ItemId id) {
 }
 
 const FishDef& FishOf(int index) {
-  static std::array<FishDef, kFishSpeciesN + kLegendFishN> cache{};
-  static std::array<bool, kFishSpeciesN + kLegendFishN> ready{};
+  static const auto cache = [] {
+    std::array<FishDef, kFishSpeciesN + kLegendFishN> table{};
+    for (int i = 0; i < kFishSpeciesN + kLegendFishN; ++i) {
+      FishDef d{};
+      d.index = i;
+      d.name = FishName(i);
+      d.season = FishSeason(i);
+      // Every row in kFish declares a season, including the five legendary fish.
+      // Keeping legends seasonal here matches World::PickFishIndex.
+      d.anySeason = false;
+      d.hour0 = FishHourMin(i);
+      d.hour1 = FishHourMax(i);
+      d.t0 = d.hour0 * 60;
+      d.t1 = d.hour1 * 60;
+      d.weatherMask = 0x1f;
+      if (FishNeedsRain(i)) d.weatherMask = (1 << int(Weather::Rain)) | (1 << int(Weather::Storm)) |
+                                            (1 << int(Weather::Typhoon));
+      if (FishNeedsSun(i)) d.weatherMask = 1 << int(Weather::Clear);
+      d.spot = FishLocation(i);
+      d.difficulty = FishDifficulty(i);
+      d.behavior = d.difficulty > 70 ? 2 : (d.difficulty > 40 ? 1 : 0);
+      d.legendary = FishIsLegend(i);
+      d.rainOnly = FishNeedsRain(i);
+      d.sunOnly = FishNeedsSun(i);
+      table[static_cast<size_t>(i)] = d;
+    }
+    return table;
+  }();
   index = ClampInt(index, 0, FishSpeciesCount() - 1);
-  const size_t idx = static_cast<size_t>(index);
-  if (!ready[idx]) {
-    FishDef d{};
-    d.index = index;
-    d.name = FishName(index);
-    d.season = FishSeason(index);
-    // Every row in kFish declares a season, including the five legendary fish.
-    // Keeping legends seasonal here matches World::PickFishIndex.
-    d.anySeason = false;
-    d.hour0 = FishHourMin(index);
-    d.hour1 = FishHourMax(index);
-    d.t0 = FishHourMin(index) * 60;
-    d.t1 = FishHourMax(index) * 60;
-    d.weatherMask = 0x1f;
-    if (FishNeedsRain(index)) d.weatherMask = (1 << int(Weather::Rain)) | (1 << int(Weather::Storm)) |
-                                              (1 << int(Weather::Typhoon));
-    if (FishNeedsSun(index)) d.weatherMask = 1 << int(Weather::Clear);
-    d.spot = FishLocation(index);
-    d.difficulty = FishDifficulty(index);
-    d.behavior = d.difficulty > 70 ? 2 : (d.difficulty > 40 ? 1 : 0);
-    d.legendary = FishIsLegend(index);
-    d.rainOnly = FishNeedsRain(index);
-    d.sunOnly = FishNeedsSun(index);
-    cache[idx] = d;
-    ready[idx] = true;
-  }
-  return cache[idx];
+  return cache[static_cast<size_t>(index)];
 }
 
 bool FishAvailable(int index, const Clock& c, Weather w, FishSpotKind spot) {
@@ -144,13 +144,8 @@ bool FishAvailable(int index, const Clock& c, Weather w, FishSpotKind spot) {
 }
 
 int LegendFishIndex(int n) {
-  int seen = 0;
-  for (int i = 0; i < FishSpeciesCount(); ++i) {
-    if (!FishIsLegend(i)) continue;
-    if (seen == n) return i;
-    seen++;
-  }
-  return -1;
+  if (n < 0 || n >= kLegendFishN) return -1;
+  return kFishSpeciesN + n;
 }
 
 void AppendGeneratedRecipes(std::vector<Recipe>& out) {
@@ -182,7 +177,6 @@ const char* RodTierDisplay(int toolTier) {
 }
 
 int NamedItemCount() { return static_cast<int>(ItemId::NAMED_COUNT); }
-const ItemInfo& NamedOrCatalog(ItemId id) { return GetItem(id); }
 int GiftBoostForTaste(GiftTaste t, bool birthday) {
   int b = 3;
   if (t == GiftTaste::Love) b = 14;
@@ -191,41 +185,15 @@ int GiftBoostForTaste(GiftTaste t, bool birthday) {
   else if (t == GiftTaste::Hate) b = -8;
   return birthday ? b * 2 : b;
 }
-const FishDef& GetFishDef(int index) { return FishOf(index); }
 bool FishAvailable(const FishDef& f, Season s, float minute, Weather w, FishSpotKind spot) {
   return FishAvailability(f, s, minute, w, spot);
 }
 int FishCount() { return FishSpeciesCount(); }
 int LegendFishCount() { return kLegendFishN; }
-const Recipe* CatalogRecipes(int* count) { return Recipes(count); }
 int CatalogRecipeCount() {
   int n = 0;
   Recipes(&n);
   return n;
-}
-BuffId RecipeBuff(int recipeIndex) {
-  int n = 0;
-  const Recipe* r = Recipes(&n);
-  if (recipeIndex < 0 || recipeIndex >= n) return BuffId::None;
-  return r[recipeIndex].buff;
-}
-bool RecipeCanPlate(int recipeIndex) {
-  int n = 0;
-  const Recipe* r = Recipes(&n);
-  if (recipeIndex < 0 || recipeIndex >= n) return false;
-  return r[recipeIndex].plated;
-}
-int AchievementCount() { return kAchievementN; }
-int RollQuality(int farmLevel, int fertTier, Rng& rng, bool botanist) {
-  if (botanist) return 3;
-  float p3 = 0.02f + farmLevel * 0.01f + (fertTier >= 3 ? 0.12f : 0.f);
-  float p2 = 0.08f + farmLevel * 0.02f + (fertTier >= 2 ? 0.15f : 0.f);
-  float p1 = 0.20f + farmLevel * 0.03f + (fertTier >= 1 ? 0.12f : 0.f);
-  const float r = rng.F01();
-  if (r < p3) return 3;
-  if (r < p3 + p2) return 2;
-  if (r < p3 + p2 + p1) return 1;
-  return 0;
 }
 ItemId AnimalProductOf(AnimalKind k, int mood) {
   (void)mood;
@@ -246,14 +214,6 @@ int AnimalMoodDelta(bool fed, bool petted, bool grazed) {
   return (fed ? 12 : -18) + (petted ? 10 : 0) + (grazed ? 8 : 0);
 }
 ItemId HoneyForFlower(bool hasFlower) { return hasFlower ? ItemId::Honey : ItemId::Honey; }
-int GrandpaCandles(int money, int skillSum, int heartSum, int museumN) {
-  int c = 0;
-  if (money >= 50000) c++;
-  if (skillSum >= 30) c++;
-  if (heartSum >= 50) c++;
-  if (museumN >= 40) c++;
-  return ClampInt(c, 0, 4);
-}
 
 int SprinklerReach(int tier) {
   if (tier <= 0) return 0;
@@ -277,12 +237,11 @@ void SprinklerOffsets(int tier, int* dx, int* dy, int* n) {
     }
 }
 
-int FestivalDayCount() {
-  int n = 0;
-  for (int d = 1; d <= kDaysPerYear; ++d)
-    if (IsFestivalDay(d)) n++;
-  return n;
-}
+int FestivalDayCount() { return kFestivalDaysPerYear; }
+
+static_assert(static_cast<int>(CropId::Potato) == 5 &&
+                  static_cast<int>(ItemId::COUNT) - static_cast<int>(ItemId::CropExtraFirst) == kExtraCropN,
+              "extra crop harvest offset must stay aligned");
 
 bool IsFruitOrBerry(ItemId in) {
   if (in == ItemId::Fruit || in == ItemId::AncientFruit || in == ItemId::CropAncient ||
