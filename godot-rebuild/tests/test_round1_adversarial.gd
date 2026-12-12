@@ -240,10 +240,10 @@ func _test_ui_and_map_responsive() -> void:
 		st["food_buff"] = 1
 		st["food_buff_name"] = "海风暖汤 +移速"
 		st["food_buff_days"] = 1
-		ui.refresh(st, "")
+		ui.refresh(st)
 		# Trigger gold delta popup via money change.
 		st["money"] = 350
-		ui.refresh(st, "")
+		ui.refresh(st)
 		ui.show_celebration("测试庆典", "副标题验证布局无重叠")
 		await process_frame
 
@@ -264,7 +264,7 @@ func _test_ui_and_map_responsive() -> void:
 				check(not cr.intersects(_rect_of(ui._status_chips_row)), "no celebration/status_chips overlap @ " + tag)
 
 		# Check note_feedback_button hides controls_pill (zero overlap).
-		ui.show_note_feedback([{"id": 1, "title": "旧纸条 #1", "text": "潮落时荒滩东侧可寻"}], [])
+		ui.show_note_feedback([{"note_id": 1, "content_key": "secret_note:1", "title": "旧纸条 #1", "text": "潮落时荒滩东侧可寻"}], [])
 		await process_frame
 		if is_instance_valid(ui._note_feedback_button) and ui._note_feedback_button.visible and is_instance_valid(ui._controls_pill):
 			check(not ui._controls_pill.visible or not _rect_of(ui._note_feedback_button).intersects(_rect_of(ui._controls_pill)),
@@ -284,7 +284,7 @@ func _test_ui_and_map_responsive() -> void:
 		bad_st["tide_height"] = NAN
 		bad_st["stamina"] = INF
 		bad_st["hp"] = -NAN
-		ui.refresh(bad_st, "")
+		ui.refresh(bad_st)
 		ui._process(NAN)
 		ui._process(INF)
 		check(is_finite(ui._tide_bar.value), "tide_bar finite after NaN state @ " + tag)
@@ -319,6 +319,7 @@ func _test_ui_and_map_responsive() -> void:
 func _test_audio_director_adversarial() -> void:
 	var ad: Node = AudioScript.new()
 	root.add_child(ad)
+	ad.configure({})
 	# Verify exact 6-player architecture preserved (2 channels + 4 SFX voices).
 	var players: Array[Node] = []
 	for child: Node in ad.get_children():
@@ -368,7 +369,7 @@ func _test_main_choreography_and_teardown() -> void:
 
 	# Start new game session cleanly if startup guard is open.
 	if game._progress_kind == "startup":
-		game._command("progress_choice", {"choice": "new"})
+		game._command("progress_choice", {"choice": "new_game"})
 		await process_frame
 
 	# Verify camera.position snapped & camera.offset finite and strictly bounded.
@@ -397,7 +398,11 @@ func _test_main_choreography_and_teardown() -> void:
 		await process_frame
 
 	game._shutdown_audio()
-	game.free()
+	var audio_deadline := Time.get_ticks_usec() + 550000
+	while Time.get_ticks_usec() < audio_deadline:
+		await process_frame
+	game.queue_free()
+	await process_frame
 	await process_frame
 
 
