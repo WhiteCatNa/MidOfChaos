@@ -1581,6 +1581,12 @@ const WATER_BAND_COLORS: Array[Color] = [
 	Color("60aaa9"),
 	Color("93c8be")
 ]
+const SEASON_WATER_BANDS: Array = [
+	[Color("275c72"), Color("327488"), Color("438f9d"), Color("60aaa9"), Color("93c8be")], # Spring: classic coastal turquoise
+	[Color("215b76"), Color("2b7790"), Color("3b97a8"), Color("59b4b4"), Color("8fd2c8")], # Summer: luminous sunlit aqua
+	[Color("285266"), Color("35687a"), Color("48818c"), Color("689c98"), Color("9bb9ae")], # Autumn: deeper harvest teal-slate
+	[Color("254a66"), Color("32617e"), Color("477c96"), Color("699cb2"), Color("9fc4d4")], # Winter: crisp glacial cerulean
+]
 const WATER_WET_INNER := Color("b49d72")
 const WATER_WET_OUTER := Color("c6b186")
 const WATER_FOAM_SOFT := Color("cbe8df")
@@ -1588,6 +1594,11 @@ const WATER_FOAM_CREST := Color("eef8f5")
 const WATER_WAVE_CREST := Color("7abcc0")
 const WATER_WAVE_SHADOW := Color("2b667a")
 const WATER_GLINT := Color("dcf2ec")
+
+func water_band_color(band: int) -> Color:
+	var s_idx: int = clampi(_season, 0, 3)
+	var row: Array = SEASON_WATER_BANDS[s_idx] as Array
+	return row[clampi(band, 0, row.size() - 1)] as Color
 
 func draw_coastal_water(canvas: CanvasItem, samples: Array, fallback: float, time: float, width: float = 640.0, vis_override: Variant = null) -> void:
 	var s_count: int = samples.size()
@@ -1686,7 +1697,7 @@ func draw_coastal_water(canvas: CanvasItem, samples: Array, fallback: float, tim
 			_water_shore_runs.append(Vector3(shore_x, width - shore_x, shore_y))
 
 	for b: int in range(5):
-		var col: Color = WATER_BAND_COLORS[b]
+		var col: Color = water_band_color(b)
 		for rect: Rect2 in _water_band_runs[b]:
 			if has_vis and not rect.intersects(vis_rect):
 				continue

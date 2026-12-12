@@ -9,15 +9,31 @@ static func clear_cache() -> void:
 	_cache.clear()
 
 
-static func get_tex(key: String, target_h: int = 0) -> Texture2D:
+static func _valid_key(key: String) -> bool:
 	if key.strip_edges().is_empty() or "/" in key or "\\" in key or ".." in key:
-		return null
-	if not key.is_valid_filename() or key != key.strip_edges():
+		return false
+	return key.is_valid_filename() and key == key.strip_edges()
+
+
+static func has_tex(key: String) -> bool:
+	if not _valid_key(key):
+		return false
+	var res_path: String = BASE_DIR + key + ".png"
+	if ResourceLoader.exists(res_path, "Texture2D") or FileAccess.file_exists(res_path):
+		return true
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	return abs_path.is_absolute_path() and FileAccess.file_exists(abs_path)
+
+
+static func get_tex(key: String, target_h: int = 0) -> Texture2D:
+	if not _valid_key(key):
 		return null
 
-	var cache_key: String = "%s:%d" % [key, target_h]
+	var safe_h: int = clampi(target_h, 0, 2048)
+	var cache_key: String = "%s:%d" % [key, safe_h]
 	if _cache.has(cache_key):
-		return _cache[cache_key] as Texture2D
+		var cached: Variant = _cache.get(cache_key)
+		return cached as Texture2D if cached is Texture2D else null
 
 	var res_path: String = BASE_DIR + key + ".png"
 	var img: Image = null
@@ -25,7 +41,7 @@ static func get_tex(key: String, target_h: int = 0) -> Texture2D:
 		var loaded: Resource = ResourceLoader.load(res_path, "Texture2D")
 		if loaded is Texture2D:
 			var imported: Texture2D = loaded as Texture2D
-			if target_h <= 0 or imported.get_height() == target_h:
+			if safe_h <= 0 or imported.get_height() == safe_h:
 				_cache[cache_key] = imported
 				return imported
 			var source: Image = imported.get_image()
@@ -47,11 +63,11 @@ static func get_tex(key: String, target_h: int = 0) -> Texture2D:
 		_cache[cache_key] = null
 		return null
 
-	if target_h > 0 and img.get_height() != target_h and img.get_height() > 0:
+	if safe_h > 0 and img.get_height() != safe_h and img.get_height() > 0:
 		if img.is_compressed():
 			img.decompress()
-		var new_w: int = maxi(1, roundi(float(img.get_width()) * float(target_h) / float(img.get_height())))
-		img.resize(new_w, target_h, Image.INTERPOLATE_NEAREST)
+		var new_w: int = maxi(1, roundi(float(img.get_width()) * float(safe_h) / float(img.get_height())))
+		img.resize(new_w, safe_h, Image.INTERPOLATE_NEAREST)
 
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_cache[cache_key] = tex

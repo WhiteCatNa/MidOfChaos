@@ -61,6 +61,8 @@ class _AdditiveGlowCanvas extends Node2D:
 		for i: int in range(count):
 			var pos: Vector2 = positions[i]
 			var r: float = radii[i]
+			if not pos.is_finite() or not is_finite(r) or r <= 0.05:
+				continue
 			var rect := Rect2(pos.x - r, pos.y - r, r * 2.0, r * 2.0)
 			if not vis_rect.intersects(rect):
 				continue
@@ -75,6 +77,8 @@ class _WaterShimmerCanvas extends Node2D:
 	var season: int = 0
 	var tide_height: float = 0.5
 	var weather_code: int = 0
+	var glint_tint: Color = Color.WHITE
+	var light_level: float = 1.0
 	var has_drawn: bool = false
 
 	func _draw() -> void:
@@ -85,8 +89,14 @@ class _WaterShimmerCanvas extends Node2D:
 			draw_texture_rect(white_tex, water_rect, false, Color.WHITE)
 			return
 		# Clean procedural pixel-snapped shimmer fallback when shader is unavailable.
-		var base_col: Color = SEASON_FALLBACK_GLINT_COLORS[clampi(season, 0, 3)]
-		var sun_scale: float = 1.0 if weather_code == 0 else (0.65 if weather_code == 1 else 0.35)
+		var season_col: Color = SEASON_FALLBACK_GLINT_COLORS[clampi(season, 0, 3)]
+		var base_col := Color(
+			clampf(season_col.r * glint_tint.r, 0.0, 1.0),
+			clampf(season_col.g * glint_tint.g, 0.0, 1.0),
+			clampf(season_col.b * glint_tint.b, 0.0, 1.0),
+			1.0
+		)
+		var sun_scale: float = (1.0 if weather_code == 0 else (0.65 if weather_code == 1 else 0.35)) * clampf(light_level, 0.25, 1.25)
 		var speed: float = 1.0 + float(clampi(weather_code, 0, 4)) * 0.35
 		var t: float = time_sec * speed
 		var rows: int = clampi(int(water_rect.size.y / 6.0), 1, 28)
@@ -145,6 +155,14 @@ var _caustics_material: ShaderMaterial = null
 var _vignette_material: ShaderMaterial = null
 var _shaders_attempted: bool = false
 var _vignette_active: bool = false
+var _glow_stream_count: int = 0
+var _glow_prev_count: int = 0
+var _water_glint_tint: Color = Color.WHITE
+var _water_sun_x: float = 0.5
+var _water_light_level: float = 1.0
+var _water_shimmer_strength: float = 1.0
+var _sun_glow_strength: float = 0.0
+var _sun_glow_uv: Vector2 = Vector2(0.5, 0.08)
 
 
 static func _float_or(value: Variant, fallback: float) -> float:
@@ -345,14 +363,52 @@ func _sync_screen_layer_visibility() -> void:
 	_screen_layer.visible = owner_vis and _vignette_active
 
 
-func configure_world_glows(glows: Array) -> void:
+func begin_world_glows() -> void:
 	_ensure_nodes()
-	var prev_count: int = _glow_node.count
-	if glows.is_empty():
-		_glow_node.count = 0
+	_glow_prev_count = _glow_node.count
+	_glow_stream_count = 0
+
+
+func push_world_glow(pos: Vector2, radius: float, color: Color, alpha: float) -> void:
+	if not pos.is_finite() or not is_finite(radius) or radius <= 0.05 or not is_finite(alpha) or alpha <= 0.001:
+		return
+	var base_col: Color = _safe_color(color, 1.0)
+	var final_a: float = clampf(base_col.a * clampf(alpha, 0.0, 1.5), 0.0, 1.0)
+	if final_a <= 0.001:
+		return
+	if not is_instance_valid(_glow_node):
+		_ensure_nodes()
+	var idx: int = _glow_stream_count
+	if _glow_node.positions.size() <= idx:
+		var new_cap: int = maxi(16, maxi(idx + 1, _glow_node.positions.size() * 2))
+		_glow_node.positions.resize(new_cap)
+		_glow_node.radii.resize(new_cap)
+		_glow_node.colors.resize(new_cap)
+	_glow_node.positions[idx] = pos
+	_glow_node.radii[idx] = radius
+	_glow_node.colors[idx] = Color(base_col.r, base_col.g, base_col.b, final_a)
+	_glow_stream_count = idx + 1
+
+
+func commit_world_glows() -> void:
+	if not is_instance_valid(_glow_node):
+		return
+	_glow_node.count = _glow_stream_count
+	if _glow_stream_count <= 0:
 		_glow_node.visible = false
-		if prev_count > 0:
+		if _glow_prev_count > 0:
 			_glow_node.queue_redraw()
+		return
+	_glow_node.glow_tex = _ensure_glow_tex()
+	_glow_node.material = _ensure_glow_material()
+	_glow_node.visible = true
+	_glow_node.queue_redraw()
+
+
+func configure_world_glows(glows: Array) -> void:
+	begin_world_glows()
+	if glows.is_empty():
+		commit_world_glows()
 		return
 
 	var cap: int = glows.size()
@@ -361,7 +417,6 @@ func configure_world_glows(glows: Array) -> void:
 		_glow_node.radii.resize(cap)
 		_glow_node.colors.resize(cap)
 
-	var out_idx: int = 0
 	for raw_entry: Variant in glows:
 		if not (raw_entry is Dictionary):
 			continue
@@ -369,36 +424,44 @@ func configure_world_glows(glows: Array) -> void:
 		var raw_pos: Variant = entry.get("pos")
 		if not (raw_pos is Vector2):
 			continue
-		var pos: Vector2 = raw_pos as Vector2
-		if not pos.is_finite():
-			continue
 		var radius: float = _float_or(entry.get("radius"), 0.0)
-		if radius <= 0.05:
-			continue
-		var alpha: float = clampf(_float_or(entry.get("alpha"), 1.0), 0.0, 1.5)
-		if alpha <= 0.001:
-			continue
+		var alpha: float = _float_or(entry.get("alpha"), 1.0)
 		var raw_col: Variant = entry.get("color", Color.WHITE)
-		var base_col: Color = _safe_color(raw_col as Color, 1.0) if raw_col is Color else Color.WHITE
-		var final_a: float = clampf(base_col.a * alpha, 0.0, 1.0)
-		if final_a <= 0.001:
-			continue
-		_glow_node.positions[out_idx] = pos
-		_glow_node.radii[out_idx] = radius
-		_glow_node.colors[out_idx] = Color(base_col.r, base_col.g, base_col.b, final_a)
-		out_idx += 1
+		var base_col: Color = raw_col as Color if raw_col is Color else Color.WHITE
+		push_world_glow(raw_pos as Vector2, radius, base_col, alpha)
 
-	_glow_node.count = out_idx
-	if out_idx == 0:
-		_glow_node.visible = false
-		if prev_count > 0:
-			_glow_node.queue_redraw()
-		return
+	commit_world_glows()
 
-	_glow_node.glow_tex = _ensure_glow_tex()
-	_glow_node.material = _ensure_glow_material()
-	_glow_node.visible = true
-	_glow_node.queue_redraw()
+
+func configure_water_lighting(
+	glint_tint: Color,
+	sun_x: float,
+	light_level: float,
+	shimmer_strength: float = 1.0
+) -> void:
+	_water_glint_tint = _safe_color(glint_tint, 1.0)
+	_water_sun_x = clampf(sun_x if is_finite(sun_x) else 0.5, 0.12, 0.88)
+	_water_light_level = clampf(light_level if is_finite(light_level) else 1.0, 0.25, 1.25)
+	_water_shimmer_strength = clampf(shimmer_strength if is_finite(shimmer_strength) else 1.0, 0.0, 1.5)
+	if is_instance_valid(_water_node):
+		_water_node.glint_tint = _water_glint_tint
+		_water_node.light_level = _water_light_level
+	if _water_material != null and _water_material.shader != null:
+		_water_material.set_shader_parameter("glint_tint", Vector3(_water_glint_tint.r, _water_glint_tint.g, _water_glint_tint.b))
+		_water_material.set_shader_parameter("sun_x", _water_sun_x)
+		_water_material.set_shader_parameter("light_level", _water_light_level)
+		_water_material.set_shader_parameter("shimmer_strength", _water_shimmer_strength)
+
+
+func configure_sun_bloom(sun_glow: float, sun_uv: Vector2) -> void:
+	_sun_glow_strength = clampf(sun_glow if is_finite(sun_glow) else 0.0, 0.0, 1.0)
+	if sun_uv.is_finite():
+		_sun_glow_uv = Vector2(clampf(sun_uv.x, 0.0, 1.0), clampf(sun_uv.y, 0.0, 1.0))
+	else:
+		_sun_glow_uv = Vector2(0.5, 0.08)
+	if _vignette_material != null and _vignette_material.shader != null:
+		_vignette_material.set_shader_parameter("sun_glow", _sun_glow_strength)
+		_vignette_material.set_shader_parameter("sun_uv", _sun_glow_uv)
 
 
 func configure_water_shimmer(
@@ -434,6 +497,8 @@ func configure_water_shimmer(
 	_water_node.season = safe_season
 	_water_node.tide_height = safe_tide
 	_water_node.weather_code = safe_weather
+	_water_node.glint_tint = _water_glint_tint
+	_water_node.light_level = _water_light_level
 
 	if use_water_shader:
 		if _water_node.material != _water_material:
@@ -444,7 +509,10 @@ func configure_water_shimmer(
 		_water_material.set_shader_parameter("weather_code", safe_weather)
 		_water_material.set_shader_parameter("rect_size", water_rect.size)
 		_water_material.set_shader_parameter("pixel_step", PIXEL)
-		_water_material.set_shader_parameter("shimmer_strength", 1.0)
+		_water_material.set_shader_parameter("shimmer_strength", _water_shimmer_strength)
+		_water_material.set_shader_parameter("glint_tint", Vector3(_water_glint_tint.r, _water_glint_tint.g, _water_glint_tint.b))
+		_water_material.set_shader_parameter("sun_x", _water_sun_x)
+		_water_material.set_shader_parameter("light_level", _water_light_level)
 	else:
 		if _water_node.material != null:
 			_water_node.material = null
@@ -553,7 +621,7 @@ func configure_atmosphere(
 	var safe_warmth: float = clampf(warmth if is_finite(warmth) else 0.0, -1.0, 1.0)
 	var safe_time: float = time_sec if is_finite(time_sec) else 0.0
 
-	var active: bool = safe_vig > 0.001 or safe_tint.a > 0.001 or absf(safe_warmth) > 0.001
+	var active: bool = safe_vig > 0.001 or safe_tint.a > 0.001 or absf(safe_warmth) > 0.001 or _sun_glow_strength > 0.001
 	_vignette_active = active
 	if not active:
 		_vignette_rect.visible = false
@@ -570,6 +638,8 @@ func configure_atmosphere(
 		_vignette_material.set_shader_parameter("vignette_strength", safe_vig)
 		_vignette_material.set_shader_parameter("warmth", safe_warmth)
 		_vignette_material.set_shader_parameter("time_sec", safe_time)
+		_vignette_material.set_shader_parameter("sun_glow", _sun_glow_strength)
+		_vignette_material.set_shader_parameter("sun_uv", _sun_glow_uv)
 	else:
 		if _vignette_rect.material != null:
 			_vignette_rect.material = null
@@ -583,6 +653,9 @@ func configure_atmosphere(
 
 func clear_effects() -> void:
 	_vignette_active = false
+	_glow_stream_count = 0
+	_glow_prev_count = 0
+	_sun_glow_strength = 0.0
 	if is_instance_valid(_glow_node):
 		var had_glows: bool = _glow_node.count > 0
 		_glow_node.count = 0
@@ -600,4 +673,5 @@ func clear_effects() -> void:
 			_vignette_material.set_shader_parameter("vignette_strength", 0.0)
 			_vignette_material.set_shader_parameter("warmth", 0.0)
 			_vignette_material.set_shader_parameter("time_sec", 0.0)
+			_vignette_material.set_shader_parameter("sun_glow", 0.0)
 	_sync_screen_layer_visibility()

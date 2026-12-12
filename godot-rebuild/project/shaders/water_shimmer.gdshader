@@ -10,6 +10,9 @@ uniform int weather_code = 0;    // 0: Clear, 1: Cloudy, 2: Rain, 3: Storm, 4: T
 uniform vec2 rect_size = vec2(640.0, 180.0);
 uniform float pixel_step = 0.5;
 uniform float shimmer_strength = 1.0;
+uniform vec3 glint_tint = vec3(1.0, 1.0, 1.0);
+uniform float sun_x = 0.5;       // Normalized 0.0 .. 1.0 horizontal reflection corridor
+uniform float light_level = 1.0; // 0.25 (moonlit night) .. 1.0 (bright day)
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -80,17 +83,20 @@ void fragment() {
 	float wave_b = sin(world_px.x * 0.27 - t * 1.05 + world_px.y * 0.22);
 	float sparkle_raw = smoothstep(0.78, 0.97, wave_a * 0.62 + wave_b * 0.38);
 
-	// Subtle sunlit reflection corridor centered slightly off-midscreen that drifts gently.
-	float dx_corridor = (UV.x - 0.50) * 2.8;
+	// Subtle sunlit or moonlit reflection corridor that tracks sun_x across the horizon.
+	float corridor_center = clamp(sun_x, 0.12, 0.88);
+	float dx_corridor = (UV.x - corridor_center) * 2.75;
 	float sun_corridor = exp(-(dx_corridor * dx_corridor));
-	float corridor_boost = 1.0 + sun_corridor * (0.65 * sun_factor);
-	float glint_alpha = sparkle_raw * (0.16 + 0.14 * sun_factor) * corridor_boost;
+	float safe_light = clamp(light_level, 0.25, 1.25);
+	float corridor_boost = 1.0 + sun_corridor * (0.72 * sun_factor * safe_light);
+	float star_peak = smoothstep(0.90, 0.99, wave_a * 0.62 + wave_b * 0.38) * 0.08 * sun_factor * safe_light;
+	float glint_alpha = (sparkle_raw * (0.14 + 0.14 * sun_factor) * corridor_boost + star_peak) * safe_light;
 
 	// 2. Rolling swell & wind-driven whitecap crests (accentuated by tide & storm/typhoon).
 	float swell_coord = world_px.y * 0.13 + sin(world_px.x * 0.045 + t * 0.75) * 1.15 - t * (0.85 + 0.35 * tide);
 	float swell_band = smoothstep(0.84 - foam_boost * 0.18, 0.98, sin(swell_coord));
 	float crest_break = smoothstep(0.20, 0.85, sin(world_px.x * 0.09 - t * 1.2 + row_phase));
-	float crest_alpha = swell_band * crest_break * (0.09 + 0.14 * foam_boost + 0.04 * tide);
+	float crest_alpha = swell_band * crest_break * (0.08 + 0.15 * foam_boost + 0.04 * tide) * mix(0.65, 1.0, safe_light);
 
 	// 3. Rain/storm choppy micro-ripples on water surface.
 	float ripple_alpha = 0.0;
@@ -101,15 +107,17 @@ void fragment() {
 		vec2 local = fract(world_px / vec2(8.0, 5.0)) - vec2(0.5, 0.5);
 		float dist = length(local * vec2(1.0, 1.6));
 		float ring = (1.0 - smoothstep(0.0, 0.08, abs(dist - cycle * 0.42))) * (1.0 - cycle);
-		ripple_alpha = ring * chop_factor * 0.14;
+		ripple_alpha = ring * chop_factor * 0.15;
 	}
 
 	// 4. Gentle shallow-water sheen brightening near southern shoreline (UV.y -> 1.0).
 	float shallow_zone = smoothstep(0.62 - tide * 0.08, 0.94, UV.y);
-	float shallow_sheen = shallow_zone * (0.05 + 0.05 * sun_factor) * (0.75 + 0.25 * sin(world_px.x * 0.08 + t * 1.3));
+	float shallow_sheen = shallow_zone * (0.05 + 0.05 * sun_factor) * (0.75 + 0.25 * sin(world_px.x * 0.08 + t * 1.3)) * safe_light;
 
+	vec3 graded_glint = clamp(glint_col * clamp(glint_tint, vec3(0.45), vec3(1.25)), vec3(0.0), vec3(1.0));
+	vec3 graded_crest = mix(crest_col, graded_glint, 0.25);
 	float total_alpha = (glint_alpha + crest_alpha + ripple_alpha + shallow_sheen) * edge_fade * clamp(shimmer_strength, 0.0, 1.5);
-	vec3 out_rgb = mix(crest_col, glint_col, clamp(glint_alpha * 3.5 + ripple_alpha * 2.0, 0.0, 1.0));
+	vec3 out_rgb = mix(graded_crest, graded_glint, clamp(glint_alpha * 3.5 + ripple_alpha * 2.0, 0.0, 1.0));
 
 	COLOR = vec4(out_rgb, clamp(total_alpha, 0.0, 0.48) * base_a);
 }

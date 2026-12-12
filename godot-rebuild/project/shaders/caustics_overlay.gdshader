@@ -47,8 +47,14 @@ void fragment() {
 	float web = caustic_ridge(world_px, t);
 	// Quantize lightly into 3 crisp light tiers so it reads as intentional pixel-art caustics.
 	float stepped_web = floor(web * 4.0 + 0.25) * 0.25;
-	float final_web = mix(web, stepped_web, 0.45);
+	float final_web = mix(web, stepped_web, 0.48);
 
-	float out_alpha = clamp(final_web * caustic_color.a * clamp(intensity, 0.0, 1.5) * mask * base_a, 0.0, 0.40);
-	COLOR = vec4(caustic_color.rgb, out_alpha);
+	// Crisp shoreline surf-lace sparkle accent near the breaking water edge (UV.y 0.72..0.94).
+	float surf_band = smoothstep(0.68, 0.84, UV.y) * (1.0 - smoothstep(0.88, 0.99, UV.y));
+	float surf_lace = smoothstep(0.62, 0.92, sin(world_px.x * 0.24 - t * 1.65 + sin(world_px.y * 0.32 + t) * 0.9));
+	float surf_boost = surf_band * surf_lace * (0.28 + 0.16 * tide);
+
+	vec3 out_rgb = mix(caustic_color.rgb, vec3(0.95, 0.99, 0.98), clamp(surf_boost * 1.4, 0.0, 0.55));
+	float out_alpha = clamp((final_web + surf_boost) * caustic_color.a * clamp(intensity, 0.0, 1.5) * mask * base_a, 0.0, 0.42);
+	COLOR = vec4(out_rgb, out_alpha);
 }
