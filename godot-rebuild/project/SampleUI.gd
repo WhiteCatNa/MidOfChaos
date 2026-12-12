@@ -109,6 +109,7 @@ var _dialog_social_propose: Button
 var _message_age := 99.0
 var _message_duration := 5.0
 var _notice_compact := false
+var _notice_modal_mode := false
 var _inventory_signature := ""
 var _last_inv_ref: Array = []
 var _last_inv_hotbar := -1
@@ -336,6 +337,7 @@ var _art_polish_tex_cache: Dictionary = {}
 var _flat_box_cache: Dictionary = {}
 var _dock_style_cache: StyleBoxFlat = null
 var _precast_style_cache: StyleBoxFlat = null
+var _modal_notice_style_cache: StyleBoxFlat = null
 var _quality_pill_styles: Dictionary = {}
 var _title_dawn_grad_cache: GradientTexture2D = null
 var _title_veil_grad_cache: GradientTexture2D = null
@@ -419,6 +421,7 @@ func _exit_tree() -> void:
 	_hud_pill_style_cache = null
 	_dock_style_cache = null
 	_precast_style_cache = null
+	_modal_notice_style_cache = null
 	_title_dawn_grad_cache = null
 	_title_veil_grad_cache = null
 	_art_polish_script = null
@@ -494,6 +497,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_modal = ""
 	_progress_guard_kind = ""
 	_message_age = 99.0
+	_notice_modal_mode = false
 	_battle_age = 99.0
 	_celebration_age = 99.0
 	_day_summary_age = 99.0
@@ -734,6 +738,8 @@ func _resize() -> void:
 	_root.scale = Vector2(factor, factor)
 	_root.position = (viewport_size - DESIGN * factor) * 0.5
 	_position_world_prompt(_state)
+	if is_instance_valid(_notice) and _notice.visible:
+		_apply_notice_layout(is_modal_open())
 
 func _prompt_safe_position(points: Array[Vector2]) -> Vector2:
 	# Candidates keep clear of top calendar, objectives panel, bottom-left dock/badges, and precast panel.
@@ -816,17 +822,7 @@ func _process(delta: float) -> void:
 	_message_age += delta
 	_notice.visible = _message_age < _message_duration
 	if _notice.visible:
-		if modal_open:
-			_notice.position.y = DESIGN.y - _notice.size.y - 8.0
-		elif _notice_compact:
-			_notice.position.y = 20.0
-		else:
-			var ny := 158.0
-			if is_instance_valid(_day_summary_panel) and _day_summary_panel.visible:
-				ny = maxf(ny, _day_summary_panel.position.y + _day_summary_panel.size.y + 8.0)
-			elif is_instance_valid(_celebration_panel) and _celebration_panel.visible:
-				ny = maxf(ny, _celebration_panel.position.y + _celebration_panel.size.y + 8.0)
-			_notice.position.y = minf(ny, 530.0)
+		_apply_notice_layout(modal_open)
 		_notice.modulate.a = minf(1.0, (_message_duration - _message_age) / 0.45)
 	if _money_pulsing and is_instance_valid(_money):
 		if _money_pulse_age < 0.45:
@@ -1124,6 +1120,27 @@ func _precast_style() -> StyleBoxFlat:
 	_precast_style_cache = sb
 	return sb
 
+func _modal_notice_style() -> StyleBoxFlat:
+	if _modal_notice_style_cache != null:
+		return _modal_notice_style_cache
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.09, 0.05, 0.92)
+	sb.border_color = GOLD
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(5)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	sb.shadow_size = 2
+	sb.shadow_offset = Vector2(0, 1)
+	sb.shadow_color = Color(0.08, 0.05, 0.03, 0.35)
+	_modal_notice_style_cache = sb
+	return sb
+
 func _quality_pill_style(tier: int) -> StyleBoxFlat:
 	if _quality_pill_styles.has(tier):
 		return _quality_pill_styles[tier] as StyleBoxFlat
@@ -1211,6 +1228,8 @@ func _button(text: String, action: Callable, primary: bool = false) -> Button:
 	return button
 
 func _place(node: Control, parent: Node, at: Vector2, dimensions: Vector2) -> void:
+	node.position = at
+	node.size = dimensions
 	parent.add_child(node)
 	node.position = at
 	node.size = dimensions
@@ -1413,14 +1432,21 @@ func _build_hud() -> void:
 	_objective_panel.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
 	_hud.add_child(_objective_panel)
 	var obj_rows := VBoxContainer.new()
+	obj_rows.custom_minimum_size = Vector2(260, 0)
+	obj_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	obj_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	obj_rows.add_theme_constant_override("separation", 4)
 	_objective_panel.add_child(obj_rows)
 	var obj_head := _label("今日目标  (O 隐藏)", 16, ACCENT)
+	obj_head.custom_minimum_size = Vector2(260, 0)
+	obj_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	obj_rows.add_child(obj_head)
 	_objective_lines.clear()
 	for i: int in range(3):
 		var line := _label("", 12, INK)
+		line.custom_minimum_size = Vector2(260, 0)
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.size = Vector2(260, 0)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		obj_rows.add_child(line)
@@ -2567,6 +2593,7 @@ func reset_session_ui() -> void:
 	_trade_context_kind = -1
 	_celebration_age = 99.0
 	_message_age = 99.0
+	_notice_modal_mode = false
 	_money_pulse_age = 99.0
 	_money_pulsing = false
 	_money_pulse_gold = false
@@ -2704,19 +2731,100 @@ func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
 	var shown: Array[String] = []
 	for i: int in range(mini(3, tips.size())):
 		shown.append("• " + tips[i])
+	var was_hidden: bool = not _objective_panel.visible
 	var sig := "|".join(shown)
-	if sig != _objective_sig:
+	if sig != _objective_sig or was_hidden:
 		_objective_sig = sig
 		for i: int in range(_objective_lines.size()):
 			var lbl := _objective_lines[i]
 			if i < shown.size():
+				lbl.size.x = 260.0
 				lbl.text = shown[i]
 				lbl.visible = true
 			else:
 				lbl.text = ""
 				lbl.visible = false
+		_objective_panel.visible = true
+		_objective_panel.size = Vector2(284.0, 0.0)
 		_objective_panel.reset_size()
-	_objective_panel.visible = true
+	else:
+		_objective_panel.visible = true
+
+func _active_modal_rect() -> Rect2:
+	if not _progress_guard_kind.is_empty() and is_instance_valid(_progress_guard_layer):
+		var pg_panel: Node = _progress_guard_layer.get_node_or_null("ProgressGuardPanel")
+		if pg_panel is Control and (pg_panel as Control).visible:
+			return Rect2((pg_panel as Control).position, (pg_panel as Control).size)
+	if is_instance_valid(_note_feedback_panel) and _note_feedback_panel.visible:
+		return Rect2(_note_feedback_panel.position, _note_feedback_panel.size)
+	if is_instance_valid(_modal_layer):
+		var combined := Rect2()
+		var has_rect: bool = false
+		for child: Node in _modal_layer.get_children():
+			if child is Control and (child as Control).visible:
+				var c := child as Control
+				var r := Rect2(c.position, c.size)
+				if r.size.x > 0.0 and r.size.y > 0.0:
+					combined = r if not has_rect else combined.merge(r)
+					has_rect = true
+		if has_rect:
+			return combined
+	return Rect2()
+
+func _apply_notice_style(modal_open: bool, force: bool = false) -> void:
+	if not is_instance_valid(_notice) or not is_instance_valid(_notice_text):
+		return
+	if not force and _notice_modal_mode == modal_open:
+		return
+	_notice_modal_mode = modal_open
+	if modal_open:
+		_notice.add_theme_stylebox_override("panel", _modal_notice_style())
+		_notice_text.add_theme_color_override("font_color", PAPER_LIGHT)
+		_notice_text.autowrap_mode = TextServer.AUTOWRAP_OFF
+		if _notice.get_child_count() > 0:
+			(_notice.get_child(0) as Control).custom_minimum_size.y = 20.0
+		_notice.size = Vector2(580.0, 28.0)
+	elif _notice_compact:
+		_notice.add_theme_stylebox_override("panel", _hud_pill_style())
+		_notice_text.add_theme_color_override("font_color", PAPER_LIGHT)
+		_notice_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if _notice.get_child_count() > 0:
+			(_notice.get_child(0) as Control).custom_minimum_size.y = 24.0
+		_notice.size = Vector2(300.0, 32.0)
+	else:
+		_notice.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 3))
+		_notice_text.add_theme_color_override("font_color", INK)
+		_notice_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if _notice.get_child_count() > 0:
+			(_notice.get_child(0) as Control).custom_minimum_size.y = 32.0
+		_notice.size = Vector2(620.0, 48.0)
+
+func _apply_notice_layout(modal_open: bool, force_style: bool = false) -> void:
+	if not is_instance_valid(_notice):
+		return
+	_apply_notice_style(modal_open, force_style)
+	var nh: float = maxf(_notice.size.y, _notice.get_combined_minimum_size().y)
+	_notice.position.x = floorf((DESIGN.x - _notice.size.x) * 0.5)
+	if modal_open:
+		var mrect: Rect2 = _active_modal_rect()
+		if mrect.size.y > 0.0:
+			if mrect.position.y >= nh + 4.0:
+				_notice.position.y = clampf(floorf((mrect.position.y - nh) * 0.5), 2.0, minf(20.0, mrect.position.y - nh - 2.0))
+			elif DESIGN.y - mrect.end.y >= nh + 4.0:
+				_notice.position.y = mrect.end.y + 2.0
+			else:
+				_notice.position.y = 2.0
+		else:
+			_notice.position.y = 10.0
+	elif _notice_compact:
+		_notice.position.y = 20.0
+	else:
+		var ny := 158.0
+		if is_instance_valid(_day_summary_panel) and _day_summary_panel.visible:
+			ny = maxf(ny, _day_summary_panel.position.y + _day_summary_panel.size.y + 8.0)
+		elif is_instance_valid(_celebration_panel) and _celebration_panel.visible:
+			ny = maxf(ny, _celebration_panel.position.y + _celebration_panel.size.y + 8.0)
+		_notice.position.y = minf(ny, 530.0)
 
 func show_message(text: String, compact: bool = false) -> void:
 	if text.is_empty():
@@ -2725,21 +2833,8 @@ func show_message(text: String, compact: bool = false) -> void:
 	_message_duration = 2.4 if compact else 5.0
 	_notice_compact = compact
 	if is_instance_valid(_notice_text):
-		if compact:
-			_notice.add_theme_stylebox_override("panel", _hud_pill_style())
-			_notice_text.add_theme_color_override("font_color", PAPER_LIGHT)
-			_notice.size = Vector2(300.0, 32.0)
-			if _notice.get_child_count() > 0:
-				(_notice.get_child(0) as Control).custom_minimum_size.y = 24.0
-		else:
-			_notice.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 3))
-			_notice_text.add_theme_color_override("font_color", INK)
-			_notice.size = Vector2(620.0, 48.0)
-			if _notice.get_child_count() > 0:
-				(_notice.get_child(0) as Control).custom_minimum_size.y = 32.0
-		_notice.position.x = (DESIGN.x - _notice.size.x) * 0.5
-		_notice.position.y = DESIGN.y - _notice.size.y - 8.0 if is_modal_open() else (20.0 if compact else 158.0)
 		_notice_text.text = text
+		_apply_notice_layout(is_modal_open(), true)
 		_notice.visible = true
 		_notice.modulate.a = 1.0
 
@@ -2795,11 +2890,15 @@ func _build_farm_layout_selector(parent: Control, at: Vector2, dimensions: Vecto
 		next_btn.focus_mode = Control.FOCUS_NONE
 	next_btn.custom_minimum_size = Vector2(44, btn_h)
 	_place(next_btn, lbox, Vector2(inner.x - 48.0, btn_y), Vector2(44, btn_h))
+	var desc_y := 54.0 if focusable else 48.0
+	var desc_dim := Vector2(inner.x - 24.0, inner.y - desc_y - 4.0)
 	var desc_lbl := _label("", 12, MUTED)
 	desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc_lbl.custom_minimum_size = Vector2(desc_dim.x, 0.0)
+	desc_lbl.size = desc_dim
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var desc_y := 54.0 if focusable else 48.0
-	_place(desc_lbl, lbox, Vector2(12, desc_y), Vector2(inner.x - 24.0, inner.y - desc_y - 4.0))
+	desc_lbl.clip_text = true
+	_place(desc_lbl, lbox, Vector2(12, desc_y), desc_dim)
 	return {"prev": prev_btn, "next": next_btn, "name": name_lbl, "desc": desc_lbl}
 
 func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
@@ -2892,7 +2991,7 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		status_badge.add_child(badge_lbl)
 		if has_save:
-			description = "发现上次记录。开始新生活不会立即替换，保存时需要确认。"
+			description = "已找到存档。开始新生活后，保存时才会询问是否覆盖。"
 		elif can_continue:
 			description = "暂时无法确认记录，可以重试读取或开始新生活。"
 		else:
@@ -2906,7 +3005,11 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	detail_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
 	content.add_child(detail_bg)
 	var detail := _label(description, 18, INK)
+	detail.custom_minimum_size = Vector2(620, 0)
+	detail.size = Vector2(620, 72)
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.clip_text = true
+	detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_place(detail, content, Vector2(24, 84), Vector2(620, 72))
 	var error := str(data.get("error", ""))
 	if not error.is_empty():
@@ -2923,6 +3026,8 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		var guidance := "操作未完成，请查看原因。"
 		if kind == "quit": guidance = "操作未完成，游戏仍在运行。请查看原因。"
 		var error_text := _label(guidance + "\n" + error, 18, RUST)
+		error_text.custom_minimum_size = Vector2(600, 0)
+		error_text.size = Vector2(600, 0)
 		error_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		error_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_progress_guard_error_scroll.add_child(error_text)
@@ -2968,6 +3073,8 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 				chosen = button
 				break
 	if chosen != null: chosen.grab_focus()
+	if is_instance_valid(_notice) and _notice.visible:
+		_apply_notice_layout(true)
 
 func _focus_next_progress_choice(backwards: bool = false) -> void:
 	var enabled: Array[Button] = []
@@ -3019,6 +3126,8 @@ func close_progress_guard() -> void:
 		_progress_guard_previous_focus.grab_focus()
 	_progress_guard_previous_focus = null
 	_refresh_precast(_state)
+	if is_instance_valid(_notice) and _notice.visible:
+		_apply_notice_layout(is_modal_open())
 
 func close_modal() -> void:
 	close_note_feedback()
@@ -3113,6 +3222,8 @@ func close_modal() -> void:
 			focus.release_focus()
 	_refresh_precast(_state)
 	_refresh_objectives(_state)
+	if is_instance_valid(_notice) and _notice.visible:
+		_apply_notice_layout(is_modal_open())
 
 func _start_modal(kind: String) -> void:
 	close_modal()
@@ -3143,6 +3254,8 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 	close.add_theme_font_size_override("font_size", 24)
 	_place(close, content, Vector2(dimensions.x - 76, 10), Vector2(48, 48))
 	_rule(content, Vector2(20, 91), dimensions.x - 64)
+	if is_instance_valid(_notice) and _notice.visible:
+		_apply_notice_layout(true)
 	return content
 
 func open_bag() -> void:

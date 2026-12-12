@@ -121,6 +121,8 @@ var _c_zone_badge_fill := Color(0.98, 0.93, 0.79, 0.92)
 var _c_zone_badge_border := Color("512e1c")
 var _c_zone_badge_ink := Color("512e1c")
 var _c_hud_rects: Array[Rect2] = []
+var _placed_rects_scratch: Array[Rect2] = []
+var _icon_rects_scratch: Array[Rect2] = []
 var _c_icon_draws: Array[Dictionary] = []
 var _c_pill_draws: Array[Dictionary] = []
 var _c_has_home: bool = false
@@ -188,6 +190,8 @@ func _exit_tree() -> void:
 	_c_forecast_chips.clear()
 	_c_leg_items.clear()
 	_c_hud_rects.clear()
+	_placed_rects_scratch.clear()
+	_icon_rects_scratch.clear()
 	_s_neatline_dark.clear()
 	_s_neatline_light.clear()
 	_s_water_polys.clear()
@@ -514,10 +518,11 @@ func _pick_badge_rect(extent: Vector2, anchor: Vector2, offsets: Array[Vector2],
 	var best_area: float = INF
 	for off: Vector2 in offsets:
 		var cand := Rect2((anchor + off).clamp(min_pos, max_pos).floor(), extent)
+		var padded: Rect2 = cand.grow(1.5)
 		var overlap: float = 0.0
 		for other: Rect2 in placed:
-			if cand.intersects(other):
-				var inter: Rect2 = cand.intersection(other)
+			if padded.intersects(other):
+				var inter: Rect2 = padded.intersection(other)
 				overlap += inter.size.x * inter.size.y
 		if overlap <= 0.0:
 			return cand
@@ -525,6 +530,96 @@ func _pick_badge_rect(extent: Vector2, anchor: Vector2, offsets: Array[Vector2],
 			best_area = overlap
 			best_rect = cand
 	return best_rect
+
+func _pick_pill_rect(extent: Vector2, anchor: Vector2, offsets: Array[Vector2], hard_placed: Array[Rect2], soft_icons: Array[Rect2]) -> Rect2:
+	var min_pos: Vector2 = _map_rect.position + Vector2(3.0, 3.0)
+	var max_pos: Vector2 = (_map_rect.end - extent - Vector2(3.0, 3.0)).max(min_pos)
+	var best_rect := Rect2((anchor + offsets[0]).clamp(min_pos, max_pos).floor(), extent)
+	var best_cost: float = INF
+	for off: Vector2 in offsets:
+		var cand := Rect2((anchor + off).clamp(min_pos, max_pos).floor(), extent)
+		var padded: Rect2 = cand.grow(1.5)
+		var hard_ov: float = 0.0
+		for other: Rect2 in hard_placed:
+			if padded.intersects(other):
+				var inter: Rect2 = padded.intersection(other)
+				hard_ov += inter.size.x * inter.size.y
+		var soft_ov: float = 0.0
+		for icon_r: Rect2 in soft_icons:
+			if cand.intersects(icon_r):
+				var inter_i: Rect2 = cand.intersection(icon_r)
+				soft_ov += inter_i.size.x * inter_i.size.y
+		var cost: float = hard_ov * 100.0 + soft_ov
+		if cost <= 0.0:
+			return cand
+		if cost < best_cost:
+			best_cost = cost
+			best_rect = cand
+	return best_rect
+
+func _pill_candidates(extent: Vector2, style: String, pref: Vector2) -> Array[Vector2]:
+	var ew: float = extent.x
+	var eh: float = extent.y
+	var half_w: float = ew * 0.5
+	var half_h: float = eh * 0.5
+	var out: Array[Vector2] = []
+	if style == "npc":
+		out = [
+			Vector2(6.0, -eh - 3.0),
+			Vector2(6.0, 6.0),
+			Vector2(-ew - 6.0, -eh - 3.0),
+			Vector2(-ew - 6.0, 6.0),
+			Vector2(-half_w, -eh - 8.0),
+			Vector2(-half_w, 8.0),
+			Vector2(10.0, -half_h),
+			Vector2(-ew - 10.0, -half_h),
+			# Ring 2: medium step out when crowded near village plaza landmarks
+			Vector2(-half_w, -eh - 20.0),
+			Vector2(-half_w, 20.0),
+			Vector2(14.0, -eh - 12.0),
+			Vector2(-ew - 14.0, -eh - 12.0),
+			Vector2(14.0, 14.0),
+			Vector2(-ew - 14.0, 14.0),
+			Vector2(22.0, -half_h),
+			Vector2(-ew - 22.0, -half_h),
+			# Ring 3: wider escape slots ensuring zero pill overlap in dense clusters
+			Vector2(-half_w, -eh - 34.0),
+			Vector2(-half_w, 34.0),
+			Vector2(26.0, -eh - 24.0),
+			Vector2(-ew - 26.0, -eh - 24.0),
+			Vector2(26.0, 26.0),
+			Vector2(-ew - 26.0, 26.0),
+			Vector2(36.0, -half_h),
+			Vector2(-ew - 36.0, -half_h)
+		]
+	elif style == "cart":
+		out = [
+			Vector2(-half_w, -eh - 8.0),
+			Vector2(-half_w, 8.0),
+			Vector2(10.0, -half_h),
+			Vector2(-ew - 10.0, -half_h),
+			Vector2(10.0, -eh - 8.0),
+			Vector2(-ew - 10.0, -eh - 8.0),
+			Vector2(-half_w, -eh - 22.0),
+			Vector2(-half_w, 22.0)
+		]
+	else:
+		out = [
+			pref - Vector2(half_w, half_h),
+			Vector2(-half_w, -eh - 8.0),
+			Vector2(-half_w, 8.0),
+			Vector2(10.0, -half_h),
+			Vector2(-ew - 10.0, -half_h),
+			Vector2(10.0, -eh - 6.0),
+			Vector2(-ew - 10.0, -eh - 6.0),
+			Vector2(10.0, 8.0),
+			Vector2(-ew - 10.0, 8.0),
+			Vector2(-half_w, -eh - 22.0),
+			Vector2(-half_w, 22.0),
+			Vector2(18.0, -half_h),
+			Vector2(-ew - 18.0, -half_h)
+		]
+	return out
 
 func _resolve_bus_pos(geom: Dictionary) -> Vector2:
 	for p: Variant in _as_array(_state.get("places")):
@@ -986,7 +1081,12 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 	_hover_cache_idx = -2
 	_hover_cache_valid = false
 
-	var placed_rects: Array[Rect2] = [_s_compass_rect, _s_scale_bar_rect]
+	_placed_rects_scratch.clear()
+	_icon_rects_scratch.clear()
+	_placed_rects_scratch.append(_s_compass_rect)
+	_placed_rects_scratch.append(_s_scale_bar_rect)
+	var placed_rects: Array[Rect2] = _placed_rects_scratch
+	var icon_rects: Array[Rect2] = _icon_rects_scratch
 	var hud_max_w: float = maxf(80.0, _s_compass_rect.position.x - (ox + 12.0) - 8.0)
 
 	# Brief HUD strip (top-left)
@@ -1307,7 +1407,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 				mp + Vector2(1.8, -3.0), mp + Vector2(3.8, 2.5)
 			])
 		_c_icon_draws.append(icon_entry)
-		placed_rects.append(Rect2(mp - Vector2(7.0, 5.5), Vector2(14.0, 11.0)))
+		icon_rects.append(Rect2(mp - Vector2(7.0, 5.5), Vector2(14.0, 11.0)))
 		pending_pills.append({
 			"target_idx": target_idx,
 			"pos": mp,
@@ -1331,7 +1431,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			"hint": "今日到访"
 		})
 		_c_icon_draws.append({"type": "roof", "pos": cmp, "kind": "cart", "pond_ready": false})
-		placed_rects.append(Rect2(cmp - Vector2(6.5, 6.5), Vector2(13.0, 13.0)))
+		icon_rects.append(Rect2(cmp - Vector2(6.5, 6.5), Vector2(13.0, 13.0)))
 		pending_pills.append({
 			"target_idx": cart_idx,
 			"pos": cmp,
@@ -1366,7 +1466,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			"hint": fhint
 		})
 		_c_icon_draws.append({"type": "fish", "pos": fmp})
-		placed_rects.append(Rect2(fmp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)))
+		icon_rects.append(Rect2(fmp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)))
 
 	# Live villager pins (overworld only)
 	if _c_scene == "overworld":
@@ -1399,7 +1499,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 				"hint": ""
 			})
 			_c_icon_draws.append({"type": "npc", "pos": nmp})
-			placed_rects.append(Rect2(nmp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)))
+			icon_rects.append(Rect2(nmp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)))
 			if not npc_name.is_empty():
 				pending_pills.append({
 					"target_idx": target_idx,
@@ -1417,9 +1517,9 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 		if _c_places.has(mapped_key) and _is_finite_vec2(_c_places[mapped_key]):
 			_c_player_world = _c_places[mapped_key] as Vector2
 	_c_player_map = _to_map(_c_player_world)
-	placed_rects.append(Rect2(_c_player_map - Vector2(7.5, 7.5), Vector2(15.0, 15.0)))
+	icon_rects.append(Rect2(_c_player_map - Vector2(7.5, 7.5), Vector2(15.0, 15.0)))
 
-	# Pass 2 of state-layout: place all pill badges cleanly without overlapping icons or HUD
+	# Pass 2 of state-layout: place all pill badges cleanly without overlapping other pills, HUD, or icons
 	_c_player_tag = ""
 	_c_player_tag_rect = Rect2()
 	if _font != null:
@@ -1432,32 +1532,9 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			var sz: Vector2 = _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 			var pad_x: float = 8.0 if style == "npc" else 6.0
 			var extent: Vector2 = sz.ceil() + Vector2(pad_x, 2.0)
-			var candidates: Array[Vector2] = []
-			if style == "npc":
-				candidates = [
-					Vector2(6.0, -extent.y - 3.0),
-					Vector2(6.0, 6.0),
-					Vector2(-extent.x - 6.0, -extent.y - 3.0),
-					Vector2(-extent.x - 6.0, 6.0),
-					Vector2(-extent.x * 0.5, -extent.y - 8.0)
-				]
-			elif style == "cart":
-				candidates = [
-					Vector2(-extent.x * 0.5, -extent.y - 8.0),
-					Vector2(-extent.x * 0.5, 8.0),
-					Vector2(10.0, -extent.y * 0.5),
-					Vector2(-extent.x - 10.0, -extent.y * 0.5)
-				]
-			else:
-				var pref: Vector2 = pspec["pref"] as Vector2
-				candidates = [
-					pref - Vector2(extent.x * 0.5, extent.y * 0.5),
-					Vector2(-extent.x * 0.5, -extent.y - 8.0),
-					Vector2(-extent.x * 0.5, 8.0),
-					Vector2(10.0, -extent.y * 0.5),
-					Vector2(-extent.x - 10.0, -extent.y * 0.5)
-				]
-			var pill: Rect2 = _pick_badge_rect(extent, mp, candidates, placed_rects)
+			var pref: Vector2 = pspec["pref"] as Vector2
+			var candidates: Array[Vector2] = _pill_candidates(extent, style, pref)
+			var pill: Rect2 = _pick_pill_rect(extent, mp, candidates, placed_rects, icon_rects)
 			placed_rects.append(pill)
 			if target_idx >= 0 and target_idx < _targets.size():
 				_targets[target_idx]["pill_rect"] = pill
@@ -1473,13 +1550,21 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 				border_col = Color("285356")
 				ink_col = Color("285356")
 				tx_off = 4.0
+			var nearest_pt := Vector2(
+				clampf(mp.x, pill.position.x, pill.end.x),
+				clampf(mp.y, pill.position.y, pill.end.y)
+			)
+			var has_leader: bool = mp.distance_to(nearest_pt) > 10.0
 			_c_pill_draws.append({
 				"rect": pill,
 				"fill": fill_col,
 				"border": border_col,
 				"ink": ink_col,
 				"text": label,
-				"text_pos": pill.position + Vector2(tx_off, 1.0 + ascent)
+				"text_pos": pill.position + Vector2(tx_off, 1.0 + ascent),
+				"has_leader": has_leader,
+				"leader_a": mp,
+				"leader_b": nearest_pt
 			})
 
 		var scene_label: String = str(_state.get("scene_name", _c_scene))
@@ -1490,9 +1575,11 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			Vector2(-textent.x * 0.5, -textent.y - 9.0),
 			Vector2(-textent.x * 0.5, 9.0),
 			Vector2(10.0, -textent.y * 0.5),
-			Vector2(-textent.x - 10.0, -textent.y * 0.5)
+			Vector2(-textent.x - 10.0, -textent.y * 0.5),
+			Vector2(-textent.x * 0.5, -textent.y - 22.0),
+			Vector2(-textent.x * 0.5, 22.0)
 		]
-		_c_player_tag_rect = _pick_badge_rect(textent, _c_player_map, tag_candidates, placed_rects)
+		_c_player_tag_rect = _pick_pill_rect(textent, _c_player_map, tag_candidates, placed_rects, icon_rects)
 
 	# Re-resolve _hover_index cleanly after target rebuilds
 	if not prev_hover_id.is_empty():
@@ -1703,9 +1790,11 @@ func _draw() -> void:
 			draw_circle(mdot, 4.0, Color("512e1c"))
 			draw_circle(mdot, 2.8, Color("7ce06c"))
 
-	# 5B. Pill-label pass (drawn cleanly above all icons).
+	# 5B. Pill-label pass (drawn cleanly above all icons, with crisp 1px leaders when displaced).
 	if _font != null:
 		for pill: Dictionary in _c_pill_draws:
+			if _as_bool(pill.get("has_leader")):
+				draw_line(pill["leader_a"] as Vector2, pill["leader_b"] as Vector2, pill["border"] as Color, 1.0)
 			var prect: Rect2 = pill["rect"] as Rect2
 			draw_rect(prect, pill["fill"] as Color)
 			draw_rect(prect, pill["border"] as Color, false, 1.0)
