@@ -216,6 +216,12 @@ func duck_music(duck_db: float = -3.0, duration: float = 0.65) -> void:
 		_music_duck_target_db = clamped_db
 		_music_duck_timer = clamped_dur
 
+func get_music_duck_db() -> float:
+	return _music_duck_db if is_finite(_music_duck_db) else 0.0
+
+func is_music_ducked() -> bool:
+	return _music_duck_timer > 0.0 or _music_duck_db < -0.05
+
 func update_context(context: Dictionary) -> bool:
 	if _closed or not _configured: return false
 	for kind: String in CHANNEL_KEYS:

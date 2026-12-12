@@ -26,6 +26,8 @@ const CELEBRATION_QUEUE_MAX := 6
 const MAX_FRAME_BURSTS := 4
 const TRANSITION_NAVY: Color = Color(0.05, 0.08, 0.16, 1.0)
 const TRANSITION_MINE: Color = Color(0.04, 0.05, 0.09, 1.0)
+const TRANSITION_WARM: Color = Color(0.14, 0.10, 0.06, 1.0)
+const TRANSITION_SAND: Color = Color(0.22, 0.16, 0.08, 1.0)
 const TRANSITION_DAWN: Color = Color(0.98, 0.84, 0.58, 1.0)
 enum TransitionState { IDLE, HOLD, FADE_OUT }
 const TRANSITION_HOLD_SEC: float = 0.028
@@ -416,6 +418,13 @@ func _setup_audio() -> void:
 	for channel: String in _audio_levels:
 		_audio_director.set_volume(channel, float(_audio_levels[channel]))
 
+func _duck_music(duck_db: float = -3.0, duration: float = 0.75) -> void:
+	if not is_instance_valid(_audio_director) or not _audio_director.has_method("duck_music"):
+		return
+	if not is_finite(duck_db) or not is_finite(duration) or duration <= 0.0:
+		return
+	_audio_director.call("duck_music", duck_db, duration)
+
 func _sync_audio_mix_profile() -> void:
 	if not is_instance_valid(_audio_director) or not _audio_director.has_method("set_mix_profile") or state.is_empty():
 		return
@@ -436,8 +445,19 @@ func _sync_audio_mix_profile() -> void:
 	var music_pitch: float = 1.0
 	var amb_pitch: float = 1.0
 	if scene == "overworld":
-		# Tide height swells surf loudness and cadence; storms/boats bring waves closer.
+		# Tide height swells surf loudness and cadence; shoreline proximity vs inland quarry
+		# modulates surf presence organically without altering channel targets.
 		amb_db = lerpf(-3.0, 1.8, tide_h)
+		var player_pos: Vector2 = _finite_vec2(state.get("player"), Vector2(320.0, 220.0))
+		var geom_raw: Variant = state.get("layout_geometry")
+		var world_geom: Dictionary = _as_dict((geom_raw as Dictionary).get("world")) if geom_raw is Dictionary else {}
+		var dike_top: float = _float_or(world_geom.get("dike_top"), 180.0)
+		var near_shore: bool = player_pos.y < dike_top + 14.0
+		var near_inland_quarry: bool = player_pos.x >= 500.0 or player_pos.y >= 265.0
+		if near_shore:
+			amb_db += 1.15
+		elif near_inland_quarry:
+			amb_db -= 1.35
 		if spring_tide:
 			amb_db += 0.8
 		if storm:
@@ -458,19 +478,28 @@ func _sync_audio_mix_profile() -> void:
 			music_db -= 1.6
 		elif rainy:
 			music_db -= 0.8
-		amb_pitch = 0.94 + tide_h * 0.09 + (0.045 if storm else (0.02 if rainy else 0.0)) + (0.015 if spring_tide else 0.0)
+		amb_pitch = 0.94 + tide_h * 0.09 + (0.045 if storm else (0.02 if rainy else 0.0)) + (0.015 if spring_tide else 0.0) + (0.012 if near_shore else 0.0)
 		if _fish_active or modal_open:
 			music_db -= 1.5
 	elif INDOOR_MUSIC_SCENES.has(scene):
 		if scene == "saloon":
-			music_db = -1.2
-			music_pitch = 1.01
+			music_db = -1.0
+			music_pitch = 1.012
 		elif scene == "greenhouse":
-			music_db = -1.8
-			music_pitch = 1.0
+			music_db = -1.6
+			music_pitch = 1.004
 		elif scene == "museum":
-			music_db = -2.8
+			music_db = -3.0
 			music_pitch = 0.985
+		elif scene == "smith":
+			music_db = -2.4
+			music_pitch = 0.988
+		elif scene == "coop" or scene == "barn":
+			music_db = -2.5
+			music_pitch = 0.994
+		elif scene == "hall" or scene == "joja":
+			music_db = -2.0
+			music_pitch = 1.0
 		else:
 			music_db = -2.2
 			music_pitch = 0.992
@@ -1151,6 +1180,7 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 						world_view.trigger_shake(1.9 if is_legend else 1.45, 0.16 if is_legend else 0.13)
 						_add_camera_trauma(0.65 if is_legend else 0.45)
 						_trigger_hitstop(0.048 if is_legend else 0.032)
+						_duck_music(-4.2 if is_legend else -3.2, 1.05 if is_legend else 0.80)
 						_trigger_camera_impulse(Vector2(0.0, -1.0), 2.1 if is_legend else 1.65, 0.16)
 						world_view.spawn_popup(ppos + Vector2(0, -18), "传说大鱼！" if is_legend else "大鱼起网！", Color("ffe87c"), true)
 					else:
@@ -1175,6 +1205,7 @@ func _note_feedback(result: Dictionary) -> void:
 	var observations: Variant = result.get("note_observations", [])
 	if not notes is Array or not observations is Array: return
 	if notes.is_empty() and observations.is_empty(): return
+	_duck_music(-2.8 if not (notes as Array).is_empty() else -2.2, 0.95)
 	if ui != null and ui.has_method("show_note_feedback"):
 		ui.call("show_note_feedback", notes, observations)
 
@@ -1661,6 +1692,7 @@ func _queue_celebration(title: String, detail: String = "") -> void:
 			return
 	if _celebration_queue.is_empty() and _celebration_cooldown <= 0.0 and _is_celebration_idle():
 		ui.call("show_celebration", title, detail)
+		_duck_music(-3.4, 1.15)
 		_celebration_was_busy = true
 		return
 	if _celebration_queue.size() >= CELEBRATION_QUEUE_MAX:
@@ -1678,6 +1710,7 @@ func _pump_celebration_queue() -> void:
 	var detail: String = str(entry.get("detail", ""))
 	if not title.is_empty():
 		ui.call("show_celebration", title, detail)
+		_duck_music(-3.4, 1.15)
 		_celebration_was_busy = true
 
 func _process_state_feedback(s: Dictionary) -> void:
@@ -1779,8 +1812,11 @@ func _process_state_feedback(s: Dictionary) -> void:
 							world_view.trigger_shake(1.6, 0.15)
 							_add_camera_trauma(0.50)
 							_trigger_hitstop(0.038)
+							_duck_music(-2.8, 0.75)
 							_trigger_camera_impulse(Vector2(0.0, -1.0), 1.75, 0.16)
 						else:
+							if _action_combo >= 3:
+								_add_camera_trauma(0.14)
 							_trigger_camera_impulse(Vector2(0.0, -1.0), 0.42, 0.07)
 					elif not _as_bool(prev.get("tilled", false)) and _as_bool(cur.get("tilled", false)):
 						farm_acted = true
@@ -1830,6 +1866,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 					_add_camera_trauma(0.42 if broken_positions.size() >= 2 else 0.24)
 					if broken_positions.size() >= 2:
 						_trigger_hitstop(0.028)
+					elif _action_combo >= 3:
+						_trigger_hitstop(0.018)
 					_trigger_camera_impulse(first_broken - player, 1.5 if broken_positions.size() >= 2 else 1.15, 0.11)
 				_fx_rocks_broken = cur_broken
 				_fx_broken_rocks = cur_broken_rocks
@@ -1946,11 +1984,12 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	state = _as_dict(raw_state)
 	var scene: String = str(state.get("scene_key","overworld"))
 	var mine_state: Dictionary = _as_dict(state.get("mine"))
-	var location := scene + (":" + str(_int_or(mine_state.get("floor"), 0)) if MINE_SCENES.has(scene) else "")
+	var location: String = scene + (":" + str(_int_or(mine_state.get("floor"), 0)) if MINE_SCENES.has(scene) else "")
 	var scene_changed: bool = location != _previous_scene
 	if scene_changed:
 		var had_prev_scene: bool = not _previous_scene.is_empty()
 		var prev_was_mine: bool = _previous_scene.begins_with("mine:") or _previous_scene.begins_with("skull:")
+		var prev_was_desert: bool = _previous_scene == "desert"
 		if ui.modal_kind() == "hall":
 			bridge.close_interaction()
 			ui.close_modal()
@@ -1965,7 +2004,13 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 		var skip_curtain: bool = _suppress_next_transition
 		_suppress_next_transition = false
 		if not skip_curtain and had_prev_scene and _session_started and _progress_kind.is_empty():
-			var curtain_col: Color = TRANSITION_MINE if (MINE_SCENES.has(scene) or prev_was_mine) else TRANSITION_NAVY
+			var curtain_col: Color = TRANSITION_NAVY
+			if MINE_SCENES.has(scene) or prev_was_mine:
+				curtain_col = TRANSITION_MINE
+			elif scene == "desert" or prev_was_desert:
+				curtain_col = TRANSITION_SAND
+			elif INDOOR_MUSIC_SCENES.has(scene):
+				curtain_col = TRANSITION_WARM
 			_trigger_transition_curtain(curtain_col, 0.16, 0.65, TRANSITION_PRIORITY_SCENE)
 	elif _suppress_next_transition:
 		_suppress_next_transition = false
@@ -2033,6 +2078,8 @@ func _queue_mine_story_pages(pages: Array, fresh: int) -> void:
 		if id>=0 and id<32 and (fresh & (1 << id)) != 0: chapters[id] = page
 	var ids: Array = chapters.keys()
 	ids.sort()
+	if not ids.is_empty():
+		_duck_music(-2.8, 1.0)
 	for id: int in ids:
 		var page: Dictionary = chapters[id]
 		ui.queue_battle_story(str(page.get("title","")),str(page.get("body","")))
@@ -2223,6 +2270,7 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 				_play_sfx("pickup")
 			else:
 				_play_sfx("fest")
+				_duck_music(-3.0, 0.85)
 	if refresh_state and ui.is_modal_open():
 		ui.refresh(state)
 	# Minecart travel stays in the overworld, so scene-change handling alone
@@ -2420,6 +2468,9 @@ func _command(action: String,payload: Dictionary) -> void:
 			var pmsg: String = str(result.get("message", ""))
 			_refresh(true, not pmsg.is_empty())
 			if _as_bool(result.get("ok", false)) and world_view != null:
+				_play_sfx("levelup")
+				_duck_music(-3.6, 0.95)
+				_add_camera_trauma(0.28)
 				var raw_ppos: Variant = state.get("player")
 				if raw_ppos is Vector2 and is_finite((raw_ppos as Vector2).x) and is_finite((raw_ppos as Vector2).y):
 					var ppos: Vector2 = raw_ppos as Vector2
@@ -2518,8 +2569,15 @@ func _command(action: String,payload: Dictionary) -> void:
 		"museum_donate":
 			result = _as_dict(bridge.call("museum_donate", _int_or(payload.get("item_id"), -1), _int_or(payload.get("revision"), -1)))
 			_refresh()
+			var donate_ok: bool = _as_bool(result.get("ok", false))
 			var new_books: Variant = result.get("new_books", [])
-			if not _as_bool(result.get("ok", false)) or not new_books is Array: new_books = []
+			if not donate_ok or not new_books is Array: new_books = []
+			if donate_ok:
+				var has_new_books: bool = not (new_books as Array).is_empty()
+				_play_sfx("levelup" if has_new_books else "pickup")
+				_duck_music(-3.4 if has_new_books else -2.0, 1.05 if has_new_books else 0.55)
+				if has_new_books:
+					_add_camera_trauma(0.24)
 			_museum_page(result.get("data", {}), str(result.get("message", "")), false, new_books)
 			_note_feedback(result)
 			return
@@ -2618,6 +2676,7 @@ func _command(action: String,payload: Dictionary) -> void:
 				world_view.spawn_burst(sp + Vector2(0, -10), "heart")
 				world_view.spawn_popup(sp + Vector2(0, -18), "♥", Color("ff8aa8"), true)
 				_play_sfx("levelup" if action == "propose" else "fest")
+				_duck_music(-3.8 if action == "propose" else -2.8, 1.15 if action == "propose" else 0.85)
 			ui.update_dialog_social(result)
 			# A moved NPC may invalidate further actions; keep unread dialogue visible.
 			return
@@ -2724,6 +2783,7 @@ func _command(action: String,payload: Dictionary) -> void:
 							"notes": notes
 						})
 					_play_sfx("levelup" if earned > 0 else "fest")
+					_duck_music(-3.2 if earned > 0 else -2.4, 0.90)
 					_reset_camera_choreography()
 					_trigger_transition_curtain(TRANSITION_DAWN, 0.22, 0.48, TRANSITION_PRIORITY_DAWN)
 					_pump_toast_queue()
