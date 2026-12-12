@@ -59,6 +59,7 @@ var _selected := 0
 var _bag_cells: Array[Button] = []
 var _bag_count: Label
 var _detail: VBoxContainer
+var _bag_detail_widgets: Dictionary = {}
 var _swap_button: Button
 var _date: Label
 var _weather: Label
@@ -67,6 +68,8 @@ var _tide: Label
 var _tide_bar: ProgressBar
 var _tide_meta: Label
 var _tide_bar_style := -1
+var _tide_meta_sig := ""
+var _tide_meta_col := Color(-1.0, -1.0, -1.0, -1.0)
 var _money: Label
 var _energy: Label
 var _energy_bar: ProgressBar
@@ -75,6 +78,8 @@ var _scene_name: Label
 var _buff_pill: PanelContainer
 var _buff_label: Label
 var _status_chips_row: HBoxContainer
+var _status_chip_panels: Array[PanelContainer] = []
+var _status_chip_labels: Array[Label] = []
 var _status_chips_sig := ""
 var _prompt: PanelContainer
 var _prompt_text: Label
@@ -137,6 +142,7 @@ var _museum_data: Dictionary = {}
 var _museum_selected_id := -1
 var _museum_pending := false
 var _geode_info: Label
+var _geode_gold_pill: Label
 var _geode_result_card: PanelContainer
 var _geode_result_scroll: ScrollContainer
 var _geode_result: Label
@@ -150,6 +156,7 @@ var _geode_controls: Array[Control] = []
 var _geode_data: Dictionary = {}
 var _geode_pending := false
 var _farm_panel: PanelContainer
+var _farm_panel_dirty := true
 var _farm_name: Label
 var _farm_growth: Label
 var _farm_progress: ProgressBar
@@ -161,6 +168,7 @@ var _fish_focus_keys: Dictionary = {}
 var _fish_axis := 0
 var _fish_controls: Array[Control] = []
 var _fish_state: Dictionary = {}
+var _fish_detail_sig := ""
 var _fish_track: Control
 var _fish_zone: ColorRect
 var _fish_marker: ColorRect
@@ -230,6 +238,21 @@ var _book_read_scroll: ScrollContainer
 var _book_tab_scroll: ScrollContainer
 var _portraits: Callable
 var _box_cache: Dictionary = {}
+var _hud_pill_style_cache: StyleBoxFlat = null
+var _world_scan_summary: Dictionary = {}
+var _world_scan_valid := false
+var _world_scan_scene := ""
+var _world_scan_day := -1
+var _world_scan_minute_bucket := -1
+var _world_scan_ship_cnt := -1
+var _world_scan_cart := false
+var _world_scan_farm_ref: Variant = null
+var _world_scan_machines_ref: Variant = null
+var _world_scan_hus_ref: Variant = null
+var _world_scan_plots_ref: Variant = null
+var _world_scan_trees_ref: Variant = null
+var _world_scan_rewards_ref: Variant = null
+var _world_scan_msec := -1
 var _battle_panel: PanelContainer
 var _battle_title: Label
 var _battle_text: Label
@@ -291,6 +314,8 @@ var _celebration_title: Label
 var _celebration_detail: Label
 var _celebration_age := 99.0
 var _money_pulse_age := 99.0
+var _money_pulsing := false
+var _money_pulse_gold := false
 var _fish_zone_tint := -1
 var _fish_progress_gold := -1
 var _fish_icon_badge: TextureRect
@@ -344,6 +369,24 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_battle_age = 99.0
 	_celebration_age = 99.0
 	_day_summary_age = 99.0
+	_money_pulse_age = 99.0
+	_money_pulsing = false
+	_money_pulse_gold = false
+	_inventory_signature = ""
+	_last_inv_ref = []
+	_last_inv_hotbar = -1
+	_last_inv_day = -1
+	_status_chips_sig = ""
+	_precast_signature = ""
+	_tide_meta_sig = ""
+	_tide_meta_col = Color(-1.0, -1.0, -1.0, -1.0)
+	_fish_detail_sig = ""
+	_world_scan_valid = false
+	_world_scan_summary = {}
+	_farm_panel_dirty = true
+	_hotbar.clear()
+	_status_chip_panels.clear()
+	_status_chip_labels.clear()
 	if is_instance_valid(_root):
 		_root.queue_free()
 	_theme = _make_theme()
@@ -599,11 +642,16 @@ func _process(delta: float) -> void:
 				ny = maxf(ny, _celebration_panel.position.y + _celebration_panel.size.y + 8.0)
 			_notice.position.y = minf(ny, 530.0)
 		_notice.modulate.a = minf(1.0, (_message_duration - _message_age) / 0.45)
-	if is_instance_valid(_money):
+	if _money_pulsing and is_instance_valid(_money):
 		if _money_pulse_age < 0.45:
 			_money_pulse_age += delta
-			_money.add_theme_color_override("font_color", GOLD.darkened(0.05) if _money_pulse_age < 0.30 else INK)
+			var want_gold := _money_pulse_age < 0.30
+			if want_gold != _money_pulse_gold:
+				_money_pulse_gold = want_gold
+				_money.add_theme_color_override("font_color", GOLD.darkened(0.05) if want_gold else INK)
 		else:
+			_money_pulsing = false
+			_money_pulse_gold = false
 			_money.add_theme_color_override("font_color", INK)
 
 func _make_theme() -> Theme:
@@ -687,6 +735,8 @@ func _box(fill: Color, stroke: Color = Color.TRANSPARENT, thickness: int = 0) ->
 	return box
 
 func _hud_pill_style() -> StyleBoxFlat:
+	if _hud_pill_style_cache != null:
+		return _hud_pill_style_cache
 	var pill := StyleBoxFlat.new()
 	pill.bg_color = Color(0.14, 0.09, 0.05, 0.80)
 	pill.border_color = Color(0.58, 0.38, 0.21, 0.88)
@@ -699,6 +749,7 @@ func _hud_pill_style() -> StyleBoxFlat:
 	pill.shadow_size = 3
 	pill.shadow_offset = Vector2(0, 2)
 	pill.shadow_color = Color(0.08, 0.05, 0.03, 0.35)
+	_hud_pill_style_cache = pill
 	return pill
 
 func _paper(at: Vector2, dimensions: Vector2, fill: Color = PAPER) -> PanelContainer:
@@ -774,13 +825,16 @@ func _build_hud() -> void:
 	_tide_sign = _paper(Vector2(24, 22), Vector2(236, 84))
 	_hud.add_child(_tide_sign)
 	var tide_rows := VBoxContainer.new()
+	tide_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tide_rows.add_theme_constant_override("separation", 4)
 	_tide_sign.add_child(tide_rows)
 	_tide = _label("", 18)
 	_tide.custom_minimum_size.x = 212
 	_tide.clip_text = true
+	_tide.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tide_rows.add_child(_tide)
 	_tide_bar = ProgressBar.new()
+	_tide_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tide_bar.show_percentage = false
 	_tide_bar.max_value = 1.0
 	_tide_bar.custom_minimum_size = Vector2(212, 10)
@@ -790,6 +844,7 @@ func _build_hud() -> void:
 	_tide_meta = _label("", 12, MUTED)
 	_tide_meta.custom_minimum_size = Vector2(212, 16)
 	_tide_meta.clip_text = true
+	_tide_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tide_rows.add_child(_tide_meta)
 
 	var calendar := _paper(Vector2(972, 20), Vector2(284, 128))
@@ -837,6 +892,17 @@ func _build_hud() -> void:
 	_status_chips_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_chips_row.add_theme_constant_override("separation", 6)
 	_place(_status_chips_row, _hud, Vector2(266, 64), Vector2(0, 32))
+	_status_chip_panels.clear()
+	_status_chip_labels.clear()
+	for _ci: int in range(2):
+		var chip := PanelContainer.new()
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.visible = false
+		var chip_lbl := _label("", 13, INK)
+		chip.add_child(chip_lbl)
+		_status_chips_row.add_child(chip)
+		_status_chip_panels.append(chip)
+		_status_chip_labels.append(chip_lbl)
 	_status_chips_row.visible = false
 	var controls_pill := PanelContainer.new()
 	controls_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -897,6 +963,8 @@ func _build_hud() -> void:
 	sum_meta_card.add_theme_stylebox_override("panel", _box(PAPER, GOLD, 1))
 	sum_rows.add_child(sum_meta_card)
 	_day_summary_meta_label = _label("", 13, ACCENT)
+	_day_summary_meta_label.custom_minimum_size.x = 506
+	_day_summary_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_day_summary_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_day_summary_meta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sum_meta_card.add_child(_day_summary_meta_label)
@@ -905,6 +973,7 @@ func _build_hud() -> void:
 	_day_summary_scroll.custom_minimum_size = Vector2(520, 92)
 	sum_rows.add_child(_day_summary_scroll)
 	_day_summary_body = _label("", 15, INK)
+	_day_summary_body.add_theme_font_size_override("font_size", 16)
 	_day_summary_body.custom_minimum_size = Vector2(506, 0)
 	_day_summary_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_day_summary_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -944,6 +1013,7 @@ func _build_hud() -> void:
 			if not is_modal_open():
 				command.emit("select_hotbar", {"slot": index}))
 		slots.add_child(button)
+		_create_slot_widgets(button, index, true)
 		_hotbar.append(button)
 	var hotbar_wrap := CenterContainer.new()
 	hotbar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1036,7 +1106,7 @@ func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
 	var animal: Dictionary = {}
 	if focused_index >= 0:
 		for row in animals:
-			if row is Dictionary and int(row.get("index", -1)) == focused_index:
+			if row is Dictionary and _as_int((row as Dictionary).get("index"), -1) == focused_index:
 				animal = row
 				break
 	if animal.is_empty():
@@ -1090,7 +1160,7 @@ func _inventory_sig(inventory: Array, hotbar: int, day: int) -> String:
 		if not raw is Dictionary:
 			continue
 		var slot: Dictionary = raw
-		var count: int = int(slot.get("count", 0))
+		var count: int = _as_int(slot.get("count"), 0)
 		if count <= 0:
 			continue
 		parts.append("%d:%d:%d:%d:%d:%d:%d:%s:%d" % [
@@ -1124,36 +1194,118 @@ func _is_pond_ready(state: Dictionary) -> bool:
 	var ready: Variant = (rewards as Dictionary).get("pond_ready")
 	return ready is bool and ready == true
 
-func _collect_status_chips(state: Dictionary) -> Array[Dictionary]:
+func _scan_world_hud_summary(state: Dictionary) -> Dictionary:
+	var scene_key := str(state.get("scene_key", ""))
+	var day_val: int = _as_int(state.get("day"), -1)
+	var ship_cnt: int = _as_int(state.get("shipping_count"), 0)
+	var cart_today: bool = _as_bool(state.get("cart_today"))
+	var minute_bucket: int = int(_as_float(state.get("minute"), 0.0) / 10.0)
+	var farm_val: Variant = state.get("greenhouse_farm") if scene_key == "greenhouse" else state.get("farm")
+	var machines_val: Variant = state.get("machines")
+	var hus_val: Variant = state.get("husbandry")
+	var plots_val: Variant = state.get("plots")
+	var trees_val: Variant = state.get("fruit_trees")
+	var rewards_val: Variant = state.get("community_rewards")
+	var now_msec: int = Time.get_ticks_msec()
+	if _world_scan_valid \
+			and scene_key == _world_scan_scene \
+			and day_val == _world_scan_day \
+			and ship_cnt == _world_scan_ship_cnt \
+			and cart_today == _world_scan_cart \
+			and minute_bucket == _world_scan_minute_bucket \
+			and is_same(farm_val, _world_scan_farm_ref) \
+			and is_same(machines_val, _world_scan_machines_ref) \
+			and is_same(hus_val, _world_scan_hus_ref) \
+			and (plots_val == null) == (_world_scan_plots_ref == null) \
+			and (trees_val == null) == (_world_scan_trees_ref == null) \
+			and (rewards_val == null) == (_world_scan_rewards_ref == null):
+		var secondary_same := is_same(plots_val, _world_scan_plots_ref) \
+				and is_same(trees_val, _world_scan_trees_ref) \
+				and is_same(rewards_val, _world_scan_rewards_ref)
+		if secondary_same or (_world_scan_msec >= 0 and now_msec - _world_scan_msec < 250):
+			return _world_scan_summary
+	var mature := 0
+	var dry := 0
+	for tile: Variant in _as_array(farm_val):
+		if not tile is Dictionary: continue
+		var tdict := tile as Dictionary
+		var crop: int = _as_int(tdict.get("crop"), 0)
+		if crop <= 0: continue
+		var watered: bool = _as_bool(tdict.get("watered"))
+		var ready_val: Variant = tdict.get("ready")
+		var is_ready: bool = (ready_val is bool and ready_val == true) if tdict.has("ready") else (_as_int(tdict.get("stage"), 0) >= _as_int(tdict.get("need"), 1))
+		if is_ready:
+			mature += 1
+		elif not watered:
+			dry += 1
+	var m_ready := 0
+	for m: Variant in _as_array(machines_val):
+		if m is Dictionary and _as_bool((m as Dictionary).get("ready")):
+			m_ready += 1
+	var hus_ready := 0
+	var hus: Dictionary = _as_dict(hus_val)
+	for a: Variant in _as_array(hus.get("animals")):
+		if a is Dictionary and _as_bool((a as Dictionary).get("can_collect")):
+			hus_ready += 1
+	var plot_ready := 0
+	for pl: Variant in _as_array(plots_val):
+		if pl is Dictionary and _as_bool((pl as Dictionary).get("occupied")):
+			var raw_growth: Variant = (pl as Dictionary).get("growth")
+			if (raw_growth is float or raw_growth is int) and is_finite(float(raw_growth)) and float(raw_growth) >= 0.99:
+				plot_ready += 1
+	var orchard_ready := _count_ready_orchard_trees(state)
+	var pond_ready := _is_pond_ready(state)
+	_world_scan_summary = {
+		"mature": mature,
+		"dry": dry,
+		"m_ready": m_ready,
+		"hus_ready": hus_ready,
+		"plot_ready": plot_ready,
+		"orchard_ready": orchard_ready,
+		"pond_ready": pond_ready,
+	}
+	_world_scan_valid = true
+	_world_scan_scene = scene_key
+	_world_scan_day = day_val
+	_world_scan_minute_bucket = minute_bucket
+	_world_scan_ship_cnt = ship_cnt
+	_world_scan_cart = cart_today
+	_world_scan_farm_ref = farm_val
+	_world_scan_machines_ref = machines_val
+	_world_scan_hus_ref = hus_val
+	_world_scan_plots_ref = plots_val
+	_world_scan_trees_ref = trees_val
+	_world_scan_rewards_ref = rewards_val
+	_world_scan_msec = now_msec
+	return _world_scan_summary
+
+func _collect_status_chips(state: Dictionary, summary: Dictionary = {}) -> Array[Dictionary]:
 	var chips: Array[Dictionary] = []
 	if str(state.get("scene_key", "")) != "overworld":
 		return chips
-	if state.get("cart_today") is bool and state.get("cart_today") == true:
+	if _as_bool(state.get("cart_today")):
 		chips.append({"text": "货郎在村口", "stroke": RUST})
-	var raw_shipping_count: Variant = state.get("shipping_count")
-	var ship_cnt := int(raw_shipping_count) if raw_shipping_count is int or raw_shipping_count is float else 0
+	var ship_cnt := _as_int(state.get("shipping_count"), 0)
 	if ship_cnt > 0:
 		chips.append({"text": "出货箱 %d 件" % ship_cnt, "stroke": GOLD})
-	var m_ready := 0
-	for m: Variant in _as_array(state.get("machines")):
-		if m is Dictionary and _as_bool((m as Dictionary).get("ready")):
-			m_ready += 1
+	var scan: Dictionary = summary if not summary.is_empty() else _scan_world_hud_summary(state)
+	var m_ready := _as_int(scan.get("m_ready"), 0)
 	if m_ready > 0 and chips.size() < 2:
 		chips.append({"text": "成品 %d 件" % m_ready, "stroke": Color("4a8a44")})
-	var orchard_ready := _count_ready_orchard_trees(state)
+	var orchard_ready := _as_int(scan.get("orchard_ready"), 0)
 	if orchard_ready > 0 and chips.size() < 2:
 		chips.append({"text": "果树 %d 处可收" % orchard_ready, "stroke": Color("d67a32")})
-	if _is_pond_ready(state) and chips.size() < 2:
+	if _as_bool(scan.get("pond_ready")) and chips.size() < 2:
 		chips.append({"text": "鱼塘可收", "stroke": Color("3b8ea5")})
 	return chips
 
 func _format_hotbar_hand(hand: Dictionary) -> String:
-	var cnt := int(hand.get("count", 0))
+	var cnt := _as_int(hand.get("count"), 0)
 	if cnt <= 0: return "手中空着"
 	var n := str(hand.get("name", ""))
-	var stam := int(hand.get("stamina", 0))
+	var stam := _as_int(hand.get("stamina"), 0)
 	if stam > 0: return "%s  ·  F 食用 (+%d力气)" % [n, stam]
-	var val := int(hand.get("value", 0))
+	var val := _as_int(hand.get("value"), 0)
 	if val > 0: return "%s  ·  单价 %d金" % [n, val]
 	if cnt > 1: return "%s  × %d" % [n, cnt]
 	return n
@@ -1191,6 +1343,11 @@ func refresh(state: Dictionary) -> void:
 			_skills_badge.text = "P  %d级专精待选" % p_tier
 	if _modal == "animals" and is_instance_valid(_animal_release): _update_animal_buttons()
 	_refresh_husbandry(herd, not farm.is_empty() or not machine.is_empty() or not mine.is_empty())
+	var prev_farm_vis := _farm_panel.visible
+	var prev_farm_name := _farm_name.text
+	var prev_farm_growth := _farm_growth.text
+	var prev_farm_hint := _farm_hint.text
+	var prev_farm_prog_vis := _farm_progress.visible
 	_farm_panel.visible = (not farm.is_empty() or not machine.is_empty() or not mine.is_empty()) and not is_modal_open()
 	var scene_key := str(state.get("scene_key", "overworld"))
 	var hp_val: float = _as_float(state.get("hp"), 0.0)
@@ -1270,7 +1427,9 @@ func refresh(state: Dictionary) -> void:
 	else:
 		_set_label_text(_farm_name, "")
 	if _farm_panel.visible:
-		_farm_panel.size = Vector2(288, 0)
+		if _farm_panel_dirty or not prev_farm_vis or _farm_name.text != prev_farm_name or _farm_growth.text != prev_farm_growth or _farm_hint.text != prev_farm_hint or _farm_progress.visible != prev_farm_prog_vis:
+			_farm_panel_dirty = false
+			_farm_panel.size = Vector2(288, 0)
 	_set_label_text(_date, str(state.get("clock", "")))
 	_set_label_text(_weather, str(state.get("weather", "")))
 	var tide_name := str(state.get("tide_phase", ""))
@@ -1300,11 +1459,16 @@ func refresh(state: Dictionary) -> void:
 		if _buff_pill.visible:
 			_set_label_text(_buff_label, "食效 · %s (%d天)" % [b_name, maxi(1, b_days)])
 			_buff_pill.reset_size()
+	var world_summary: Dictionary = {}
+	var modal_open := is_modal_open()
+	var need_world_scan := (not modal_open and _progress_guard_kind.is_empty()) and (is_instance_valid(_status_chips_row) or (_objective_enabled and is_instance_valid(_objective_panel)))
+	if need_world_scan:
+		world_summary = _scan_world_hud_summary(state)
 	if is_instance_valid(_status_chips_row):
-		var show_chips := not is_modal_open() and _progress_guard_kind.is_empty()
+		var show_chips := not modal_open and _progress_guard_kind.is_empty()
 		var chips: Array[Dictionary] = []
 		if show_chips:
-			chips = _collect_status_chips(state)
+			chips = _collect_status_chips(state, world_summary)
 		if chips.is_empty():
 			_status_chips_row.visible = false
 		else:
@@ -1317,20 +1481,24 @@ func refresh(state: Dictionary) -> void:
 			var sig := "|".join(sig_parts)
 			if sig != _status_chips_sig:
 				_status_chips_sig = sig
-				_clear_children(_status_chips_row)
-				for c: Dictionary in chips:
-					var chip := PanelContainer.new()
-					chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-					chip.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, c["stroke"] as Color, 2))
-					chip.add_child(_label(str(c["text"]), 13, INK))
-					_status_chips_row.add_child(chip)
+				for ci: int in range(_status_chip_panels.size()):
+					var chip: PanelContainer = _status_chip_panels[ci]
+					var chip_lbl: Label = _status_chip_labels[ci]
+					if ci < chips.size():
+						var c: Dictionary = chips[ci]
+						chip.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, c["stroke"] as Color, 2))
+						_set_label_text(chip_lbl, str(c["text"]))
+						chip.visible = true
+					else:
+						_set_label_text(chip_lbl, "")
+						chip.visible = false
 			_status_chips_row.visible = true
 	var prompt: Dictionary = _as_dict(state.get("prompt"))
 	var prompt_title := str(prompt.get("title", ""))
-	_prompt.visible = not prompt_title.is_empty() and not is_modal_open()
+	_prompt.visible = not prompt_title.is_empty() and not modal_open
 	_set_label_text(_prompt_text, "E %s · %s" % [str(prompt.get("verb", "互动")), prompt_title])
 	_refresh_precast(state)
-	_refresh_objectives(state)
+	_refresh_objectives(state, world_summary)
 	_position_world_prompt(state)
 	var inventory: Array = _as_array(state.get("inventory"))
 	var hotbar_sel: int = _as_int(state.get("hotbar"), 0)
@@ -1398,10 +1566,15 @@ func refresh(state: Dictionary) -> void:
 			_trade_summary.text = description
 			_trade_scroll.scroll_vertical = 0
 		_trade_scroll_hint.visible = is_zhen or not result_lines.is_empty()
+	if _modal == "geode" and is_instance_valid(_geode_gold_pill):
+		_set_label_text(_geode_gold_pill, "零钱 %d 金" % _as_int(state.get("money"), 0))
 	if _modal == "map" and is_instance_valid(_map_view):
 		_map_view.set_state(state)
 		if is_instance_valid(_map_legend):
-			_set_label_text(_map_legend, _format_map_tide_legend(state))
+			var legend_text := _format_map_tide_legend(state)
+			if _map_legend.text != legend_text:
+				_map_legend.text = legend_text
+				_map_legend.tooltip_text = _format_tide_tooltip(state)
 	if _modal == "pause":
 		if is_instance_valid(_load_button):
 			_load_button.disabled = not _as_bool(state.get("has_save"))
@@ -1425,46 +1598,131 @@ func _clear_children(parent: Node) -> void:
 		parent.remove_child(child)
 		child.queue_free()
 
-func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, compact: bool) -> void:
-	_clear_children(button)
-	button.add_theme_stylebox_override("normal", _box(SELECTED_FILL if selected else Color("dfb278"), RUST if selected else Color("ac713d"), 2 if selected else 1))
+func _create_slot_widgets(button: Button, index: int, compact: bool) -> Dictionary:
 	button.add_theme_stylebox_override("hover", _box(Color("ffe1a1"), GOLD, 2))
 	button.add_theme_stylebox_override("pressed", _box(PAPER_DARK, RUST, 2))
-	button.tooltip_text = str(item.get("name", "空格"))
-	var filled := int(item.get("count", 0)) > 0
-	if filled:
-		var texture: Texture2D = _icon(int(item.get("icon", -1)))
-		if texture != null:
-			var picture := TextureRect.new()
-			picture.texture = texture
-			picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_place(picture, button, Vector2(7, 10) if compact else Vector2(15, 9), Vector2(36, 36) if compact else Vector2(56, 49))
-		var count_text := str(item.get("count", 0))
-		var count_size := 12 if count_text.length() > (2 if compact else 3) else 24
-		var count := _label(count_text, count_size, INK)
-		count.add_theme_color_override("font_shadow_color", PAPER_LIGHT)
-		count.add_theme_constant_override("shadow_offset_x", 1)
-		count.add_theme_constant_override("shadow_offset_y", 1)
-		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		_place(count, button, Vector2(17, 26) if compact else Vector2(39, 52), Vector2(28, 32) if compact else Vector2(38, 32))
-		var q := int(item.get("quality", 0))
-		if q > 0:
-			var quality := _label("★", 12 if compact else 16, Color("dce6ee") if q == 1 else Color("b984f5") if q == 3 else GOLD)
-			quality.add_theme_color_override("font_shadow_color", INK)
-			quality.add_theme_constant_override("shadow_offset_x", 1)
-			quality.add_theme_constant_override("shadow_offset_y", 1)
-			_place(quality, button, Vector2(5, 37) if compact else Vector2(9, 62), Vector2(18, 20))
-	if selected and compact:
-		var accent := ColorRect.new()
+	var picture := TextureRect.new()
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.visible = false
+	_place(picture, button, Vector2(7, 10) if compact else Vector2(15, 9), Vector2(36, 36) if compact else Vector2(56, 49))
+	var count := _label("", 24, INK)
+	count.add_theme_color_override("font_shadow_color", PAPER_LIGHT)
+	count.add_theme_constant_override("shadow_offset_x", 1)
+	count.add_theme_constant_override("shadow_offset_y", 1)
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	count.visible = false
+	_place(count, button, Vector2(17, 26) if compact else Vector2(39, 52), Vector2(28, 32) if compact else Vector2(38, 32))
+	var quality := _label("★", 12 if compact else 16, GOLD)
+	quality.add_theme_color_override("font_shadow_color", INK)
+	quality.add_theme_constant_override("shadow_offset_x", 1)
+	quality.add_theme_constant_override("shadow_offset_y", 1)
+	quality.visible = false
+	_place(quality, button, Vector2(5, 37) if compact else Vector2(9, 62), Vector2(18, 20))
+	var accent: ColorRect = null
+	if compact:
+		accent = ColorRect.new()
 		accent.color = GOLD
 		accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		accent.visible = false
 		_place(accent, button, Vector2(4, 2), Vector2(42, 3))
+	var number: Label = null
 	if index < 9:
-		var number := _label(str(index + 1), 11 if compact else 13, ACCENT if selected else MUTED)
+		number = _label(str(index + 1), 11 if compact else 13, MUTED)
 		_place(number, button, Vector2(5, 2), Vector2(16, 16))
+	var widgets: Dictionary = {
+		"icon": picture,
+		"count": count,
+		"quality": quality,
+		"accent": accent,
+		"number": number,
+		"selected": -1,
+		"count_size": -1,
+		"quality_tier": -1,
+		"sig": "",
+	}
+	button.set_meta("slot_widgets", widgets)
+	return widgets
+
+func _format_slot_tooltip(item: Dictionary, filled: bool) -> String:
+	if not filled:
+		return "空格"
+	var item_name := str(item.get("name", "空格"))
+	var cnt := _as_int(item.get("count"), 0)
+	var q := _as_int(item.get("quality"), 0)
+	var qname := str(item.get("quality_name", ""))
+	var headline := item_name
+	if q > 0 and not qname.is_empty():
+		headline += "（%s）" % qname
+	if cnt > 1:
+		headline += " × %d" % cnt
+	var details: Array[String] = []
+	var unit_val := _as_int(item.get("value"), 0)
+	if unit_val > 0:
+		details.append("单价 %d 金" % unit_val)
+		if cnt > 1:
+			details.append("整叠 %d 金" % (unit_val * cnt))
+	var stam := _as_int(item.get("stamina"), 0)
+	if stam > 0:
+		details.append("恢复 +%d 力气" % stam)
+	if details.is_empty():
+		return headline
+	return headline + "\n" + " · ".join(details)
+
+func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, compact: bool) -> void:
+	var widgets: Dictionary = button.get_meta("slot_widgets") as Dictionary if button.has_meta("slot_widgets") and button.get_meta("slot_widgets") is Dictionary else _create_slot_widgets(button, index, compact)
+	var cnt := _as_int(item.get("count"), 0)
+	var filled := cnt > 0
+	var icon_id := _as_int(item.get("icon"), -1)
+	var q := _as_int(item.get("quality"), 0)
+	var item_name := str(item.get("name", "空格"))
+	var qname := str(item.get("quality_name", ""))
+	var unit_val := _as_int(item.get("value"), 0)
+	var stam := _as_int(item.get("stamina"), 0)
+	var sel_i := 1 if selected else 0
+	var sig := "%d|%d|%d|%d|%d|%s|%s|%d|%d" % [sel_i, 1 if filled else 0, cnt, icon_id, q, item_name, qname, unit_val, stam]
+	if str(widgets.get("sig", "")) == sig:
+		return
+	widgets["sig"] = sig
+	if sel_i != _as_int(widgets.get("selected"), -1):
+		widgets["selected"] = sel_i
+		button.add_theme_stylebox_override("normal", _box(SELECTED_FILL if selected else Color("dfb278"), RUST if selected else Color("ac713d"), 2 if selected else 1))
+		var accent_v: Variant = widgets.get("accent")
+		if accent_v is ColorRect:
+			(accent_v as ColorRect).visible = selected and compact
+		var number_v: Variant = widgets.get("number")
+		if number_v is Label:
+			(number_v as Label).add_theme_color_override("font_color", ACCENT if selected else MUTED)
+	button.tooltip_text = _format_slot_tooltip(item, filled)
+	var picture: TextureRect = widgets["icon"] as TextureRect
+	var count_lbl: Label = widgets["count"] as Label
+	var quality_lbl: Label = widgets["quality"] as Label
+	if filled:
+		var texture: Texture2D = _icon(icon_id)
+		picture.texture = texture
+		picture.visible = texture != null
+		var count_text := str(cnt)
+		var count_size := 12 if count_text.length() > (2 if compact else 3) else 24
+		if count_size != _as_int(widgets.get("count_size"), -1):
+			widgets["count_size"] = count_size
+			count_lbl.add_theme_font_size_override("font_size", _pixel_font_size(count_size))
+		_set_label_text(count_lbl, count_text)
+		count_lbl.visible = true
+		if q > 0:
+			if q != _as_int(widgets.get("quality_tier"), -1):
+				widgets["quality_tier"] = q
+				quality_lbl.add_theme_color_override("font_color", Color("dce6ee") if q == 1 else Color("b984f5") if q == 3 else GOLD)
+			quality_lbl.visible = true
+		else:
+			quality_lbl.visible = false
+	else:
+		picture.texture = null
+		picture.visible = false
+		_set_label_text(count_lbl, "")
+		count_lbl.visible = false
+		quality_lbl.visible = false
 
 func _icon(id: int) -> Texture2D:
 	if _icons.is_valid() and id >= 0:
@@ -1536,12 +1794,33 @@ func _refresh_tide_meta(state: Dictionary, flats_ok: bool) -> void:
 	var has_eco := state.has("ecology_percent") or state.has("ecology")
 	var eco_pct := _as_int(state.get("ecology_percent"), roundi(clampf(_as_float(state.get("ecology"), 0.72), 0.0, 1.0) * 100.0))
 	var eco_grade := str(state.get("ecology_grade", ""))
+	var tide_hint := str(state.get("tide_hint", ""))
+	var fc := _as_array(state.get("tide_forecast"))
+	var fc_parts := PackedStringArray()
+	var low_time := ""
+	for i: int in range(mini(3, fc.size())):
+		if not (fc[i] is Dictionary):
+			continue
+		var entry := fc[i] as Dictionary
+		var ttxt := str(entry.get("time_text", ""))
+		if i == 0:
+			low_time = ttxt
+		fc_parts.append("%s:%s:%d" % [str(entry.get("label", "")), ttxt, 1 if _as_bool(entry.get("is_spring_tide")) else 0])
+	var sig := "%d|%d|%d|%d|%d|%s|%s|%s" % [
+		1 if typhoon else 0,
+		1 if spring else 0,
+		1 if flats_ok else 0,
+		1 if has_eco else 0,
+		eco_pct,
+		eco_grade,
+		tide_hint,
+		";".join(fc_parts),
+	]
+	if sig == _tide_meta_sig:
+		return
+	_tide_meta_sig = sig
 	var eco_short := "生态 %d%%" % eco_pct
 	var eco_full := "生态 %d%%%s" % [eco_pct, ("(" + eco_grade + ")") if not eco_grade.is_empty() else ""]
-	var low_time := ""
-	var fc := _as_array(state.get("tide_forecast"))
-	if not fc.is_empty() and fc[0] is Dictionary:
-		low_time = str((fc[0] as Dictionary).get("time_text", ""))
 	var bar_style := 3 if typhoon else 2 if spring else 1 if flats_ok else 0
 	if bar_style != _tide_bar_style and is_instance_valid(_tide_bar):
 		_tide_bar_style = bar_style
@@ -1564,7 +1843,9 @@ func _refresh_tide_meta(state: Dictionary, flats_ok: bool) -> void:
 		meta = lead + (" · " + eco_full if has_eco else "")
 		meta_col = MUTED
 	_set_label_text(_tide_meta, meta)
-	_tide_meta.add_theme_color_override("font_color", meta_col)
+	if meta_col != _tide_meta_col:
+		_tide_meta_col = meta_col
+		_tide_meta.add_theme_color_override("font_color", meta_col)
 	if is_instance_valid(_tide_sign):
 		_tide_sign.tooltip_text = _format_tide_tooltip(state)
 
@@ -1627,7 +1908,7 @@ func show_day_summary(summary: Dictionary) -> void:
 			lines.append("• " + s)
 	_day_summary_body.text = "\n".join(lines)
 	if is_instance_valid(_day_summary_scroll):
-		var target_h := clampf(float(lines.size()) * 22.0 + 12.0, 68.0, 210.0)
+		var target_h := clampf(float(lines.size()) * 24.0 + 12.0, 68.0, 210.0)
 		_day_summary_scroll.custom_minimum_size = Vector2(520, target_h)
 		_day_summary_scroll.scroll_vertical = 0
 	_day_summary_duration = 14.0 if not item_lines.is_empty() else 8.5
@@ -1649,6 +1930,29 @@ func reset_session_ui() -> void:
 	_trade_result.clear()
 	_trade_context_kind = -1
 	_celebration_age = 99.0
+	_message_age = 99.0
+	_money_pulse_age = 99.0
+	_money_pulsing = false
+	_money_pulse_gold = false
+	if is_instance_valid(_money):
+		_money.add_theme_color_override("font_color", INK)
+	_inventory_signature = ""
+	_last_inv_ref = []
+	_last_inv_hotbar = -1
+	_last_inv_day = -1
+	_status_chips_sig = ""
+	_precast_signature = ""
+	_tide_meta_sig = ""
+	_tide_meta_col = Color(-1.0, -1.0, -1.0, -1.0)
+	_fish_detail_sig = ""
+	_world_scan_valid = false
+	_world_scan_summary = {}
+	_farm_panel_dirty = true
+	for button: Button in _hotbar:
+		if is_instance_valid(button) and button.has_meta("slot_widgets"):
+			var w: Variant = button.get_meta("slot_widgets")
+			if w is Dictionary:
+				(w as Dictionary)["sig"] = ""
 	if is_instance_valid(_celebration_panel):
 		_celebration_panel.visible = false
 	dismiss_day_summary()
@@ -1663,6 +1967,8 @@ func reset_session_ui() -> void:
 
 func pulse_money() -> void:
 	_money_pulse_age = 0.0
+	_money_pulsing = true
+	_money_pulse_gold = false
 
 func set_quests_summary(quests: Array) -> void:
 	_objective_quests = quests.duplicate(true)
@@ -1670,78 +1976,52 @@ func set_quests_summary(quests: Array) -> void:
 	if not _state.is_empty():
 		_refresh_objectives(_state)
 
-func _refresh_objectives(state: Dictionary) -> void:
+func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
 	if not is_instance_valid(_objective_panel):
 		return
 	if not _objective_enabled or is_modal_open() or not _progress_guard_kind.is_empty():
 		_objective_panel.visible = false
 		return
+	var scan: Dictionary = summary if not summary.is_empty() else _scan_world_hud_summary(state)
 	var tips: Array[String] = []
 	for q: Variant in _objective_quests:
 		if not q is Dictionary: continue
-		var q_acc: bool = q.get("accepted") is bool and q.get("accepted") == true
-		var q_completed: bool = q.get("completed") is bool and q.get("completed") == true
-		if q_acc and not q_completed:
-			tips.append("委托 · %s（%d金）" % [str(q.get("name", "")), int(q.get("reward", 0))])
+		var qd := q as Dictionary
+		if _as_bool(qd.get("accepted")) and not _as_bool(qd.get("completed")):
+			tips.append("委托 · %s（%d金）" % [str(qd.get("name", "")), _as_int(qd.get("reward"), 0)])
 			break
-	var pending_skill: int = int(state.get("pending_profession_skill", -1))
+	var pending_skill: int = _as_int(state.get("pending_profession_skill"), -1)
 	if pending_skill >= 0:
-		tips.append("按 P 选择 %d 级海岸专精" % int(state.get("pending_profession_tier", 5)))
-	var flats_walkable: bool = state.get("flats_walkable") is bool and state.get("flats_walkable") == true
-	if flats_walkable:
+		tips.append("按 P 选择 %d 级海岸专精" % _as_int(state.get("pending_profession_tier"), 5))
+	if _as_bool(state.get("flats_walkable")):
 		tips.append("正在退潮 · 去北滩赶海拾贝")
-	if state.get("cart_today") is bool and state.get("cart_today") == true:
+	if _as_bool(state.get("cart_today")):
 		tips.append("货郎今日到访村口（可购种/渔具）")
 	var raw_stamina: Variant = state.get("stamina")
-	if (raw_stamina is float or raw_stamina is int) and float(raw_stamina) < 25.0:
+	if (raw_stamina is float or raw_stamina is int) and is_finite(float(raw_stamina)) and float(raw_stamina) < 25.0:
 		tips.append("力气偏低 · 按 F 食用随身料理恢复")
 	var raw_minute: Variant = state.get("minute")
-	if (raw_minute is float or raw_minute is int) and float(raw_minute) >= 1320.0:
+	if (raw_minute is float or raw_minute is int) and is_finite(float(raw_minute)) and float(raw_minute) >= 1320.0:
 		tips.append("夜深了 · 记得回外婆小屋休息")
-	var mature := 0
-	var dry := 0
-	var farm_arr: Array = _as_array(state.get("greenhouse_farm") if str(state.get("scene_key", "")) == "greenhouse" else state.get("farm"))
-	for tile: Variant in farm_arr:
-		if not tile is Dictionary: continue
-		var tdict := tile as Dictionary
-		var crop: int = _as_int(tdict.get("crop"), 0)
-		if crop <= 0: continue
-		var watered: bool = _as_bool(tdict.get("watered"))
-		var ready_val: Variant = tdict.get("ready")
-		var is_ready: bool = (ready_val is bool and ready_val == true) if tdict.has("ready") else (_as_int(tdict.get("stage"), 0) >= _as_int(tdict.get("need"), 1))
-		if is_ready:
-			mature += 1
-		elif not watered:
-			dry += 1
+	var mature := _as_int(scan.get("mature"), 0)
+	var dry := _as_int(scan.get("dry"), 0)
 	if mature > 0:
 		tips.append("菜畦 %d 株已成熟待收获" % mature)
 	elif dry > 0 and str(state.get("scene_key", "")) in ["overworld", "greenhouse"]:
 		tips.append("菜畦还有 %d 株今日待浇水" % dry)
-	var m_ready := 0
-	for m: Variant in _as_array(state.get("machines")):
-		if m is Dictionary and _as_bool((m as Dictionary).get("ready")):
-			m_ready += 1
+	var m_ready := _as_int(scan.get("m_ready"), 0)
 	if m_ready > 0:
 		tips.append("加工机 %d 件成品可收取" % m_ready)
-	var hus_ready := 0
-	var hus: Dictionary = _as_dict(state.get("husbandry"))
-	for a: Variant in _as_array(hus.get("animals")):
-		if a is Dictionary and _as_bool((a as Dictionary).get("can_collect")):
-			hus_ready += 1
+	var hus_ready := _as_int(scan.get("hus_ready"), 0)
 	if hus_ready > 0:
 		tips.append("畜棚/鸡舍 %d 份产物待收取" % hus_ready)
-	var plot_ready := 0
-	for pl: Variant in _as_array(state.get("plots")):
-		if pl is Dictionary and _as_bool((pl as Dictionary).get("occupied")):
-			var raw_growth: Variant = (pl as Dictionary).get("growth")
-			if (raw_growth is float or raw_growth is int) and float(raw_growth) >= 0.99:
-				plot_ready += 1
+	var plot_ready := _as_int(scan.get("plot_ready"), 0)
 	if plot_ready > 0:
 		tips.append("潮间养殖架 %d 处已成熟" % plot_ready)
-	var orchard_ready := _count_ready_orchard_trees(state)
+	var orchard_ready := _as_int(scan.get("orchard_ready"), 0)
 	if orchard_ready > 0:
 		tips.append("果园 %d 棵树有果实或树液可收" % orchard_ready)
-	if _is_pond_ready(state):
+	if _as_bool(scan.get("pond_ready")):
 		tips.append("鱼塘已有鱼籽产物可收取")
 	if tips.is_empty():
 		tips.append("去主街告示板接委托，或西码头抛竿垂钓")
@@ -1816,6 +2096,35 @@ func _step_farm_layout(delta: int) -> void:
 	if layouts.is_empty(): return
 	_farm_layout_choice = posmod(_farm_layout_choice + delta, layouts.size())
 	_update_farm_layout_labels()
+
+func _build_farm_layout_selector(parent: Control, at: Vector2, dimensions: Vector2, focusable: bool) -> Dictionary:
+	var layout_card := _paper(at, dimensions, PAPER_LIGHT)
+	parent.add_child(layout_card)
+	var inner := dimensions - Vector2(24, 16)
+	var lbox := Control.new()
+	lbox.custom_minimum_size = inner
+	layout_card.add_child(lbox)
+	var btn_h := 42.0 if focusable else 40.0
+	var btn_y := 6.0 if focusable else 4.0
+	var prev_btn := _button("<", func() -> void: _step_farm_layout(-1))
+	if not focusable:
+		prev_btn.focus_mode = Control.FOCUS_NONE
+	prev_btn.custom_minimum_size = Vector2(44, btn_h)
+	_place(prev_btn, lbox, Vector2(4, btn_y), Vector2(44, btn_h))
+	var name_lbl := _label("", 18, ACCENT)
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place(name_lbl, lbox, Vector2(54, btn_y + 4.0), Vector2(inner.x - 108.0, 34))
+	var next_btn := _button(">", func() -> void: _step_farm_layout(1))
+	if not focusable:
+		next_btn.focus_mode = Control.FOCUS_NONE
+	next_btn.custom_minimum_size = Vector2(44, btn_h)
+	_place(next_btn, lbox, Vector2(inner.x - 48.0, btn_y), Vector2(44, btn_h))
+	var desc_lbl := _label("", 12, MUTED)
+	desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var desc_y := 54.0 if focusable else 48.0
+	_place(desc_lbl, lbox, Vector2(12, desc_y), Vector2(inner.x - 24.0, inner.y - desc_y - 4.0))
+	return {"prev": prev_btn, "next": next_btn, "name": name_lbl, "desc": desc_lbl}
 
 func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	if _modal == "fishing": release_fishing_controls()
@@ -1910,26 +2219,9 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		error_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_progress_guard_error_scroll.add_child(error_text)
 	elif kind == "startup":
-		var layout_card := _paper(Vector2(24, 168), Vector2(620, 108), PAPER_LIGHT)
-		content.add_child(layout_card)
-		var lbox := Control.new()
-		lbox.custom_minimum_size = Vector2(596, 92)
-		layout_card.add_child(lbox)
-		var prev_btn := _button("<", func() -> void: _step_farm_layout(-1))
-		prev_btn.focus_mode = Control.FOCUS_NONE
-		prev_btn.custom_minimum_size = Vector2(44, 40)
-		_place(prev_btn, lbox, Vector2(4, 4), Vector2(44, 40))
-		_startup_layout_name = _label("", 18, ACCENT)
-		_startup_layout_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_place(_startup_layout_name, lbox, Vector2(54, 8), Vector2(488, 34))
-		var next_btn := _button(">", func() -> void: _step_farm_layout(1))
-		next_btn.focus_mode = Control.FOCUS_NONE
-		next_btn.custom_minimum_size = Vector2(44, 40)
-		_place(next_btn, lbox, Vector2(548, 4), Vector2(44, 40))
-		_startup_layout_desc = _label("", 12, MUTED)
-		_startup_layout_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_startup_layout_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_place(_startup_layout_desc, lbox, Vector2(12, 48), Vector2(572, 40))
+		var selector := _build_farm_layout_selector(content, Vector2(24, 168), Vector2(620, 108), false)
+		_startup_layout_name = selector["name"] as Label
+		_startup_layout_desc = selector["desc"] as Label
 		_update_farm_layout_labels()
 	var entries: Array = []
 	var safe_choice := "cancel"
@@ -2022,17 +2314,78 @@ func close_modal() -> void:
 	if is_instance_valid(_note_feedback_button): _note_feedback_button.disabled = false
 	_dialog = {}
 	_bag_cells.clear()
+	_bag_detail_widgets.clear()
+	_detail = null
+	_bag_count = null
+	_swap_button = null
+	_bag_sell_fish = null
+	_bag_sell_goods = null
 	_elevator_buttons.clear()
 	_elevator_floors.clear()
 	_recipe_controls.clear()
 	_quests_controls.clear()
 	_restart_controls.clear()
 	_geode_smith_buttons.clear()
+	_geode_controls.clear()
+	_geode_gold_pill = null
+	_geode_smith_hint = null
+	_hall_select_buttons.clear()
+	_museum_controls.clear()
+	_fish_controls.clear()
+	_fish_detail_sig = ""
+	_fish_icon_badge = null
+	_fish_state = {}
+	_animal_controls.clear()
+	_supply_buttons.clear()
+	_supply_labels.clear()
+	_supply_icons.clear()
+	_book_tabs.clear()
+	_book_frame = null
+	_book_body = null
+	_book_list_scroll = null
+	_book_read_scroll = null
+	_book_tab_scroll = null
+	_sleep_buttons.clear()
+	_sleep_cards.clear()
+	_sleep_scrolls.clear()
+	_sleep_error_labels.clear()
+	_sleep_cancel_button = null
+	_pause_buttons.clear()
+	_pause_snap_label = null
+	_autosave_button = null
+	_save_button = null
+	_load_button = null
+	_audio_sliders.clear()
+	_audio_value_labels.clear()
+	_audio_back_button = null
+	_audio_error_scroll = null
+	_audio_error_label = null
+	_audio_error_heading = null
+	_audio_error_card = null
+	_skills_controls.clear()
+	_map_view = null
+	_map_legend = null
+	_restart_layout_name = null
+	_restart_layout_desc = null
+	_trade_summary = null
+	_trade_gold_label = null
+	_trade_scroll = null
+	_trade_scroll_hint = null
+	_trade_fish_button = null
+	_trade_goods_button = null
+	_seed_buy_button = null
+	_seed_gold_pill = null
+	_seed_price_label = null
+	_seed_varieties_scroll = null
+	_seed_content = null
+	_supply_content = null
+	_seed_tab = null
+	_supply_tab = null
+	_supply_rows = null
+	_supply_message = null
+	_supply_message_scroll = null
 	_recipe_scroll = null
 	_quests_scroll = null
-	_book_tab_scroll = null
-	_bag_sell_fish = null
-	_bag_sell_goods = null
 	if is_instance_valid(_modal_layer):
 		_clear_children(_modal_layer)
 	if is_instance_valid(_shade):
@@ -2089,6 +2442,7 @@ func open_bag() -> void:
 		cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		cell.pressed.connect(func() -> void: _select_bag(index))
 		grid.add_child(cell)
+		_create_slot_widgets(cell, index, false)
 		_bag_cells.append(cell)
 	var detail_panel := _paper(Vector2(612, 108), Vector2(366, 372), PAPER_LIGHT)
 	detail_panel.clip_contents = true
@@ -2096,6 +2450,7 @@ func open_bag() -> void:
 	_detail = VBoxContainer.new()
 	_detail.add_theme_constant_override("separation", 4)
 	detail_panel.add_child(_detail)
+	_build_bag_detail_pool()
 	_bag_sell_fish = _button("1  批量售卖新鲜渔获", func() -> void:
 		if _as_int(_state.get("trade_kind"), -1) == 0:
 			command.emit("sell", {"kind": 0}))
@@ -2112,17 +2467,116 @@ func open_bag() -> void:
 	_place(help, frame, Vector2(618, 490), Vector2(350, 60))
 	_refresh_bag()
 
+func _build_bag_detail_pool() -> void:
+	_bag_detail_widgets.clear()
+	var empty_title := _label("", 25, ACCENT)
+	empty_title.visible = false
+	_detail.add_child(empty_title)
+	var empty_body := _label("", 19, MUTED)
+	empty_body.custom_minimum_size.y = 100
+	empty_body.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	empty_body.visible = false
+	_detail.add_child(empty_body)
+	var empty_total := _label("", 16, INK)
+	empty_total.visible = false
+	_detail.add_child(empty_total)
+	var empty_ship := _label("", 16, ACCENT)
+	empty_ship.visible = false
+	_detail.add_child(empty_ship)
+	var hero_row := HBoxContainer.new()
+	hero_row.custom_minimum_size.y = 66
+	hero_row.add_theme_constant_override("separation", 12)
+	hero_row.visible = false
+	_detail.add_child(hero_row)
+	var hero_frame := PanelContainer.new()
+	hero_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
+	hero_row.add_child(hero_frame)
+	var hero := TextureRect.new()
+	hero.custom_minimum_size = Vector2(56, 56)
+	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	hero_frame.add_child(hero)
+	var category := _label("", 17, ACCENT)
+	category.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hero_row.add_child(category)
+	var name_label := _label("", 27)
+	name_label.clip_text = true
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_label.visible = false
+	_detail.add_child(name_label)
+	var quality_label := _label("", 12, MUTED)
+	quality_label.visible = false
+	_detail.add_child(quality_label)
+	var value_label := _label("", 18)
+	value_label.visible = false
+	_detail.add_child(value_label)
+	var cap_label := _label("", 12, MUTED)
+	cap_label.visible = false
+	_detail.add_child(cap_label)
+	var fresh_label := _label("", 12, MUTED)
+	fresh_label.visible = false
+	_detail.add_child(fresh_label)
+	var growing_label := _label("", 12, MUTED)
+	growing_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	growing_label.visible = false
+	_detail.add_child(growing_label)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.visible = false
+	_detail.add_child(spacer)
+	var eat_btn := _button("F  食用", func() -> void: command.emit("eat", {"slot": _selected}), true)
+	eat_btn.custom_minimum_size.y = 40
+	eat_btn.visible = false
+	_detail.add_child(eat_btn)
+	var equip_btn := _button("R  装备", func() -> void: command.emit("equip", {"slot": _selected}))
+	equip_btn.custom_minimum_size.y = 40
+	equip_btn.visible = false
+	_detail.add_child(equip_btn)
+	_swap_button = _button("E  选为手持物品", _activate_selected, true)
+	_swap_button.custom_minimum_size.y = 40
+	_swap_button.visible = false
+	_detail.add_child(_swap_button)
+	_bag_detail_widgets = {
+		"empty_title": empty_title,
+		"empty_body": empty_body,
+		"empty_total": empty_total,
+		"empty_ship": empty_ship,
+		"hero_row": hero_row,
+		"hero_icon": hero,
+		"category": category,
+		"name": name_label,
+		"quality": quality_label,
+		"value": value_label,
+		"cap": cap_label,
+		"cap_col": Color(-1.0, -1.0, -1.0, -1.0),
+		"fresh": fresh_label,
+		"growing": growing_label,
+		"spacer": spacer,
+		"eat_btn": eat_btn,
+		"equip_btn": equip_btn,
+	}
+
 func _select_bag(index: int) -> void:
+	var prev_selected := _selected
 	_selected = clampi(index, 0, 23)
-	_refresh_bag()
+	if _modal != "bag" or not is_instance_valid(_detail):
+		return
+	var inventory: Array = _as_array(_state.get("inventory"))
+	if prev_selected >= 0 and prev_selected < _bag_cells.size():
+		var prev_item: Dictionary = _as_dict(inventory[prev_selected]) if prev_selected < inventory.size() else {}
+		_fill_slot(_bag_cells[prev_selected], prev_item, prev_selected, prev_selected == _selected, false)
+	if _selected != prev_selected and _selected >= 0 and _selected < _bag_cells.size():
+		var cur_item: Dictionary = _as_dict(inventory[_selected]) if _selected < inventory.size() else {}
+		_fill_slot(_bag_cells[_selected], cur_item, _selected, true, false)
+	_refresh_bag_detail(inventory)
 
 func _bag_total_value(inventory: Array) -> int:
 	var total := 0
 	for slot: Variant in inventory:
 		if not slot is Dictionary:
 			continue
-		var cnt := int((slot as Dictionary).get("count", 0))
-		var val := int((slot as Dictionary).get("value", 0))
+		var cnt := _as_int((slot as Dictionary).get("count"), 0)
+		var val := _as_int((slot as Dictionary).get("value"), 0)
 		if cnt > 0 and val > 0:
 			total += cnt * val
 	return total
@@ -2149,45 +2603,92 @@ func _refresh_bag() -> void:
 		var item: Dictionary = _as_dict(inventory[index]) if index < inventory.size() else {}
 		_fill_slot(_bag_cells[index], item, index, index == _selected, false)
 	_bag_count.text = "%d / 24 格    零钱 %d 金" % [_used_slots(), _as_int(_state.get("money"), 0)]
-	_clear_children(_detail)
+	_refresh_bag_detail(inventory)
+
+func _refresh_bag_detail(inventory: Array) -> void:
+	if _modal != "bag" or not is_instance_valid(_detail) or _bag_detail_widgets.is_empty():
+		return
+	var empty_title: Label = _bag_detail_widgets["empty_title"] as Label
+	var empty_body: Label = _bag_detail_widgets["empty_body"] as Label
+	var empty_total: Label = _bag_detail_widgets["empty_total"] as Label
+	var empty_ship: Label = _bag_detail_widgets["empty_ship"] as Label
+	var hero_row: HBoxContainer = _bag_detail_widgets["hero_row"] as HBoxContainer
+	var hero_icon: TextureRect = _bag_detail_widgets["hero_icon"] as TextureRect
+	var category_lbl: Label = _bag_detail_widgets["category"] as Label
+	var name_label: Label = _bag_detail_widgets["name"] as Label
+	var quality_label: Label = _bag_detail_widgets["quality"] as Label
+	var value_label: Label = _bag_detail_widgets["value"] as Label
+	var cap_label: Label = _bag_detail_widgets["cap"] as Label
+	var fresh_label: Label = _bag_detail_widgets["fresh"] as Label
+	var growing_label: Label = _bag_detail_widgets["growing"] as Label
+	var spacer: Control = _bag_detail_widgets["spacer"] as Control
+	var eat_btn: Button = _bag_detail_widgets["eat_btn"] as Button
+	var equip_btn: Button = _bag_detail_widgets["equip_btn"] as Button
 	var item: Dictionary = _as_dict(inventory[_selected]) if _selected < inventory.size() else {}
-	if _as_int(item.get("count"), 0) <= 0:
-		_detail.add_child(_label("空着的一格", 25, ACCENT))
-		var empty := _label("给下一次退潮的收获\n留一点位置。", 19, MUTED)
-		empty.custom_minimum_size.y = 100
-		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_detail.add_child(empty)
+	var cnt: int = _as_int(item.get("count"), 0)
+	if cnt <= 0:
+		_set_label_text(empty_title, "空着的一格")
+		empty_title.visible = true
+		_set_label_text(empty_body, "给下一次退潮的收获\n留一点位置。")
+		empty_body.visible = true
 		var total_val := _bag_total_value(inventory)
 		if total_val > 0:
-			_detail.add_child(_label("竹筐总估值约 %d 金" % total_val, 16, INK))
+			_set_label_text(empty_total, "竹筐总估值约 %d 金" % total_val)
+			empty_total.visible = true
+		else:
+			_set_label_text(empty_total, "")
+			empty_total.visible = false
 		var ship_cnt: int = _as_int(_state.get("shipping_count"), 0)
 		if ship_cnt > 0:
-			_detail.add_child(_label("出货箱待结 · %d 件" % ship_cnt, 16, ACCENT))
+			_set_label_text(empty_ship, "出货箱待结 · %d 件" % ship_cnt)
+			empty_ship.visible = true
+		else:
+			_set_label_text(empty_ship, "")
+			empty_ship.visible = false
+		hero_icon.texture = null
+		_set_label_text(category_lbl, "")
+		hero_row.visible = false
+		_set_label_text(name_label, "")
+		name_label.visible = false
+		_set_label_text(quality_label, "")
+		quality_label.visible = false
+		_set_label_text(value_label, "")
+		value_label.visible = false
+		_set_label_text(cap_label, "")
+		cap_label.visible = false
+		_set_label_text(fresh_label, "")
+		fresh_label.visible = false
+		_set_label_text(growing_label, "")
+		growing_label.visible = false
+		spacer.visible = false
+		eat_btn.visible = false
+		equip_btn.visible = false
+		if is_instance_valid(_swap_button):
+			_swap_button.visible = false
 		return
-	var hero_row := HBoxContainer.new()
-	hero_row.custom_minimum_size.y = 66
-	hero_row.add_theme_constant_override("separation", 12)
-	_detail.add_child(hero_row)
-	var hero_frame := PanelContainer.new()
-	hero_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
-	hero_row.add_child(hero_frame)
-	var hero := TextureRect.new()
-	hero.texture = _icon(_as_int(item.get("icon"), -1))
-	hero.custom_minimum_size = Vector2(56, 56)
-	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hero_frame.add_child(hero)
-	var category := _label(str(item.get("category", "随身物品")), 17, ACCENT)
-	category.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hero_row.add_child(category)
-	var name_label := _label(str(item.get("name", "")), 27)
-	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_detail.add_child(name_label)
-	_detail.add_child(_label("%s  ·  %d 件" % [str(item.get("quality_name", "普通品质")), _as_int(item.get("count"), 0)], 12, MUTED))
+	_set_label_text(empty_title, "")
+	empty_title.visible = false
+	_set_label_text(empty_body, "")
+	empty_body.visible = false
+	_set_label_text(empty_total, "")
+	empty_total.visible = false
+	_set_label_text(empty_ship, "")
+	empty_ship.visible = false
+	hero_icon.texture = _icon(_as_int(item.get("icon"), -1))
+	_set_label_text(category_lbl, str(item.get("category", "随身物品")))
+	hero_row.visible = true
+	_set_label_text(name_label, str(item.get("name", "")))
+	name_label.visible = true
+	_set_label_text(quality_label, "%s  ·  %d 件" % [str(item.get("quality_name", "普通品质")), cnt])
+	quality_label.visible = true
 	var unit_val: int = _as_int(item.get("value"), 0)
-	var cnt: int = _as_int(item.get("count"), 0)
-	var val_text := "估值  %d 金 / 件  ·  整叠 %d 金" % [unit_val, unit_val * cnt] if cnt > 1 and unit_val > 0 else "估值  %d 金 / 件" % unit_val
-	_detail.add_child(_label(val_text, 18))
+	if unit_val > 0:
+		var val_text := "估值  %d 金 / 件  ·  整叠 %d 金" % [unit_val, unit_val * cnt] if cnt > 1 else "估值  %d 金 / 件" % unit_val
+		_set_label_text(value_label, val_text)
+		value_label.visible = true
+	else:
+		_set_label_text(value_label, "")
+		value_label.visible = false
 	var cap_tag := ""
 	var cap_col := MUTED
 	var is_equipped: bool = _as_bool(item.get("equipped"))
@@ -2203,32 +2704,38 @@ func _refresh_bag() -> void:
 		cap_tag = "可食用（按 F 快速恢复）"
 		cap_col = Color("3f7a38")
 	if not cap_tag.is_empty():
-		_detail.add_child(_label(cap_tag, 12, cap_col))
+		_set_label_text(cap_label, cap_tag)
+		if cap_col != (_bag_detail_widgets["cap_col"] as Color):
+			_bag_detail_widgets["cap_col"] = cap_col
+			cap_label.add_theme_color_override("font_color", cap_col)
+		cap_label.visible = true
+	else:
+		_set_label_text(cap_label, "")
+		cap_label.visible = false
 	var is_fresh: bool = _as_bool(item.get("fresh"))
 	var fresh_text := "新鲜渔获，适合尽早出售" if str(item.get("zhen_sale_status", "")) == "accepted" and is_fresh else ""
 	if not fresh_text.is_empty():
-		_detail.add_child(_label(fresh_text, 12, MUTED))
-	var growing_info := str(item.get("growing_info",""))
+		_set_label_text(fresh_label, fresh_text)
+		fresh_label.visible = true
+	else:
+		_set_label_text(fresh_label, "")
+		fresh_label.visible = false
+	var growing_info := str(item.get("growing_info", ""))
 	if not growing_info.is_empty():
-		var growing := _label(growing_info,12,MUTED)
-		growing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_detail.add_child(growing)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_detail.add_child(spacer)
+		_set_label_text(growing_label, growing_info)
+		growing_label.visible = true
+	else:
+		_set_label_text(growing_label, "")
+		growing_label.visible = false
+	spacer.visible = true
+	eat_btn.visible = is_edible
+	equip_btn.visible = is_equipable
 	if is_equipable:
-		var equip := _button("已装备" if is_equipped else "R  装备",func() -> void: command.emit("equip",{"slot":_selected}))
-		equip.custom_minimum_size.y = 40
-		equip.disabled = is_equipped
-		_detail.add_child(equip)
-	if is_edible:
-		var eat_btn := _button("F  食用",func() -> void: command.emit("eat",{"slot":_selected}),true)
-		eat_btn.custom_minimum_size.y = 40
-		_detail.add_child(eat_btn)
-	var action_text := "E  选为手持物品" if _selected < 9 else "E  与快捷栏 %d 交换" % (_as_int(_state.get("hotbar"), 0) + 1)
-	_swap_button = _button(action_text, _activate_selected, true)
-	_swap_button.custom_minimum_size.y = 40
-	_detail.add_child(_swap_button)
+		equip_btn.text = "已装备" if is_equipped else "R  装备"
+		equip_btn.disabled = is_equipped
+	if is_instance_valid(_swap_button):
+		_swap_button.text = "E  选为手持物品" if _selected < 9 else "E  与快捷栏 %d 交换" % (_as_int(_state.get("hotbar"), 0) + 1)
+		_swap_button.visible = true
 
 func _activate_selected() -> void:
 	var inventory: Array = _as_array(_state.get("inventory"))
@@ -2252,6 +2759,8 @@ func show_map() -> void:
 	_map_view.set_state(_state)
 	_map_legend = _label(_format_map_tide_legend(_state), 16, MUTED)
 	_map_legend.clip_text = true
+	_map_legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_map_legend.tooltip_text = _format_tide_tooltip(_state)
 	_place(_map_legend, frame, Vector2(24, 582), Vector2(928, 24))
 
 func show_dialog(data: Dictionary) -> void:
@@ -2653,6 +3162,7 @@ func _audio_back() -> void:
 func _cycle_focus(controls: Array, backwards: bool = false) -> void:
 	var enabled: Array[Control] = []
 	for control: Control in controls:
+		if not is_instance_valid(control): continue
 		if control.focus_mode == Control.FOCUS_NONE: continue
 		if control is BaseButton and (control as BaseButton).disabled: continue
 		enabled.append(control)
@@ -2660,6 +3170,25 @@ func _cycle_focus(controls: Array, backwards: bool = false) -> void:
 	var index := enabled.find(get_viewport().gui_get_focus_owner())
 	if index < 0: index = 0 if backwards else -1
 	enabled[posmod(index + (-1 if backwards else 1), enabled.size())].grab_focus()
+
+func _scroll_by_key(scroll: ScrollContainer, key: int, line_step: int = 48, page_step: int = -1) -> bool:
+	if not is_instance_valid(scroll):
+		return false
+	if key not in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+		return false
+	var actual_page: int = line_step if page_step < 0 else page_step
+	var delta: int = -actual_page if key == KEY_PAGEUP else actual_page if key == KEY_PAGEDOWN else -line_step if key == KEY_UP else line_step
+	scroll.scroll_vertical += delta
+	return true
+
+func _activate_focused_button(allowed: Array = []) -> bool:
+	var focused := get_viewport().gui_get_focus_owner()
+	if not (focused is Button) or (focused as Button).disabled:
+		return false
+	if not allowed.is_empty() and not allowed.has(focused):
+		return false
+	(focused as Button).pressed.emit()
+	return true
 
 func open_hall(data: Dictionary) -> void:
 	if not _progress_guard_kind.is_empty(): return
@@ -3108,12 +3637,10 @@ func _handle_museum_key(key_event: InputEventKey, key: int) -> bool:
 	elif key == KEY_TAB:
 		_cycle_focus(_museum_controls, key_event.shift_pressed)
 	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
-		var focused := get_viewport().gui_get_focus_owner()
-		if focused is Button and _museum_controls.has(focused) and not (focused as Button).disabled:
-			focused.pressed.emit()
-		elif focused == _museum_list:
-			var selection := _museum_list.get_selected_items()
-			if not selection.is_empty(): _inspect_museum_item(int(selection[0]))
+		if not _activate_focused_button(_museum_controls):
+			if get_viewport().gui_get_focus_owner() == _museum_list:
+				var selection := _museum_list.get_selected_items()
+				if not selection.is_empty(): _inspect_museum_item(int(selection[0]))
 	elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused == _museum_list and _museum_list.item_count > 0:
@@ -3130,9 +3657,9 @@ func _handle_museum_key(key_event: InputEventKey, key: int) -> bool:
 				if _modal == "museum" and _progress_guard_kind.is_empty() and not _museum_pending and item_id is int:
 					command.emit("museum_inspect_explicit", {"item_id": item_id})
 		elif focused == _museum_details_scroll:
-			_museum_details_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+			_scroll_by_key(_museum_details_scroll, key, 64)
 		elif focused == _museum_status_scroll:
-			_museum_status_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+			_scroll_by_key(_museum_status_scroll, key, 64)
 	return true
 
 func show_geode(data: Dictionary) -> void:
@@ -3145,6 +3672,7 @@ func open_geode(data: Dictionary) -> void:
 	_geode_pending = false
 	_geode_smith_buttons.clear()
 	var frame := _modal_frame("打开潮石 · 铁匠锻造", "在铁砧处开启潮石、熔炼矿锭或升级工具与武器", Vector2(140, 56), Vector2(1000, 608), _close_geode)
+	_geode_gold_pill = _header_pill(frame, Vector2(734, 22), "零钱 %d 金" % _as_int(_state.get("money"), 0), 14, ACCENT, GOLD)
 	var geode_info_card := _paper(Vector2(18, 102), Vector2(936, 48), PAPER_LIGHT)
 	geode_info_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(geode_info_card)
@@ -3199,6 +3727,10 @@ func _smith_action(action: String, payload: Dictionary) -> void:
 		if is_instance_valid(btn): btn.disabled = true
 	command.emit(action, payload)
 
+func _set_geode_smith_hint(text: String) -> void:
+	if is_instance_valid(_geode_smith_hint):
+		_set_label_text(_geode_smith_hint, text)
+
 func update_geode(data: Dictionary, message: String = "") -> void:
 	if _modal != "geode": return
 	if data.get("ok") != true:
@@ -3210,8 +3742,11 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 	var prev_smith_key := str(focused.get_meta("smith_key", "")) if is_instance_valid(focused) else ""
 	_geode_pending = false
 	_geode_data = data.duplicate(true)
+	if is_instance_valid(_geode_gold_pill):
+		var geode_money: int = _as_int(data.get("money", _state.get("money")), 0)
+		_set_label_text(_geode_gold_pill, "零钱 %d 金" % geode_money)
 	_geode_info.text = "潮石：%s 块    每次消耗：%s 块" % [str(data.get("geode_count", "—")), str(data.get("cost_count", "—"))]
-	_geode_open.disabled = not _as_bool(data.get("can_open")) or not data.get("geode_count") is int or int(data.get("geode_count", 0)) < 1 or not data.get("cost_count") is int or int(data.get("cost_count", 0)) != 1
+	_geode_open.disabled = not _as_bool(data.get("can_open")) or not data.get("geode_count") is int or _as_int(data.get("geode_count"), 0) < 1 or not data.get("cost_count") is int or _as_int(data.get("cost_count"), 0) != 1
 	var lines: Array[String] = []
 	if not message.is_empty(): lines.append(message)
 	if data.get("description") is String and not str(data["description"]).is_empty(): lines.append(str(data["description"]))
@@ -3219,6 +3754,7 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 	_geode_result.text = "\n".join(lines)
 
 	_geode_smith_buttons.clear()
+	_geode_smith_hint = null
 	_clear_children(_geode_smith_rows)
 	var raw_smith: Variant = data.get("smith")
 	var has_smith: bool = raw_smith is Dictionary and not (raw_smith as Dictionary).is_empty()
@@ -3234,6 +3770,7 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 		var top_row := HBoxContainer.new()
 		top_row.add_theme_constant_override("separation", 10)
 		_geode_smith_rows.add_child(top_row)
+		var default_hint := ""
 		var smelt_label := str(smith.get("smelt_label", ""))
 		if smelt_label.is_empty(): smelt_label = "熔炼矿石"
 		var smelt_btn := _button(smelt_label, func() -> void: _smith_action("smith_smelt", {}), true)
@@ -3241,6 +3778,11 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 		smelt_btn.add_theme_font_size_override("font_size", 16)
 		smelt_btn.clip_text = true
 		smelt_btn.disabled = not _as_bool(smith.get("can_smelt"))
+		var smelt_reason := str(smith.get("smelt_reason", ""))
+		var smelt_hint := smelt_reason if not smelt_reason.is_empty() else (smelt_label + (" · 可立即熔炼" if not smelt_btn.disabled else " · 暂缺矿石或煤炭"))
+		smelt_btn.tooltip_text = smelt_hint
+		smelt_btn.focus_entered.connect(func() -> void: _set_geode_smith_hint(smelt_hint))
+		smelt_btn.mouse_entered.connect(func() -> void: _set_geode_smith_hint(smelt_hint))
 		smelt_btn.set_meta("smith_key", "smelt")
 		top_row.add_child(smelt_btn)
 		_geode_smith_buttons.append(smelt_btn)
@@ -3254,7 +3796,13 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 			wbtn.add_theme_font_size_override("font_size", 16)
 			wbtn.clip_text = true
 			wbtn.disabled = not _as_bool(wup.get("can_upgrade"))
-			wbtn.tooltip_text = str(wup.get("reason", ""))
+			var wreason := str(wup.get("reason", ""))
+			wbtn.tooltip_text = wreason
+			var whint := ("%s：%s" % [wname, wreason]) if not wreason.is_empty() else ("可升级：" + wtext)
+			if default_hint.is_empty() and not wreason.is_empty():
+				default_hint = whint
+			wbtn.focus_entered.connect(func() -> void: _set_geode_smith_hint(whint))
+			wbtn.mouse_entered.connect(func() -> void: _set_geode_smith_hint(whint))
 			wbtn.set_meta("smith_key", "weapon")
 			top_row.add_child(wbtn)
 			_geode_smith_buttons.append(wbtn)
@@ -3277,10 +3825,22 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 				tbtn.add_theme_font_size_override("font_size", 16)
 				tbtn.clip_text = true
 				tbtn.disabled = tid < 0 or not _as_bool(t.get("can_upgrade"))
-				tbtn.tooltip_text = str(t.get("reason", ""))
+				var treason := str(t.get("reason", ""))
+				tbtn.tooltip_text = treason
+				var thint := ("%s：%s" % [tname, treason]) if not treason.is_empty() else ("可升级：" + ttext)
+				if default_hint.is_empty() and not treason.is_empty():
+					default_hint = thint
+				tbtn.focus_entered.connect(func() -> void: _set_geode_smith_hint(thint))
+				tbtn.mouse_entered.connect(func() -> void: _set_geode_smith_hint(thint))
 				tbtn.set_meta("smith_key", "tool:%d" % tid)
 				grid.add_child(tbtn)
 				_geode_smith_buttons.append(tbtn)
+		_geode_smith_hint = _label(default_hint if not default_hint.is_empty() else "Tab 选择熔炼或升级项目查看说明", 16, MUTED)
+		_geode_smith_hint.add_theme_font_size_override("font_size", 16)
+		_geode_smith_hint.custom_minimum_size = Vector2(900, 22)
+		_geode_smith_hint.clip_text = true
+		_geode_smith_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_geode_smith_rows.add_child(_geode_smith_hint)
 	else:
 		_geode_result_card.position = Vector2(18, 158)
 		_geode_result_card.size = Vector2(936, 354)
@@ -3312,11 +3872,9 @@ func _handle_geode_key(key_event: InputEventKey, key: int) -> bool:
 	elif key == KEY_TAB:
 		_cycle_focus(_geode_controls, key_event.shift_pressed)
 	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
-		var focused := get_viewport().gui_get_focus_owner()
-		if focused is Button and _geode_controls.has(focused) and not (focused as Button).disabled:
-			focused.pressed.emit()
+		_activate_focused_button(_geode_controls)
 	elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and get_viewport().gui_get_focus_owner() == _geode_result_scroll:
-		_geode_result_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+		_scroll_by_key(_geode_result_scroll, key, 64)
 	return true
 
 # Main forwards real Bridge results; no animal references are inferred from grouped HUD rows.
@@ -3346,8 +3904,8 @@ func show_animal_targets(data: Dictionary) -> void:
 	_animal_rows = VBoxContainer.new()
 	_animal_rows.add_theme_constant_override("separation", 2)
 	_place(_animal_rows, frame, Vector2(24, 102), Vector2(560, 320))
-	_animal_prev = _button("上一页", func() -> void: _request_animal_page(maxi(0, int(_animal_page.get("offset", 0)) - ANIMAL_PAGE_SIZE)))
-	_animal_next = _button("下一页", func() -> void: _request_animal_page(int(_animal_page.get("next_offset", -1))))
+	_animal_prev = _button("上一页", func() -> void: _request_animal_page(maxi(0, _as_int(_animal_page.get("offset"), 0) - ANIMAL_PAGE_SIZE)))
+	_animal_next = _button("下一页", func() -> void: _request_animal_page(_as_int(_animal_page.get("next_offset"), -1)))
 	_place(_animal_prev, frame, Vector2(24, 448), Vector2(150, 48))
 	_place(_animal_next, frame, Vector2(190, 448), Vector2(150, 48))
 	_animal_page_label = _label("", 14, MUTED)
@@ -3447,7 +4005,7 @@ func update_animal_targets(data: Dictionary) -> void:
 	if is_instance_valid(_animal_count_label):
 		_animal_count_label.text = "本页 %d 只" % row_index if row_index > 0 else "附近暂无"
 	if is_instance_valid(_animal_page_label):
-		var page_num: int = maxi(1, int(data.get("offset", 0)) / ANIMAL_PAGE_SIZE + 1)
+		var page_num: int = maxi(1, _as_int(data.get("offset"), 0) / ANIMAL_PAGE_SIZE + 1)
 		_animal_page_label.text = "第 %d 页 · 本页 %d 只" % [page_num, row_index]
 	_update_animal_buttons()
 
@@ -3521,6 +4079,7 @@ func show_fishing(state: Dictionary) -> void:
 		return
 	_start_modal("fishing")
 	_fish_session = token
+	_fish_detail_sig = ""
 	_fish_keys.clear()
 	_fish_pointer_axis = 0
 	_fish_focus_keys.clear()
@@ -3671,9 +4230,9 @@ func update_fishing_state(state: Dictionary) -> void:
 			if absf(float(fish) - _fish_last_pos) > 0.002:
 				_fish_icon_badge.flip_h = float(fish) < _fish_last_pos
 			_fish_last_pos = float(fish)
-	_fish_state = state.duplicate(true)
-	var paused: bool = state.get("paused") is bool and state.get("paused") == true
-	var active: bool = state.get("active") is bool and state.get("active") == true
+	_fish_state = state
+	var paused: bool = _as_bool(state.get("paused"))
+	var active: bool = _as_bool(state.get("active"))
 	var tone := 0
 	if valid and active and not paused:
 		tone = 2 if can_confirm else 1 if inside else 0
@@ -3684,34 +4243,63 @@ func update_fishing_state(state: Dictionary) -> void:
 	_fish_up.disabled = paused or not valid or not active
 	_fish_down.disabled = paused or not valid or not active
 	_fish_confirm.disabled = paused or not valid or not active
-	_fish_status.text = "钓鱼已暂停" if paused else "钓鱼状态暂不可用" if not valid or not active else "鱼影在绿条内" if inside else "让鱼影留在绿条内"
+	var status_text := "钓鱼已暂停" if paused else "钓鱼状态暂不可用" if not valid or not active else "鱼影在绿条内" if inside else "让鱼影留在绿条内"
 	if active and valid and not paused and state.get("can_confirm") is bool:
-		_fish_status.text += " · 可起网" if state.can_confirm else " · 尚未稳住"
+		status_text += " · 可起网" if _as_bool(state.get("can_confirm")) else " · 尚未稳住"
+	_set_label_text(_fish_status, status_text)
 	var rod: Variant = state.get("rod_name")
 	var bait: Variant = state.get("bait_text")
-	var hooks: Variant = state.get("hooks")
-	var parts: Array[String] = []
-	if rod is String and not rod.is_empty(): parts.append("鱼竿：" + rod)
-	if bait is String and not bait.is_empty():
-		parts.append("鱼饵：" + bait)
-	elif state.get("bait_name") is String and not state.bait_name.is_empty():
-		var bait_line: String = "鱼饵：" + state.bait_name
-		if state.get("bait_count") is int and state.bait_count >= 0: bait_line += " × %d" % state.bait_count
-		parts.append(bait_line)
-	if state.get("bait_policy_label") is String and not state.bait_policy_label.is_empty(): parts.append(state.bait_policy_label)
-	if hooks is Array:
-		var names: Array[String] = []
-		for hook in hooks:
-			if hook is String and not hook.is_empty(): names.append(hook)
-			elif hook is Dictionary and hook.get("name") is String and not hook.name.is_empty():
-				var hook_name: String = hook.name
-				if hook.get("count") is int and hook.count >= 0: hook_name += " × %d" % hook.count
-				names.append(hook_name)
-		if not names.is_empty(): parts.append("钓钩：" + "、".join(names))
-	_fish_detail.text = "  ·  ".join(parts)
+	var bait_name_v: Variant = state.get("bait_name")
+	var bait_count_v: Variant = state.get("bait_count")
+	var bait_policy_v: Variant = state.get("bait_policy_label")
 	var effect: Variant = state.get("bait_effect_text")
-	if effect is String and not effect.is_empty():
-		_fish_detail.text += ("\n" if not _fish_detail.text.is_empty() else "") + effect
+	var hooks: Variant = state.get("hooks")
+	var hooks_sig := ""
+	if hooks is Array:
+		var hparts := PackedStringArray()
+		for hook: Variant in hooks as Array:
+			if hook is String:
+				hparts.append(hook as String)
+			elif hook is Dictionary:
+				var hd := hook as Dictionary
+				hparts.append("%s:%s" % [str(hd.get("name", "")), str(hd.get("count", ""))])
+		hooks_sig = ",".join(hparts)
+	var detail_sig := "%s|%s|%s|%s|%s|%s|%s" % [
+		str(rod) if rod is String else "",
+		str(bait) if bait is String else "",
+		str(bait_name_v) if bait_name_v is String else "",
+		str(bait_count_v) if bait_count_v is int else "",
+		str(bait_policy_v) if bait_policy_v is String else "",
+		str(effect) if effect is String else "",
+		hooks_sig,
+	]
+	if detail_sig != _fish_detail_sig:
+		_fish_detail_sig = detail_sig
+		var parts: Array[String] = []
+		if rod is String and not (rod as String).is_empty(): parts.append("鱼竿：" + (rod as String))
+		if bait is String and not (bait as String).is_empty():
+			parts.append("鱼饵：" + (bait as String))
+		elif bait_name_v is String and not (bait_name_v as String).is_empty():
+			var bait_line: String = "鱼饵：" + (bait_name_v as String)
+			if bait_count_v is int and (bait_count_v as int) >= 0: bait_line += " × %d" % (bait_count_v as int)
+			parts.append(bait_line)
+		if bait_policy_v is String and not (bait_policy_v as String).is_empty(): parts.append(bait_policy_v as String)
+		if hooks is Array:
+			var names: Array[String] = []
+			for hook: Variant in hooks as Array:
+				if hook is String and not (hook as String).is_empty(): names.append(hook as String)
+				elif hook is Dictionary:
+					var hd := hook as Dictionary
+					if hd.get("name") is String and not str(hd.get("name", "")).is_empty():
+						var hook_name: String = str(hd.get("name", ""))
+						var hcnt: Variant = hd.get("count")
+						if hcnt is int and (hcnt as int) >= 0: hook_name += " × %d" % (hcnt as int)
+						names.append(hook_name)
+			if not names.is_empty(): parts.append("钓钩：" + "、".join(names))
+		var detail_text := "  ·  ".join(parts)
+		if effect is String and not (effect as String).is_empty():
+			detail_text += ("\n" if not detail_text.is_empty() else "") + (effect as String)
+		_set_label_text(_fish_detail, detail_text)
 
 func _fishing_pointer(axis: int) -> void:
 	if _modal != "fishing" or not _progress_guard_kind.is_empty() or _fish_state.get("paused") == true: return
@@ -3975,8 +4563,8 @@ func handle_key(event: InputEvent) -> bool:
 			_focus_next_progress_choice(key_event.shift_pressed)
 		elif key in [KEY_ENTER, KEY_KP_ENTER]:
 			_activate_focused_progress_choice()
-		elif is_instance_valid(_progress_guard_error_scroll) and key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
-			_progress_guard_error_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		elif _scroll_by_key(_progress_guard_error_scroll, key, 48):
+			pass
 		elif _progress_guard_kind == "startup":
 			if key == KEY_L: _emit_progress_choice("continue")
 			elif key == KEY_N: _emit_progress_choice("new_game")
@@ -4002,7 +4590,7 @@ func handle_key(event: InputEvent) -> bool:
 			if focus == _note_feedback_close:
 				_note_feedback_close.pressed.emit()
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
-			_note_feedback_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+			_scroll_by_key(_note_feedback_scroll, key, 64)
 		return true
 	if _modal == "hall":
 		if key == KEY_ESCAPE:
@@ -4015,12 +4603,11 @@ func handle_key(event: InputEvent) -> bool:
 			var focused := get_viewport().gui_get_focus_owner()
 			if focused is Button and focused in _hall_select_buttons: _hall_scroll.ensure_control_visible.call_deferred(focused)
 		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
-			var focus := get_viewport().gui_get_focus_owner()
-			if focus is Button and not (focus as Button).disabled: (focus as Button).pressed.emit()
+			_activate_focused_button()
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 			var focus := get_viewport().gui_get_focus_owner()
 			if focus == _hall_scroll or focus == _hall_status_scroll:
-				(focus as ScrollContainer).scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+				_scroll_by_key(focus as ScrollContainer, key, 64)
 		return true
 	if _modal == "joja":
 		if key == KEY_ESCAPE:
@@ -4028,10 +4615,9 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_TAB:
 			_cycle_focus([_joja_scroll, _joja_action, _joja_close], key_event.shift_pressed)
 		elif key in [KEY_ENTER, KEY_KP_ENTER]:
-			var focus := get_viewport().gui_get_focus_owner()
-			if focus is Button and not (focus as Button).disabled: (focus as Button).pressed.emit()
+			_activate_focused_button()
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
-			_joja_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+			_scroll_by_key(_joja_scroll, key, 64)
 		return true
 	if _modal == "museum":
 		return _handle_museum_key(key_event, key)
@@ -4041,17 +4627,16 @@ func handle_key(event: InputEvent) -> bool:
 		if key == KEY_Q: command.emit("quit", {})
 		elif key == KEY_ESCAPE: close_modal()
 		elif key == KEY_TAB: _cycle_focus(_fish_controls, key_event.shift_pressed)
-		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]: _fish_result_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]: _scroll_by_key(_fish_result_scroll, key, 48)
 		elif key in [KEY_E, KEY_ENTER, KEY_KP_ENTER]: close_modal()
 		return true
 	if _modal == "animals":
 		if key == KEY_ESCAPE: close_modal()
 		elif key == KEY_TAB: _cycle_focus(_animal_controls, key_event.shift_pressed)
 		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
-			var focused := get_viewport().gui_get_focus_owner()
-			if focused is Button and _animal_controls.has(focused) and not (focused as Button).disabled: focused.pressed.emit()
+			_activate_focused_button(_animal_controls)
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and get_viewport().gui_get_focus_owner() == _animal_scroll:
-			_animal_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+			_scroll_by_key(_animal_scroll, key, 48)
 		return true
 	if _modal == "sleep":
 		if key == KEY_ESCAPE:
@@ -4069,7 +4654,7 @@ func handle_key(event: InputEvent) -> bool:
 			elif focused is Button and _sleep_buttons.has(focused as Button):
 				_submit_sleep(_sleep_buttons.find(focused as Button))
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and _sleep_active >= 0 and _sleep_active < _sleep_scrolls.size():
-			_sleep_scrolls[_sleep_active].scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+			_scroll_by_key(_sleep_scrolls[_sleep_active], key, 48)
 		return true
 	if _modal == "audio":
 		if key == KEY_ESCAPE:
@@ -4084,7 +4669,7 @@ func handle_key(event: InputEvent) -> bool:
 			controls.append(_audio_back_button)
 			_cycle_focus(controls, key_event.shift_pressed)
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_audio_error_scroll) and get_viewport().gui_get_focus_owner() == _audio_error_scroll:
-			_audio_error_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+			_scroll_by_key(_audio_error_scroll, key, 48)
 		elif key in [KEY_LEFT, KEY_RIGHT]:
 			var focused := get_viewport().gui_get_focus_owner()
 			if focused is HSlider and _audio_sliders.has(focused):
@@ -4098,9 +4683,7 @@ func handle_key(event: InputEvent) -> bool:
 		elif key in [KEY_UP, KEY_DOWN]:
 			_cycle_focus(_pause_buttons, key == KEY_UP)
 		elif key in [KEY_ENTER, KEY_KP_ENTER]:
-			var focused := get_viewport().gui_get_focus_owner()
-			if focused is Button and _pause_buttons.has(focused) and not (focused as Button).disabled:
-				(focused as Button).pressed.emit()
+			_activate_focused_button(_pause_buttons)
 		elif key == KEY_E:
 			close_modal()
 			command.emit("resume", {})
@@ -4119,19 +4702,18 @@ func handle_key(event: InputEvent) -> bool:
 		if key == KEY_TAB:
 			_dialog_social_cycle_focus(key_event.shift_pressed)
 		elif key in [KEY_ENTER, KEY_KP_ENTER]:
-			var focused := get_viewport().gui_get_focus_owner()
-			if focused is Button and _dialog_social_focusables().has(focused):
-				focused.pressed.emit()
-			elif focused != _dialog_social_scroll and focused != _dialog_text_scroll:
-				_advance_dialog()
+			if not _activate_focused_button(_dialog_social_focusables()):
+				var focused := get_viewport().gui_get_focus_owner()
+				if focused != _dialog_social_scroll and focused != _dialog_text_scroll:
+					_advance_dialog()
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 			var focused := get_viewport().gui_get_focus_owner()
 			if focused == _dialog_text_scroll and is_instance_valid(_dialog_text_scroll):
-				_dialog_text_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+				_scroll_by_key(_dialog_text_scroll, key, 48)
 			elif is_instance_valid(_dialog_social_scroll) and _dialog_social_scroll.visible:
-				_dialog_social_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+				_scroll_by_key(_dialog_social_scroll, key, 48)
 			elif is_instance_valid(_dialog_text_scroll):
-				_dialog_text_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+				_scroll_by_key(_dialog_text_scroll, key, 48)
 		elif key == KEY_E or key == KEY_SPACE:
 			_advance_dialog()
 		elif key == KEY_G:
@@ -4156,18 +4738,17 @@ func handle_key(event: InputEvent) -> bool:
 			var focused := get_viewport().gui_get_focus_owner()
 			if focused is Button and not (focused as Button).disabled:
 				if focused == _seed_tab or focused == _supply_tab or _supply_buttons.values().has(focused) or focused == _seed_buy_button:
-					focused.pressed.emit()
+					(focused as Button).pressed.emit()
 		elif key == KEY_E:
 			if not _supply_tab_active and is_instance_valid(_seed_buy_button) and not _seed_buy_button.disabled:
 				command.emit("buy_seed",{})
 			elif _supply_tab_active:
-				var focused := get_viewport().gui_get_focus_owner()
-				if focused is Button and _supply_buttons.values().has(focused) and not (focused as Button).disabled: focused.pressed.emit()
+				_activate_focused_button(_supply_buttons.values())
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
-			if _supply_tab_active and is_instance_valid(_supply_message_scroll):
-				_supply_message_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
-			elif not _supply_tab_active and is_instance_valid(_seed_varieties_scroll):
-				_seed_varieties_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+			if _supply_tab_active:
+				_scroll_by_key(_supply_message_scroll, key, 48)
+			else:
+				_scroll_by_key(_seed_varieties_scroll, key, 48)
 		return true
 	if _modal == "journal":
 		if key == KEY_ESCAPE or key == KEY_J:
@@ -4185,11 +4766,10 @@ func handle_key(event: InputEvent) -> bool:
 				for tb: Button in _book_tabs: jcontrols.append(tb)
 				if is_instance_valid(_book_tab_scroll): jcontrols.append(_book_tab_scroll)
 				_cycle_focus(jcontrols, key_event.shift_pressed)
-			elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_book_tab_scroll):
-				_book_tab_scroll.scroll_vertical += -160 if key == KEY_PAGEUP else 160 if key == KEY_PAGEDOWN else -64 if key == KEY_UP else 64
+			elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+				_scroll_by_key(_book_tab_scroll, key, 64, 160)
 			elif key in [KEY_ENTER, KEY_KP_ENTER]:
-				var focused := get_viewport().gui_get_focus_owner()
-				if focused is Button and _book_tabs.has(focused): (focused as Button).pressed.emit()
+				_activate_focused_button(_book_tabs)
 		return true
 	if _modal == "skills":
 		if key == KEY_ESCAPE or key == KEY_P:
@@ -4205,9 +4785,7 @@ func handle_key(event: InputEvent) -> bool:
 					"branch": 1 if key == KEY_1 else 2
 				})
 		elif key in [KEY_ENTER, KEY_KP_ENTER]:
-			var focused := get_viewport().gui_get_focus_owner()
-			if focused is Button and _skills_controls.has(focused) and not (focused as Button).disabled:
-				(focused as Button).pressed.emit()
+			_activate_focused_button(_skills_controls)
 		return true
 	if _modal == "restart":
 		if key == KEY_LEFT: _step_farm_layout(-1)
@@ -4215,9 +4793,7 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_TAB: _cycle_focus(_restart_controls, key_event.shift_pressed)
 		elif key in [KEY_UP, KEY_DOWN]: _cycle_focus(_restart_controls, key == KEY_UP)
 		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
-			var focused := get_viewport().gui_get_focus_owner()
-			if focused is Button and _restart_controls.has(focused) and not (focused as Button).disabled:
-				(focused as Button).pressed.emit()
+			_activate_focused_button(_restart_controls)
 		elif key == KEY_ESCAPE: close_modal()
 		return true
 	if _modal in ["cook", "craft"]:
@@ -4229,11 +4805,9 @@ func handle_key(event: InputEvent) -> bool:
 			if focused is Button and is_instance_valid(_recipe_scroll) and _recipe_scroll.is_ancestor_of(focused):
 				_recipe_scroll.ensure_control_visible.call_deferred(focused)
 		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
-			var focused := get_viewport().gui_get_focus_owner()
-			if focused is Button and _recipe_controls.has(focused) and not (focused as Button).disabled:
-				(focused as Button).pressed.emit()
-		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_recipe_scroll):
-			_recipe_scroll.scroll_vertical += -160 if key == KEY_PAGEUP else 160 if key == KEY_PAGEDOWN else -64 if key == KEY_UP else 64
+			_activate_focused_button(_recipe_controls)
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			_scroll_by_key(_recipe_scroll, key, 64, 160)
 		return true
 	if _modal == "quests":
 		if key == KEY_ESCAPE:
@@ -4244,11 +4818,9 @@ func handle_key(event: InputEvent) -> bool:
 			if focused is Button and is_instance_valid(_quests_scroll) and _quests_scroll.is_ancestor_of(focused):
 				_quests_scroll.ensure_control_visible.call_deferred(focused)
 		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
-			var focused := get_viewport().gui_get_focus_owner()
-			if focused is Button and _quests_controls.has(focused) and not (focused as Button).disabled:
-				(focused as Button).pressed.emit()
-		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_quests_scroll):
-			_quests_scroll.scroll_vertical += -160 if key == KEY_PAGEUP else 160 if key == KEY_PAGEDOWN else -64 if key == KEY_UP else 64
+			_activate_focused_button(_quests_controls)
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			_scroll_by_key(_quests_scroll, key, 64, 160)
 		return true
 	if _modal == "elevator":
 		if key == KEY_ESCAPE:
@@ -4269,6 +4841,22 @@ func handle_key(event: InputEvent) -> bool:
 				_focus_elevator(clampi(_elevator_index + offset, 0, _elevator_buttons.size() - 1))
 			elif key == KEY_E or key == KEY_SPACE or key == KEY_ENTER or key == KEY_KP_ENTER:
 				command.emit("elevator", {"floor": _elevator_floors[_elevator_index]})
+		return true
+	if _modal == "map":
+		if key == KEY_ESCAPE or key == KEY_M:
+			close_modal()
+		elif key == KEY_TAB:
+			if is_instance_valid(_map_view) and _map_view.has_method("step_target"):
+				_map_view.call("step_target", -1 if key_event.shift_pressed else 1)
+		elif key in [KEY_LEFT, KEY_A, KEY_UP, KEY_W]:
+			if is_instance_valid(_map_view) and _map_view.has_method("step_target"):
+				_map_view.call("step_target", -1)
+		elif key in [KEY_RIGHT, KEY_D, KEY_DOWN, KEY_S]:
+			if is_instance_valid(_map_view) and _map_view.has_method("step_target"):
+				_map_view.call("step_target", 1)
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_SPACE]:
+			if is_instance_valid(_map_view) and _map_view.has_method("activate_hovered"):
+				_map_view.call("activate_hovered")
 		return true
 	if key == KEY_TAB:
 		if _modal == "bag":
@@ -4337,8 +4925,8 @@ func handle_key(event: InputEvent) -> bool:
 			command.emit("sell", {"kind": 0})
 		elif key == KEY_2 and _as_int(_state.get("trade_kind"), -1) == 1 and is_instance_valid(_trade_goods_button) and not _trade_goods_button.disabled:
 			command.emit("sell", {"kind": 1})
-		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and is_instance_valid(_trade_scroll):
-			_trade_scroll.scroll_vertical += -48 if key in [KEY_UP, KEY_PAGEUP] else 48
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			_scroll_by_key(_trade_scroll, key, 48)
 		return true
 	if _modal == "machine_plan" and key in [KEY_E,KEY_SPACE,KEY_ENTER]:
 		close_modal()
@@ -4679,7 +5267,7 @@ func show_journal(data: Dictionary, portraits: Callable = Callable(), initial_ke
 		_book_tab = 0
 	if not pages.is_empty() and pages[_book_page] is Dictionary:
 		_book_selected_key = str(pages[_book_page].get("content_key", ""))
-	var subtitle := "剧情 %d / %d 页" % [int(data.get("unlocked",0)), int(data.get("total",0))]
+	var subtitle := "剧情 %d / %d 页" % [_as_int(data.get("unlocked"), 0), _as_int(data.get("total"), 0)]
 	if data.get("collection_unlocked") is int and data.get("collection_total") is int:
 		subtitle += "  ·  收藏书页 %d / %d" % [data.collection_unlocked, data.collection_total]
 	if data.get("notes_unlocked") is int and data.get("notes_total") is int:
@@ -4726,10 +5314,10 @@ func _handle_book_reading_key(event: InputEventKey, key: int) -> void:
 		if focused == _book_list_scroll: _user_select_book_page(_book_page, true)
 		return
 	if focused == _book_read_scroll:
-		_book_read_scroll.scroll_vertical += -64 if key in [KEY_UP, KEY_PAGEUP] else 64
+		_scroll_by_key(_book_read_scroll, key, 64)
 	elif focused == _book_list_scroll:
 		if key in [KEY_PAGEUP, KEY_PAGEDOWN]:
-			_book_list_scroll.scroll_vertical += -160 if key == KEY_PAGEUP else 160
+			_scroll_by_key(_book_list_scroll, key, 160)
 		else:
 			_user_select_book_page(_book_page + (-1 if key == KEY_UP else 1), false)
 
@@ -4922,7 +5510,7 @@ func _render_book() -> void:
 			top.add_child(badge_frame)
 			var sbadge := _label(status, 14, status_col)
 			badge_frame.add_child(sbadge)
-			var rlabel := _label("报酬 %d 金" % int(quest.get("reward", 0)), 15, GOLD.darkened(0.35))
+			var rlabel := _label("报酬 %d 金" % _as_int(quest.get("reward"), 0), 15, GOLD.darkened(0.35))
 			rlabel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			top.add_child(rlabel)
 			_book_text(body, str(quest.get("detail", "")), 18, INK if not done else MUTED)
@@ -5005,7 +5593,7 @@ func show_quests(quests: Array) -> void:
 		var detail := _label(str(quest.get("detail", "")), 14, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		item.add_child(detail)
-		item.add_child(_label("报酬 %d 金" % int(quest.get("reward", 0)), 16, ACCENT if not done else MUTED))
+		item.add_child(_label("报酬 %d 金" % _as_int(quest.get("reward"), 0), 16, ACCENT if not done else MUTED))
 		var index := _as_int(quest.get("index"), 0)
 		var button := _button("已经完成" if done else "交付委托" if accepted else "接下委托", func() -> void: command.emit("quest", {"index": index}), true)
 		button.custom_minimum_size = Vector2(142, 48)
@@ -5025,24 +5613,11 @@ func show_restart_confirm() -> void:
 	_restart_layout_name = null
 	_restart_layout_desc = null
 	var frame := _modal_frame("重新开始这段日子？", "当前未保存进度会丢失；可先挑选开局农场地形（← / → 切换）。", Vector2(310, 125), Vector2(660, 445))
-	var layout_card := _paper(Vector2(24, 108), Vector2(584, 120), PAPER_LIGHT)
-	frame.add_child(layout_card)
-	var lbox := Control.new()
-	lbox.custom_minimum_size = Vector2(560, 104)
-	layout_card.add_child(lbox)
-	var prev_btn := _button("<", func() -> void: _step_farm_layout(-1))
-	prev_btn.custom_minimum_size = Vector2(44, 42)
-	_place(prev_btn, lbox, Vector2(4, 6), Vector2(44, 42))
-	_restart_layout_name = _label("", 18, ACCENT)
-	_restart_layout_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(_restart_layout_name, lbox, Vector2(54, 10), Vector2(452, 34))
-	var next_btn := _button(">", func() -> void: _step_farm_layout(1))
-	next_btn.custom_minimum_size = Vector2(44, 42)
-	_place(next_btn, lbox, Vector2(512, 6), Vector2(44, 42))
-	_restart_layout_desc = _label("", 12, MUTED)
-	_restart_layout_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_restart_layout_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_place(_restart_layout_desc, lbox, Vector2(12, 54), Vector2(536, 44))
+	var selector := _build_farm_layout_selector(frame, Vector2(24, 108), Vector2(584, 120), true)
+	var prev_btn: Button = selector["prev"] as Button
+	var next_btn: Button = selector["next"] as Button
+	_restart_layout_name = selector["name"] as Label
+	_restart_layout_desc = selector["desc"] as Label
 	_update_farm_layout_labels()
 	var start := _button("确认重新开始", func() -> void: command.emit("new_game", {"farm_layout": _farm_layout_choice}))
 	_place(start, frame, Vector2(24, 248), Vector2(584, 48))
@@ -5113,7 +5688,7 @@ func show_skills(data: Dictionary) -> void:
 		for b_idx: int in range(mini(2, branches.size())):
 			if not branches[b_idx] is Dictionary: continue
 			var br: Dictionary = branches[b_idx] as Dictionary
-			var br_num := int(br.get("branch", b_idx + 1))
+			var br_num := _as_int(br.get("branch"), b_idx + 1)
 			var br_name := str(br.get("name", ""))
 			var btn := _button("%d  选择「%s」" % [br_num, br_name], func() -> void:
 				command.emit("choose_profession", {"skill_id": sid, "ten": ten, "branch": br_num}), true)
@@ -5121,7 +5696,7 @@ func show_skills(data: Dictionary) -> void:
 			_skills_controls.append(btn)
 	else:
 		_place(_label("当前没有待选的专精分支。继续劳作提升技能，达到 5 级和 10 级后可在此选择。", 16, MUTED), frame, Vector2(24, 368), Vector2(804, 48))
-	var reset_cost := int(data.get("reset_cost", 10000))
+	var reset_cost := _as_int(data.get("reset_cost"), 10000)
 	var can_reset: bool = data.get("can_reset") is bool and data.get("can_reset") == true
 	var has_chosen: bool = data.get("has_chosen_any") is bool and data.get("has_chosen_any") == true
 	var reset_label := "洗点重置专精（%d 金）" % reset_cost
@@ -5165,7 +5740,7 @@ func show_elevator(data: Dictionary) -> void:
 	_start_modal("elevator")
 	var frame := _modal_frame("潮窟升降梯","方向键选择 · E 前往 · 每到第五层记录一次")
 	var rows := _book_scroll(frame,Vector2(24,112),Vector2(950,416))
-	_book_text(rows,"最深停靠：第 %d 层。选一枚木牌，就沿着灯火回去。" % int(data.get("reached",0)),20,MUTED)
+	_book_text(rows,"最深停靠：第 %d 层。选一枚木牌，就沿着灯火回去。" % _as_int(data.get("reached"), 0),20,MUTED)
 	var legend := HBoxContainer.new()
 	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	legend.add_theme_constant_override("separation", 12)
@@ -5192,7 +5767,7 @@ func show_elevator(data: Dictionary) -> void:
 	for raw_floor: Variant in _as_array(data.get("floors")):
 		if not raw_floor is Dictionary: continue
 		var floor_data: Dictionary = raw_floor as Dictionary
-		var floor_number := int(floor_data.get("floor",0))
+		var floor_number := _as_int(floor_data.get("floor"), 0)
 		var label := "回到地面" if floor_number==0 else "第 %d 层" % floor_number
 		var button := _button(label,func() -> void: command.emit("elevator",{"floor":floor_number}))
 		button.custom_minimum_size = Vector2(168,56)
