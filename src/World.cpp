@@ -711,16 +711,22 @@ void World::Tick(float dtReal, bool timeFlowing, float timeScale) {
         IsMineScene(scene) || inBoat ||
         (scene == Scene::Overworld && player.y < Geometry(layoutId).dikeTop) ||
         stamina <= 20.f || fatigue >= 40.f;
-    if (scene != Scene::Home && unsafeMidnight && fishingSession.phase != FishingPhase::Active) {
+    if (scene != Scene::Home && unsafeMidnight &&
+        fishingSession.phase != FishingPhase::Active &&
+        fishingSession.phase != FishingPhase::Paused) {
       inBoat = false;
       sitting = false;
       moving = false;
+      mineAttackCooldown = 0.f;
       EnterScene(Scene::Home);
       player = InteriorBed().pos;
       clock.minute = std::max(clock.minute, 5.f * 60.f + 30.f);
       fatigue = 0.f;
-      stamina = std::min(kStaminaMax, std::max(stamina, kStaminaMax * 0.5f));
-      hp = std::min(hpMax, std::max(hp, hpMax * 0.7f));
+      const float safeStamina = std::isfinite(stamina) ? stamina : 0.f;
+      const float safeHpMax = (std::isfinite(hpMax) && hpMax >= 1.f) ? hpMax : kHpMax;
+      const float safeHp = std::isfinite(hp) ? hp : 0.f;
+      stamina = std::clamp(std::max(safeStamina, kStaminaMax * 0.5f), 0.f, kStaminaMax);
+      hp = std::clamp(std::max(safeHp, safeHpMax * 0.7f), 1.f, safeHpMax);
       Discover("夜深未归，有人顺路把你送回屋里。");
     }
   }
@@ -739,8 +745,9 @@ void World::Tick(float dtReal, bool timeFlowing, float timeScale) {
       Vec2 safe = DikeSit(layoutId).pos;
       if (!CanWalk(safe)) safe = g.playerSpawn;
       player = safe;
-      stamina = std::max(0.f, stamina - 10.f);
-      rescueCount++;
+      const float safeStamina = std::isfinite(stamina) ? stamina : 0.f;
+      stamina = std::clamp(safeStamina - 10.f, 0.f, kStaminaMax);
+      if (rescueCount < std::numeric_limits<int>::max()) rescueCount++;
       Discover(typhoonAtSea ? "风浪太大，人被拉回了堤坝。" : "涨潮了，赶紧退回堤坝上。");
     }
   }
@@ -767,7 +774,7 @@ float World::MineIncomingDamage() const {
       (shoes == ItemId::ShoeMine ? 0.75f : (shoes != ItemId::None ? 0.9f : 1.f));
   if (WearingRing(ItemId::RingDef)) hit *= 0.85f;
   if (foodBuff == BuffId::Defense) hit *= 0.8f;
-  return hit;
+  return std::max(0.f, hit);
 }
 
 void World::TickMineCombat(float dt) {
@@ -942,10 +949,14 @@ bool World::TrySleep(int kind, std::string* message) {
   if (days == 0) {
     const float elapsedHours = std::max(0.f, (minute - beforeMinute) / 60.f);
     const float frac = std::clamp(elapsedHours / 8.f, 0.15f, 1.f);
-    stamina = std::min(kStaminaMax, std::max(beforeStamina, beforeStamina + kStaminaMax * frac));
-    hp = std::min(hpMax, std::max(beforeHp, beforeHp + hpMax * frac));
+    const float safeStamina = std::isfinite(beforeStamina) ? std::max(0.f, beforeStamina) : 0.f;
+    const float safeHpMax = (std::isfinite(hpMax) && hpMax >= 1.f) ? hpMax : kHpMax;
+    const float safeHp = std::isfinite(beforeHp) ? std::max(0.f, beforeHp) : 0.f;
+    stamina = std::clamp(std::max(safeStamina, safeStamina + kStaminaMax * frac), 0.f, kStaminaMax);
+    hp = std::clamp(std::max(safeHp, safeHp + safeHpMax * frac), 1.f, safeHpMax);
   }
   fatigue = 0.f;
+  mineAttackCooldown = 0.f;
   sitting = false;
   moving = false;
   if (message) {
@@ -1069,6 +1080,7 @@ void World::AdvanceDay() {
   const Season prevSeason = GetSeason(clock.day);
   const bool prevRain = IsRainWeather(forecast.weather);
   const bool yesterdayGrazeOk = prevSeason != Season::Winter && !prevRain;
+  if (clock.day < 1) clock.day = 1;
   clock.day += 1;
   if (clock.day > kDaysPerYear) {
     clock.day = 1;
@@ -1091,7 +1103,10 @@ void World::AdvanceDay() {
   walnutBushToday = 0;
   flags &= ~static_cast<uint64_t>(Flag::FestivalSeen);
   for (auto& n : npcs) n.visitingShop = false;
-  winterVisitorMask = (GetSeason(clock.day) == Season::Winter) ? winterVisitorMask : 0;
+  if (GetSeason(clock.day) != Season::Winter) {
+    winterVisitorMask = 0;
+    winterUniqueVisitors = 0;
+  }
   TickPlotsDaily();
   TickFarmDaily(prevRain);
   TryFormGiantCrops(false);
@@ -1710,13 +1725,19 @@ void World::GenerateMineFloor() {
 }
 
 void World::KnockOut() {
-  knockoutCount++;
+  if (knockoutCount < std::numeric_limits<int>::max()) knockoutCount++;
   const int kept = std::max(0, int(double(money) * (HasProf(SkillId::Combat, true, 1) ? 0.95 : 0.9)));
   const int rawLoss = std::max(0, money - kept);
   money = std::max(0, money - std::min(rawLoss, 1000));
-  hp = hpMax * 0.5f;
-  stamina = std::max(0.f, std::min(stamina * 0.5f, kStaminaMax * 0.5f));
-  if (clock.minute < kMinutesPerDay - 45.f) clock.minute += 40.f;
+  const float safeHpMax = (std::isfinite(hpMax) && hpMax >= 1.f) ? hpMax : kHpMax;
+  const float safeStamina = std::isfinite(stamina) ? stamina : 0.f;
+  hp = std::clamp(safeHpMax * 0.5f, 1.f, safeHpMax);
+  stamina = std::clamp(safeStamina * 0.5f, 0.f, kStaminaMax * 0.5f);
+  if (std::isfinite(clock.minute) && clock.minute < kMinutesPerDay - 45.f) {
+    clock.minute += 40.f;
+    tide = ComputeTide(clock, forecast.weather);
+    lastPhase = tide.phase;
+  }
   Discover("在洞里晕了。有人把你抬回家。");
   scene = Scene::Home;
   sitting = false;
@@ -6068,17 +6089,17 @@ bool World::LoadInPlace(const std::string& path, LayoutLoadReport* report) {
   if (!completeNpcPositions) UpdateNpcs();
   if(ver==12&&!parsedLayout)return false;
   if(!MigrateWorldLayout(*this,sourceLayout,kCurrentLayoutId,report))return false;
-  if (HasFlag(flags, Flag::Married) && spouseId != NpcId::COUNT &&
-      size_t(spouseId) < npcs.size() && npcs[size_t(spouseId)].pos.x < 0.f) {
-    auto& sp = npcs[size_t(spouseId)];
-    const int m = static_cast<int>(clock.minute);
-    sp.pos = NpcPlaceAt(sp.id, clock, forecast, tide.flatsWalkable, flags, layoutId);
-    if (sp.pos.x < 0.f) sp.pos = NpcHome(sp.id, layoutId);
-    if (scene == Scene::Home && (m >= 18 * 60 || m < 9 * 60))
-      sp.pos = {100.f, 56.f};
-    else if (m >= 18 * 60 || m < 9 * 60)
-      sp.pos = layoutId == LayoutId::Legacy ? Vec2{80.f, 248.f}
-                                            : Vec2{HomeRect(layoutId).pos.x + 8.f, HomeRect(layoutId).pos.y + 8.f};
+  if (HasFlag(flags, Flag::Married) && spouseId != NpcId::COUNT) {
+    if (Npc* sp = FindNpc(*this, spouseId); sp && sp->pos.x < 0.f) {
+      const int m = SafeMinuteInt(clock.minute);
+      sp->pos = NpcPlaceAt(sp->id, clock, forecast, tide.flatsWalkable, flags, layoutId);
+      if (sp->pos.x < 0.f) sp->pos = NpcHome(sp->id, layoutId);
+      if (scene == Scene::Home && (m >= 18 * 60 || m < 9 * 60))
+        sp->pos = {100.f, 56.f};
+      else if (m >= 18 * 60 || m < 9 * 60)
+        sp->pos = layoutId == LayoutId::Legacy ? Vec2{80.f, 248.f}
+                                               : Vec2{HomeRect(layoutId).pos.x + 8.f, HomeRect(layoutId).pos.y + 8.f};
+    }
   }
   return true;
 }
@@ -6205,7 +6226,7 @@ void World::SettleBinAt(int settleDay) {
 }
 
 void World::PoseForShot(float minute, Weather weather, Vec2 at) {
-  clock.minute = minute;
+  clock.minute = std::isfinite(minute) ? minute : 6.f * 60.f;
   forecast.weather = weather;
   forecast.swallowsLow = IsRainWeather(weather);
   forecast.chenFishes = (weather != Weather::Typhoon && weather != Weather::Storm);
@@ -6214,6 +6235,7 @@ void World::PoseForShot(float minute, Weather weather, Vec2 at) {
   else if (weather == Weather::Rain) forecast.dawnTone = 2;
   else forecast.dawnTone = 3;
   tide = ComputeTide(clock, forecast.weather);
+  lastPhase = tide.phase;
   player = at;
   sitting = false;
   inBoat = false;

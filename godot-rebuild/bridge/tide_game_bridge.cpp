@@ -67,9 +67,6 @@ const char* museum_message(tide::MuseumDonationCode code) {
   }
   return "暂时无法捐赠。";
 }
-Dictionary museum_error(const char* code,const char* message) {
-  Dictionary d;d["ok"]=false;d["code"]=str(code);d["message"]=str(message);return d;
-}
 std::string inspect_save_path(const std::string& path, bool* exists) {
   *exists=false;
   if(path.empty())return "记录位置尚未准备好，请使用有效的绝对路径。";
@@ -1141,7 +1138,56 @@ TideGameBridge::SnapshotKeys::SnapshotKeys()
       v_no_bait(str("无饵")), v_bait_policy("selected_hotbar_optional"),
       v_bait_policy_label(str("从快捷栏选饵；无饵也可")),
       v_paused("paused"), v_active("active"), v_terminal("terminal"),
-      v_idle("idle"), v_unsupported("unsupported") {}
+      v_idle("idle"), v_unsupported("unsupported"),
+      accepted("accepted"), action("action"), actual_pos("actual_pos"), actual_scene("actual_scene"), added("added"),
+      allows_sprinkler("allows_sprinkler"), animal_area("animal_area"), animals("animals"), area("area"), area_id("area_id"),
+      artifact_count_after("artifact_count_after"), at("at"), auto_feed("auto_feed"), available("available"), awards("awards"),
+      bait_cost("bait_cost"), balance("balance"), beach_top("beach_top"), birthday("birthday"), body("body"),
+      book_id("book_id"), bottom("bottom"), bounds("bounds"), branch("branch"), branch10_names("branch10_names"),
+      branch5_names("branch5_names"), branches("branches"), buff_applied("buff_applied"), buff_name("buff_name"), building_bases("building_bases"),
+      bundle_id("bundle_id"), bundles("bundles"), cabinet("cabinet"), cabinet_name("cabinet_name"), can_bring_in_animals("can_bring_in_animals"),
+      can_buy("can_buy"), can_care("can_care"), can_collect("can_collect"), can_donate("can_donate"), can_marry("can_marry"),
+      can_open("can_open"), can_release_animals("can_release_animals"), can_reset("can_reset"), can_smelt("can_smelt"), can_trade("can_trade"),
+      can_upgrade("can_upgrade"), cast("cast"), cell_size("cell_size"), center_is_target("center_is_target"), chapter("chapter"),
+      closes_in_typhoon("closes_in_typhoon"), collection_total("collection_total"), collection_unlocked("collection_unlocked"), completed("completed"), completed_count("completed_count"),
+      consume_count_before("consume_count_before"), consume_day("consume_day"), consume_quality("consume_quality"), consume_quality_name("consume_quality_name"), consume_slot("consume_slot"),
+      consumed_count("consumed_count"), content_key("content_key"), cost("cost"), cost_count("cost_count"), data("data"),
+      day_offset("day_offset"), days("days"), days_ahead("days_ahead"), decor_exclusions("decor_exclusions"), deep_top("deep_top"),
+      desc("desc"), description("description"), detail("detail"), dike_top("dike_top"), dock_land("dock_land"),
+      dock_water("dock_water"), donated("donated"), donation("donation"), done("done"), effect("effect"),
+      exit_normal("exit_normal"), facilities("facilities"), facility_available("facility_available"), farm_origin("farm_origin"), fed("fed"),
+      fish_sites("fish_sites"), fish_standing_points("fish_standing_points"), fishing_result("fishing_result"), fishing_supplies("fishing_supplies"), flats_top("flats_top"),
+      floors("floors"), focused_area("focused_area"), focused_index("focused_index"), gained("gained"), geode_count("geode_count"),
+      gifts_left("gifts_left"), group_count("group_count"), hall_donations_disabled_after_join("hall_donations_disabled_after_join"), has_chosen_any("has_chosen_any"), has_pending("has_pending"),
+      heart_content_key("heart_content_key"), heart_content_revision("heart_content_revision"), hearts("hearts"), incubate_days("incubate_days"), incubating("incubating"),
+      incubation_icon("incubation_icon"), initial_trees("initial_trees"), inventory_count("inventory_count"), item_name("item_name"), items("items"),
+      keepsake_count("keepsake_count"), key("key"), label("label"), landmarks("landmarks"), layout_code("layout_code"),
+      layout_id("layout_id"), layout_moved_entities("layout_moved_entities"), left("left"), legacy_backup_path("legacy_backup_path"), legacy_heart_archive("legacy_heart_archive"),
+      legend_changed("legend_changed"), level("level"), lines("lines"), low_height("low_height"), member("member"),
+      membership("membership"), memories("memories"), milestones("milestones"), mineral_count_after("mineral_count_after"), mood("mood"),
+      nearby("nearby"), new_books("new_books"), new_notes("new_notes"), next_offset("next_offset"), next_repair("next_repair"),
+      not_bought_count("not_bought_count"), not_fresh_count("not_fresh_count"), note_id("note_id"), note_observations("note_observations"), notes_total("notes_total"),
+      notes_unlocked("notes_unlocked"), npc("npc"), npc_anchors("npc_anchors"), npc_id("npc_id"), offer_id("offer_id"),
+      offers("offers"), offset("offset"), ok("ok"), opportunity_id("opportunity_id"), opportunity_text("opportunity_text"),
+      original_npc("original_npc"), outside("outside"), owned("owned"), owned_count("owned_count"), pages("pages"),
+      pasture_reason("pasture_reason"), pending("pending"), pending_10("pending_10"), pending_5("pending_5"), people("people"),
+      petted("petted"), player_spawn("player_spawn"), points("points"), polygon("polygon"), preparation_text("preparation_text"),
+      present("present"), price("price"), produce_ready("produce_ready"), product_icon("product_icon"), product_id("product_id"),
+      product_name("product_name"), prof10("prof10"), prof10_name("prof10_name"), prof5("prof5"), prof5_name("prof5_name"),
+      quests("quests"), radius("radius"), reached("reached"), reason("reason"), reason_message("reason_message"),
+      relationship_state("relationship_state"), replayed("replayed"), required("required"), reset_cost("reset_cost"), reset_count("reset_count"),
+      resource_regions("resource_regions"), revision("revision"), reward("reward"), reward_count("reward_count"), reward_item_id("reward_item_id"),
+      reward_name("reward_name"), reward_text("reward_text"), right("right"), roads("roads"), sale_status("sale_status"),
+      selected("selected"), skill_id("skill_id"), skill_name("skill_name"), skills("skills"), sleep_kind("sleep_kind"),
+      slot_id("slot_id"), smelt_label("smelt_label"), smith("smith"), sold_count("sold_count"), spent("spent"),
+      stamina_gain("stamina_gain"), standing("standing"), state("state"), story("story"), story_id("story_id"),
+      story_stage("story_stage"), ten("ten"), text("text"), threshold("threshold"), tide_flower_count("tide_flower_count"),
+      tide_times_known("tide_times_known"), tier("tier"), time_text("time_text"), token("token"), tool("tool"),
+      tool_upgrades("tool_upgrades"), top("top"), total("total"), total_after("total_after"), total_animals("total_animals"),
+      unlocked("unlocked"), valid("valid"), varieties("varieties"), village_top("village_top"), visible("visible"),
+      wake_day("wake_day"), wake_display("wake_display"), wake_minute("wake_minute"), wake_year("wake_year"), walk_surfaces("walk_surfaces"),
+      water_bodies("water_bodies"), water_body_id("water_body_id"), weapon_upgrade("weapon_upgrade"), wedding_days_left("wedding_days_left"), width("width"),
+      world_size("world_size"), xp("xp"), xp_delta("xp_delta") {}
 
 TideGameBridge::EnumStrings::EnumStrings() {
   for (size_t i = 0; i < seasons.size(); ++i)
@@ -1178,9 +1224,9 @@ Dictionary TideGameBridge::new_game_with_layout(int64_t seed, int64_t farm_layou
   seen_toasts_.clear();
   invalidate_snapshot_caches();
   Dictionary d=result(true,"");
-  d["farm_layout"]=farm_layout;
-  d["farm_layout_name"]=str(tide::FarmLayoutName(world_.farmLayout));
-  d["allows_sprinkler"]=tide::FarmLayoutAllowsSprinkler(world_.farmLayout);
+  d[k_.farm_layout]=farm_layout;
+  d[k_.farm_layout_name]=str(tide::FarmLayoutName(world_.farmLayout));
+  d[k_.allows_sprinkler]=tide::FarmLayoutAllowsSprinkler(world_.farmLayout);
   return d;
 }
 Array TideGameBridge::farm_layouts() const {
@@ -1197,10 +1243,10 @@ Array TideGameBridge::farm_layouts() const {
   for(int i=0;i<=int(tide::FarmLayout::Beach);++i){
     const auto layout=static_cast<tide::FarmLayout>(i);
     Dictionary row;
-    row["id"]=i;
-    row["name"]=str(tide::FarmLayoutName(layout));
-    row["allows_sprinkler"]=tide::FarmLayoutAllowsSprinkler(layout);
-    row["desc"]=str(kDescs[i]);
+    row[k_.id]=i;
+    row[k_.name]=str(tide::FarmLayoutName(layout));
+    row[k_.allows_sprinkler]=tide::FarmLayoutAllowsSprinkler(layout);
+    row[k_.desc]=str(kDescs[i]);
     out.append(row);
   }
   return out;
@@ -1216,23 +1262,23 @@ Dictionary TideGameBridge::skills_data() const {
     const int p10=int(world_.skillProf10[size_t(i)]);
     if(p5>0||p10>0)has_chosen_any=true;
     Dictionary row;
-    row["id"]=i;
-    row["name"]=str(tide::SkillName(sid));
-    row["level"]=lvl;
-    row["xp"]=world_.skillXp[size_t(i)];
-    row["prof5"]=p5;
-    row["prof5_name"]=p5>0?str(tide::ProfessionName(sid,false,p5)):String("");
-    row["prof10"]=p10;
-    row["prof10_name"]=p10>0?str(tide::ProfessionName(sid,true,p10)):String("");
+    row[k_.id]=i;
+    row[k_.name]=str(tide::SkillName(sid));
+    row[k_.level]=lvl;
+    row[k_.xp]=world_.skillXp[size_t(i)];
+    row[k_.prof5]=p5;
+    row[k_.prof5_name]=p5>0?str(tide::ProfessionName(sid,false,p5)):String("");
+    row[k_.prof10]=p10;
+    row[k_.prof10_name]=p10>0?str(tide::ProfessionName(sid,true,p10)):String("");
     Array b5,b10;
     b5.append(str(tide::ProfessionName(sid,false,1)));
     b5.append(str(tide::ProfessionName(sid,false,2)));
     b10.append(str(tide::ProfessionName(sid,true,1)));
     b10.append(str(tide::ProfessionName(sid,true,2)));
-    row["branch5_names"]=b5;
-    row["branch10_names"]=b10;
-    row["pending_5"]=lvl>=5&&p5==0;
-    row["pending_10"]=lvl>=10&&p10==0;
+    row[k_.branch5_names]=b5;
+    row[k_.branch10_names]=b10;
+    row[k_.pending_5]=lvl>=5&&p5==0;
+    row[k_.pending_10]=lvl>=10&&p10==0;
     skills.append(row);
   }
   bool pending_ten=false;
@@ -1240,28 +1286,28 @@ Dictionary TideGameBridge::skills_data() const {
   Dictionary pending;
   if(pending_idx>=0&&pending_idx<int(tide::SkillId::COUNT)){
     const auto sid=static_cast<tide::SkillId>(pending_idx);
-    pending["skill_id"]=pending_idx;
-    pending["skill_name"]=str(tide::SkillName(sid));
-    pending["ten"]=pending_ten;
-    pending["tier"]=pending_ten?10:5;
+    pending[k_.skill_id]=pending_idx;
+    pending[k_.skill_name]=str(tide::SkillName(sid));
+    pending[k_.ten]=pending_ten;
+    pending[k_.tier]=pending_ten?10:5;
     Array branches;
     for(int b=1;b<=2;++b){
-      Dictionary br;br["branch"]=b;br["name"]=str(tide::ProfessionName(sid,pending_ten,b));
+      Dictionary br;br[k_.branch]=b;br[k_.name]=str(tide::ProfessionName(sid,pending_ten,b));
       branches.append(br);
     }
-    pending["branches"]=branches;
+    pending[k_.branches]=branches;
   }
   constexpr int kMaxResets=std::numeric_limits<int>::max()/10000-1;
   const bool resets_in_range=world_.skillResets>=0&&world_.skillResets<kMaxResets;
   const int64_t reset_cost=10000LL*(int64_t(std::max(0,world_.skillResets))+1LL);
-  data["skills"]=skills;
-  data["pending"]=pending;
-  data["has_pending"]=!pending.is_empty();
-  data["has_chosen_any"]=has_chosen_any;
-  data["reset_count"]=world_.skillResets;
-  data["reset_cost"]=reset_cost;
-  data["money"]=world_.money;
-  data["can_reset"]=has_chosen_any&&resets_in_range&&int64_t(world_.money)>=reset_cost;
+  data[k_.skills]=skills;
+  data[k_.pending]=pending;
+  data[k_.has_pending]=!pending.is_empty();
+  data[k_.has_chosen_any]=has_chosen_any;
+  data[k_.reset_count]=world_.skillResets;
+  data[k_.reset_cost]=reset_cost;
+  data[k_.money]=world_.money;
+  data[k_.can_reset]=has_chosen_any&&resets_in_range&&int64_t(world_.money)>=reset_cost;
   return data;
 }
 Dictionary TideGameBridge::choose_profession(int64_t skill_id,bool ten,int64_t branch){
@@ -1272,8 +1318,8 @@ Dictionary TideGameBridge::choose_profession(int64_t skill_id,bool ten,int64_t b
   const bool ok=world_.TryChooseProfession(static_cast<tide::SkillId>(skill_id),ten,int(branch),&msg);
   if(ok){cached_inv_valid_=false;cached_farm_valid_=false;cached_gh_farm_valid_=false;}
   Dictionary d=result(ok,msg);
-  d["kind"]="skills";
-  d["data"]=skills_data();
+  d[k_.kind]="skills";
+  d[k_.data]=skills_data();
   return d;
 }
 Dictionary TideGameBridge::reset_skills(){
@@ -1282,8 +1328,8 @@ Dictionary TideGameBridge::reset_skills(){
   const bool ok=world_.TryResetSkills(&msg);
   if(ok){cached_inv_valid_=false;cached_farm_valid_=false;cached_gh_farm_valid_=false;}
   Dictionary d=result(ok,msg);
-  d["kind"]="skills";
-  d["data"]=skills_data();
+  d[k_.kind]="skills";
+  d[k_.data]=skills_data();
   return d;
 }
 void TideGameBridge::set_save_path(const String& path) {
@@ -1349,7 +1395,10 @@ double TideGameBridge::move_towards(Vector2 target,double delta) {
   return vec(world_.player).distance_to(target)<.001f?duration:budget;
 }
 Dictionary TideGameBridge::result(bool ok,const std::string& message) const {
-  Dictionary d;d["ok"]=ok;d["message"]=str(message);return d;
+  Dictionary d;d[k_.ok]=ok;d[k_.message]=str(message);return d;
+}
+Dictionary TideGameBridge::museum_error(const char* code,const char* message) const {
+  Dictionary d;d[k_.ok]=false;d[k_.code]=str(code);d[k_.message]=str(message);return d;
 }
 int TideGameBridge::item_icon(ItemId id) const {
   const int raw=static_cast<int>(id);
@@ -1458,26 +1507,27 @@ Dictionary TideGameBridge::social_data(int index) const {
   Dictionary d;
   if(index<0||index>=int(world_.npcs.size()))return d;
   const auto& n=world_.npcs[size_t(index)];
-  d["npc"]=index;d["npc_id"]=int(n.id);d["can_marry"]=tide::CanMarry(n.id);
-  d["hearts"]=tide::HeartsOf(n.relation);
+  d[k_.npc]=index;d[k_.npc_id]=int(n.id);d[k_.can_marry]=tide::CanMarry(n.id);
+  d[k_.hearts]=tide::HeartsOf(n.relation);
   const char* state="single";
   if(tide::HasFlag(world_.flags,tide::Flag::Married))state=world_.spouseId==n.id?"married_this":"married_other";
   else if(world_.weddingOn>=0)state=world_.spouseId==n.id?"engaged_this":"engaged_other";
   else if(tide::HasFlag(world_.flags,tide::Flag::Dating))state=world_.datingId==n.id?"dating_this":"dating_other";
-  d["relationship_state"]=state;
-  d["tide_flower_count"]=world_.CountItem(ItemId::TideFlower);
-  d["keepsake_count"]=world_.CountItem(ItemId::Keepsake);
-  if(world_.weddingOn>=0&&!tide::HasFlag(world_.flags,tide::Flag::Married))d["wedding_days_left"]=std::max(0,world_.weddingOn-world_.AbsDay());
-  else d["wedding_days_left"]=Variant();
+  d[k_.relationship_state]=state;
+  d[k_.tide_flower_count]=world_.CountItem(ItemId::TideFlower);
+  d[k_.keepsake_count]=world_.CountItem(ItemId::Keepsake);
+  if(world_.weddingOn>=0&&!tide::HasFlag(world_.flags,tide::Flag::Married))d[k_.wedding_days_left]=std::max(0,world_.weddingOn-world_.AbsDay());
+  else d[k_.wedding_days_left]=Variant();
   return d;
 }
 Dictionary TideGameBridge::dialog_for(int index,const std::vector<tide::Line>& lines) {
   if(index<0||index>=int(world_.npcs.size()))return result(false,"镇上没有这个人。");
-  Dictionary d=social_data(index);d["ok"]=true;d["message"]="";d["kind"]="dialog";
-  const auto& n=world_.npcs[size_t(index)];d["name"]=str(tide::NpcName(n.id));
-  d["role"]=str(tide::NpcRole(n.id));d["relation"]=n.relation;
-  d["can_trade"]=n.id==tide::NpcId::Zhen;Array text;
-  for(const auto& line:lines)text.append(str(line.text));d["lines"]=text;
+  Dictionary d=social_data(index);d[k_.ok]=true;d[k_.message]="";d[k_.kind]="dialog";
+  const auto& n=world_.npcs[size_t(index)];d[k_.name]=str(tide::NpcName(n.id));
+  d[k_.role]=str(tide::NpcRole(n.id));d[k_.relation]=n.relation;
+  d[k_.can_trade]=n.id==tide::NpcId::Zhen;Array text;
+  for(const auto& line:lines)text.append(str(line.text));
+  d[k_.lines]=text;
   active_npc_=index;return d;
 }
 bool TideGameBridge::fishing_busy() const {
@@ -1562,11 +1612,11 @@ Dictionary TideGameBridge::fishing_data_for(const tide::Interactable& target,int
   return data;
 }
 Dictionary TideGameBridge::fishing_response(const tide::FishingResult& value) const {
-  Dictionary d=result(value.ok,value.message);d["kind"]="fishing";d["code"]=str(tide::FishingCodeName(value.code));
-  d["note_observations"]=Array();d["new_notes"]=Array();
-  d["session_id"]=fishing_token_;d["epoch"]=fishing_epoch_;d["replayed"]=value.replayed;d["state"]=fishing_data();
-  d["bait_cost"]=value.baitCost;d["xp_delta"]=value.xpDelta;d["legend_changed"]=value.legendChanged;
-  Array awards;for(const auto& award:value.awards){Dictionary row;row["item_id"]=int(award.item);row["name"]=str(tide::ItemName(award.item));row["count"]=award.count;row["quality"]=int(award.quality);row["quality_name"]=str(tide::QualityName(award.quality));row["day"]=award.day;row["icon"]=item_icon(award.item);awards.append(row);}d["awards"]=awards;return d;
+  Dictionary d=result(value.ok,value.message);d[k_.kind]="fishing";d[k_.code]=str(tide::FishingCodeName(value.code));
+  d[k_.note_observations]=Array();d[k_.new_notes]=Array();
+  d[k_.session_id]=fishing_token_;d[k_.epoch]=fishing_epoch_;d[k_.replayed]=value.replayed;d[k_.state]=fishing_data();
+  d[k_.bait_cost]=value.baitCost;d[k_.xp_delta]=value.xpDelta;d[k_.legend_changed]=value.legendChanged;
+  Array awards;for(const auto& award:value.awards){Dictionary row;row[k_.item_id]=int(award.item);row[k_.name]=str(tide::ItemName(award.item));row[k_.count]=award.count;row[k_.quality]=int(award.quality);row[k_.quality_name]=str(tide::QualityName(award.quality));row[k_.day]=award.day;row[k_.icon]=item_icon(award.item);awards.append(row);}d[k_.awards]=awards;return d;
 }
 Dictionary TideGameBridge::fishing_error(tide::FishingCode code,const char* message) const {
   tide::FishingResult failure;failure.code=code;failure.message=message;return fishing_response(failure);
@@ -1681,9 +1731,9 @@ Dictionary TideGameBridge::husbandry_data_for(const tide::Interactable& focus) c
   int focus_area=base_focus_area,focus_index=base_focus_index;
   Dictionary data;
   const auto all=world_.AnimalPresences();
-  data["available"]=coop||barn;
-  data["area"]=coop?"coop":barn?"barn":"";
-  data["epoch"]=animal_epoch_;
+  data[k_.available]=coop||barn;
+  data[k_.area]=coop?"coop":barn?"barn":"";
+  data[k_.epoch]=animal_epoch_;
   Array animals,facilities;
   struct Group { tide::AnimalPresence p; int count=0; };
   std::vector<Group> groups;
@@ -1719,38 +1769,38 @@ Dictionary TideGameBridge::husbandry_data_for(const tide::Interactable& focus) c
       const auto& herd=group_barn?world_.barnAnimals:world_.coopAnimals;
       const auto& animal=herd[size_t(p.ref.index)];
       const auto product=world_.AnimalProduct(animal.kind);
-      Dictionary row;row["area"]=group_barn?"barn":"coop";row["area_id"]=p.ref.area;row["index"]=p.ref.index;row["kind"]=int(animal.kind);
-      row["name"]=str(tide::AnimalName(animal.kind));row["pos"]=vec(p.pos);
-      row["actual_pos"]=vec(p.pos);row["actual_scene"]=str(scene_key(p.scene));row["visible"]=true;
-      row["group_count"]=group.count;row["epoch"]=animal_epoch_;
-      row["fed"]=animal.fed;row["petted"]=animal.petted;row["mood"]=animal.mood;
-      row["produce_ready"]=animal.produceReady;row["outside"]=animal.outside;
-      row["incubating"]=animal.incubating;row["incubate_days"]=animal.incubateDays;
-      row["can_care"]=animal.CanCare();row["can_collect"]=animal.CanCollect();
+      Dictionary row;row[k_.area]=group_barn?"barn":"coop";row[k_.area_id]=p.ref.area;row[k_.index]=p.ref.index;row[k_.kind]=int(animal.kind);
+      row[k_.name]=str(tide::AnimalName(animal.kind));row[k_.pos]=vec(p.pos);
+      row[k_.actual_pos]=vec(p.pos);row[k_.actual_scene]=str(scene_key(p.scene));row[k_.visible]=true;
+      row[k_.group_count]=group.count;row[k_.epoch]=animal_epoch_;
+      row[k_.fed]=animal.fed;row[k_.petted]=animal.petted;row[k_.mood]=animal.mood;
+      row[k_.produce_ready]=animal.produceReady;row[k_.outside]=animal.outside;
+      row[k_.incubating]=animal.incubating;row[k_.incubate_days]=animal.incubateDays;
+      row[k_.can_care]=animal.CanCare();row[k_.can_collect]=animal.CanCollect();
       const auto egg=(product==ItemId::Egg||product==ItemId::BrownEgg||product==ItemId::DuckEgg||
                       product==ItemId::VoidEgg||product==ItemId::DinoEgg)?product:ItemId::Egg;
-      row["incubation_icon"]=item_icon(egg);
-      row["product_id"]=int(product);row["product_name"]=str(tide::ItemName(product));row["product_icon"]=item_icon(product);animals.append(row);
+      row[k_.incubation_icon]=item_icon(egg);
+      row[k_.product_id]=int(product);row[k_.product_name]=str(tide::ItemName(product));row[k_.product_icon]=item_icon(product);animals.append(row);
   }
   if(coop){
       for(const auto kind:{InteractKind::Incubator,InteractKind::AutoFeeder}){
         const auto place=world_.PlayPlace(kind);
         if(place.radius<=0)continue;
         const auto at_center=query(place.pos);
-        Dictionary row;row["kind"]=int(kind);row["key"]=kind==InteractKind::Incubator?"incubator":"auto_feeder";
-        row["name"]=str(place.name);row["pos"]=vec(place.pos);row["radius"]=place.radius;
-        row["center_is_target"]=at_center.kind==kind;row["nearby"]=focus.kind==kind;
+        Dictionary row;row[k_.kind]=int(kind);row[k_.key]=kind==InteractKind::Incubator?"incubator":"auto_feeder";
+        row[k_.name]=str(place.name);row[k_.pos]=vec(place.pos);row[k_.radius]=place.radius;
+        row[k_.center_is_target]=at_center.kind==kind;row[k_.nearby]=focus.kind==kind;
         facilities.append(row);
       }
   }
-  data["focused_area"]=focus_area;data["focused_index"]=focus_index;
-  data["available"]=coop||barn||(world_.scene==Scene::Overworld&&visible_total>0);
-  data["total_animals"]=visible_total;data["group_count"]=int(groups.size());
-  data["animals"]=animals;data["facilities"]=facilities;
-  data["auto_feed"]=auto_feed;
-  data["can_release_animals"]=near_door&&adult&&weather&&daytime;
-  data["can_bring_in_animals"]=near_door&&out;
-  data["pasture_reason"]=str(!near_door?"走近棚舍门。":!adult?"还没有可以放牧的动物。":!weather?"天气不适合放牧。":!daytime?"夜间动物留在棚里。":"");
+  data[k_.focused_area]=focus_area;data[k_.focused_index]=focus_index;
+  data[k_.available]=coop||barn||(world_.scene==Scene::Overworld&&visible_total>0);
+  data[k_.total_animals]=visible_total;data[k_.group_count]=int(groups.size());
+  data[k_.animals]=animals;data[k_.facilities]=facilities;
+  data[k_.auto_feed]=auto_feed;
+  data[k_.can_release_animals]=near_door&&adult&&weather&&daytime;
+  data[k_.can_bring_in_animals]=near_door&&out;
+  data[k_.pasture_reason]=str(!near_door?"走近棚舍门。":!adult?"还没有可以放牧的动物。":!weather?"天气不适合放牧。":!daytime?"夜间动物留在棚里。":"");
   cached_husbandry_layout_=world_.layoutId;cached_husbandry_scene_=world_.scene;
   cached_husbandry_epoch_=animal_epoch_;cached_husbandry_focus_area_=base_focus_area;
   cached_husbandry_focus_index_=base_focus_index;
@@ -1792,16 +1842,16 @@ Dictionary TideGameBridge::nearby_animal_targets(int64_t offset,int64_t limit) c
     if(total>=offset&&total-offset<limit){
       const auto& herd=p.ref.area==0?world_.coopAnimals:world_.barnAnimals;
       const auto& a=herd[size_t(p.ref.index)];
-      Dictionary row;row["area_id"]=p.ref.area;row["area"]=p.ref.area==0?"coop":"barn";
-      row["index"]=p.ref.index;row["epoch"]=animal_epoch_;row["actual_scene"]=str(scene_key(p.scene));
-      row["actual_pos"]=vec(p.pos);row["name"]=str(tide::AnimalName(a.kind));row["kind"]=int(a.kind);
-      row["incubating"]=a.incubating;row["incubate_days"]=a.incubateDays;
-      row["can_care"]=a.CanCare();row["can_collect"]=a.CanCollect();rows.append(row);
+      Dictionary row;row[k_.area_id]=p.ref.area;row[k_.area]=p.ref.area==0?"coop":"barn";
+      row[k_.index]=p.ref.index;row[k_.epoch]=animal_epoch_;row[k_.actual_scene]=str(scene_key(p.scene));
+      row[k_.actual_pos]=vec(p.pos);row[k_.name]=str(tide::AnimalName(a.kind));row[k_.kind]=int(a.kind);
+      row[k_.incubating]=a.incubating;row[k_.incubate_days]=a.incubateDays;
+      row[k_.can_care]=a.CanCare();row[k_.can_collect]=a.CanCollect();rows.append(row);
     }
     ++total;
   }
-  Dictionary d=result(true,"");d["epoch"]=animal_epoch_;d["total"]=total;d["offset"]=offset;
-  d["next_offset"]=(offset<total && limit<total-offset)?offset+limit:-1;d["animals"]=rows;return d;
+  Dictionary d=result(true,"");d[k_.epoch]=animal_epoch_;d[k_.total]=total;d[k_.offset]=offset;
+  d[k_.next_offset]=(offset<total && limit<total-offset)?offset+limit:-1;d[k_.animals]=rows;return d;
 }
 Dictionary TideGameBridge::animal_select(int64_t area,int64_t index,int64_t epoch){
   if(epoch!=animal_epoch_||area<0||area>1||index<0||index>std::numeric_limits<int>::max())
@@ -1810,7 +1860,7 @@ Dictionary TideGameBridge::animal_select(int64_t area,int64_t index,int64_t epoc
   if(!world_.AnimalPresenceAt({int(area),int(index)},&p)||p.scene!=world_.scene||
      tide::Dist(world_.player,p.pos)>p.radius)return result(false,"先走近这只动物。");
   selected_animal_area_=int(area);selected_animal_index_=int(index);
-  Dictionary d=result(true,"");d["area_id"]=area;d["index"]=index;d["epoch"]=epoch;return d;
+  Dictionary d=result(true,"");d[k_.area_id]=area;d[k_.index]=index;d[k_.epoch]=epoch;return d;
 }
 Dictionary TideGameBridge::animal_action(int64_t area,int64_t index,int64_t epoch,const String& action){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
@@ -1829,21 +1879,21 @@ Dictionary TideGameBridge::animal_action(int64_t area,int64_t index,int64_t epoc
     ok=!before.CanCare()||before.produceReady!=after.produceReady||before.fed!=after.fed||
        before.petted!=after.petted||before.mood!=after.mood;
   }
-  Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["area_id"]=area;d["index"]=index;
-  d["action"]=action=="pet"?"pet":!before.CanCare()?"inspect_incubation":before.CanCollect()?"collect":"care";
+  Dictionary d=result(ok,message);d[k_.kind]="husbandry_action";d[k_.area_id]=area;d[k_.index]=index;
+  d[k_.action]=action=="pet"?"pet":!before.CanCare()?"inspect_incubation":before.CanCollect()?"collect":"care";
   return d;
 }
 Dictionary TideGameBridge::let_out_animals(){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(!near_husbandry_door(world_))return result(false,"先走到棚舍门边。");
   std::string message;const bool ok=world_.TryLetOutAnimals(&message);
-  Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["action"]="pasture";return d;
+  Dictionary d=result(ok,message);d[k_.kind]="husbandry_action";d[k_.action]="pasture";return d;
 }
 Dictionary TideGameBridge::bring_in_animals(){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(!near_husbandry_door(world_))return result(false,"先走到棚舍门边。");
   std::string message;const bool ok=world_.TryBringInAnimals(&message);
-  Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["action"]="bring_in";return d;
+  Dictionary d=result(ok,message);d[k_.kind]="husbandry_action";d[k_.action]="bring_in";return d;
 }
 void TideGameBridge::invalidate_snapshot_caches() const {
   cached_clock_valid_=false; cached_clock_day_=-1; cached_clock_min_=-1; cached_clock_str_=String();
@@ -1950,16 +2000,16 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
       if(i==0)today_spring=spring;
       if(spring)soon_spring=true;
       Dictionary entry;
-      entry["day_offset"]=int(i);
-      entry["year"]=m.year;
-      entry["day"]=m.day;
-      entry["season_name"]=str(tide::SeasonName(m.day));
-      entry["season_day"]=tide::SeasonDayOf(m.day);
-      entry["minute"]=m.minuteOfDay;
-      entry["time_text"]=format_hhmm(m.minuteOfDay);
-      entry["label"]=str(tide::FormatTideLow(m));
-      entry["low_height"]=low_h;
-      entry["is_spring_tide"]=spring;
+      entry[k_.day_offset]=int(i);
+      entry[k_.year]=m.year;
+      entry[k_.day]=m.day;
+      entry[k_.season_name]=str(tide::SeasonName(m.day));
+      entry[k_.season_day]=tide::SeasonDayOf(m.day);
+      entry[k_.minute]=m.minuteOfDay;
+      entry[k_.time_text]=format_hhmm(m.minuteOfDay);
+      entry[k_.label]=str(tide::FormatTideLow(m));
+      entry[k_.low_height]=low_h;
+      entry[k_.is_spring_tide]=spring;
       fc[int(i)]=entry;
     }
     cached_forecast_array_=fc;cached_today_spring_tide_=today_spring;cached_spring_tide_soon_=soon_spring;
@@ -2445,7 +2495,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
       if(const auto* landmark=tide::FindLandmark(world_.layoutId,geometry_key)){
         p.pos=landmark->pos;p.radius=landmark->radius;
       }
-      Dictionary d;d["key"]=key;d[k_.name]=str(p.name);d[k_.pos]=vec(p.pos);d["radius"]=p.radius;places.append(d);
+      Dictionary d;d[k_.key]=key;d[k_.name]=str(p.name);d[k_.pos]=vec(p.pos);d[k_.radius]=p.radius;places.append(d);
     };
     place("museum",tide::MuseumRect());place("museum_artifact",tide::InteriorMuseum());place("museum_mineral",tide::InteriorMuseumMineral());place("smith",tide::SmithRect());place("anvil",tide::InteriorAnvil());place("mine",tide::MineEntrance());place("home",tide::HomeRect());place("shop",tide::ShopRect());place("saloon",tide::SaloonRect());place("coop",tide::CoopRect());place("barn",tide::BarnRect());place("dock",tide::BoatDock());place("shipping",tide::ShippingBinPlace());place("board",tide::QuestBoardPlace());place("bed",tide::InteriorBed());place("stove",tide::InteriorStove());place("chest",tide::InteriorChest());place("craft",tide::InteriorCraft());place("cart",tide::TravelCartPlace());place("scarecrow",tide::ScarecrowPlace());
     place("boat_dock",tide::BoatDock());place("boatyard",tide::BoatyardRect());place("carpenter",tide::CarpenterRect());place("dike_sit",tide::DikeSit());place("shell_bed",tide::ShellBed());
@@ -2461,24 +2511,24 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
     const auto& geometry=tide::Geometry(world_.layoutId);
     auto rect=[](const tide::GeometryRect& r){return Rect2(r.left,r.top,r.right-r.left,r.bottom-r.top);};
     auto polygon=[](const std::vector<tide::Vec2>& points){Array out;out.resize(int(points.size()));for(size_t i=0;i<points.size();++i)out[int(i)]=vec(points[i]);return out;};
-    Dictionary layout;layout["layout_id"]=int(geometry.layoutId);layout["bounds"]=rect(geometry.bounds);
-    layout["world_size"]=Vector2(geometry.bounds.right-geometry.bounds.left,geometry.bounds.bottom-geometry.bounds.top);
-    layout["cell_size"]=geometry.cellSize;layout["deep_top"]=geometry.deepTop;layout["flats_top"]=geometry.flatsTop;
-    layout["beach_top"]=geometry.beachTop;layout["dike_top"]=geometry.dikeTop;layout["village_top"]=geometry.villageTop;
-    layout["farm_origin"]=vec(geometry.farmOrigin);layout["player_spawn"]=vec(geometry.playerSpawn);
-    layout["dock_land"]=vec(geometry.dockLand);layout["dock_water"]=vec(geometry.dockWater);
-    Array initial_trees;for(const auto& position:geometry.initialTrees)initial_trees.append(vec(position));layout["initial_trees"]=initial_trees;
+    Dictionary layout;layout[k_.layout_id]=int(geometry.layoutId);layout[k_.bounds]=rect(geometry.bounds);
+    layout[k_.world_size]=Vector2(geometry.bounds.right-geometry.bounds.left,geometry.bounds.bottom-geometry.bounds.top);
+    layout[k_.cell_size]=geometry.cellSize;layout[k_.deep_top]=geometry.deepTop;layout[k_.flats_top]=geometry.flatsTop;
+    layout[k_.beach_top]=geometry.beachTop;layout[k_.dike_top]=geometry.dikeTop;layout[k_.village_top]=geometry.villageTop;
+    layout[k_.farm_origin]=vec(geometry.farmOrigin);layout[k_.player_spawn]=vec(geometry.playerSpawn);
+    layout[k_.dock_land]=vec(geometry.dockLand);layout[k_.dock_water]=vec(geometry.dockWater);
+    Array initial_trees;for(const auto& position:geometry.initialTrees)initial_trees.append(vec(position));layout[k_.initial_trees]=initial_trees;
     Array landmarks,exclusions;
-    for(const auto& v:geometry.landmarks){Dictionary d;d["id"]=str(v.id);d["scene"]=int(v.scene);d["pos"]=vec(v.pos);d["radius"]=v.radius;d["exit_normal"]=vec(v.exitNormal);landmarks.append(d);
+    for(const auto& v:geometry.landmarks){Dictionary d;d[k_.id]=str(v.id);d[k_.scene]=int(v.scene);d[k_.pos]=vec(v.pos);d[k_.radius]=v.radius;d[k_.exit_normal]=vec(v.exitNormal);landmarks.append(d);
       if(v.scene==Scene::Overworld&&v.radius>0)exclusions.append(Rect2(v.pos.x-v.radius,v.pos.y-v.radius,2*v.radius,2*v.radius));}
-    layout["landmarks"]=landmarks;
-    Array roads;for(const auto& v:geometry.roads){Dictionary d;d["id"]=str(v.id);d["points"]=polygon(v.points);d["width"]=v.width;roads.append(d);}layout["roads"]=roads;
-    Array waters;for(const auto& v:geometry.waterBodies){Dictionary d;d["id"]=str(v.id);d["kind"]=int(v.kind);d["polygon"]=polygon(v.polygon);waters.append(d);}layout["water_bodies"]=waters;
-    Array surfaces;for(const auto& v:geometry.walkSurfaces){Dictionary d;d["id"]=str(v.id);d["polygon"]=polygon(v.polygon);d["closes_in_typhoon"]=v.closesInTyphoon;surfaces.append(d);}layout["walk_surfaces"]=surfaces;
-    Array bases;for(const auto& v:geometry.buildingBases){Dictionary d;d["id"]=str(v.id);d["pos"]=vec(v.pos);d["left"]=v.left;d["right"]=v.right;d["top"]=v.top;d["bottom"]=v.bottom;bases.append(d);exclusions.append(Rect2(v.pos.x+v.left,v.pos.y+v.top,v.right-v.left,v.bottom-v.top));}layout["building_bases"]=bases;layout["decor_exclusions"]=exclusions;
-    Array anchors;for(const auto& v:geometry.npcAnchors){Dictionary d;d["id"]=str(v.id);d["npc"]=int(v.npc);d["pos"]=vec(v.pos);d["radius"]=v.radius;anchors.append(d);}layout["npc_anchors"]=anchors;
-    Array fishing,standing;for(size_t i=0;i<geometry.fishingSites.size();++i){const auto& v=geometry.fishingSites[i];Dictionary d;d["id"]=str(v.id);d["scene"]=int(v.scene);d["kind"]=int(v.kind);d["standing"]=vec(v.standing);d["cast"]=vec(v.cast);d["radius"]=v.radius;d["water_body_id"]=str(v.waterBodyId);fishing.append(d);if(v.scene==Scene::Overworld){Dictionary p;p["id"]=int(i);p["name"]=str(v.id);p["pos"]=vec(v.standing);p["radius"]=v.radius;p["water"]=int(v.kind);standing.append(p);}}layout["fish_sites"]=fishing;layout["fish_standing_points"]=standing;
-    Array regions;for(const auto& v:geometry.resourceRegions){Dictionary d;d["id"]=str(v.id);d["bounds"]=rect(v.bounds);regions.append(d);}layout["resource_regions"]=regions;
+    layout[k_.landmarks]=landmarks;
+    Array roads;for(const auto& v:geometry.roads){Dictionary d;d[k_.id]=str(v.id);d[k_.points]=polygon(v.points);d[k_.width]=v.width;roads.append(d);}layout[k_.roads]=roads;
+    Array waters;for(const auto& v:geometry.waterBodies){Dictionary d;d[k_.id]=str(v.id);d[k_.kind]=int(v.kind);d[k_.polygon]=polygon(v.polygon);waters.append(d);}layout[k_.water_bodies]=waters;
+    Array surfaces;for(const auto& v:geometry.walkSurfaces){Dictionary d;d[k_.id]=str(v.id);d[k_.polygon]=polygon(v.polygon);d[k_.closes_in_typhoon]=v.closesInTyphoon;surfaces.append(d);}layout[k_.walk_surfaces]=surfaces;
+    Array bases;for(const auto& v:geometry.buildingBases){Dictionary d;d[k_.id]=str(v.id);d[k_.pos]=vec(v.pos);d[k_.left]=v.left;d[k_.right]=v.right;d[k_.top]=v.top;d[k_.bottom]=v.bottom;bases.append(d);exclusions.append(Rect2(v.pos.x+v.left,v.pos.y+v.top,v.right-v.left,v.bottom-v.top));}layout[k_.building_bases]=bases;layout[k_.decor_exclusions]=exclusions;
+    Array anchors;for(const auto& v:geometry.npcAnchors){Dictionary d;d[k_.id]=str(v.id);d[k_.npc]=int(v.npc);d[k_.pos]=vec(v.pos);d[k_.radius]=v.radius;anchors.append(d);}layout[k_.npc_anchors]=anchors;
+    Array fishing,standing;for(size_t i=0;i<geometry.fishingSites.size();++i){const auto& v=geometry.fishingSites[i];Dictionary d;d[k_.id]=str(v.id);d[k_.scene]=int(v.scene);d[k_.kind]=int(v.kind);d[k_.standing]=vec(v.standing);d[k_.cast]=vec(v.cast);d[k_.radius]=v.radius;d[k_.water_body_id]=str(v.waterBodyId);fishing.append(d);if(v.scene==Scene::Overworld){Dictionary p;p[k_.id]=int(i);p[k_.name]=str(v.id);p[k_.pos]=vec(v.standing);p[k_.radius]=v.radius;p[k_.water]=int(v.kind);standing.append(p);}}layout[k_.fish_sites]=fishing;layout[k_.fish_standing_points]=standing;
+    Array regions;for(const auto& v:geometry.resourceRegions){Dictionary d;d[k_.id]=str(v.id);d[k_.bounds]=rect(v.bounds);regions.append(d);}layout[k_.resource_regions]=regions;
     cached_layout_dict_=layout;cached_layout_id_=world_.layoutId;cached_layout_valid_=true;
   }
   s[k_.layout_geometry]=cached_layout_dict_;
@@ -2491,10 +2541,10 @@ Dictionary TideGameBridge::museum_data(int64_t selected_item_id) {
   if(!museum_context_valid()){museum_close();return museum_error("wrong_context","请走近当前标本柜。");}
   if(selected_item_id!=museum_selected_item_){museum_selected_item_=selected_item_id;museum_fingerprint_valid_=false;}
   if(!museum_refresh_revision())return museum_error("revision_exhausted","标本柜暂时不可用，请稍后重新进入。");
-  Dictionary data;data["ok"]=true;data["code"]="ok";data["message"]="";
-  data["cabinet"]=museum_cabinet_;data["cabinet_name"]=str(museum_cabinet_==0?"文物柜":"矿物柜");
-  data["revision"]=museum_revision_;data["artifact_count"]=world_.MuseumArtifactCount();data["artifact_total"]=tide::kArtifactN;
-  data["mineral_count"]=world_.MuseumMineralCount();data["mineral_total"]=tide::kMineralN;data["total_count"]=world_.museumN;
+  Dictionary data;data[k_.ok]=true;data[k_.code]="ok";data[k_.message]="";
+  data[k_.cabinet]=museum_cabinet_;data[k_.cabinet_name]=str(museum_cabinet_==0?"文物柜":"矿物柜");
+  data[k_.revision]=museum_revision_;data[k_.artifact_count]=world_.MuseumArtifactCount();data[k_.artifact_total]=tide::kArtifactN;
+  data[k_.mineral_count]=world_.MuseumMineralCount();data[k_.mineral_total]=tide::kMineralN;data[k_.total_count]=world_.museumN;
   Array entries;
   std::array<int, size_t(ItemId::COUNT)> owned{};
   for(const auto& slot:world_.inv){
@@ -2510,41 +2560,41 @@ Dictionary TideGameBridge::museum_data(int64_t selected_item_id) {
   const int first=int(museum_cabinet_==0?ItemId::ArtFirst:ItemId::MinFirst);
   const int count=museum_cabinet_==0?tide::kArtifactN:tide::kMineralN;
   auto add_entry=[&](ItemId item,const char* category){
-    const auto& info=tide::GetItem(item);Dictionary row;row["item_id"]=int(item);row["category"]=str(category);
-    row["name"]=str(info.name);row["description"]=str(info.desc);row["icon"]=item_icon(item);
+    const auto& info=tide::GetItem(item);Dictionary row;row[k_.item_id]=int(item);row[k_.category]=str(category);
+    row[k_.name]=str(info.name);row[k_.description]=str(info.desc);row[k_.icon]=item_icon(item);
     const int raw=int(item);
-    row["owned_count"]=(raw>=0&&raw<int(ItemId::COUNT))?owned[size_t(raw)]:0;
-    row["donated"]=(raw>=0&&raw<int(ItemId::COUNT))?(donated[size_t(raw)]!=0):false;
+    row[k_.owned_count]=(raw>=0&&raw<int(ItemId::COUNT))?owned[size_t(raw)]:0;
+    row[k_.donated]=(raw>=0&&raw<int(ItemId::COUNT))?(donated[size_t(raw)]!=0):false;
     entries.append(row);
   };
   for(int i=0;i<count;++i)add_entry(static_cast<ItemId>(first+i),museum_cabinet_==0?"artifact":"mineral");
   if(museum_cabinet_==0){add_entry(ItemId::Starfish,"legacy_specimen");add_entry(ItemId::RareSpecimen,"legacy_specimen");}
-  data["entries"]=entries;
+  data[k_.entries]=entries;
   const int thresholds[]={5,10,20,40,80};const ItemId rewards[]={ItemId::SeedGreens,ItemId::Fertilizer,ItemId::SeedAncient,ItemId::SprinklerFine,ItemId::GoldenClockKit};const int rewardCounts[]={8,2,1,1,1};
-  Array milestones;for(int i=0;i<5;++i){Dictionary m;m["threshold"]=thresholds[i];m["reached"]=world_.museumN>=thresholds[i];m["reward_item_id"]=int(rewards[i]);m["reward_name"]=str(tide::ItemName(rewards[i]));m["reward_count"]=rewardCounts[i];milestones.append(m);}data["milestones"]=milestones;
+  Array milestones;for(int i=0;i<5;++i){Dictionary m;m[k_.threshold]=thresholds[i];m[k_.reached]=world_.museumN>=thresholds[i];m[k_.reward_item_id]=int(rewards[i]);m[k_.reward_name]=str(tide::ItemName(rewards[i]));m[k_.reward_count]=rewardCounts[i];milestones.append(m);}data[k_.milestones]=milestones;
   Dictionary selected;
   if(selected_item_id!=-1){
-    selected["item_id"]=selected_item_id;
+    selected[k_.item_id]=selected_item_id;
     if(selected_item_id<=int(ItemId::None) || selected_item_id>=int(ItemId::COUNT)){
-      selected["code"]="invalid_item";selected["can_donate"]=false;selected["reason_message"]=str("这件不是可捐赠的标本。");
-      selected["consume_slot"]=-1;selected["consume_count_before"]=0;selected["consume_quality"]=0;selected["consume_quality_name"]="";selected["consume_day"]=0;
-      selected["reward_item_id"]=int(ItemId::None);selected["reward_name"]="";selected["reward_count"]=0;
+      selected[k_.code]="invalid_item";selected[k_.can_donate]=false;selected[k_.reason_message]=str("这件不是可捐赠的标本。");
+      selected[k_.consume_slot]=-1;selected[k_.consume_count_before]=0;selected[k_.consume_quality]=0;selected[k_.consume_quality_name]="";selected[k_.consume_day]=0;
+      selected[k_.reward_item_id]=int(ItemId::None);selected[k_.reward_name]="";selected[k_.reward_count]=0;
     }else{
       const auto p=world_.PreviewMuseumDonation(museum_cabinet_,static_cast<ItemId>(selected_item_id));
-      selected["code"]=str(tide::MuseumDonationCodeName(p.code));selected["can_donate"]=p.code==C::Ready;
-      selected["reason_message"]=p.code==C::Ready?String(""):str(museum_message(p.code));
-      selected["consume_slot"]=p.consumeSlot;selected["consume_count_before"]=p.consumeCountBefore;
-      selected["consume_quality"]=int(p.consumeQuality);selected["consume_quality_name"]=p.consumeSlot<0?String(""):str(tide::QualityName(p.consumeQuality));selected["consume_day"]=p.consumeDay;
-      selected["reward_item_id"]=int(p.rewardItem);selected["reward_name"]=p.rewardItem==ItemId::None?String(""):str(tide::ItemName(p.rewardItem));selected["reward_count"]=p.rewardCount;
+      selected[k_.code]=str(tide::MuseumDonationCodeName(p.code));selected[k_.can_donate]=p.code==C::Ready;
+      selected[k_.reason_message]=p.code==C::Ready?String(""):str(museum_message(p.code));
+      selected[k_.consume_slot]=p.consumeSlot;selected[k_.consume_count_before]=p.consumeCountBefore;
+      selected[k_.consume_quality]=int(p.consumeQuality);selected[k_.consume_quality_name]=p.consumeSlot<0?String(""):str(tide::QualityName(p.consumeQuality));selected[k_.consume_day]=p.consumeDay;
+      selected[k_.reward_item_id]=int(p.rewardItem);selected[k_.reward_name]=p.rewardItem==ItemId::None?String(""):str(tide::ItemName(p.rewardItem));selected[k_.reward_count]=p.rewardCount;
     }
   }
-  data["selected"]=selected;return data;
+  data[k_.selected]=selected;return data;
 }
 Dictionary TideGameBridge::museum_donate(int64_t item_id,int64_t revision) {
   using C=tide::MuseumDonationCode;
   auto reject=[&](const char* code,const char* message,bool refresh){
-    Dictionary d=museum_error(code,message);d["kind"]="museum_result";
-    d["data"]=refresh?museum_data(museum_selected_item_):museum_error(code,message);d["new_books"]=Array();d["note_observations"]=Array();d["new_notes"]=Array();return d;
+    Dictionary d=museum_error(code,message);d[k_.kind]="museum_result";
+    d[k_.data]=refresh?museum_data(museum_selected_item_):museum_error(code,message);d[k_.new_books]=Array();d[k_.note_observations]=Array();d[k_.new_notes]=Array();return d;
   };
   if(fishing_busy())return reject("busy","先完成或取消这一杆。",false);
   if(museum_cabinet_<0)return reject("not_open","请先打开标本柜。",false);
@@ -2555,32 +2605,32 @@ Dictionary TideGameBridge::museum_donate(int64_t item_id,int64_t revision) {
     return reject("invalid_item","这件不是可捐赠的标本。",true);
   const auto books_before=world_.lostBooks;
   const auto outcome=world_.DonateMuseum(museum_cabinet_,static_cast<ItemId>(item_id));
-  Dictionary d;d["kind"]="museum_result";d["ok"]=outcome.code==C::Donated;d["code"]=str(tide::MuseumDonationCodeName(outcome.code));d["message"]=str(outcome.message);
-  d["item_id"]=item_id;d["consumed_count"]=outcome.consumedCount;d["xp_delta"]=outcome.xpDelta;
-  d["consume_slot"]=outcome.preview.consumeSlot;d["consume_count_before"]=outcome.preview.consumeCountBefore;
-  d["consume_quality"]=int(outcome.preview.consumeQuality);d["consume_quality_name"]=outcome.preview.consumeSlot<0?String(""):str(tide::QualityName(outcome.preview.consumeQuality));
-  d["consume_day"]=outcome.preview.consumeDay;
-  d["total_after"]=outcome.totalAfter;d["artifact_count_after"]=outcome.artifactsAfter;d["mineral_count_after"]=outcome.mineralsAfter;
-  d["reward_item_id"]=int(outcome.preview.rewardItem);d["reward_count"]=outcome.preview.rewardCount;
+  Dictionary d;d[k_.kind]="museum_result";d[k_.ok]=outcome.code==C::Donated;d[k_.code]=str(tide::MuseumDonationCodeName(outcome.code));d[k_.message]=str(outcome.message);
+  d[k_.item_id]=item_id;d[k_.consumed_count]=outcome.consumedCount;d[k_.xp_delta]=outcome.xpDelta;
+  d[k_.consume_slot]=outcome.preview.consumeSlot;d[k_.consume_count_before]=outcome.preview.consumeCountBefore;
+  d[k_.consume_quality]=int(outcome.preview.consumeQuality);d[k_.consume_quality_name]=outcome.preview.consumeSlot<0?String(""):str(tide::QualityName(outcome.preview.consumeQuality));
+  d[k_.consume_day]=outcome.preview.consumeDay;
+  d[k_.total_after]=outcome.totalAfter;d[k_.artifact_count_after]=outcome.artifactsAfter;d[k_.mineral_count_after]=outcome.mineralsAfter;
+  d[k_.reward_item_id]=int(outcome.preview.rewardItem);d[k_.reward_count]=outcome.preview.rewardCount;
   Array new_books;
   if(outcome.code==C::Donated)for(size_t i=0;i<world_.lostBooks.size();++i){
-    if(!books_before[i]&&world_.lostBooks[i]){Dictionary page;page["book_id"]=int(i);page["content_key"]=String("lost_book:")+String::num_int64(i);page["title"]=str(tide::LostBookReadingTitle(int(i)));new_books.append(page);}
+    if(!books_before[i]&&world_.lostBooks[i]){Dictionary page;page[k_.book_id]=int(i);page[k_.content_key]=String("lost_book:")+String::num_int64(i);page[k_.title]=str(tide::LostBookReadingTitle(int(i)));new_books.append(page);}
   }
-  d["new_books"]=new_books;d["note_observations"]=Array();d["new_notes"]=Array();d["data"]=museum_data(item_id);return d;
+  d[k_.new_books]=new_books;d[k_.note_observations]=Array();d[k_.new_notes]=Array();d[k_.data]=museum_data(item_id);return d;
 }
 Dictionary TideGameBridge::museum_inspect_explicit(int64_t item_id,int64_t revision,int64_t event_seq) {
-  Dictionary d;d["ok"]=false;d["code"]="wrong_context";d["note_observations"]=Array();d["new_notes"]=Array();
+  Dictionary d;d[k_.ok]=false;d[k_.code]="wrong_context";d[k_.note_observations]=Array();d[k_.new_notes]=Array();
   if(!museum_context_valid()||revision<=0||revision!=museum_revision_||item_id!=museum_selected_item_||!museum_fingerprint_matches())return d;
-  if(event_seq<=0||event_seq<=museum_event_seq_){d["code"]="replayed";return d;}
+  if(event_seq<=0||event_seq<=museum_event_seq_){d[k_.code]="replayed";return d;}
   museum_event_seq_=event_seq;
   if(item_id<=int(ItemId::None)||item_id>=int(ItemId::COUNT))return d;
   const auto item=static_cast<ItemId>(item_id);
   const bool category=museum_cabinet_==0?(tide::IsArtifact(item)||item==ItemId::Starfish||item==ItemId::RareSpecimen):tide::IsMineral(item);
   if(!category)return d;
-  d["ok"]=true;d["code"]="no_observation";
+  d[k_.ok]=true;d[k_.code]="no_observation";
   const int museum_limit=std::clamp(world_.museumN,0,int(world_.museum.size()));
   const bool donated=std::find(world_.museum.begin(),world_.museum.begin()+museum_limit,item)!=world_.museum.begin()+museum_limit;
-  if(donated&&world_.secretNotes[22]){Dictionary observation;observation["note_id"]=22;observation["content_key"]="secret_note:22";observation["title"]=str(tide::SecretNoteReadingTitle(22));observation["text"]=str(tide::SecretNoteReadingObservation(22));Array observations;observations.append(observation);d["note_observations"]=observations;d["code"]="observed";}
+  if(donated&&world_.secretNotes[22]){Dictionary observation;observation[k_.note_id]=22;observation[k_.content_key]="secret_note:22";observation[k_.title]=str(tide::SecretNoteReadingTitle(22));observation[k_.text]=str(tide::SecretNoteReadingObservation(22));Array observations;observations.append(observation);d[k_.note_observations]=observations;d[k_.code]="observed";}
   return d;
 }
 Dictionary TideGameBridge::joja_data() {
@@ -2589,36 +2639,36 @@ Dictionary TideGameBridge::joja_data() {
   static const char* names[]={"矿车","暖棚","采石场","荒滩车","电梯","鱼塘升级"};
   const bool member=tide::HasFlag(world_.flags,tide::Flag::JojaMember);
   const bool hall_complete=world_.BundlesDone()>=tide::kBundleCount;
-  Dictionary d;d["ok"]=true;d["code"]="ok";d["message"]="";d["kind"]="joja_data";d["revision"]=joja_revision_;d["member"]=member;d["balance"]=world_.money;d["hall_donations_disabled_after_join"]=true;
+  Dictionary d;d[k_.ok]=true;d[k_.code]="ok";d[k_.message]="";d[k_.kind]="joja_data";d[k_.revision]=joja_revision_;d[k_.member]=member;d[k_.balance]=world_.money;d[k_.hall_donations_disabled_after_join]=true;
   const int membership_price=tide::World::JojaMembershipPrice();
-  Dictionary membership;membership["price"]=membership_price;
+  Dictionary membership;membership[k_.price]=membership_price;
   const bool room=world_.CanAddItem(ItemId::JojaCard,1,world_.AbsDay());
-  membership["available"]=!member&&!hall_complete&&world_.money>=membership_price&&room;
-  membership["reason"]=member?str("已经入会。"):hall_complete?str("公所已经完成，不能入会。"):world_.money<membership_price?str("钱不够办理会员。"):!room?str("背包满了，装不下会员卡。"):String("");d["membership"]=membership;
+  membership[k_.available]=!member&&!hall_complete&&world_.money>=membership_price&&room;
+  membership[k_.reason]=member?str("已经入会。"):hall_complete?str("公所已经完成，不能入会。"):world_.money<membership_price?str("钱不够办理会员。"):!room?str("背包满了，装不下会员卡。"):String("");d[k_.membership]=membership;
   int next=-1;for(int i=0;i<6;++i)if((world_.jojaBought&(1<<i))==0){next=i;break;}
-  if(next<0)d["next_repair"]=Variant();
-  else{const int price=tide::World::JojaRepairPrice(next);const bool active[]={tide::HasFlag(world_.flags,tide::Flag::HasMinecart),tide::HasFlag(world_.flags,tide::Flag::HasGreenhouse),tide::HasFlag(world_.flags,tide::Flag::HasQuarry),tide::HasFlag(world_.flags,tide::Flag::HasBus),tide::HasFlag(world_.flags,tide::Flag::HasElevator),(world_.flags2&static_cast<uint64_t>(tide::Flag2::PondUpgraded))!=0};const bool already_done=active[next];const int effective_price=already_done?0:price;Dictionary repair;repair["id"]=next;repair["name"]=str(names[next]);repair["price"]=effective_price;repair["facility_available"]=already_done;repair["available"]=member&&(already_done||world_.money>=price);String reason=!member?str("请先办理会员。"):(!already_done&&world_.money<price?str("钱不够。"):String(""));if(already_done){if(!reason.is_empty())reason+=str(" ");reason+=str("设施已通过公所修复，潮贸将免费核销。");}repair["reason"]=reason;d["next_repair"]=repair;}
+  if(next<0)d[k_.next_repair]=Variant();
+  else{const int price=tide::World::JojaRepairPrice(next);const bool active[]={tide::HasFlag(world_.flags,tide::Flag::HasMinecart),tide::HasFlag(world_.flags,tide::Flag::HasGreenhouse),tide::HasFlag(world_.flags,tide::Flag::HasQuarry),tide::HasFlag(world_.flags,tide::Flag::HasBus),tide::HasFlag(world_.flags,tide::Flag::HasElevator),(world_.flags2&static_cast<uint64_t>(tide::Flag2::PondUpgraded))!=0};const bool already_done=active[next];const int effective_price=already_done?0:price;Dictionary repair;repair[k_.id]=next;repair[k_.name]=str(names[next]);repair[k_.price]=effective_price;repair[k_.facility_available]=already_done;repair[k_.available]=member&&(already_done||world_.money>=price);String reason=!member?str("请先办理会员。"):(!already_done&&world_.money<price?str("钱不够。"):String(""));if(already_done){if(!reason.is_empty())reason+=str(" ");reason+=str("设施已通过公所修复，潮贸将免费核销。");}repair[k_.reason]=reason;d[k_.next_repair]=repair;}
   return d;
 }
 Dictionary TideGameBridge::joja_join(int64_t revision,int64_t event_seq) {
-  Dictionary d;d["kind"]="joja_result";d["ok"]=false;d["code"]="wrong_context";d["message"]=str("请先走近潮贸柜台。");d["note_observations"]=Array();d["new_notes"]=Array();
+  Dictionary d;d[k_.kind]="joja_result";d[k_.ok]=false;d[k_.code]="wrong_context";d[k_.message]=str("请先走近潮贸柜台。");d[k_.note_observations]=Array();d[k_.new_notes]=Array();
   if(!joja_context_valid()){joja_close();return d;}
-  if(event_seq<=0||event_seq<=joja_event_seq_){d["code"]="replayed";return d;}
+  if(event_seq<=0||event_seq<=joja_event_seq_){d[k_.code]="replayed";return d;}
   joja_event_seq_=event_seq;
-  if(revision<=0||revision!=joja_revision_||!joja_fingerprint_matches()){d["code"]="stale";d["message"]=str("货单已变化，请重新查看。");d["data"]=joja_data();return d;}
+  if(revision<=0||revision!=joja_revision_||!joja_fingerprint_matches()){d[k_.code]="stale";d[k_.message]=str("货单已变化，请重新查看。");d[k_.data]=joja_data();return d;}
   std::string message;const bool ok=world_.TryJoinJoja(&message);
-  d["ok"]=ok;d["code"]=ok?"joined":"rejected";d["message"]=str(message);d["data"]=joja_data();return d;
+  d[k_.ok]=ok;d[k_.code]=ok?"joined":"rejected";d[k_.message]=str(message);d[k_.data]=joja_data();return d;
 }
 Dictionary TideGameBridge::joja_repair(int64_t id,int64_t revision,int64_t event_seq) {
-  Dictionary d;d["kind"]="joja_result";d["ok"]=false;d["code"]="wrong_context";d["message"]=str("请先走近潮贸柜台。");d["note_observations"]=Array();d["new_notes"]=Array();
+  Dictionary d;d[k_.kind]="joja_result";d[k_.ok]=false;d[k_.code]="wrong_context";d[k_.message]=str("请先走近潮贸柜台。");d[k_.note_observations]=Array();d[k_.new_notes]=Array();
   if(!joja_context_valid()){joja_close();return d;}
-  if(event_seq<=0||event_seq<=joja_event_seq_){d["code"]="replayed";return d;}
+  if(event_seq<=0||event_seq<=joja_event_seq_){d[k_.code]="replayed";return d;}
   joja_event_seq_=event_seq;
-  if(revision<=0||revision!=joja_revision_||!joja_fingerprint_matches()){d["code"]="stale";d["message"]=str("货单已变化，请重新查看。");d["data"]=joja_data();return d;}
+  if(revision<=0||revision!=joja_revision_||!joja_fingerprint_matches()){d[k_.code]="stale";d[k_.message]=str("货单已变化，请重新查看。");d[k_.data]=joja_data();return d;}
   int next=-1;for(int i=0;i<6;++i)if((world_.jojaBought&(1<<i))==0){next=i;break;}
-  if(id<0||id>=6||id!=next){d["code"]="out_of_order";d["message"]=str("请按货单顺序选择下一项。");return d;}
+  if(id<0||id>=6||id!=next){d[k_.code]="out_of_order";d[k_.message]=str("请按货单顺序选择下一项。");return d;}
   std::string message;const bool ok=world_.TryBuyJojaRepair(int(id),&message);
-  d["ok"]=ok;d["code"]=ok?"repaired":"rejected";d["message"]=str(message);d["data"]=joja_data();return d;
+  d[k_.ok]=ok;d[k_.code]=ok?"repaired":"rejected";d[k_.message]=str(message);d[k_.data]=joja_data();return d;
 }
 bool TideGameBridge::geode_context_error(Dictionary* err) const {
   if(fishing_busy()){if(err)*err=museum_error("busy","先完成或取消这一杆。");return true;}
@@ -2633,10 +2683,10 @@ bool TideGameBridge::geode_context_error(Dictionary* err) const {
 Dictionary TideGameBridge::geode_data() const {
   Dictionary err;
   if(geode_context_error(&err))return err;
-  const int count=world_.CountItem(ItemId::Geode);Dictionary d;d["ok"]=true;d["code"]="ok";d["message"]="";
-  d["geode_count"]=count;d["cost_count"]=1;d["can_open"]=count>0;
-  d["reason_message"]=count>0?String(""):str("背包里没有潮石。");
-  d["description"]=str("消耗1块潮石，可能获得矿物；收齐后可能得到普通矿石或石块。");
+  const int count=world_.CountItem(ItemId::Geode);Dictionary d;d[k_.ok]=true;d[k_.code]="ok";d[k_.message]="";
+  d[k_.geode_count]=count;d[k_.cost_count]=1;d[k_.can_open]=count>0;
+  d[k_.reason_message]=count>0?String(""):str("背包里没有潮石。");
+  d[k_.description]=str("消耗1块潮石，可能获得矿物；收齐后可能得到普通矿石或石块。");
   Dictionary smith;
   const int crystal_ore=world_.CountItem(ItemId::CrystalOre);
   const int gold_ore=world_.CountItem(ItemId::GoldOre);
@@ -2648,83 +2698,83 @@ Dictionary TideGameBridge::geode_data() const {
   else if(gold_ore>=5)smelt_label=str("熔炼：金锭 (5金砂)");
   else if(iron_ore>=4)smelt_label=str("熔炼：铁锭 (4铁矿)");
   else if(copper_ore>=3)smelt_label=str("熔炼：铜锭 (3铜矿)");
-  smith["can_smelt"]=can_smelt;smith["smelt_label"]=smelt_label;
+  smith[k_.can_smelt]=can_smelt;smith[k_.smelt_label]=smelt_label;
   Array tool_upgrades;
   for(int i=0;i<int(tide::ToolId::COUNT);++i){
     const auto tid=static_cast<tide::ToolId>(i);
     const int tier=world_.toolTier[size_t(i)];
     ItemId bar=ItemId::CopperBar;int bar_count=5;int pay=0;
-    Dictionary entry;entry["tool"]=i;
+    Dictionary entry;entry[k_.tool]=i;
     if(!tide::World::ToolUpgradeSpec(tier,&bar,&bar_count,&pay)){
-      entry["name"]=str(tide::ToolName(tid))+str("（已满级·砗磲）");
-      entry["cost"]=0;entry["can_upgrade"]=false;entry["reason"]=str("已经是砗磲了。");
+      entry[k_.name]=str(tide::ToolName(tid))+str("（已满级·砗磲）");
+      entry[k_.cost]=0;entry[k_.can_upgrade]=false;entry[k_.reason]=str("已经是砗磲了。");
     }else{
       const bool has_bars=world_.CountItem(bar)>=bar_count;
       const bool has_money=world_.money>=pay;
-      entry["name"]=str(tide::ToolName(tid))+str(" → ")+str(tide::ToolTierName(tier+1))+str(" (5")+str(tide::ItemName(bar))+str(")");
-      entry["cost"]=pay;entry["can_upgrade"]=has_bars&&has_money;
-      entry["reason"]=!has_bars?(str("还缺：")+str(tide::ItemName(bar))):!has_money?str("钱不够。"):String("");
+      entry[k_.name]=str(tide::ToolName(tid))+str(" → ")+str(tide::ToolTierName(tier+1))+str(" (5")+str(tide::ItemName(bar))+str(")");
+      entry[k_.cost]=pay;entry[k_.can_upgrade]=has_bars&&has_money;
+      entry[k_.reason]=!has_bars?(str("还缺：")+str(tide::ItemName(bar))):!has_money?str("钱不够。"):String("");
     }
     tool_upgrades.append(entry);
   }
-  smith["tool_upgrades"]=tool_upgrades;
+  smith[k_.tool_upgrades]=tool_upgrades;
   Dictionary weapon_upgrade;
   ItemId next_weapon=ItemId::None;ItemId w_bar=ItemId::CopperBar;int w_bar_count=5;int w_pay=80;
   if(!tide::World::WeaponUpgradeSpec(world_.weaponEq,&next_weapon,&w_bar,&w_bar_count,&w_pay)){
-    weapon_upgrade["available"]=false;
-    weapon_upgrade["name"]=world_.weaponEq==ItemId::None?str("未装备兵器"):str(tide::ItemName(world_.weaponEq))+str("（已达锻造上限）");
-    weapon_upgrade["cost"]=0;weapon_upgrade["can_upgrade"]=false;
-    weapon_upgrade["reason"]=world_.weaponEq==ItemId::None?str("请先装备兵器。"):str("当前兵器无法在铁砧继续升级。");
+    weapon_upgrade[k_.available]=false;
+    weapon_upgrade[k_.name]=world_.weaponEq==ItemId::None?str("未装备兵器"):str(tide::ItemName(world_.weaponEq))+str("（已达锻造上限）");
+    weapon_upgrade[k_.cost]=0;weapon_upgrade[k_.can_upgrade]=false;
+    weapon_upgrade[k_.reason]=world_.weaponEq==ItemId::None?str("请先装备兵器。"):str("当前兵器无法在铁砧继续升级。");
   }else{
     const bool has_bars=world_.CountItem(w_bar)>=w_bar_count;
     const bool has_money=world_.money>=w_pay;
-    weapon_upgrade["available"]=true;
-    weapon_upgrade["name"]=str(tide::ItemName(world_.weaponEq))+str(" → ")+str(tide::ItemName(next_weapon))+str(" (5")+str(tide::ItemName(w_bar))+str(")");
-    weapon_upgrade["cost"]=w_pay;weapon_upgrade["can_upgrade"]=has_bars&&has_money;
-    weapon_upgrade["reason"]=!has_bars?(str("还缺：")+str(tide::ItemName(w_bar))):!has_money?str("钱不够。"):String("");
+    weapon_upgrade[k_.available]=true;
+    weapon_upgrade[k_.name]=str(tide::ItemName(world_.weaponEq))+str(" → ")+str(tide::ItemName(next_weapon))+str(" (5")+str(tide::ItemName(w_bar))+str(")");
+    weapon_upgrade[k_.cost]=w_pay;weapon_upgrade[k_.can_upgrade]=has_bars&&has_money;
+    weapon_upgrade[k_.reason]=!has_bars?(str("还缺：")+str(tide::ItemName(w_bar))):!has_money?str("钱不够。"):String("");
   }
-  smith["weapon_upgrade"]=weapon_upgrade;
-  d["smith"]=smith;
+  smith[k_.weapon_upgrade]=weapon_upgrade;
+  d[k_.smith]=smith;
   return d;
 }
 Dictionary TideGameBridge::open_geode() {
   const auto notes_before=world_.secretNotes;
   Dictionary err;
-  if(geode_context_error(&err)){Dictionary d=err.duplicate();d["kind"]="geode_result";d["data"]=err;return append_note_results(d,notes_before);}
+  if(geode_context_error(&err)){Dictionary d=err.duplicate();d[k_.kind]="geode_result";d[k_.data]=err;return append_note_results(d,notes_before);}
   const auto outcome=world_.OpenGeode();
-  Dictionary d;d["kind"]="geode_result";d["ok"]=outcome.code==tide::GeodeOpenCode::Opened;
-  d["code"]=str(tide::GeodeOpenCodeName(outcome.code));d["message"]=str(outcome.message);
-  d["item_id"]=int(outcome.item);d["item_name"]=outcome.item==ItemId::None?String(""):str(tide::ItemName(outcome.item));
-  d["icon"]=outcome.item==ItemId::None?-1:item_icon(outcome.item);d["data"]=geode_data();return append_note_results(d,notes_before,outcome.code==tide::GeodeOpenCode::Opened?23:-1);
+  Dictionary d;d[k_.kind]="geode_result";d[k_.ok]=outcome.code==tide::GeodeOpenCode::Opened;
+  d[k_.code]=str(tide::GeodeOpenCodeName(outcome.code));d[k_.message]=str(outcome.message);
+  d[k_.item_id]=int(outcome.item);d[k_.item_name]=outcome.item==ItemId::None?String(""):str(tide::ItemName(outcome.item));
+  d[k_.icon]=outcome.item==ItemId::None?-1:item_icon(outcome.item);d[k_.data]=geode_data();return append_note_results(d,notes_before,outcome.code==tide::GeodeOpenCode::Opened?23:-1);
 }
 Dictionary TideGameBridge::smelt_ore() {
   Dictionary err;
-  if(geode_context_error(&err)){Dictionary d;d["ok"]=false;d["message"]=err.get("message",String());d["data"]=err;return d;}
+  if(geode_context_error(&err)){Dictionary d;d[k_.ok]=false;d[k_.message]=err.get(k_.message,String());d[k_.data]=err;return d;}
   const bool has_ore=
       world_.CountItem(ItemId::CrystalOre)>=5 || world_.CountItem(ItemId::GoldOre)>=5 ||
       world_.CountItem(ItemId::IronOre)>=4 || world_.CountItem(ItemId::CopperOre)>=3;
-  if(!has_ore){Dictionary d;d["ok"]=false;d["message"]=str("矿石不足（需3铜矿/4铁矿/5金砂/5砗磲晶）。");d["data"]=geode_data();return d;}
+  if(!has_ore){Dictionary d;d[k_.ok]=false;d[k_.message]=str("矿石不足（需3铜矿/4铁矿/5金砂/5砗磲晶）。");d[k_.data]=geode_data();return d;}
   std::string message;const bool ok=world_.TrySmelt(&message);
-  Dictionary d;d["ok"]=ok;d["message"]=str(message);d["data"]=geode_data();return d;
+  Dictionary d;d[k_.ok]=ok;d[k_.message]=str(message);d[k_.data]=geode_data();return d;
 }
 Dictionary TideGameBridge::upgrade_tool(int64_t tool) {
   Dictionary err;
-  if(geode_context_error(&err)){Dictionary d;d["ok"]=false;d["message"]=err.get("message",String());d["data"]=err;return d;}
-  if(tool<0||tool>=int64_t(tide::ToolId::COUNT)){Dictionary d;d["ok"]=false;d["message"]=str("没有这种工具。");d["data"]=geode_data();return d;}
+  if(geode_context_error(&err)){Dictionary d;d[k_.ok]=false;d[k_.message]=err.get(k_.message,String());d[k_.data]=err;return d;}
+  if(tool<0||tool>=int64_t(tide::ToolId::COUNT)){Dictionary d;d[k_.ok]=false;d[k_.message]=str("没有这种工具。");d[k_.data]=geode_data();return d;}
   std::string message;const bool ok=world_.TryUpgradeTool(static_cast<tide::ToolId>(tool),&message);
-  Dictionary d;d["ok"]=ok;d["message"]=str(message);d["data"]=geode_data();return d;
+  Dictionary d;d[k_.ok]=ok;d[k_.message]=str(message);d[k_.data]=geode_data();return d;
 }
 Dictionary TideGameBridge::upgrade_weapon() {
   Dictionary err;
-  if(geode_context_error(&err)){Dictionary d;d["ok"]=false;d["message"]=err.get("message",String());d["data"]=err;return d;}
+  if(geode_context_error(&err)){Dictionary d;d[k_.ok]=false;d[k_.message]=err.get(k_.message,String());d[k_.data]=err;return d;}
   std::string message;const bool ok=world_.TryUpgradeWeapon(&message);
-  Dictionary d;d["ok"]=ok;d["message"]=str(message);d["data"]=geode_data();return d;
+  Dictionary d;d[k_.ok]=ok;d[k_.message]=str(message);d[k_.data]=geode_data();return d;
 }
 Dictionary TideGameBridge::append_note_results(Dictionary d,const std::array<uint8_t,tide::kSecretNoteN>& before,int observation_id) const {
   Array discovered,observations;
-  for(size_t i=0;i<before.size();++i)if(!before[i]&&world_.secretNotes[i]){Dictionary note;note["note_id"]=int(i);note["content_key"]=String("secret_note:")+String::num_int64(i);note["title"]=str(tide::SecretNoteReadingTitle(int(i)));discovered.append(note);}
-  if(observation_id>=0&&observation_id<int(before.size())&&before[size_t(observation_id)]){Dictionary note;note["note_id"]=observation_id;note["content_key"]=String("secret_note:")+String::num_int64(observation_id);note["title"]=str(tide::SecretNoteReadingTitle(observation_id));note["text"]=str(tide::SecretNoteReadingObservation(observation_id));observations.append(note);}
-  d["note_observations"]=observations;d["new_notes"]=discovered;return d;
+  for(size_t i=0;i<before.size();++i)if(!before[i]&&world_.secretNotes[i]){Dictionary note;note[k_.note_id]=int(i);note[k_.content_key]=String("secret_note:")+String::num_int64(i);note[k_.title]=str(tide::SecretNoteReadingTitle(int(i)));discovered.append(note);}
+  if(observation_id>=0&&observation_id<int(before.size())&&before[size_t(observation_id)]){Dictionary note;note[k_.note_id]=observation_id;note[k_.content_key]=String("secret_note:")+String::num_int64(observation_id);note[k_.title]=str(tide::SecretNoteReadingTitle(observation_id));note[k_.text]=str(tide::SecretNoteReadingObservation(observation_id));observations.append(note);}
+  d[k_.note_observations]=observations;d[k_.new_notes]=discovered;return d;
 }
 Dictionary TideGameBridge::interact() {
   const auto before=world_.secretNotes;const bool chen_weather=world_.forecast.chenFishes;const bool low_tide=world_.tide.flatsWalkable;
@@ -2760,13 +2810,13 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact) {
   if(world_.scene==Scene::Overworld&&it.index==-1){
     for(int kind=0;kind<6;++kind){
       if(it.kind!=kMachineKinds[kind]||world_.CountItem(kMachineKits[kind])>0)continue;
-      Dictionary plan=result(true,"");plan["kind"]="machine_plan";plan["name"]=str(tide::ItemName(kMachineKits[kind]));plan["icon"]=4000+kind;
+      Dictionary plan=result(true,"");plan[k_.kind]="machine_plan";plan[k_.name]=str(tide::ItemName(kMachineKits[kind]));plan[k_.icon]=4000+kind;
       int count=0;const auto* recipes=tide::CraftRecipes(&count);
       for(int i=0;i<count;++i)if(recipes[i].result==kMachineKits[kind]){
-        plan["desc"]=str(recipes[i].desc);String need;
+        plan[k_.desc]=str(recipes[i].desc);String need;
         for(int j=0;j<3;++j)if(recipes[i].need[j]!=ItemId::None&&recipes[i].qty[j]>0)
           need+=str(tide::ItemName(recipes[i].need[j]))+" "+String::num_int64(world_.CountItem(recipes[i].need[j]))+"/"+String::num_int64(recipes[i].qty[j])+"  ";
-        plan["need"]=need;break;
+        plan[k_.need]=need;break;
       }
       return plan;
     }
@@ -2785,57 +2835,57 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact) {
         before_fish!=world_.pondFish || before_roe!=world_.pondRoe;
       if(changed&&it.kind==InteractKind::Minecart)world_.moving=false;
       Dictionary d=result(changed,message);
-      d["kind"]=it.kind==InteractKind::Minecart?"minecart":it.kind==InteractKind::QuarryRock?"quarry":"fish_pond";
+      d[k_.kind]=it.kind==InteractKind::Minecart?"minecart":it.kind==InteractKind::QuarryRock?"quarry":"fish_pond";
       return d;
     }
     case InteractKind::JojaDoor:{
       if(world_.scene!=Scene::Overworld)return result(false,"请从主街进入潮贸。");
-      const auto message=world_.Act(it,nullptr,&fact);Dictionary d=result(world_.scene==Scene::Joja,message);d["kind"]="joja_enter";return d;
+      const auto message=world_.Act(it,nullptr,&fact);Dictionary d=result(world_.scene==Scene::Joja,message);d[k_.kind]="joja_enter";return d;
     }
     case InteractKind::JojaCounter:{
       if(world_.scene!=Scene::Joja)return result(false,"请先走近潮贸柜台。");
       joja_open_=true;joja_fingerprint_valid_=false;Dictionary data=joja_data();
-      Dictionary d=result(bool(data.get("ok",false)),"");d["kind"]="joja";d["data"]=data;return d;
+      Dictionary d=result(bool(data.get(k_.ok,false)),"");d[k_.kind]="joja";d[k_.data]=data;return d;
     }
     case InteractKind::SkullDoor:{
       const Scene before=world_.scene;
       if(before!=Scene::Overworld&&before!=Scene::Desert)return result(false,"请从荒滩入口前往深穴。");
       const auto message=world_.Act(it,nullptr,&fact);const Scene expected=before==Scene::Overworld?Scene::Desert:Scene::Skull;
-      Dictionary d=result(world_.scene==expected,message);d["kind"]=before==Scene::Overworld?"desert_enter":"skull_enter";return d;
+      Dictionary d=result(world_.scene==expected,message);d[k_.kind]=before==Scene::Overworld?"desert_enter":"skull_enter";return d;
     }
     case InteractKind::DoorMuseum:case InteractKind::DoorSmith:{
       if(world_.scene!=Scene::Overworld)return result(false,"这里没有入口。");
       const Scene expected=it.kind==InteractKind::DoorMuseum?Scene::Museum:Scene::Smith;
       const auto message=world_.Act(it,nullptr,&fact);
-      Dictionary d=result(world_.scene==expected,message);d["kind"]=it.kind==InteractKind::DoorMuseum?"museum_enter":"smith_enter";return d;
+      Dictionary d=result(world_.scene==expected,message);d[k_.kind]=it.kind==InteractKind::DoorMuseum?"museum_enter":"smith_enter";return d;
     }
     case InteractKind::DoorHall:case InteractKind::DoorGreenhouse:{
       if(world_.scene!=Scene::Overworld)return result(false,"这里没有入口。");
       const Scene expected=it.kind==InteractKind::DoorHall?Scene::Hall:Scene::Greenhouse;
       const auto message=world_.Act(it,nullptr,&fact);
-      Dictionary d=result(world_.scene==expected,message);d["kind"]=it.kind==InteractKind::DoorHall?"hall_enter":"greenhouse_enter";return d;
+      Dictionary d=result(world_.scene==expected,message);d[k_.kind]=it.kind==InteractKind::DoorHall?"hall_enter":"greenhouse_enter";return d;
     }
     case InteractKind::BundleBoard:{
       if(world_.scene!=Scene::Hall)return result(false,"请先走近公所木牌。");
       hall_open_=true;hall_fingerprint_valid_=false;Dictionary data=hall_data();
-      Dictionary d;d["ok"]=data.get("ok",false);d["message"]=data.get("message",String());
-      d["kind"]="hall";d["data"]=data;return d;
+      Dictionary d;d[k_.ok]=data.get(k_.ok,false);d[k_.message]=data.get(k_.message,String());
+      d[k_.kind]="hall";d[k_.data]=data;return d;
     }
     case InteractKind::MuseumCase:{
       if(world_.scene!=Scene::Museum || it.index<0 || it.index>1)return result(false,"请走近标本柜。");
       museum_cabinet_=it.index;museum_fingerprint_valid_=false;
-      Dictionary data=museum_data(-1);Dictionary d=result(bool(data.get("ok",false)),"");
-      d["kind"]="museum";d["cabinet"]=it.index;d["data"]=data;return d;
+      Dictionary data=museum_data(-1);Dictionary d=result(bool(data.get(k_.ok,false)),"");
+      d[k_.kind]="museum";d[k_.cabinet]=it.index;d[k_.data]=data;return d;
     }
     case InteractKind::SmithAnvil:{
-      geode_open_=true;Dictionary data=geode_data();Dictionary d=result(bool(data.get("ok",false)),"");
-      d["kind"]="geode";d["data"]=data;return d;
+      geode_open_=true;Dictionary data=geode_data();Dictionary d=result(bool(data.get(k_.ok,false)),"");
+      d[k_.kind]="geode";d[k_.data]=data;return d;
     }
     case InteractKind::DoorCoop:case InteractKind::DoorBarn:{
       if(world_.scene!=Scene::Overworld)return result(false,"这里没有棚舍入口。");
       const Scene expected=it.kind==InteractKind::DoorCoop?Scene::Coop:Scene::Barn;
       const auto message=world_.Act(it,nullptr,&fact);
-      Dictionary d=result(world_.scene==expected,message);d["kind"]="husbandry_enter";return d;
+      Dictionary d=result(world_.scene==expected,message);d[k_.kind]="husbandry_enter";return d;
     }
     case InteractKind::Animal:{
       return animal_action(it.animalArea,it.index,animal_epoch_,"care");
@@ -2843,14 +2893,14 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact) {
     case InteractKind::Incubator:{
       if(world_.scene!=Scene::Coop)return result(false,"请到鸡舍的孵化器旁。");
       std::string message;const bool ok=world_.TryIncubate(&message);
-      Dictionary d=result(ok,message);d["kind"]="husbandry_action";d["action"]="incubate";return d;
+      Dictionary d=result(ok,message);d[k_.kind]="husbandry_action";d[k_.action]="incubate";return d;
     }
     case InteractKind::AutoFeeder:{
       if(world_.scene!=Scene::Coop)return result(false,"请到鸡舍的自动喂食器旁。");
       const bool before=tide::HasFlag(world_.flags,tide::Flag::HasAutoFeed);
       const auto message=world_.Act(it,nullptr,&fact);
       const bool after=tide::HasFlag(world_.flags,tide::Flag::HasAutoFeed);
-      Dictionary d=result(!before&&after,message);d["kind"]="husbandry_action";d["action"]="auto_feed";return d;
+      Dictionary d=result(!before&&after,message);d[k_.kind]="husbandry_action";d[k_.action]="auto_feed";return d;
     }
     case InteractKind::Npc:{
       if(it.index<0||it.index>=int(world_.npcs.size()))return result(false,"镇上没有这个人。");
@@ -2864,17 +2914,17 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact) {
       if(dedicated && index>=0 && threshold>=2 && threshold<=12 && revision==1 &&
          (world_.dedicatedHeartDelivered[index]&(1u<<(threshold/2-1)))!=0 &&
          !lines.empty() && std::string(lines.front().text)==tide::HeartEventText(id,threshold)){
-        response["heart_content_key"]=String("heart:")+String::num_int64(int(id))+":"+String::num_int64(threshold)+":1";
-        response["heart_content_revision"]=1;
+        response[k_.heart_content_key]=String("heart:")+String::num_int64(int(id))+":"+String::num_int64(threshold)+":1";
+        response[k_.heart_content_revision]=1;
       }
       return response;
     }
     case InteractKind::FestivalStall:return claim_festival();
-    case InteractKind::Bed:{Dictionary d=result(true,"");d["kind"]="sleep";return d;}
+    case InteractKind::Bed:{Dictionary d=result(true,"");d[k_.kind]="sleep";return d;}
     case InteractKind::ShopCounter:{
       world_.Act(it,nullptr,&fact);trade_open_=true;trade_kind_=1;
-      Dictionary d=result(true,"铺子开门了，可以整理货物。");d["kind"]="trade";return d;}
-    case InteractKind::SaloonBar:{trade_open_=true;trade_kind_=0;Dictionary d=result(true,"");d["kind"]="trade";return d;}
+      Dictionary d=result(true,"铺子开门了，可以整理货物。");d[k_.kind]="trade";return d;}
+    case InteractKind::SaloonBar:{trade_open_=true;trade_kind_=0;Dictionary d=result(true,"");d[k_.kind]="trade";return d;}
     case InteractKind::DoorHome:case InteractKind::DoorShop:case InteractKind::DoorSaloon:case InteractKind::DoorOut:
     case InteractKind::DoorMine:{
       const Scene before_scene=world_.scene;
@@ -2896,7 +2946,7 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact) {
     }
     case InteractKind::Farm:{
       const auto message=world_.Act(it,nullptr,&fact);
-      Dictionary d=result(!act_refused(message),message);d["kind"]="farm_action";return d;
+      Dictionary d=result(!act_refused(message),message);d[k_.kind]="farm_action";return d;
     }
     case InteractKind::MineRock:case InteractKind::MineMob:case InteractKind::MineLadder:{
       const bool attack=it.kind==InteractKind::MineMob;
@@ -2905,22 +2955,22 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact) {
       const bool ok=!act_refused(message);
       Dictionary action=result(ok,message);
       if(ok){
-        action["kind"]="mine_action";action["at"]=vec(it.pos);
-        action["effect"]=attack?"attack":it.kind==InteractKind::MineRock?"pick":"descend";
+        action[k_.kind]="mine_action";action[k_.at]=vec(it.pos);
+        action[k_.effect]=attack?"attack":it.kind==InteractKind::MineRock?"pick":"descend";
         if(attack)world_.mineAttackCooldown=world_.AttackCooldownSeconds();
       }
       return action;
     }
-    case InteractKind::Elevator:{Dictionary d=result(true,"");d["kind"]="elevator";return d;}
-    case InteractKind::Stove:{Dictionary d=result(true,"");d["kind"]="cook";return d;}
-    case InteractKind::Craft:{Dictionary d=result(true,"");d["kind"]="craft";return d;}
-    case InteractKind::TravelCart:{Dictionary d=result(true,"");d["kind"]="seeds";d["fishing_supplies"]=fishing_supply_offers();return d;}
-    case InteractKind::QuestBoard:{Dictionary d=result(true,"");d["kind"]="quests";return d;}
-    case InteractKind::SewerStatue:{Dictionary d=result(true,"");d["kind"]="skills";d["data"]=skills_data();return d;}
+    case InteractKind::Elevator:{Dictionary d=result(true,"");d[k_.kind]="elevator";return d;}
+    case InteractKind::Stove:{Dictionary d=result(true,"");d[k_.kind]="cook";return d;}
+    case InteractKind::Craft:{Dictionary d=result(true,"");d[k_.kind]="craft";return d;}
+    case InteractKind::TravelCart:{Dictionary d=result(true,"");d[k_.kind]="seeds";d[k_.fishing_supplies]=fishing_supply_offers();return d;}
+    case InteractKind::QuestBoard:{Dictionary d=result(true,"");d[k_.kind]="quests";return d;}
+    case InteractKind::SewerStatue:{Dictionary d=result(true,"");d[k_.kind]="skills";d[k_.data]=skills_data();return d;}
     case InteractKind::Journal:{
       const auto message=world_.Act(it,nullptr,&fact);
       Dictionary d=result(true,message=="journal"?"":message);
-      if(message=="journal")d["kind"]="journal";
+      if(message=="journal")d[k_.kind]="journal";
       return d;}
     default:return result(false,"这一处将在后续重建中开放。先沿主街去小屋、铺子和潮滩走走。");
   }
@@ -2951,11 +3001,11 @@ Dictionary TideGameBridge::sell(int64_t kind){
   tide::ZhenSaleReport sale;
   std::string message;const int gained=kind==0?world_.SellToZhen(&message,&sale):world_.SellAtShop(&message);
   Dictionary response=result(kind==0?sale.soldCount>0:gained>0,message);
-  response["gained"]=gained;
+  response[k_.gained]=gained;
   if(kind==0){
-    response["kind"]="trade_result";
-    response["sold_count"]=sale.soldCount;response["not_bought_count"]=sale.notBoughtCount;response["not_fresh_count"]=sale.notFreshCount;
-    response["sale_status"]=sale.outcome==tide::ZhenSaleOutcome::BalanceLimit?"balance_limit":sale.outcome==tide::ZhenSaleOutcome::Sold?"sold":"no_goods";
+    response[k_.kind]="trade_result";
+    response[k_.sold_count]=sale.soldCount;response[k_.not_bought_count]=sale.notBoughtCount;response[k_.not_fresh_count]=sale.notFreshCount;
+    response[k_.sale_status]=sale.outcome==tide::ZhenSaleOutcome::BalanceLimit?"balance_limit":sale.outcome==tide::ZhenSaleOutcome::Sold?"sold":"no_goods";
   }
   return response;
 }
@@ -2968,29 +3018,30 @@ Dictionary TideGameBridge::gift(int64_t npc){
 }
 Dictionary TideGameBridge::date(int64_t npc){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
-  if(npc<0||npc>=int64_t(world_.npcs.size())||npc!=active_npc_||!npc_near(int(npc))){Dictionary d=result(false,"先走近这位乡邻，再当面说。");d["code"]="invalid_context";return d;}
+  if(npc<0||npc>=int64_t(world_.npcs.size())||npc!=active_npc_||!npc_near(int(npc))){Dictionary d=result(false,"先走近这位乡邻，再当面说。");d[k_.code]="invalid_context";return d;}
   std::string message;const bool ok=world_.TryDate(world_.npcs[size_t(npc)].id,&message);
-  Dictionary d=social_data(int(npc));d["ok"]=ok;d["code"]=ok?"dated":"rule_rejected";d["message"]=str(message);return d;
+  Dictionary d=social_data(int(npc));d[k_.ok]=ok;d[k_.code]=ok?"dated":"rule_rejected";d[k_.message]=str(message);return d;
 }
 Dictionary TideGameBridge::propose(int64_t npc){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
-  if(npc<0||npc>=int64_t(world_.npcs.size())||npc!=active_npc_||!npc_near(int(npc))){Dictionary d=result(false,"先走近这位乡邻，再当面说。");d["code"]="invalid_context";return d;}
+  if(npc<0||npc>=int64_t(world_.npcs.size())||npc!=active_npc_||!npc_near(int(npc))){Dictionary d=result(false,"先走近这位乡邻，再当面说。");d[k_.code]="invalid_context";return d;}
   std::string message;const bool ok=world_.TryMarry(world_.npcs[size_t(npc)].id,&message);
-  Dictionary d=social_data(int(npc));d["ok"]=ok;d["code"]=ok?"engaged":"rule_rejected";d["message"]=str(message);
-  if(ok&&!npc_near(int(npc)))close_interaction();return d;
+  Dictionary d=social_data(int(npc));d[k_.ok]=ok;d[k_.code]=ok?"engaged":"rule_rejected";d[k_.message]=str(message);
+  if(ok&&!npc_near(int(npc)))close_interaction();
+  return d;
 }
 Dictionary TideGameBridge::hall_data(){
-  Dictionary d;d["ok"]=false;d["code"]="invalid_context";d["message"]=str("请先在公所走近木牌并打开。");
+  Dictionary d;d[k_.ok]=false;d[k_.code]="invalid_context";d[k_.message]=str("请先在公所走近木牌并打开。");
   if(!hall_context_valid())return d;
-  if(!hall_refresh_revision()){d["code"]="revision_exhausted";d["message"]=str("暂时无法更新木牌，请关闭后重试。");return d;}
+  if(!hall_refresh_revision()){d[k_.code]="revision_exhausted";d[k_.message]=str("暂时无法更新木牌，请关闭后重试。");return d;}
   const bool member=tide::HasFlag(world_.flags,tide::Flag::JojaMember);const auto hand=world_.HotbarItem();
   int match_bundle=-1,match_slot=-1;Array bundles;
   for(int bi=0;bi<tide::kBundleCount;++bi){const auto& source=world_.bundles[size_t(bi)];Dictionary b;
-    b["id"]=bi;b["name"]=str("第")+String::num_int64(bi+1)+str("组");b["done"]=source.done;b["reward_text"]=str(kHallRewards[bi]);Array items;
+    b[k_.id]=bi;b[k_.name]=str("第")+String::num_int64(bi+1)+str("组");b[k_.done]=source.done;b[k_.reward_text]=str(kHallRewards[bi]);Array items;
     for(int slot=0;slot<tide::kBundleSlots;++slot){const auto id=source.need[size_t(slot)];Dictionary item;
-      item["item_id"]=int(id);item["name"]=str(tide::ItemName(id));item["required"]=1;item["donated"]=source.have[size_t(slot)]>0;item["inventory_count"]=world_.CountItem(id);items.append(item);
+      item[k_.item_id]=int(id);item[k_.name]=str(tide::ItemName(id));item[k_.required]=1;item[k_.donated]=source.have[size_t(slot)]>0;item[k_.inventory_count]=world_.CountItem(id);items.append(item);
       if(match_bundle<0&&!source.done&&source.have[size_t(slot)]==0&&hand!=ItemId::None&&id==hand){match_bundle=bi;match_slot=slot;}
-    }b["items"]=items;bundles.append(b);
+    }b[k_.items]=items;bundles.append(b);
   }
   bool available=!member&&match_bundle>=0&&world_.CountItem(hand)>0;String reason;
   if(member)reason=str("已入潮贸会员，公所木牌不再接收捐赠。");
@@ -3001,11 +3052,11 @@ Dictionary TideGameBridge::hall_data(){
     const int64_t reward=complete?(world_.BundlesDone()==tide::kBundleCount-1?240:40):0;
     if(int64_t(world_.money)+reward>std::numeric_limits<int>::max()){available=false;reason=str("零钱已满，暂时无法领取完成奖励。");}
   }
-  Dictionary donation;donation["item_id"]=int(hand);donation["name"]=str(tide::ItemName(hand));donation["bundle_id"]=match_bundle;donation["slot_id"]=match_slot;donation["available"]=available;donation["reason"]=reason;
-  d["ok"]=true;d["code"]="ok";d["message"]="";d["revision"]=hall_revision_;d["member"]=member;d["completed_count"]=world_.BundlesDone();d["bundles"]=bundles;d["donation"]=donation;return d;
+  Dictionary donation;donation[k_.item_id]=int(hand);donation[k_.name]=str(tide::ItemName(hand));donation[k_.bundle_id]=match_bundle;donation[k_.slot_id]=match_slot;donation[k_.available]=available;donation[k_.reason]=reason;
+  d[k_.ok]=true;d[k_.code]="ok";d[k_.message]="";d[k_.revision]=hall_revision_;d[k_.member]=member;d[k_.completed_count]=world_.BundlesDone();d[k_.bundles]=bundles;d[k_.donation]=donation;return d;
 }
 Dictionary TideGameBridge::hall_select(int64_t item_id,int64_t revision,int64_t event_seq){
-  auto response=[&](bool ok,const char* code,const String& message){Dictionary d;d["ok"]=ok;d["code"]=code;d["message"]=message;d["kind"]="hall_selection";d["data"]=hall_data();return d;};
+  auto response=[&](bool ok,const char* code,const String& message){Dictionary d;d[k_.ok]=ok;d[k_.code]=code;d[k_.message]=message;d[k_.kind]="hall_selection";d[k_.data]=hall_data();return d;};
   if(!hall_context_valid())return response(false,"invalid_context",str("公所木牌已关闭或不在附近。"));
   if(event_seq<=0||event_seq<=hall_event_seq_)return response(false,"replayed",str("这次操作已经处理，请重新选择。"));
   hall_event_seq_=event_seq;
@@ -3022,7 +3073,7 @@ Dictionary TideGameBridge::hall_select(int64_t item_id,int64_t revision,int64_t 
   return response(true,"selected",str("已拿到手边，请确认后再交出一件。"));
 }
 Dictionary TideGameBridge::hall_donate(int64_t revision,int64_t event_seq){
-  auto response=[&](bool ok,const char* code,const String& message){Dictionary d;d["ok"]=ok;d["code"]=code;d["message"]=message;d["kind"]="hall_result";d["data"]=hall_data();return d;};
+  auto response=[&](bool ok,const char* code,const String& message){Dictionary d;d[k_.ok]=ok;d[k_.code]=code;d[k_.message]=message;d[k_.kind]="hall_result";d[k_.data]=hall_data();return d;};
   if(!hall_context_valid())return response(false,"invalid_context",str("公所木牌已关闭或不在附近。"));
   if(event_seq<=0||event_seq<=hall_event_seq_)return response(false,"replayed",str("这次操作已经处理，请重新选择。"));
   hall_event_seq_=event_seq;
@@ -3059,32 +3110,32 @@ Dictionary TideGameBridge::hall_donate(int64_t revision,int64_t event_seq){
 Dictionary TideGameBridge::claim_festival(){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   const auto stall=tide::FestivalStallPlace(world_.layoutId);
-  if(world_.scene!=Scene::Overworld||tide::Dist(world_.player,stall.pos)>stall.radius){Dictionary d=result(false,"请先走到节庆摊位旁。");d["code"]="invalid_context";d["kind"]="festival";return d;}
+  if(world_.scene!=Scene::Overworld||tide::Dist(world_.player,stall.pos)>stall.radius){Dictionary d=result(false,"请先走到节庆摊位旁。");d[k_.code]="invalid_context";d[k_.kind]="festival";return d;}
   std::string message;const auto status=world_.TryClaimFestival(world_.player,&message);
   const char* code="unavailable";
   switch(status){case tide::FestivalClaimCode::Claimed:code="claimed";break;case tide::FestivalClaimCode::AlreadyClaimed:code="already_claimed";break;case tide::FestivalClaimCode::InventoryFull:code="inventory_full";break;case tide::FestivalClaimCode::BalanceFull:code="balance_full";break;case tide::FestivalClaimCode::InvalidContext:break;}
-  Dictionary d=result(status==tide::FestivalClaimCode::Claimed,message);d["code"]=code;d["kind"]="festival";return d;
+  Dictionary d=result(status==tide::FestivalClaimCode::Claimed,message);d[k_.code]=code;d[k_.kind]="festival";return d;
 }
 Dictionary TideGameBridge::sleep_preview(int64_t kind) const {
   // Validate before narrowing int64_t to the Core int API.
   if(kind<0||kind>1) return result(false,"没有这种休息方式。");
   const auto preview=world_.PreviewSleep(int(kind));
   Dictionary d=result(preview.valid,preview.valid?"":"回到家里的床边再休息吧。");
-  d["valid"]=preview.valid;
+  d[k_.valid]=preview.valid;
   if(!preview.valid) return d;
-  d["sleep_kind"]=kind;
-  d["tide_times_known"]=preview.tideTimesKnown;
-  d["opportunity_id"]=str(preview.opportunityId);
-  d["opportunity_text"]=str(preview.opportunityText);
-  d["preparation_text"]=str(preview.preparationText);
+  d[k_.sleep_kind]=kind;
+  d[k_.tide_times_known]=preview.tideTimesKnown;
+  d[k_.opportunity_id]=str(preview.opportunityId);
+  d[k_.opportunity_text]=str(preview.opportunityText);
+  d[k_.preparation_text]=str(preview.preparationText);
   // The internal low-tide target is authoritative but is not yet player knowledge.
   // Omit all target fields instead of replacing them with misleading zero values.
   if(kind==0||preview.tideTimesKnown) {
-    d["wake_display"]=str(tide::FormatClock(preview.wake));
-    d["wake_year"]=preview.wake.year;
-    d["wake_day"]=preview.wake.day;
-    d["wake_minute"]=preview.wake.minute;
-    d["days_ahead"]=preview.daysAhead;
+    d[k_.wake_display]=str(tide::FormatClock(preview.wake));
+    d[k_.wake_year]=preview.wake.year;
+    d[k_.wake_day]=preview.wake.day;
+    d[k_.wake_minute]=preview.wake.minute;
+    d[k_.days_ahead]=preview.daysAhead;
   }
   return d;
 }
@@ -3109,7 +3160,7 @@ Dictionary TideGameBridge::save_game(){
       save_request_sequence_=save_request_sequence_==std::numeric_limits<int64_t>::max()?1:save_request_sequence_+1;
       pending_save_token_=save_request_sequence_;
       Dictionary response=result(false,"保存这次生活将替换上次记录。确认后才会写入。");
-      response["kind"]="overwrite";response["token"]=pending_save_token_;return response;
+      response[k_.kind]="overwrite";response[k_.token]=pending_save_token_;return response;
     }
   }
   return commit_save();
@@ -3124,12 +3175,12 @@ Dictionary TideGameBridge::commit_save(){
 Dictionary TideGameBridge::confirm_save(int64_t token){
   if(token<=0||token!=pending_save_token_||save_path_.empty()){
     Dictionary response=result(false,"这次确认已经失效，请取消后重新选择保存。");
-    response["code"]="save_confirmation_expired";return response;
+    response[k_.code]="save_confirmation_expired";return response;
   }
   std::string contents;
   if(!read_save_contents(save_path_,&contents)||contents!=pending_save_contents_){
     cancel_pending_save();Dictionary response=result(false,"上次记录在确认期间发生了变化。请取消后重新选择保存。");
-    response["code"]="save_confirmation_expired";return response;
+    response[k_.code]="save_confirmation_expired";return response;
   }
   return commit_save();
 }
@@ -3145,7 +3196,7 @@ Dictionary TideGameBridge::load_game(){
   tide::World candidate;tide::LayoutLoadReport layout_report;
   if(!candidate.Load(save_path_,&layout_report)){
     Dictionary failed=result(false,"存档无法安全读取或迁移，当前进度和原文件已保留。");
-    failed["layout_code"]=str(tide::LayoutLoadCodeName(layout_report.code));return failed;
+    failed[k_.layout_code]=str(tide::LayoutLoadCodeName(layout_report.code));return failed;
   }
   if((layout_report.code==tide::LayoutLoadCode::Migrated||layout_report.sourceLayout!=layout_report.destinationLayout||
       layout_report.actorRepositioned||layout_report.movedEntities>0)
@@ -3190,13 +3241,13 @@ Dictionary TideGameBridge::load_game(){
   animal_epoch_ = animal_epoch_ == std::numeric_limits<int64_t>::max() ? 1 : animal_epoch_ + 1;
   selected_animal_area_ = selected_animal_index_ = -1;
   Dictionary loaded=result(true,recovered_position?"回来了。为避开新建筑，角色已移到最近的安全空地，物品和进度已保留。":"回来了，日子还是刚才的样子。");
-  loaded["layout_code"]=str(tide::LayoutLoadCodeName(layout_report.code));
-  loaded["layout_moved_entities"]=layout_report.movedEntities;
-  if(!legacy_backup.empty())loaded["legacy_backup_path"]=str(legacy_backup);
-  loaded["fishing"]=fishing_data();loaded["fishing_result"]=fishing_response(fishing_recovery);
+  loaded[k_.layout_code]=str(tide::LayoutLoadCodeName(layout_report.code));
+  loaded[k_.layout_moved_entities]=layout_report.movedEntities;
+  if(!legacy_backup.empty())loaded[k_.legacy_backup_path]=str(legacy_backup);
+  loaded[k_.fishing]=fishing_data();loaded[k_.fishing_result]=fishing_response(fishing_recovery);
   if(fishing_recovery.code==tide::FishingCode::Restored || fishing_recovery.code==tide::FishingCode::RecoveryCancelled){
-    loaded["code"]=str(tide::FishingCodeName(fishing_recovery.code));
-    loaded["message"]=String(loaded["message"])+" "+str(fishing_recovery.message);
+    loaded[k_.code]=str(tide::FishingCodeName(fishing_recovery.code));
+    loaded[k_.message]=String(loaded[k_.message])+" "+str(fishing_recovery.message);
   }
   return loaded;
 }
@@ -3235,7 +3286,7 @@ Array TideGameBridge::pop_toasts() {
 Dictionary TideGameBridge::query_at(Vector2 at) const {
   Dictionary d;if(!std::isfinite(at.x)||!std::isfinite(at.y))return d;
   const auto q=query({float(at.x),float(at.y)});
-  d["kind"]=int(q.kind);d["index"]=q.index;d["animal_area"]=q.animalArea;d["title"]=str(q.title);d["verb"]=str(display_verb(world_,q));d["pos"]=vec(q.pos);d["radius"]=q.radius;return d;
+  d[k_.kind]=int(q.kind);d[k_.index]=q.index;d[k_.animal_area]=q.animalArea;d[k_.title]=str(q.title);d[k_.verb]=str(display_verb(world_,q));d[k_.pos]=vec(q.pos);d[k_.radius]=q.radius;return d;
 }
 Array TideGameBridge::path_to(Vector2 goal) const {
   Array path;if(!std::isfinite(goal.x)||!std::isfinite(goal.y))return path;
@@ -3328,9 +3379,9 @@ Array TideGameBridge::path_to(Vector2 goal) const {
 }
 Array TideGameBridge::recipe_list() const {
   Array list;int count=0;const tide::Recipe* recipes=tide::Recipes(&count);
-  for(int i=0;i<count;++i){const auto& r=recipes[i];Dictionary d;d["index"]=i;d["name"]=str(r.name);d["desc"]=str(r.desc);String need;bool available=true;
+  for(int i=0;i<count;++i){const auto& r=recipes[i];Dictionary d;d[k_.index]=i;d[k_.name]=str(r.name);d[k_.desc]=str(r.desc);String need;bool available=true;
     for(int j=0;j<3;++j){if(r.need[j]==ItemId::None||r.qty[j]<=0)continue;const int have=world_.CountItem(r.need[j]);if(have<r.qty[j])available=false;need+=str(tide::ItemName(r.need[j]))+" "+String::num_int64(have)+"/"+String::num_int64(r.qty[j])+"  ";}
-    d["need"]=need;d["available"]=available;list.append(d);
+    d[k_.need]=need;d[k_.available]=available;list.append(d);
   }return list;
 }
 Dictionary TideGameBridge::cook(int64_t index){
@@ -3345,13 +3396,13 @@ Array TideGameBridge::craft_list() const {
   Array list;int count=0;const auto* recipes=tide::CraftRecipes(&count);
   for(int i=0;i<count;++i){
     const auto& r=recipes[i];Dictionary d;String need;bool available=true;
-    d["index"]=i;d["name"]=str(r.name);d["desc"]=str(r.desc);d["icon"]=item_icon(r.result);
+    d[k_.index]=i;d[k_.name]=str(r.name);d[k_.desc]=str(r.desc);d[k_.icon]=item_icon(r.result);
     for(int j=0;j<3;++j){
       if(r.need[j]==ItemId::None||r.qty[j]<=0)continue;
       const int have=world_.CountItem(r.need[j]);if(have<r.qty[j])available=false;
       need+=str(tide::ItemName(r.need[j]))+" "+String::num_int64(have)+"/"+String::num_int64(r.qty[j])+"  ";
     }
-    d["need"]=need;d["available"]=available;list.append(d);
+    d[k_.need]=need;d[k_.available]=available;list.append(d);
   }return list;
 }
 Dictionary TideGameBridge::craft(int64_t index){
@@ -3364,17 +3415,17 @@ Dictionary TideGameBridge::craft(int64_t index){
 }
 Dictionary TideGameBridge::seed_cart() const {
   Dictionary data;const auto offer=world_.CartSeedOffer();
-  data["name"]=str(tide::ItemName(offer));data["icon"]=item_icon(offer);data["price"]=tide::World::kCartSeedPrice;
-  data["can_buy"]=tide::IsTravelCartDay(world_.clock.day)&&world_.money>=tide::World::kCartSeedPrice&&world_.CanAddItem(offer,1,world_.AbsDay(),0);
+  data[k_.name]=str(tide::ItemName(offer));data[k_.icon]=item_icon(offer);data[k_.price]=tide::World::kCartSeedPrice;
+  data[k_.can_buy]=tide::IsTravelCartDay(world_.clock.day)&&world_.money>=tide::World::kCartSeedPrice&&world_.CanAddItem(offer,1,world_.AbsDay(),0);
   Array varieties;
   for(int c=1;c<int(tide::CropId::COUNT);++c){
     const auto crop=static_cast<tide::CropId>(c);
     if(crop==tide::CropId::Ancient||crop==tide::CropId::Starfruit)continue;
     if(tide::CropAnySeason(crop)||tide::CropSeasonOf(crop)!=tide::GetSeason(world_.clock.day))continue;
-    Dictionary row;row["crop"]=c;row["name"]=str(tide::CropName(crop));row["icon"]=2000+c;
-    row["owned"]=world_.CountItem(tide::CropSeedOf(crop));row["days"]=world_.GrowNeed(crop);varieties.append(row);
+    Dictionary row;row[k_.crop]=c;row[k_.name]=str(tide::CropName(crop));row[k_.icon]=2000+c;
+    row[k_.owned]=world_.CountItem(tide::CropSeedOf(crop));row[k_.days]=world_.GrowNeed(crop);varieties.append(row);
   }
-  data["varieties"]=varieties;return data;
+  data[k_.varieties]=varieties;return data;
 }
 Dictionary TideGameBridge::fishing_supply_offers() const {
   using C=tide::FishingSupplyCode;
@@ -3383,18 +3434,18 @@ Dictionary TideGameBridge::fishing_supply_offers() const {
   C context=world_.FishingSupplyStatus(0,tide::kFishingSupplyRevision);
   if(context!=C::Busy && !target)context=C::InvalidContext;
   const bool available=context!=C::Busy && context!=C::InvalidContext;
-  data["ok"]=true;data["available"]=available;data["revision"]=tide::kFishingSupplyRevision;
-  data["message"]=available?String(""):str(supply_message(context));
+  data[k_.ok]=true;data[k_.available]=available;data[k_.revision]=tide::kFishingSupplyRevision;
+  data[k_.message]=available?String(""):str(supply_message(context));
   for(int id=0;id<3;++id){
     tide::FishingSupplyOffer offer{};tide::World::FishingSupplyOfferFor(id,&offer);
     C status=available?world_.FishingSupplyStatus(id,tide::kFishingSupplyRevision):context;
-    Dictionary row;row["offer_id"]=id;row["item_id"]=int(offer.item);row["name"]=str(tide::ItemName(offer.item));
-    row["price"]=offer.price;row["owned"]=world_.CountItem(offer.item);row["can_buy"]=status==C::Purchased;
-    row["reason"]=status==C::Purchased?String(""):str(supply_code(status));
-    row["reason_message"]=status==C::Purchased?String(""):str(supply_message(status));
-    row["icon"]=item_icon(offer.item);offers.append(row);
+    Dictionary row;row[k_.offer_id]=id;row[k_.item_id]=int(offer.item);row[k_.name]=str(tide::ItemName(offer.item));
+    row[k_.price]=offer.price;row[k_.owned]=world_.CountItem(offer.item);row[k_.can_buy]=status==C::Purchased;
+    row[k_.reason]=status==C::Purchased?String(""):str(supply_code(status));
+    row[k_.reason_message]=status==C::Purchased?String(""):str(supply_message(status));
+    row[k_.icon]=item_icon(offer.item);offers.append(row);
   }
-  data["offers"]=offers;return data;
+  data[k_.offers]=offers;return data;
 }
 Dictionary TideGameBridge::buy_fishing_supply(int64_t offer_id,int64_t revision){
   using C=tide::FishingSupplyCode;
@@ -3403,9 +3454,9 @@ Dictionary TideGameBridge::buy_fishing_supply(int64_t offer_id,int64_t revision)
      query(world_.player).kind!=InteractKind::TravelCart)status=C::InvalidContext;
   if(status==C::Purchased)status=world_.BuyFishingSupply(offer_id,revision);
   tide::FishingSupplyOffer offer{};const bool known=tide::World::FishingSupplyOfferFor(offer_id,&offer);
-  Dictionary result;result["ok"]=status==C::Purchased;result["code"]=str(supply_code(status));
-  result["message"]=str(supply_message(status));result["offer_id"]=offer_id;
-  result["spent"]=(status==C::Purchased&&known)?offer.price:0;result["added"]=status==C::Purchased?1:0;
+  Dictionary result;result[k_.ok]=status==C::Purchased;result[k_.code]=str(supply_code(status));
+  result[k_.message]=str(supply_message(status));result[k_.offer_id]=offer_id;
+  result[k_.spent]=(status==C::Purchased&&known)?offer.price:0;result[k_.added]=status==C::Purchased?1:0;
   return result;
 }
 Dictionary TideGameBridge::buy_seed(){
@@ -3422,11 +3473,11 @@ Dictionary TideGameBridge::elevator_data() const {
   const int reached=tide::HasFlag(world_.flags,tide::Flag::HasElevator)
                         ?std::max(world_.mineElevator,10)
                         :world_.mineElevator;
-  Dictionary data;data["reached"]=reached;Array floors;
+  Dictionary data;data[k_.reached]=reached;Array floors;
   for(int floor=0;floor<=std::min(tide::kMineTownFloors,reached);++floor){
     if(floor>1&&floor%5!=0)continue;
-    Dictionary row;row["floor"]=floor;row["name"]=floor==0?str("地面出口"):str("第 ")+String::num_int64(floor)+str(" 层");floors.append(row);
-  }data["floors"]=floors;return data;
+    Dictionary row;row[k_.floor]=floor;row[k_.name]=floor==0?str("地面出口"):str("第 ")+String::num_int64(floor)+str(" 层");floors.append(row);
+  }data[k_.floors]=floors;return data;
 }
 Dictionary TideGameBridge::take_elevator(int64_t floor) {
   const auto before=world_.secretNotes;const Scene origin=world_.scene;
@@ -3462,92 +3513,94 @@ Dictionary TideGameBridge::eat_slot(int64_t slot) {
   std::string message;
   const bool ok=world_.TryEatSelected(&message);
   Dictionary d=result(ok,message);
-  d["kind"]="eat";
-  d["stamina_gain"]=int(std::round(std::max(0.0f,world_.stamina-before_stamina)));
-  d["buff_name"]=str(buff_name(world_.foodBuff));
-  d["buff_applied"]=ok&&world_.foodBuff!=tide::BuffId::None&&world_.foodBuff!=before_buff;
+  d[k_.kind]="eat";
+  d[k_.stamina_gain]=int(std::round(std::max(0.0f,world_.stamina-before_stamina)));
+  d[k_.buff_name]=str(buff_name(world_.foodBuff));
+  d[k_.buff_applied]=ok&&world_.foodBuff!=tide::BuffId::None&&world_.foodBuff!=before_buff;
   return d;
 }
 Array TideGameBridge::quest_list() const {
-  Array list;for(int i=0;i<int(world_.quests.size());++i){const auto& q=world_.quests[i];if(q.kind==tide::QuestKind::None)continue;Dictionary d;d["index"]=i;d["name"]=str(tide::QuestKindName(q.kind))+str(" · ")+str(tide::NpcName(q.from));d["accepted"]=q.accepted;d["completed"]=q.completed;d["reward"]=q.reward;
-    d["detail"]=q.item==ItemId::None?str("去和")+str(tide::NpcName(q.talkTo))+str("说一声，交谈后自动记下。"):str(tide::ItemName(q.item))+" "+String::num_int64(world_.CountItem(q.item))+"/"+String::num_int64(q.qty)+str("，备齐后到告示板交付。");
-    d["story"]=q.kind==tide::QuestKind::Story;list.append(d);
+  Array list;for(int i=0;i<int(world_.quests.size());++i){const auto& q=world_.quests[i];if(q.kind==tide::QuestKind::None)continue;Dictionary d;d[k_.index]=i;d[k_.name]=str(tide::QuestKindName(q.kind))+str(" · ")+str(tide::NpcName(q.from));d[k_.accepted]=q.accepted;d[k_.completed]=q.completed;d[k_.reward]=q.reward;
+    d[k_.detail]=q.item==ItemId::None?str("去和")+str(tide::NpcName(q.talkTo))+str("说一声，交谈后自动记下。"):str(tide::ItemName(q.item))+" "+String::num_int64(world_.CountItem(q.item))+"/"+String::num_int64(q.qty)+str("，备齐后到告示板交付。");
+    d[k_.story]=q.kind==tide::QuestKind::Story;list.append(d);
   }return list;
 }
 Dictionary TideGameBridge::journal_data() const {
   Dictionary book;Array pages,people;
-  Dictionary letter;letter["content_key"]="letter:intro";letter["title"]=str("外婆的信");letter["body"]=str(tide::IntroLetter());letter["unlocked"]=true;pages.append(letter);
+  Dictionary letter;letter[k_.content_key]="letter:intro";letter[k_.title]=str("外婆的信");letter[k_.body]=str(tide::IntroLetter());letter[k_.unlocked]=true;pages.append(letter);
   int count=0;const auto* source=tide::JournalPages(&count);int unlocked=0;
   for(int i=0;i<count;++i){
     const bool open=source[i].startUnlocked||tide::HasFlag(world_.flags,source[i].unlock);
-    Dictionary page;page["content_key"]=String("journal:")+String::num_int64(i);page["title"]=open?str(source[i].title):str("尚未翻到的一页");
-    page["body"]=open?str(source[i].body):str("有些话，要在潮水和乡邻之间慢慢听懂。去赶一次海、认识一位乡邻，手账就会展开新的一页。");
-    page["unlocked"]=open;pages.append(page);if(open)++unlocked;
+    Dictionary page;page[k_.content_key]=String("journal:")+String::num_int64(i);page[k_.title]=open?str(source[i].title):str("尚未翻到的一页");
+    page[k_.body]=open?str(source[i].body):str("有些话，要在潮水和乡邻之间慢慢听懂。去赶一次海、认识一位乡邻，手账就会展开新的一页。");
+    page[k_.unlocked]=open;pages.append(page);if(open)++unlocked;
   }
   for(int i=0;i<tide::kMineStoryCount;++i){
     const bool open=(world_.mineStorySeen&(1u<<i))!=0;
-    Dictionary page;page["kind"]="mine_story";page["story_id"]=i;page["content_key"]=String("mine_story:")+String::num_int64(i);
-    page["title"]=str(open?tide::MineStoryTitle(i):"尚未翻到的一页");
-    page["body"]=str(open?tide::MineStoryText(i):"沿着潮窟的灯火走，新的见闻会留在这里。");
-    page["unlocked"]=open;pages.append(page);if(open)++unlocked;
+    Dictionary page;page[k_.kind]="mine_story";page[k_.story_id]=i;page[k_.content_key]=String("mine_story:")+String::num_int64(i);
+    page[k_.title]=str(open?tide::MineStoryTitle(i):"尚未翻到的一页");
+    page[k_.body]=str(open?tide::MineStoryText(i):"沿着潮窟的灯火走，新的见闻会留在这里。");
+    page[k_.unlocked]=open;pages.append(page);if(open)++unlocked;
   }
   for(const auto& n:world_.npcs){
     const int dedicated=tide::DedicatedHeartIndex(n.id);
     const bool knownDedicated=dedicated>=0&&world_.dedicatedHeartDelivered[dedicated]!=0;
     if(!n.met&&!knownDedicated)continue;
-    Dictionary person;person["id"]=int(n.id);person["name"]=str(tide::NpcName(n.id));person["role"]=str(tide::NpcRole(n.id));
-    person["relation"]=n.relation;person["hearts"]=tide::HeartsOf(n.relation);
-    person["can_marry"]=tide::CanMarry(n.id);
-    person["gifts_left"]=std::max(0,tide::kGiftsPerWeek-(n.giftWeek==world_.AbsDay()/7?n.giftsThisWeek:0));
-    const int birthday=tide::NpcBirthdayDay(n.id);person["birthday"]=str(tide::SeasonName(birthday))+String::num_int64(tide::SeasonDayOf(birthday))+str("日");
+    Dictionary person;person[k_.id]=int(n.id);person[k_.name]=str(tide::NpcName(n.id));person[k_.role]=str(tide::NpcRole(n.id));
+    person[k_.relation]=n.relation;person[k_.hearts]=tide::HeartsOf(n.relation);
+    person[k_.can_marry]=tide::CanMarry(n.id);
+    person[k_.gifts_left]=std::max(0,tide::kGiftsPerWeek-(n.giftWeek==world_.AbsDay()/7?n.giftsThisWeek:0));
+    const int birthday=tide::NpcBirthdayDay(n.id);person[k_.birthday]=str(tide::SeasonName(birthday))+String::num_int64(tide::SeasonDayOf(birthday))+str("日");
     Array memories;const int marks[]={2,4,6,8,10,12};
     const uint8_t delivered=dedicated>=0?world_.dedicatedHeartDelivered[dedicated]:n.heartSeen;
     for(int i=0;i<6;++i)if((delivered&(1u<<i))!=0){
-      Dictionary memory;memory["hearts"]=marks[i];memory["text"]=str(tide::HeartEventText(n.id,marks[i]));
-      if(dedicated>=0){memory["revision"]=1;memory["content_key"]=String("heart:")+String::num_int64(int(n.id))+":"+String::num_int64(marks[i])+":1";}
+      Dictionary memory;memory[k_.hearts]=marks[i];memory[k_.text]=str(tide::HeartEventText(n.id,marks[i]));
+      if(dedicated>=0){memory[k_.revision]=1;memory[k_.content_key]=String("heart:")+String::num_int64(int(n.id))+":"+String::num_int64(marks[i])+":1";}
       memories.append(memory);
     }
-    person["memories"]=memories;people.append(person);
+    person[k_.memories]=memories;people.append(person);
   }
-  Dictionary archive;archive["present"]=world_.hasLegacyHeartArchive;
-  archive["original_npc"]=int(world_.legacyHeartArchiveNpc);archive["text"]=str(world_.legacyHeartArchiveText);
-  book["legacy_heart_archive"]=archive;
+  Dictionary archive;archive[k_.present]=world_.hasLegacyHeartArchive;
+  archive[k_.original_npc]=int(world_.legacyHeartArchiveNpc);archive[k_.text]=str(world_.legacyHeartArchiveText);
+  book[k_.legacy_heart_archive]=archive;
   const bool archivePage=world_.hasLegacyHeartArchive&&!world_.legacyHeartArchiveText.empty();
-  if(archivePage){Dictionary page;page["kind"]="legacy_heart_archive";page["content_key"]="legacy_heart_archive";page["title"]=str("旧记录");page["body"]=str(world_.legacyHeartArchiveText);page["unlocked"]=true;pages.append(page);++unlocked;}
+  if(archivePage){Dictionary page;page[k_.kind]="legacy_heart_archive";page[k_.content_key]="legacy_heart_archive";page[k_.title]=str("旧记录");page[k_.body]=str(world_.legacyHeartArchiveText);page[k_.unlocked]=true;pages.append(page);++unlocked;}
   int collection_unlocked=0;
   for(size_t i=0;i<world_.lostBooks.size();++i){
     const bool open=world_.lostBooks[i]!=0;Dictionary page;
-    page["kind"]="lost_book";page["book_id"]=int(i);page["content_key"]=String("lost_book:")+String::num_int64(i);page["unlocked"]=open;
-    page["title"]=open?str(tide::LostBookReadingTitle(int(i))):str("尚未发现的书页 ")+String::num_int64(i+1);
-    page["body"]=open?str(tide::LostBookReadingText(int(i))):str("每捐赠五件标本可发现一页。");
-    if(open)++collection_unlocked;pages.append(page);
+    page[k_.kind]="lost_book";page[k_.book_id]=int(i);page[k_.content_key]=String("lost_book:")+String::num_int64(i);page[k_.unlocked]=open;
+    page[k_.title]=open?str(tide::LostBookReadingTitle(int(i))):str("尚未发现的书页 ")+String::num_int64(i+1);
+    page[k_.body]=open?str(tide::LostBookReadingText(int(i))):str("每捐赠五件标本可发现一页。");
+    if(open)++collection_unlocked;
+    pages.append(page);
   }
-  book["collection_unlocked"]=collection_unlocked;book["collection_total"]=int(world_.lostBooks.size());
+  book[k_.collection_unlocked]=collection_unlocked;book[k_.collection_total]=int(world_.lostBooks.size());
   int notes_unlocked=0;
   for(size_t i=0;i<world_.secretNotes.size();++i){
     const bool open=world_.secretNotes[i]!=0;Dictionary page;
-    page["kind"]="secret_note";page["note_id"]=int(i);page["content_key"]=String("secret_note:")+String::num_int64(i);page["unlocked"]=open;
-    page["title"]=open?str(tide::SecretNoteReadingTitle(int(i))):str("尚未发现的纸条 ")+String::num_int64(i+1);
-    page["body"]=open?str(tide::SecretNoteReadingText(int(i))):str("探索潮窟和深穴时，可能发现纸条。");
-    if(open)++notes_unlocked;pages.append(page);
+    page[k_.kind]="secret_note";page[k_.note_id]=int(i);page[k_.content_key]=String("secret_note:")+String::num_int64(i);page[k_.unlocked]=open;
+    page[k_.title]=open?str(tide::SecretNoteReadingTitle(int(i))):str("尚未发现的纸条 ")+String::num_int64(i+1);
+    page[k_.body]=open?str(tide::SecretNoteReadingText(int(i))):str("探索潮窟和深穴时，可能发现纸条。");
+    if(open)++notes_unlocked;
+    pages.append(page);
   }
-  book["notes_unlocked"]=notes_unlocked;book["notes_total"]=int(world_.secretNotes.size());
-  book["pages"]=pages;book["unlocked"]=unlocked;book["total"]=count+tide::kMineStoryCount+(archivePage?1:0);book["people"]=people;
-  book["quests"]=quest_list();book["story_stage"]=world_.storyStage;
+  book[k_.notes_unlocked]=notes_unlocked;book[k_.notes_total]=int(world_.secretNotes.size());
+  book[k_.pages]=pages;book[k_.unlocked]=unlocked;book[k_.total]=count+tide::kMineStoryCount+(archivePage?1:0);book[k_.people]=people;
+  book[k_.quests]=quest_list();book[k_.story_stage]=world_.storyStage;
   const char* chapters[]={"回村的问候","留一颗海星","矿石与潮声","把日子交给潮水"};
-  book["chapter"]=str(chapters[std::clamp(world_.storyStage,0,3)]);
+  book[k_.chapter]=str(chapters[std::clamp(world_.storyStage,0,3)]);
   return book;
 }
 Dictionary TideGameBridge::journal_begin() {
-  Dictionary d;d["ok"]=false;d["code"]="wrong_context";d["epoch"]=0;d["note_observations"]=Array();d["new_notes"]=Array();
+  Dictionary d;d[k_.ok]=false;d[k_.code]="wrong_context";d[k_.epoch]=0;d[k_.note_observations]=Array();d[k_.new_notes]=Array();
   if(fishing_busy()||!supported_scene(world_.scene)||journal_epoch_sequence_==std::numeric_limits<int64_t>::max())return d;
   journal_epoch_=++journal_epoch_sequence_;journal_event_seq_=0;journal_scene_=world_.scene;
-  d["ok"]=true;d["code"]="ok";d["epoch"]=journal_epoch_;return d;
+  d[k_.ok]=true;d[k_.code]="ok";d[k_.epoch]=journal_epoch_;return d;
 }
 Dictionary TideGameBridge::journal_end(int64_t epoch) {
-  Dictionary d;d["ok"]=false;d["code"]="wrong_context";d["note_observations"]=Array();d["new_notes"]=Array();
+  Dictionary d;d[k_.ok]=false;d[k_.code]="wrong_context";d[k_.note_observations]=Array();d[k_.new_notes]=Array();
   if(epoch<=0||epoch!=journal_epoch_)return d;
-  journal_epoch_=0;journal_event_seq_=0;d["ok"]=true;d["code"]="ok";return d;
+  journal_epoch_=0;journal_event_seq_=0;d[k_.ok]=true;d[k_.code]="ok";return d;
 }
 bool TideGameBridge::journal_page_unlocked(const String& content_key) const {
   const std::string key=content_key.utf8().get_data();
@@ -3570,13 +3623,13 @@ bool TideGameBridge::journal_page_unlocked(const String& content_key) const {
   return false;
 }
 Dictionary TideGameBridge::journal_read_explicit(const String& content_key,int64_t epoch,int64_t event_seq) {
-  Dictionary d;d["ok"]=false;d["code"]="wrong_context";d["note_observations"]=Array();d["new_notes"]=Array();
+  Dictionary d;d[k_.ok]=false;d[k_.code]="wrong_context";d[k_.note_observations]=Array();d[k_.new_notes]=Array();
   if(fishing_busy()||epoch<=0||epoch!=journal_epoch_||world_.scene!=journal_scene_)return d;
-  if(event_seq<=0||event_seq<=journal_event_seq_){d["code"]="replayed";return d;}
+  if(event_seq<=0||event_seq<=journal_event_seq_){d[k_.code]="replayed";return d;}
   journal_event_seq_=event_seq;
-  if(!journal_page_unlocked(content_key)){d["code"]="invalid_page";return d;}
-  d["ok"]=true;d["code"]="no_observation";
-  if(content_key=="journal:14"&&world_.secretNotes[7]){Dictionary observation;observation["note_id"]=7;observation["content_key"]="secret_note:7";observation["title"]=str(tide::SecretNoteReadingTitle(7));observation["text"]=str(tide::SecretNoteReadingObservation(7));Array observations;observations.append(observation);d["note_observations"]=observations;d["code"]="observed";}
+  if(!journal_page_unlocked(content_key)){d[k_.code]="invalid_page";return d;}
+  d[k_.ok]=true;d[k_.code]="no_observation";
+  if(content_key=="journal:14"&&world_.secretNotes[7]){Dictionary observation;observation[k_.note_id]=7;observation[k_.content_key]="secret_note:7";observation[k_.title]=str(tide::SecretNoteReadingTitle(7));observation[k_.text]=str(tide::SecretNoteReadingObservation(7));Array observations;observations.append(observation);d[k_.note_observations]=observations;d[k_.code]="observed";}
   return d;
 }
 Dictionary TideGameBridge::quest_action(int64_t index){
