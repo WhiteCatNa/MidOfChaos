@@ -9,6 +9,21 @@ const AudioSource = preload("res://AudioDirector.gd")
 # Keg(57), Jar(58), MushroomBox(59), RecycleBin(71), QuarryRock(73), WalnutBush(75).
 # Excludes modals/teleports such as Elevator(60), DesertBus(72), GrandpaShrine(74).
 const HOLD_INTERACT_KINDS: Array[int] = [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 41, 54, 55, 56, 57, 58, 59, 71, 73, 75]
+const INDOOR_MUSIC_SCENES := {
+	"home": true, "shop": true, "saloon": true, "coop": true, "barn": true,
+	"museum": true, "smith": true, "joja": true, "hall": true, "greenhouse": true
+}
+const SILENT_SCENES := {"mine": true, "desert": true, "skull": true}
+const MINE_SCENES := {"mine": true, "skull": true}
+const FARM_SCENES := {"overworld": true, "greenhouse": true}
+const COUNTER_MODALS := {"joja": true, "hall": true}
+const MOVE_ACTIONS: PackedStringArray = ["left", "right", "up", "down"]
+const CLICK_ENTITY_GROUPS: PackedStringArray = ["rocks", "bubbles", "drift", "plots", "npcs", "machines", "fruit_trees"]
+const MINE_ENTITY_KEYS: PackedStringArray = ["rocks", "mobs"]
+const SFX_STORM_EXEMPT := {"door": true, "levelup": true, "fest": true}
+const TOAST_QUEUE_MAX := 8
+const CELEBRATION_QUEUE_MAX := 6
+const MAX_FRAME_BURSTS := 4
 ## Tests and alternate profiles set this absolute path before add_child/ready.
 ## The normal application uses its own user directory when it is empty.
 @export var save_path_override: String = ""
@@ -30,6 +45,9 @@ var _window_focused := true
 var _audio_director: Node
 var _audio_levels: Dictionary = {}
 var _audio_last_context: Dictionary = {}
+var _audio_last_music := ""
+var _audio_last_ambience := ""
+var _audio_context_initialized := false
 var _audio_settings_error := ""
 var _audio_door_serial := 0
 var _quitting := false
@@ -48,20 +66,30 @@ var _fish_paused := false
 var _fish_pause_owned := false
 var _journal_epoch := 0
 var _note_event_seq := 0
-var _sfx_serial := 0
 var _fx_initialized := false
 var _fx_scene := ""
 var _fx_day := -1
 var _fx_money := 0
 var _fx_hp := 100.0
 var _fx_inv: Dictionary = {}
+var _fx_inv_ref: Variant = null
 var _fx_farm: Dictionary = {}
+var _fx_farm_ref: Variant = null
 var _fx_mobs: Dictionary = {}
 var _fx_rocks_broken := 0
 var _fx_broken_rocks: Dictionary = {}
 var _fx_pending_prof := -1
 var _fx_knockout_count := 0
 var _fx_rescue_count := 0
+var _fx_frame_id := -1
+var _fx_frame_popup_slot := 0
+var _fx_frame_bursts := 0
+var _fx_frame_sfx: Dictionary = {}
+var _toast_queue: Array[String] = []
+var _celebration_queue: Array[Dictionary] = []
+var _cam_synced := false
+var _cam_last_pos := Vector2.INF
+var _cam_last_zoom := Vector2.ZERO
 var _suppress_next_pickup_fx := false
 var _pending_click_interact := false
 var _pending_click_target: Dictionary = {}
@@ -128,9 +156,10 @@ func _ready() -> void:
 	if not ResourceLoader.exists(font_path):
 		font_path = "res://assets/fonts/NotoSansSC-Regular.otf"
 	var font: FontFile = load(font_path) as FontFile
-	font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
-	font.hinting = TextServer.HINTING_NONE
-	font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+	if font != null:
+		font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+		font.hinting = TextServer.HINTING_NONE
+		font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
 	world_view.setup(font)
 	camera = Camera2D.new()
 	camera.position_smoothing_enabled = false
@@ -192,10 +221,9 @@ func _load_gameplay_settings() -> void:
 	if saved is bool:
 		_morning_autosave_enabled = saved
 
-func _save_gameplay_settings(enabled: bool) -> bool:
-	var path := _configured_gameplay_settings_path()
-	if path.is_empty():
-		return true
+func _persist_config_atomic(path: String, config: ConfigFile, verify_cb: Callable) -> bool:
+	if path.is_empty() or DirAccess.dir_exists_absolute(path):
+		return false
 	var parent := path.get_base_dir()
 	while not parent.is_empty():
 		if FileAccess.file_exists(parent) and not DirAccess.dir_exists_absolute(parent):
@@ -207,22 +235,31 @@ func _save_gameplay_settings(enabled: bool) -> bool:
 	if DirAccess.make_dir_recursive_absolute(path.get_base_dir()) != OK:
 		return false
 	var temporary := path + ".tmp-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
-	var config := ConfigFile.new()
-	config.set_value("gameplay", "version", 1)
-	config.set_value("gameplay", "morning_autosave", enabled)
 	var error := config.save(temporary)
 	if error == OK:
 		var validation := ConfigFile.new()
 		error = validation.load(temporary)
-		if error == OK:
-			var verified: Variant = validation.get_value("gameplay", "morning_autosave", null)
-			if not (verified is bool) or verified != enabled:
+		if error == OK and verify_cb.is_valid():
+			var verified_ok: Variant = verify_cb.call(validation)
+			if not (verified_ok is bool and verified_ok == true):
 				error = ERR_INVALID_DATA
 	if error == OK:
 		error = DirAccess.rename_absolute(temporary, path)
 	if FileAccess.file_exists(temporary):
 		DirAccess.remove_absolute(temporary)
 	return error == OK
+
+func _save_gameplay_settings(enabled: bool) -> bool:
+	var path := _configured_gameplay_settings_path()
+	if path.is_empty():
+		return true
+	var config := ConfigFile.new()
+	config.set_value("gameplay", "version", 1)
+	config.set_value("gameplay", "morning_autosave", enabled)
+	var verify_cb := func(validation: ConfigFile) -> bool:
+		var verified: Variant = validation.get_value("gameplay", "morning_autosave", null)
+		return verified is bool and verified == enabled
+	return _persist_config_atomic(path, config, verify_cb)
 
 func is_morning_autosave_enabled() -> bool:
 	return _morning_autosave_enabled
@@ -236,7 +273,8 @@ func set_morning_autosave(enabled: bool, persist: bool = true) -> bool:
 	return true
 
 func _audio_value_valid(value: Variant) -> bool:
-	return typeof(value) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(value)) and float(value) >= 0.0 and float(value) <= 1.0
+	var t := typeof(value)
+	return (t == TYPE_INT or t == TYPE_FLOAT) and is_finite(float(value)) and float(value) >= 0.0 and float(value) <= 1.0
 
 func _load_audio_settings() -> void:
 	# Unity buses preserve the Director's own music/ambience/SFX trims once.
@@ -317,17 +355,26 @@ func _setup_audio() -> void:
 func _refresh_audio_context() -> void:
 	if not is_instance_valid(_audio_director): return
 	var scene := str(state.get("scene_key", ""))
-	var minute := _float_or(state.get("minute"), 0.0)
-	var context := {"music":"", "ambience":""}
+	var music := ""
+	var ambience := ""
 	if scene == "overworld":
-		context = {"music":"night" if minute < 300.0 or minute >= 1200.0 else "day", "ambience":"sea"}
-	elif scene in ["home", "shop", "saloon", "coop", "barn", "museum", "smith", "joja", "hall", "greenhouse"]:
-		context = {"music":"night", "ambience":""}
-	elif scene in ["mine", "desert", "skull"]:
+		var minute := _float_or(state.get("minute"), 0.0)
+		music = "night" if minute < 300.0 or minute >= 1200.0 else "day"
+		ambience = "sea"
+	elif INDOOR_MUSIC_SCENES.has(scene):
+		music = "night"
+	elif SILENT_SCENES.has(scene):
 		# These scenes have no accepted music or ambience yet.
-		context = {"music":"", "ambience":""}
-	if context != _audio_last_context and _audio_director.update_context(context):
-		_audio_last_context = context.duplicate()
+		music = ""
+		ambience = ""
+	if _audio_context_initialized and music == _audio_last_music and ambience == _audio_last_ambience:
+		return
+	var context := {"music": music, "ambience": ambience}
+	if _audio_director.update_context(context):
+		_audio_last_music = music
+		_audio_last_ambience = ambience
+		_audio_last_context = context
+		_audio_context_initialized = true
 
 func _interact_with_audio() -> Dictionary:
 	var before := str(bridge.call("current_scene_key")) if bridge.has_method("current_scene_key") else str(bridge.snapshot().get("scene_key", ""))
@@ -340,31 +387,19 @@ func _interact_with_audio() -> Dictionary:
 
 func _persist_audio_settings(levels: Dictionary) -> bool:
 	var path := _configured_audio_settings_path()
-	if path.is_empty() or DirAccess.dir_exists_absolute(path): return false
-	var parent := path.get_base_dir()
-	while not parent.is_empty():
-		if FileAccess.file_exists(parent) and not DirAccess.dir_exists_absolute(parent): return false
-		var next := parent.get_base_dir()
-		if next == parent: break
-		parent = next
-	if DirAccess.make_dir_recursive_absolute(path.get_base_dir()) != OK: return false
-	var temporary := path + ".tmp-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	if path.is_empty():
+		return false
 	var config := ConfigFile.new()
 	config.set_value("audio", "version", 1)
 	for channel: String in AudioSource.BUS_NAMES:
 		config.set_value("volume", channel, levels[channel])
-	var error := config.save(temporary)
-	if error == OK:
-		var validation := ConfigFile.new()
-		error = validation.load(temporary)
-		if error == OK:
-			for channel: String in AudioSource.BUS_NAMES:
-				var verified: Variant = validation.get_value("volume", channel, null)
-				if not _audio_value_valid(verified) or not is_equal_approx(float(verified), float(levels[channel])):
-					error = ERR_INVALID_DATA
-	if error == OK: error = DirAccess.rename_absolute(temporary, path)
-	if FileAccess.file_exists(temporary): DirAccess.remove_absolute(temporary)
-	return error == OK
+	var verify_cb := func(validation: ConfigFile) -> bool:
+		for channel: String in AudioSource.BUS_NAMES:
+			var verified: Variant = validation.get_value("volume", channel, null)
+			if not _audio_value_valid(verified) or not is_equal_approx(float(verified), float(levels[channel])):
+				return false
+		return true
+	return _persist_config_atomic(path, config, verify_cb)
 
 func _show_audio_settings(error: String = "") -> void:
 	var settings := _audio_levels.duplicate()
@@ -405,6 +440,8 @@ func _shutdown_audio() -> void:
 	if is_instance_valid(_audio_director): _audio_director.shutdown()
 
 func _exit_tree() -> void:
+	if is_instance_valid(ui) and ui.command.is_connected(_command):
+		ui.command.disconnect(_command)
 	_shutdown_audio()
 
 func _configured_save_path() -> String:
@@ -510,14 +547,14 @@ func _click_hits_interactable(world_pt: Vector2) -> bool:
 		if not str(prompt_dict.get("title", "")).is_empty() and is_finite(p_pos.x) and p_pos.distance_to(world_pt) <= 10.0:
 			return true
 	var scene := str(state.get("scene_key", "overworld"))
-	if scene in ["overworld", "greenhouse"]:
+	if FARM_SCENES.has(scene):
 		var farm_key := "greenhouse_farm" if scene == "greenhouse" else "farm"
 		for tile: Variant in _as_array(state.get(farm_key)):
 			if tile is Dictionary:
 				var t_pos: Vector2 = _finite_vec2((tile as Dictionary).get("pos"), Vector2.INF)
 				if is_finite(t_pos.x) and t_pos.distance_to(world_pt) <= 9.0:
 					return true
-	for group: String in ["rocks", "bubbles", "drift", "plots", "npcs", "machines", "fruit_trees"]:
+	for group: String in CLICK_ENTITY_GROUPS:
 		for row: Variant in _as_array(state.get(group)):
 			if row is Dictionary:
 				var r_pos: Vector2 = _finite_vec2((row as Dictionary).get("pos"), Vector2.INF)
@@ -531,8 +568,8 @@ func _click_hits_interactable(world_pt: Vector2) -> bool:
 				if is_finite(a_pos.x) and a_pos.distance_to(world_pt) <= 11.0:
 					return true
 	var mine: Variant = state.get("mine", {})
-	if mine is Dictionary and scene in ["mine", "skull"]:
-		for key: String in ["rocks", "mobs"]:
+	if mine is Dictionary and MINE_SCENES.has(scene):
+		for key: String in MINE_ENTITY_KEYS:
 			for row: Variant in _as_array((mine as Dictionary).get(key)):
 				if row is Dictionary:
 					var m_pos: Vector2 = _finite_vec2((row as Dictionary).get("pos"), Vector2.INF)
@@ -551,7 +588,7 @@ func _follow_route(delta: float) -> void:
 		if route.is_empty():
 			_clear_route()
 			bridge.move(Vector2.ZERO, delta)
-			_refresh()
+			_refresh(false, true)
 			ui.show_message("前面的路暂时走不通，换一处落脚点吧。")
 			return
 		route_changed = true
@@ -682,7 +719,7 @@ func _begin_journal() -> void:
 		_journal_epoch = maxi(0, _int_or((response as Dictionary).get("epoch"), 0))
 
 func _show_journal(initial_key: String = "") -> void:
-	if ui.modal_kind() in ["joja", "hall"]: bridge.close_interaction()
+	if COUNTER_MODALS.has(ui.modal_kind()): bridge.close_interaction()
 	_begin_journal()
 	ui.call("show_journal", bridge.journal_data(), world_view.portrait, initial_key)
 
@@ -744,7 +781,14 @@ func _physics_process(delta: float) -> void:
 		if _fish_active and not _fish_paused and is_finite(delta) and delta > 0.0:
 			var fish_result: Dictionary = bridge.call("fishing_step", _fish_session, _fish_axis, minf(delta, 0.05))
 			_fish_publish(fish_result)
-			_refresh()
+			if not _fish_active:
+				_refresh_time = 0.0
+				_refresh(false)
+			else:
+				_refresh_time += delta
+				if _refresh_time >= 0.25:
+					_refresh_time = 0.0
+					_refresh(false)
 		return
 	if _journal_epoch > 0 and ui.modal_kind() != "journal": _end_journal()
 	var modal: bool = ui.is_modal_open()
@@ -813,7 +857,7 @@ func _physics_process(delta: float) -> void:
 					if route.is_empty():
 						_clear_route()
 						bridge.move(Vector2.ZERO, delta)
-						_refresh()
+						_refresh(false, true)
 						ui.show_message("前面的路暂时走不通，换一处落脚点吧。")
 					else:
 						_sync_route_visual()
@@ -822,7 +866,7 @@ func _physics_process(delta: float) -> void:
 				else:
 					_clear_route()
 					bridge.move(Vector2.ZERO,delta)
-					_refresh()
+					_refresh(false, true)
 					ui.show_message("前面的路暂时走不通，换一处落脚点吧。")
 		else:
 			_route_blocked_time = 0.0
@@ -855,11 +899,46 @@ func _update_quest_state(qlist: Array) -> void:
 		ui.call("set_quests_summary", qlist)
 	_sync_world_hints()
 
+func _begin_fx_frame() -> void:
+	var fid := Engine.get_process_frames()
+	if fid != _fx_frame_id:
+		_fx_frame_id = fid
+		_fx_frame_popup_slot = 0
+		_fx_frame_bursts = 0
+		_fx_frame_sfx.clear()
+
+func _spawn_player_popup(world_pos: Vector2, text: String, color: Color, important: bool = false, base_y: float = -16.0) -> void:
+	if world_view == null or text.is_empty():
+		return
+	if not (is_finite(world_pos.x) and is_finite(world_pos.y)):
+		return
+	_begin_fx_frame()
+	var slot := _fx_frame_popup_slot
+	_fx_frame_popup_slot += 1
+	var x_off := 0.0 if slot == 0 else (10.0 if (slot % 2) == 1 else -10.0)
+	var y_off := base_y - float(slot) * 8.0
+	world_view.spawn_popup(world_pos + Vector2(x_off, y_off), text, color, important)
+
+func _spawn_fx_burst(world_pos: Vector2, style: String, force: bool = false) -> void:
+	if world_view == null or style.is_empty():
+		return
+	if not (is_finite(world_pos.x) and is_finite(world_pos.y)):
+		return
+	_begin_fx_frame()
+	if not force and _fx_frame_bursts >= MAX_FRAME_BURSTS:
+		return
+	_fx_frame_bursts += 1
+	world_view.spawn_burst(world_pos, style)
+
 func _play_sfx(event_key: String, pitch: float = 1.0) -> void:
 	if not is_instance_valid(_audio_director) or event_key.is_empty():
 		return
-	_sfx_serial += 1
-	_audio_director.handle_event(event_key, true, event_key + ":" + str(_sfx_serial), pitch)
+	_begin_fx_frame()
+	if not SFX_STORM_EXEMPT.has(event_key):
+		if _fx_frame_sfx.has(event_key):
+			return
+		_fx_frame_sfx[event_key] = true
+	_audio_director.handle_event(event_key, true, "", pitch)
 
 func _bump_combo(world_pos: Vector2, label: String = "") -> float:
 	_action_combo = mini(12, _action_combo + 1)
@@ -867,11 +946,11 @@ func _bump_combo(world_pos: Vector2, label: String = "") -> float:
 	var valid_pos := world_pos is Vector2 and is_finite(world_pos.x) and is_finite(world_pos.y)
 	if _action_combo >= 3 and not label.is_empty() and world_view != null and valid_pos:
 		var tier_col := Color("fff3b0") if _action_combo >= 9 else (Color("ff9e44") if _action_combo >= 6 else Color("ffe27a"))
-		world_view.spawn_popup(world_pos + Vector2(0, -21), "%dx %s!" % [_action_combo, label], tier_col, true)
+		_spawn_player_popup(world_pos, "%dx %s!" % [_action_combo, label], tier_col, true, -21.0)
 		if _action_combo == 6:
-			world_view.spawn_burst(world_pos + Vector2(0, -6), "coin")
+			_spawn_fx_burst(world_pos + Vector2(0, -6), "coin")
 		elif _action_combo >= 9:
-			world_view.spawn_burst(world_pos + Vector2(0, -6), "harvest")
+			_spawn_fx_burst(world_pos + Vector2(0, -6), "harvest")
 	return 1.0 + float(mini(_action_combo - 1, 7)) * 0.055
 
 func _snapshot_inv_map(inv: Array) -> Dictionary:
@@ -941,8 +1020,13 @@ func _reset_fx_baseline(s: Dictionary) -> void:
 	_fx_day = _int_or(s.get("day"), -1)
 	_fx_money = _int_or(s.get("money"), 0)
 	_fx_hp = _float_or(s.get("hp"), 100.0)
-	_fx_inv = _snapshot_inv_map(_as_array(s.get("inventory")))
+	var raw_inv: Variant = s.get("inventory")
+	_fx_inv = _snapshot_inv_map(_as_array(raw_inv))
+	_fx_inv_ref = raw_inv if raw_inv is Array else null
 	_fx_farm = _snapshot_farm_map(s, scene)
+	var farm_key := "greenhouse_farm" if scene == "greenhouse" else ("farm" if scene == "overworld" else "")
+	var raw_farm: Variant = s.get(farm_key) if not farm_key.is_empty() else null
+	_fx_farm_ref = raw_farm if raw_farm is Array else null
 	var mine_info := _snapshot_mine_state(s)
 	_fx_mobs = _as_dict(mine_info.get("mobs"))
 	_fx_rocks_broken = _int_or(mine_info.get("broken"), 0)
@@ -950,12 +1034,53 @@ func _reset_fx_baseline(s: Dictionary) -> void:
 	_fx_pending_prof = _int_or(s.get("pending_profession_skill"), -1)
 	_fx_knockout_count = _int_or(s.get("knockout_count"), 0)
 	_fx_rescue_count = _int_or(s.get("rescue_count"), 0)
+	_fx_frame_popup_slot = 0
+	_fx_frame_bursts = 0
+	_fx_frame_sfx.clear()
+	_toast_queue.clear()
 	if bridge != null and bridge.has_method("pop_toasts"):
 		bridge.call("pop_toasts")
 	_suppress_next_pickup_fx = false
 	_fx_initialized = true
 
-func _drain_toasts() -> void:
+func _current_notice_text() -> String:
+	if ui == null:
+		return ""
+	var notice_lbl: Variant = ui.get("_notice_text")
+	if notice_lbl is Label and is_instance_valid(notice_lbl as Label):
+		return (notice_lbl as Label).text
+	return ""
+
+func _is_notice_idle() -> bool:
+	if ui == null:
+		return false
+	var notice_panel: Variant = ui.get("_notice")
+	if notice_panel is Control and is_instance_valid(notice_panel as Control):
+		if (notice_panel as Control).visible:
+			return false
+	return true
+
+func _enqueue_toast(msg: String) -> void:
+	var clean := msg.strip_edges()
+	if clean.is_empty():
+		return
+	if not _is_notice_idle() and _current_notice_text() == clean:
+		return
+	if _toast_queue.has(clean):
+		return
+	if _toast_queue.size() >= TOAST_QUEUE_MAX:
+		_toast_queue.remove_at(0)
+	_toast_queue.append(clean)
+
+func _pump_toast_queue() -> void:
+	if ui == null or _toast_queue.is_empty() or not _is_notice_idle():
+		return
+	var next_msg: String = _toast_queue[0]
+	_toast_queue.remove_at(0)
+	if not next_msg.is_empty():
+		ui.show_message(next_msg)
+
+func _drain_toasts(defer_display: bool = false) -> void:
 	if bridge == null or ui == null or not _session_started or not _fx_initialized:
 		return
 	if not bridge.has_method("pop_toasts"):
@@ -963,13 +1088,43 @@ func _drain_toasts() -> void:
 	var raw_toasts: Variant = bridge.call("pop_toasts")
 	if not raw_toasts is Array:
 		return
-	var msgs: Array[String] = []
 	for entry: Variant in (raw_toasts as Array):
-		var msg := str(entry).strip_edges()
-		if not msg.is_empty() and not msgs.has(msg):
-			msgs.append(msg)
-	if not msgs.is_empty():
-		ui.show_message("  ".join(msgs))
+		_enqueue_toast(str(entry))
+	if not defer_display:
+		_pump_toast_queue()
+
+func _is_celebration_idle() -> bool:
+	if ui == null:
+		return false
+	var panel_var: Variant = ui.get("_celebration_panel")
+	if panel_var is Control and is_instance_valid(panel_var as Control):
+		var age_var: Variant = ui.get("_celebration_age")
+		if age_var is float or age_var is int:
+			return float(age_var) >= 3.6
+		return not (panel_var as Control).visible
+	return true
+
+func _queue_celebration(title: String, detail: String = "") -> void:
+	if title.is_empty() or ui == null or not ui.has_method("show_celebration"):
+		return
+	if _celebration_queue.is_empty() and _is_celebration_idle():
+		ui.call("show_celebration", title, detail)
+		return
+	if _celebration_queue.size() >= CELEBRATION_QUEUE_MAX:
+		_celebration_queue.remove_at(0)
+	_celebration_queue.append({"title": title, "detail": detail})
+
+func _pump_celebration_queue() -> void:
+	if ui == null or _celebration_queue.is_empty() or not ui.has_method("show_celebration"):
+		return
+	if not _is_celebration_idle():
+		return
+	var entry: Dictionary = _celebration_queue[0]
+	_celebration_queue.remove_at(0)
+	var title: String = str(entry.get("title", ""))
+	var detail: String = str(entry.get("detail", ""))
+	if not title.is_empty():
+		ui.call("show_celebration", title, detail)
 
 func _process_state_feedback(s: Dictionary) -> void:
 	if not _session_started or world_view == null:
@@ -984,8 +1139,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 	if gained_money:
 		var gained := money - _fx_money
 		_play_sfx("coin")
-		world_view.spawn_popup(player + Vector2(0, -16), "+%d 金" % gained, Color("ffe27a"), gained >= 50)
-		world_view.spawn_burst(player + Vector2(0, -8), "coin")
+		_spawn_player_popup(player, "+%d 金" % gained, Color("ffe27a"), gained >= 50, -16.0)
+		_spawn_fx_burst(player + Vector2(0, -8), "coin")
 		if ui != null and ui.has_method("pulse_money"):
 			ui.call("pulse_money")
 	_fx_money = money
@@ -993,30 +1148,29 @@ func _process_state_feedback(s: Dictionary) -> void:
 	var knocked_out := knockout_count > _fx_knockout_count
 	if knocked_out:
 		_play_sfx("hurt")
-		world_view.spawn_popup(player + Vector2(0, -16), "体力不支晕倒！", Color("ff6b6b"), true)
-		world_view.spawn_burst(player + Vector2(0, -6), "hit")
+		_spawn_player_popup(player, "体力不支晕倒！", Color("ff6b6b"), true, -16.0)
+		_spawn_fx_burst(player + Vector2(0, -6), "hit", true)
 		world_view.trigger_shake(3.0, 0.28)
 	_fx_knockout_count = knockout_count
 	var rescue_count := _int_or(s.get("rescue_count"), 0)
 	if rescue_count > _fx_rescue_count:
 		_play_sfx("water")
-		world_view.spawn_popup(player + Vector2(0, -16), "潮汐救援上岸！", Color("7fe6dc"), true)
-		world_view.spawn_burst(player + Vector2(0, -4), "ripple")
+		_spawn_player_popup(player, "潮汐救援上岸！", Color("7fe6dc"), true, -16.0)
+		_spawn_fx_burst(player + Vector2(0, -4), "ripple", true)
 		world_view.trigger_shake(1.8, 0.16)
 	_fx_rescue_count = rescue_count
 	var hp := _float_or(s.get("hp"), 100.0)
 	if hp < _fx_hp - 0.1 and scene == _fx_scene and not knocked_out:
 		var dmg := maxi(1, roundi(_fx_hp - hp))
 		_play_sfx("hurt")
-		world_view.spawn_popup(player + Vector2(0, -14), "-%d" % dmg, Color("ff6b6b"), true)
+		_spawn_player_popup(player, "-%d" % dmg, Color("ff6b6b"), true, -14.0)
 		world_view.trigger_shake(2.4, 0.16)
 	_fx_hp = hp
 	var prof_skill := _int_or(s.get("pending_profession_skill"), -1)
 	if prof_skill >= 0 and _fx_pending_prof < 0:
 		_play_sfx("levelup")
-		world_view.spawn_popup(player + Vector2(0, -20), "技能升级！", Color("ffe87c"), true)
-		if ui != null and ui.has_method("show_celebration"):
-			ui.call("show_celebration", "技能达到专精门槛", "按 P 选择你的海岸专精路线！")
+		_spawn_player_popup(player, "技能升级！", Color("ffe87c"), true, -20.0)
+		_queue_celebration("技能达到专精门槛", "按 P 选择你的海岸专精路线！")
 	_fx_pending_prof = prof_skill
 	var farm_harvested := false
 	var cur_day := _int_or(s.get("day"), _fx_day)
@@ -1025,63 +1179,73 @@ func _process_state_feedback(s: Dictionary) -> void:
 	if scene != _fx_scene or day_changed:
 		_fx_scene = scene
 		_fx_farm = _snapshot_farm_map(s, scene)
+		var farm_key_reset := "greenhouse_farm" if scene == "greenhouse" else ("farm" if scene == "overworld" else "")
+		var raw_farm_reset: Variant = s.get(farm_key_reset) if not farm_key_reset.is_empty() else null
+		_fx_farm_ref = raw_farm_reset if raw_farm_reset is Array else null
 		var ms := _snapshot_mine_state(s)
 		_fx_mobs = _as_dict(ms.get("mobs"))
 		_fx_rocks_broken = _int_or(ms.get("broken"), 0)
 		_fx_broken_rocks = _as_dict(ms.get("broken_rocks"))
 	else:
-		var cur_farm := _snapshot_farm_map(s, scene)
 		var facing := _float_or(s.get("facing"), PI * 0.5)
-		var farm_acted := false
-		for idx: Variant in cur_farm:
-			if not _fx_farm.has(idx): continue
-			var prev: Dictionary = _fx_farm[idx]
-			var cur: Dictionary = cur_farm[idx]
-			var pos: Vector2 = _finite_vec2(cur.get("pos"), player)
-			var prev_crop := _int_or(prev.get("crop"), 0)
-			var cur_crop := _int_or(cur.get("crop"), 0)
-			if (prev_crop > 0 and cur_crop == 0) or (prev_crop > 0 and prev_crop == cur_crop and _int_or(cur.get("stage"), 0) < _int_or(prev.get("stage"), 0)):
-				farm_harvested = true
-				farm_acted = true
-				_play_sfx("harvest", _bump_combo(pos, "丰收"))
-				world_view.spawn_burst(pos, "harvest")
-			elif not _as_bool(prev.get("tilled", false)) and _as_bool(cur.get("tilled", false)):
-				farm_acted = true
-				_play_sfx("till", _bump_combo(pos, "连翻"))
-				world_view.spawn_burst(pos, "till")
-			elif prev_crop == 0 and cur_crop > 0:
-				farm_acted = true
-				_play_sfx("till", _bump_combo(pos, "连种"))
-				world_view.spawn_burst(pos, "till")
-			elif not _as_bool(prev.get("watered", false)) and _as_bool(cur.get("watered", false)):
-				farm_acted = true
-				_play_sfx("water", _bump_combo(pos, "连浇"))
-				world_view.spawn_burst(pos, "water")
-		if farm_acted:
-			world_view.trigger_action_lunge(facing)
-		_fx_farm = cur_farm
-		if scene in ["mine", "skull"]:
+		if FARM_SCENES.has(scene):
+			var farm_key := "greenhouse_farm" if scene == "greenhouse" else "farm"
+			var raw_farm: Variant = s.get(farm_key)
+			var farm_same: bool = raw_farm is Array and _fx_farm_ref is Array and is_same(raw_farm, _fx_farm_ref)
+			if not farm_same:
+				var cur_farm := _snapshot_farm_map(s, scene)
+				var farm_acted := false
+				for idx: Variant in cur_farm:
+					if not _fx_farm.has(idx): continue
+					var prev: Dictionary = _fx_farm[idx]
+					var cur: Dictionary = cur_farm[idx]
+					var pos: Vector2 = _finite_vec2(cur.get("pos"), player)
+					var prev_crop := _int_or(prev.get("crop"), 0)
+					var cur_crop := _int_or(cur.get("crop"), 0)
+					if (prev_crop > 0 and cur_crop == 0) or (prev_crop > 0 and prev_crop == cur_crop and _int_or(cur.get("stage"), 0) < _int_or(prev.get("stage"), 0)):
+						farm_harvested = true
+						farm_acted = true
+						_play_sfx("harvest", _bump_combo(pos, "丰收"))
+						_spawn_fx_burst(pos, "harvest")
+					elif not _as_bool(prev.get("tilled", false)) and _as_bool(cur.get("tilled", false)):
+						farm_acted = true
+						_play_sfx("till", _bump_combo(pos, "连翻"))
+						_spawn_fx_burst(pos, "till")
+					elif prev_crop == 0 and cur_crop > 0:
+						farm_acted = true
+						_play_sfx("till", _bump_combo(pos, "连种"))
+						_spawn_fx_burst(pos, "till")
+					elif not _as_bool(prev.get("watered", false)) and _as_bool(cur.get("watered", false)):
+						farm_acted = true
+						_play_sfx("water", _bump_combo(pos, "连浇"))
+						_spawn_fx_burst(pos, "water")
+				if farm_acted:
+					world_view.trigger_action_lunge(facing)
+				_fx_farm = cur_farm
+				_fx_farm_ref = raw_farm if raw_farm is Array else null
+		if MINE_SCENES.has(scene):
 			var ms := _snapshot_mine_state(s)
 			var cur_broken := _int_or(ms.get("broken"), 0)
 			var cur_broken_rocks: Dictionary = _as_dict(ms.get("broken_rocks"))
 			if cur_broken > _fx_rocks_broken:
-				var broken_pos := player
-				var matched_newly_broken := false
+				var broken_positions: Array[Vector2] = []
 				for ridx: Variant in cur_broken_rocks:
 					if not _fx_broken_rocks.has(ridx):
-						broken_pos = _finite_vec2(cur_broken_rocks[ridx], player)
-						matched_newly_broken = true
-						break
-				if not matched_newly_broken:
+						broken_positions.append(_finite_vec2(cur_broken_rocks[ridx], player))
+				if broken_positions.is_empty():
+					var fallback_pos := player
 					var mine_dict: Dictionary = _as_dict(s.get("mine"))
 					for rock: Variant in _as_array(mine_dict.get("rocks")):
 						if rock is Dictionary and _as_bool((rock as Dictionary).get("broken", false)):
-							broken_pos = _finite_vec2((rock as Dictionary).get("pos"), broken_pos)
-							if broken_pos.distance_to(player) < 28.0:
+							fallback_pos = _finite_vec2((rock as Dictionary).get("pos"), fallback_pos)
+							if fallback_pos.distance_to(player) < 28.0:
 								break
-				_play_sfx("hit", _bump_combo(broken_pos, "连凿"))
+					broken_positions.append(fallback_pos)
+				var first_broken: Vector2 = broken_positions[0]
+				_play_sfx("hit", _bump_combo(first_broken, "连凿"))
 				world_view.trigger_action_lunge(facing)
-				world_view.spawn_burst(broken_pos, "rock")
+				for bpos: Vector2 in broken_positions:
+					_spawn_fx_burst(bpos, "rock")
 				world_view.trigger_shake(1.4, 0.11)
 			_fx_rocks_broken = cur_broken
 			_fx_broken_rocks = cur_broken_rocks
@@ -1101,46 +1265,56 @@ func _process_state_feedback(s: Dictionary) -> void:
 					if world_view.has_method("flash_mob"):
 						world_view.call("flash_mob", int(idx))
 					world_view.spawn_popup(mpos + Vector2(0, -12), "-%d" % mdmg, Color("ffbe6b"), died or mdmg >= 15)
-					world_view.spawn_burst(mpos + Vector2(0, -4), "ko" if died else "hit")
+					_spawn_fx_burst(mpos + Vector2(0, -4), "ko" if died else "hit")
 					world_view.trigger_shake(1.9 if died else 1.3, 0.13)
 			_fx_mobs = cur_mobs
-	var cur_inv := _snapshot_inv_map(_as_array(s.get("inventory")))
-	var gained_items: Array[String] = []
-	var first_gained_icon := -1
-	for iid: Variant in cur_inv:
-		var prev_cnt := int(_fx_inv[iid]["count"]) if _fx_inv.has(iid) else 0
-		var diff := int(cur_inv[iid]["count"]) - prev_cnt
-		if diff > 0:
-			var iname := str(cur_inv[iid].get("name", ""))
-			if first_gained_icon < 0:
-				first_gained_icon = _int_or(cur_inv[iid].get("icon"), -1)
-			if not iname.is_empty():
-				gained_items.append("+%d %s" % [diff, iname])
-	_fx_inv = cur_inv
 	var suppress_pickup := _suppress_next_pickup_fx
 	_suppress_next_pickup_fx = false
-	if not gained_items.is_empty():
-		var shown := mini(2, gained_items.size())
-		for i: int in range(shown):
-			world_view.spawn_popup(player + Vector2(0, -14 - i * 8), gained_items[i], Color("f6f1d1"), false)
-		if first_gained_icon >= 0:
-			world_view.show_held_item(first_gained_icon)
-		if not farm_harvested and not gained_money and not suppress_pickup:
-			_play_sfx("pickup", _bump_combo(player, "连拾"))
-			world_view.spawn_burst(player + Vector2(0, -6), "pickup")
+	var raw_inv: Variant = s.get("inventory")
+	var inv_same: bool = raw_inv is Array and _fx_inv_ref is Array and is_same(raw_inv, _fx_inv_ref)
+	if not inv_same:
+		var cur_inv := _snapshot_inv_map(_as_array(raw_inv))
+		var gained_items: Array[String] = []
+		var first_gained_icon := -1
+		for iid: Variant in cur_inv:
+			var prev_cnt := int(_fx_inv[iid]["count"]) if _fx_inv.has(iid) else 0
+			var diff := int(cur_inv[iid]["count"]) - prev_cnt
+			if diff > 0:
+				var iname := str(cur_inv[iid].get("name", ""))
+				if first_gained_icon < 0:
+					first_gained_icon = _int_or(cur_inv[iid].get("icon"), -1)
+				if not iname.is_empty():
+					gained_items.append("+%d %s" % [diff, iname])
+		_fx_inv = cur_inv
+		_fx_inv_ref = raw_inv if raw_inv is Array else null
+		if not gained_items.is_empty():
+			var shown := mini(2, gained_items.size())
+			for i: int in range(shown):
+				_spawn_player_popup(player, gained_items[i], Color("f6f1d1"), false, -14.0)
+			if first_gained_icon >= 0:
+				world_view.show_held_item(first_gained_icon)
+			if not farm_harvested and not gained_money and not suppress_pickup:
+				_play_sfx("pickup", _bump_combo(player, "连拾"))
+				_spawn_fx_burst(player + Vector2(0, -6), "pickup")
 
 func _process(delta: float) -> void:
-	if _action_combo > 0 and _window_focused and _session_started and _progress_kind.is_empty() and ui != null and not ui.is_modal_open():
-		_action_combo_timer += maxf(delta, 0.0)
-		if _action_combo_timer >= 1.8:
-			_action_combo = 0
-			_action_combo_timer = 0.0
+	if _window_focused and _session_started and _progress_kind.is_empty() and ui != null:
+		var modal_open: bool = ui.is_modal_open()
+		if _action_combo > 0 and not modal_open:
+			_action_combo_timer += maxf(delta, 0.0)
+			if _action_combo_timer >= 1.8:
+				_action_combo = 0
+				_action_combo_timer = 0.0
+		if not _toast_queue.is_empty():
+			_pump_toast_queue()
+		if not modal_open and not _celebration_queue.is_empty():
+			_pump_celebration_queue()
 	if world_view != null and not state.is_empty():
 		world_view.advance_time(delta)
 		if camera != null:
 			camera.offset = world_view.get_shake_offset()
 
-func _refresh(check_disk: bool = true) -> void:
+func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	# Some commands close a modal and refresh immediately (for example load).
 	# Consume that transition here so the next physics step does not re-snapshot.
 	if _was_modal and not ui.is_modal_open():
@@ -1151,7 +1325,7 @@ func _refresh(check_disk: bool = true) -> void:
 	state = _as_dict(raw_state)
 	var scene: String = str(state.get("scene_key","overworld"))
 	var mine_state: Dictionary = _as_dict(state.get("mine"))
-	var location := scene + (":" + str(_int_or(mine_state.get("floor"), 0)) if scene in ["mine", "skull"] else "")
+	var location := scene + (":" + str(_int_or(mine_state.get("floor"), 0)) if MINE_SCENES.has(scene) else "")
 	if location != _previous_scene:
 		if ui.modal_kind() == "hall":
 			bridge.close_interaction()
@@ -1170,8 +1344,10 @@ func _refresh(check_disk: bool = true) -> void:
 		_queue_mine_story_pages(_as_array(jdata.get("pages")), fresh)
 	_mine_story_seen = seen
 	var player: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
+	var target_zoom := Vector2(6, 6)
+	var target_pos := Vector2(80, 52)
 	if scene == "overworld":
-		camera.zoom = Vector2(4,4)
+		target_zoom = Vector2(4, 4)
 		# Follow the renderer's exact rounded foot position before clamping. Two
 		# independent snap rules can alternate the player by a screen pixel pair.
 		var rendered_player: Vector2 = world_view._snap_point(player)
@@ -1182,16 +1358,19 @@ func _refresh(check_disk: bool = true) -> void:
 		if not bounds is Vector2 or not is_finite((bounds as Vector2).x) or not is_finite((bounds as Vector2).y) or (bounds as Vector2).x < 320 or (bounds as Vector2).y < 180:
 			bounds = Vector2(640,360)
 		var bvec: Vector2 = bounds as Vector2
-		camera.position = Vector2(clampf(rendered_player.x,160,bvec.x-160),clampf(rendered_player.y-10,90,bvec.y-90))
-	else:
-		camera.zoom = Vector2(6,6)
-		camera.position = Vector2(80,52)
-	# The prompt projects world positions through the canvas transform.
-	camera.force_update_scroll()
+		target_pos = Vector2(clampf(rendered_player.x,160,bvec.x-160),clampf(rendered_player.y-10,90,bvec.y-90))
+	if not _cam_synced or camera.zoom != target_zoom or camera.position != target_pos or _cam_last_zoom != target_zoom or _cam_last_pos != target_pos:
+		camera.zoom = target_zoom
+		camera.position = target_pos
+		# The prompt projects world positions through the canvas transform.
+		camera.force_update_scroll()
+		_cam_last_zoom = target_zoom
+		_cam_last_pos = target_pos
+		_cam_synced = true
 	ui.refresh(state)
 	world_view.update_state(state,0)
 	_process_state_feedback(state)
-	_drain_toasts()
+	_drain_toasts(defer_toasts)
 	var qday := _int_or(state.get("day"), -1)
 	if qday != _talked_day:
 		_talked_day = qday
@@ -1254,7 +1433,7 @@ func _input(event: InputEvent) -> void:
 			var dash_style := "till"
 			if _as_bool(state.get("in_boat", false)):
 				dash_style = "ripple"
-			elif dash_scene in ["mine", "skull"]:
+			elif MINE_SCENES.has(dash_scene):
 				dash_style = "dust"
 			elif dash_scene != "overworld":
 				dash_style = "step"
@@ -1360,9 +1539,9 @@ func _is_successful_minecart(result: Dictionary) -> bool:
 	return result.get("kind") == "minecart" and result.get("ok") == true
 
 func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
-	if refresh_state:
-		_refresh(true)
 	var message: String = str(result.get("message",""))
+	if refresh_state:
+		_refresh(true, not message.is_empty())
 	if not message.is_empty():
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
 		if not _as_bool(result.get("ok", false)) and not message.begins_with("附近没有可交互的对象"):
@@ -1413,8 +1592,8 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 		if rkind == "festival" or rmsg.contains("纪念") or rmsg.contains("蹭") or rmsg.contains("呼噜") or rmsg.contains("喉咙里响"):
 			var p_pos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 			if rmsg.contains("蹭") or rmsg.contains("呼噜") or rmsg.contains("喉咙里响"):
-				world_view.spawn_burst(p_pos + Vector2(0, -6), "heart")
-				world_view.spawn_popup(p_pos + Vector2(0, -16), "♥", Color("ff8aa8"), false)
+				_spawn_fx_burst(p_pos + Vector2(0, -6), "heart")
+				_spawn_player_popup(p_pos, "♥", Color("ff8aa8"), false, -16.0)
 				_play_sfx("pickup")
 			else:
 				_play_sfx("fest")
@@ -1509,6 +1688,19 @@ func _show_sleep_previews() -> void:
 func _reset_transient_session_state() -> void:
 	_fx_initialized = false
 	_fx_day = -1
+	_fx_inv.clear()
+	_fx_inv_ref = null
+	_fx_farm.clear()
+	_fx_farm_ref = null
+	_fx_mobs.clear()
+	_fx_rocks_broken = 0
+	_fx_broken_rocks.clear()
+	_fx_frame_popup_slot = 0
+	_fx_frame_bursts = 0
+	_fx_frame_sfx.clear()
+	_sleep_previews.clear()
+	_toast_queue.clear()
+	_celebration_queue.clear()
 	_suppress_next_pickup_fx = false
 	_hold_interact_timer = 0.0
 	_dash_timer = 0.0
@@ -1578,32 +1770,32 @@ func _command(action: String,payload: Dictionary) -> void:
 			var is_ten: bool = payload.get("ten") is bool and payload.get("ten") == true
 			var raw_prof: Variant = bridge.call("choose_profession", _int_or(payload.get("skill_id"), -1), is_ten, _int_or(payload.get("branch"), 0))
 			result = _as_dict(raw_prof)
-			_refresh()
+			var pmsg: String = str(result.get("message", ""))
+			_refresh(true, not pmsg.is_empty())
 			if _as_bool(result.get("ok", false)) and world_view != null:
 				var raw_ppos: Variant = state.get("player")
 				if raw_ppos is Vector2 and is_finite((raw_ppos as Vector2).x) and is_finite((raw_ppos as Vector2).y):
 					var ppos: Vector2 = raw_ppos as Vector2
-					world_view.spawn_burst(ppos + Vector2(0, -8), "coin")
-					world_view.spawn_popup(ppos + Vector2(0, -20), "习得专精！", Color("ffe87c"), true)
+					_spawn_fx_burst(ppos + Vector2(0, -8), "coin", true)
+					_spawn_player_popup(ppos, "习得专精！", Color("ffe87c"), true, -20.0)
 			if ui.has_method("show_skills"):
 				var prof_data: Variant = result.get("data")
 				if not prof_data is Dictionary and bridge.has_method("skills_data"):
 					prof_data = bridge.call("skills_data")
 				ui.call("show_skills", _as_dict(prof_data))
-			var pmsg: String = str(result.get("message", ""))
 			if not pmsg.is_empty(): ui.show_message(pmsg)
 			return
 		"reset_skills":
 			if not bridge.has_method("reset_skills"): return
 			var raw_reset: Variant = bridge.call("reset_skills")
 			result = _as_dict(raw_reset)
-			_refresh()
+			var rmsg := str(result.get("message", ""))
+			_refresh(true, not rmsg.is_empty())
 			if ui.has_method("show_skills"):
 				var reset_data: Variant = result.get("data")
 				if not reset_data is Dictionary and bridge.has_method("skills_data"):
 					reset_data = bridge.call("skills_data")
 				ui.call("show_skills", _as_dict(reset_data))
-			var rmsg := str(result.get("message", ""))
 			if not rmsg.is_empty(): ui.show_message(rmsg)
 			return
 		"hall_select", "hall_donate":
@@ -1735,7 +1927,8 @@ func _command(action: String,payload: Dictionary) -> void:
 		"eat":
 			if not bridge.has_method("eat_slot"): return
 			result = _as_dict(bridge.call("eat_slot", _int_or(payload.get("slot"), 0)))
-			_refresh(true)
+			var emsg := str(result.get("message", ""))
+			_refresh(true, not emsg.is_empty())
 			if _as_bool(result.get("ok", false)) and world_view != null:
 				var ep: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 				var gain := _int_or(result.get("stamina_gain"), 0)
@@ -1743,14 +1936,12 @@ func _command(action: String,payload: Dictionary) -> void:
 				var bapplied := _as_bool(result.get("buff_applied", false))
 				_play_sfx("levelup" if bapplied else "harvest")
 				world_view.trigger_action_lunge(_float_or(state.get("facing"), PI * 0.5))
-				world_view.spawn_burst(ep + Vector2(0, -8), "heart" if bapplied else "harvest")
+				_spawn_fx_burst(ep + Vector2(0, -8), "heart" if bapplied else "harvest")
 				if gain > 0:
-					world_view.spawn_popup(ep + Vector2(0, -16), "+%d 体力" % gain, Color("9ef08a"), false)
+					_spawn_player_popup(ep, "+%d 体力" % gain, Color("9ef08a"), false, -16.0)
 				if bapplied and not bname.is_empty():
-					world_view.spawn_popup(ep + Vector2(0, -24), bname + "增益!", Color("ffe27a"), true)
-					if ui.has_method("show_celebration"):
-						ui.call("show_celebration", "触发饮食增益：" + bname, str(result.get("message", "")))
-			var emsg := str(result.get("message", ""))
+					_spawn_player_popup(ep, bname + "增益!", Color("ffe27a"), true, -24.0)
+					_queue_celebration("触发饮食增益：" + bname, emsg)
 			if not emsg.is_empty():
 				ui.show_message(emsg, true)
 				if not _as_bool(result.get("ok", false)):
@@ -1814,7 +2005,7 @@ func _command(action: String,payload: Dictionary) -> void:
 			if _as_bool(result.get("ok", false)):
 				_sleep_previews.clear()
 				ui.close_modal()
-				_refresh(true)
+				_refresh(true, true)
 				if _int_or(state.get("day"), 0) > before_day:
 					var cur_day := _int_or(state.get("day"), 0)
 					var bin_report := _as_dict(state.get("last_bin_settlement"))
@@ -1886,10 +2077,13 @@ func _command(action: String,payload: Dictionary) -> void:
 							"notes": notes
 						})
 					_play_sfx("levelup" if earned > 0 else "fest")
+					_pump_toast_queue()
 				else:
 					var smsg := str(result.get("message", ""))
 					if not smsg.is_empty():
 						ui.show_message(smsg)
+					else:
+						_pump_toast_queue()
 					_play_sfx("ui_tick")
 				_note_feedback(result)
 				return
@@ -1928,7 +2122,7 @@ func _command(action: String,payload: Dictionary) -> void:
 			_fish_clear_controls()
 			result = _as_dict(bridge.call(action, _fish_session))
 			_fish_publish(result)
-			_refresh()
+			_refresh(false)
 			return
 		"quest":
 			result = bridge.quest_action(_int_or(payload.get("index"), 0))
@@ -1938,8 +2132,7 @@ func _command(action: String,payload: Dictionary) -> void:
 				var qmsg := str(result.get("message", ""))
 				if qmsg.contains("完成") or qmsg.contains("报酬"):
 					_play_sfx("levelup")
-					if ui.has_method("show_celebration"):
-						ui.call("show_celebration", "委托完成！", qmsg)
+					_queue_celebration("委托完成！", qmsg)
 				else:
 					_play_sfx("ui_tick")
 			ui.show_quests(qlist)
@@ -1981,7 +2174,7 @@ func _command(action: String,payload: Dictionary) -> void:
 
 func _show_progress(kind: String, error: String = "") -> void:
 	_end_journal()
-	if ui.modal_kind() in ["joja", "hall"]:
+	if COUNTER_MODALS.has(ui.modal_kind()):
 		bridge.close_interaction()
 		ui.close_modal()
 	_fish_suspend()
@@ -2026,7 +2219,7 @@ func _start_new_life(farm_layout: int = 0) -> void:
 	ui.close_modal()
 	_clear_route()
 	_refresh_time = 0.0
-	_refresh()
+	_refresh(true, true)
 	var prefix := "新的一天（%s），从这片海开始。" % chosen_name if not chosen_name.is_empty() else "新的一天，从这片海开始。"
 	ui.show_message(prefix + "上次记录会保留，保存时再决定是否替换。")
 
@@ -2105,14 +2298,22 @@ func _progress_choice(choice: String, payload: Dictionary = {}) -> void:
 
 func _capture_samples() -> void:
 	await get_tree().create_timer(1.0).timeout
+	if not is_inside_tree() or _quitting:
+		return
 	var directory := OS.get_environment("MOC_CAPTURE_DIR")
 	if directory.is_empty(): directory = ProjectSettings.globalize_path("user://verification")
 	DirAccess.make_dir_recursive_absolute(directory)
 	await RenderingServer.frame_post_draw
+	if not is_inside_tree() or _quitting:
+		return
 	get_viewport().get_texture().get_image().save_png(directory.path_join("main-street.png"))
 	ui.open_bag()
 	await get_tree().process_frame
+	if not is_inside_tree() or _quitting:
+		return
 	await RenderingServer.frame_post_draw
+	if not is_inside_tree() or _quitting:
+		return
 	get_viewport().get_texture().get_image().save_png(directory.path_join("backpack.png"))
 	print("MOC_CAPTURE_OK ",directory)
 	_quit_cleanly()
@@ -2121,13 +2322,15 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		request_exit()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if not _window_focused:
+			return
 		_window_focused = false
 		_hold_interact_timer = 0.0
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
 		_end_journal()
 		if ui != null and ui.has_method("close_note_feedback"): ui.call("close_note_feedback")
-		if ui != null and ui.modal_kind() in ["joja", "hall"]:
+		if ui != null and COUNTER_MODALS.has(ui.modal_kind()):
 			bridge.close_interaction()
 			ui.close_modal()
 		_fish_suspend()
@@ -2136,25 +2339,27 @@ func _notification(what: int) -> void:
 			_audio_director.call("set_paused", true)
 		# A key-up can be delivered to another window after Cmd-Tab. Clear the
 		# mapped actions now so returning to the game cannot keep walking.
-		for action: String in ["left","right","up","down"]:
+		for action: String in MOVE_ACTIONS:
 			if InputMap.has_action(action):
 				Input.action_release(action)
 		if bridge != null and not _fish_active:
 			bridge.move(Vector2.ZERO,0.01)
 			if ui != null and camera != null:
-				_refresh()
+				_refresh(false)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		if _window_focused:
+			return
 		_window_focused = true
 		if is_instance_valid(_audio_director) and _audio_director.has_method("set_paused"):
 			_audio_director.call("set_paused", false)
 		_fish_resume_if_unblocked()
 
 func _quit_cleanly() -> void:
-	_end_journal()
-	if ui != null and ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 	if _quitting:
 		return
 	_quitting = true
+	_end_journal()
+	if ui != null and ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 	set_process(false)
 	set_physics_process(false)
 	set_process_input(false)

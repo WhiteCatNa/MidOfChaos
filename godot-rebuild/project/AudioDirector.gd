@@ -10,6 +10,11 @@ const EVENT_KEYS := {"pickup":"pickup", "door":"door", "till":"till", "fest":"fe
 enum FishingSound { CAST_WATER, CAUGHT, ESCAPED, CANCEL }
 const FISHING_KEYS := {FishingSound.CAST_WATER:"fish_cast_water", FishingSound.CAUGHT:"fish_caught",
 	FishingSound.ESCAPED:"fish_escaped", FishingSound.CANCEL:"fish_cancel"}
+const CHANNEL_KEYS: PackedStringArray = ["music", "ambience"]
+const PROTECTED_EVENTS := {
+	"levelup": true, "fest": true, "door": true,
+	"fish_cast_water": true, "fish_caught": true, "fish_escaped": true, "fish_cancel": true
+}
 const SILENCE_DB := -80.0
 const FADE_SECONDS := 0.6
 const SFX_VOICES := 4
@@ -22,9 +27,13 @@ var _streams: Dictionary = {}
 var _loop_streams: Dictionary = {}
 var _channels: Dictionary = {}
 var _voices: Array[AudioStreamPlayer] = []
+var _voice_events: Array[String] = []
+var _voice_seq: Array[int] = []
+var _voice_play_seq := 0
 var _voice_index := 0
 var _recent_events: Dictionary = {}
-var _recent_order: Array[String] = []
+var _recent_ring: PackedStringArray = PackedStringArray()
+var _recent_head := 0
 var _closed := false
 var _configured := false
 var _paused := false
@@ -55,19 +64,24 @@ func configure(streams: Dictionary) -> bool:
 				"db": AudioServer.get_bus_volume_db(existing_idx),
 				"mute": AudioServer.is_bus_mute(existing_idx)
 			}
-	for kind: String in ["music", "ambience"]:
+	for kind: String in CHANNEL_KEYS:
 		var player := AudioStreamPlayer.new()
 		player.bus = BUS_NAMES[kind]
 		player.volume_db = SILENCE_DB
 		add_child(player)
 		player.finished.connect(_on_finished.bind(kind))
 		_channels[kind] = {"player":player,"current":"","target":"","level":0.0,"starts":0,"finished_during_change":false}
-	for i in range(SFX_VOICES):
+	_voice_events.clear()
+	_voice_seq.clear()
+	_voice_play_seq = 0
+	for i: int in range(SFX_VOICES):
 		var player := AudioStreamPlayer.new()
 		player.bus = BUS_NAMES["sfx"]
 		player.volume_db = SFX_TRIM_DB
 		add_child(player)
 		_voices.append(player)
+		_voice_events.append("")
+		_voice_seq.append(0)
 	return true
 
 func set_volume(kind: String, linear: float) -> bool:
@@ -86,15 +100,17 @@ func set_paused(paused: bool) -> void:
 	for ch: Dictionary in _channels.values():
 		var p: AudioStreamPlayer = ch.player
 		p.stream_paused = paused
+	for v: AudioStreamPlayer in _voices:
+		v.stream_paused = paused
 
 func update_context(context: Dictionary) -> bool:
 	if _closed or not _configured: return false
-	for kind: String in ["music", "ambience"]:
+	for kind: String in CHANNEL_KEYS:
 		if not context.has(kind): continue
 		var value: Variant = context[kind]
 		if not value is String: return false
 	# Validate the entire update before mutating either channel.
-	for kind: String in ["music", "ambience"]:
+	for kind: String in CHANNEL_KEYS:
 		if not context.has(kind): continue
 		var key: String = context[kind]
 		var stream: Variant = _streams.get(key)
@@ -103,22 +119,63 @@ func update_context(context: Dictionary) -> bool:
 		_channels[kind]["target"] = key
 	return true
 
+func _select_voice_index() -> int:
+	var count: int = _voices.size()
+	if count <= 0:
+		return -1
+	for offset: int in range(count):
+		var idx: int = (_voice_index + offset) % count
+		if not _voices[idx].playing:
+			return idx
+	# All voices are busy: prefer stealing the oldest non-protected voice.
+	var chosen := -1
+	var best_seq := 0
+	for offset: int in range(count):
+		var idx: int = (_voice_index + offset) % count
+		if PROTECTED_EVENTS.has(_voice_events[idx]):
+			continue
+		if chosen < 0 or _voice_seq[idx] < best_seq:
+			chosen = idx
+			best_seq = _voice_seq[idx]
+	if chosen >= 0:
+		return chosen
+	chosen = _voice_index % count
+	best_seq = _voice_seq[chosen]
+	for offset: int in range(1, count):
+		var idx: int = (_voice_index + offset) % count
+		if _voice_seq[idx] < best_seq:
+			chosen = idx
+			best_seq = _voice_seq[idx]
+	return chosen
+
 func handle_event(event: String, succeeded: bool, event_id: String = "", pitch: float = 1.0) -> bool:
 	if _closed or not _configured or not succeeded or not EVENT_KEYS.has(event): return false
 	if not event_id.is_empty() and _recent_events.has(event_id): return false
 	var stream: Variant = _streams.get(EVENT_KEYS[event])
 	if not stream is AudioStream: return false
+	var chosen: int = _select_voice_index()
+	if chosen < 0: return false
 	if not event_id.is_empty():
 		_recent_events[event_id] = true
-		_recent_order.append(event_id)
-		if _recent_order.size() > RECENT_EVENT_LIMIT:
-			_recent_events.erase(_recent_order.pop_front())
-	var player: AudioStreamPlayer = _voices[_voice_index]
-	_voice_index = (_voice_index + 1) % _voices.size()
+		if _recent_ring.size() < RECENT_EVENT_LIMIT:
+			_recent_ring.append(event_id)
+		else:
+			var evicted: String = _recent_ring[_recent_head]
+			_recent_events.erase(evicted)
+			_recent_ring[_recent_head] = event_id
+			_recent_head = (_recent_head + 1) % RECENT_EVENT_LIMIT
+	var player: AudioStreamPlayer = _voices[chosen]
+	_voice_index = (chosen + 1) % _voices.size()
+	_voice_play_seq += 1
+	_voice_seq[chosen] = _voice_play_seq
+	_voice_events[chosen] = event
 	player.stop()
-	player.stream = stream
+	player.stream_paused = false
+	player.stream = stream as AudioStream
 	player.pitch_scale = clampf(pitch, 0.75, 1.55) if is_finite(pitch) else 1.0
 	player.play()
+	if _paused:
+		player.stream_paused = true
 	return true
 
 # Call only for a validated Bridge transition, not UI text or frame updates.
@@ -143,7 +200,7 @@ func play_fishing_event(kind: int, epoch: int, session_id: int, fresh_cast: bool
 
 func _process(delta: float) -> void:
 	if _closed or not _configured or _paused: return
-	for kind: String in ["music", "ambience"]:
+	for kind: String in CHANNEL_KEYS:
 		_advance_channel(kind, maxf(delta, 0.0))
 
 func _advance_channel(kind: String, delta: float) -> void:
@@ -188,7 +245,11 @@ func _background_stream(key: String, source: AudioStream) -> AudioStream:
 	if _loop_streams.has(key):
 		return _loop_streams[key] as AudioStream
 	if source is AudioStreamWAV:
-		var stream: AudioStreamWAV = source.duplicate() as AudioStreamWAV
+		var wav: AudioStreamWAV = source as AudioStreamWAV
+		if wav.loop_mode == AudioStreamWAV.LOOP_FORWARD:
+			_loop_streams[key] = wav
+			return wav
+		var stream: AudioStreamWAV = wav.duplicate() as AudioStreamWAV
 		if stream != null:
 			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			stream.loop_begin = 0
@@ -215,7 +276,9 @@ func shutdown() -> void:
 	_paused = false
 	if is_in_group(OWNER_GROUP): remove_from_group(OWNER_GROUP)
 	_recent_events.clear()
-	_recent_order.clear()
+	_recent_ring.clear()
+	_recent_head = 0
+	_voice_play_seq = 0
 	_loop_streams.clear()
 	_streams.clear()
 	set_process(false)
@@ -224,9 +287,15 @@ func shutdown() -> void:
 		p.stream_paused = false
 		p.stop()
 		p.stream = null
-	for p: AudioStreamPlayer in _voices:
+	for i: int in range(_voices.size()):
+		var p: AudioStreamPlayer = _voices[i]
+		p.stream_paused = false
 		p.stop()
 		p.stream = null
+		if i < _voice_events.size():
+			_voice_events[i] = ""
+		if i < _voice_seq.size():
+			_voice_seq[i] = 0
 	for bus: String in _bus_restore:
 		var idx := AudioServer.get_bus_index(bus)
 		if idx >= 0:
