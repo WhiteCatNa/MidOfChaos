@@ -323,10 +323,40 @@ var _fish_last_pos := 0.5
 var _day_summary_panel: PanelContainer
 var _day_summary_title: Label
 var _day_summary_meta_label: Label
+var _day_summary_callout: PanelContainer
+var _day_summary_callout_label: Label
 var _day_summary_scroll: ScrollContainer
 var _day_summary_body: Label
 var _day_summary_age := 99.0
 var _day_summary_duration := 8.5
+var _art_polish_checked := false
+var _art_polish_script: GDScript = null
+var _art_polish_tex_cache: Dictionary = {}
+var _flat_box_cache: Dictionary = {}
+var _dock_style_cache: StyleBoxFlat = null
+var _quality_pill_styles: Dictionary = {}
+var _title_dawn_grad_cache: GradientTexture2D = null
+var _title_veil_grad_cache: GradientTexture2D = null
+var _season_crest: TextureRect = null
+var _weather_crest: TextureRect = null
+var _last_season_crest_key := ""
+var _last_weather_crest_key := ""
+var _tide_accent_stripe: ColorRect = null
+var _tide_bar_sheen: ColorRect = null
+var _stamina_lerp_overlay: ColorRect = null
+var _hp_lerp_overlay: ColorRect = null
+var _hud_anim_time := 0.0
+var _display_stamina := -1.0
+var _target_stamina := 100.0
+var _display_hp := -1.0
+var _target_hp := 100.0
+var _target_hp_max := 100.0
+var _mine_hp_active := false
+var _modal_fade_age := 99.0
+var _guard_fade_age := 99.0
+const MODAL_FADE_DURATION := 0.12
+const SEPIA_SHADOW := Color(0.20, 0.11, 0.05, 0.34)
+const NAUTICAL_SLATE := Color("3b6a82")
 const RETRY_CONTROLS_TEXT := "WASD/左键 移动  E/右键 互动  滚轮 切换\nShift 冲刺  F 进食  Tab 竹筐  J 手账  M 海图  P 技能"
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 const DEFAULT_FARM_LAYOUTS: Array = [
@@ -360,6 +390,71 @@ func _as_array(v: Variant) -> Array:
 func _as_dict(v: Variant) -> Dictionary:
 	return v as Dictionary if v is Dictionary else {}
 
+func _exit_tree() -> void:
+	_box_cache.clear()
+	_flat_box_cache.clear()
+	_quality_pill_styles.clear()
+	_art_polish_tex_cache.clear()
+	_hud_pill_style_cache = null
+	_dock_style_cache = null
+	_title_dawn_grad_cache = null
+	_title_veil_grad_cache = null
+	_art_polish_script = null
+	_art_polish_checked = false
+
+func _polish_tex(key: String, target_h: int = 0) -> Texture2D:
+	if key.is_empty():
+		return null
+	var cache_key := "%s:%d" % [key, target_h]
+	if _art_polish_tex_cache.has(cache_key):
+		var cached: Variant = _art_polish_tex_cache[cache_key]
+		return cached as Texture2D if cached is Texture2D else null
+	if not _art_polish_checked:
+		_art_polish_checked = true
+		if ResourceLoader.exists("res://ArtPolish.gd"):
+			var loaded: Resource = load("res://ArtPolish.gd")
+			if loaded is GDScript:
+				var gs := loaded as GDScript
+				for m: Variant in gs.get_script_method_list():
+					if m is Dictionary and str((m as Dictionary).get("name", "")) == "get_tex":
+						_art_polish_script = gs
+						break
+	var tex: Texture2D = null
+	if _art_polish_script != null:
+		var raw: Variant = _art_polish_script.call("get_tex", key, target_h)
+		if raw is Texture2D:
+			tex = raw as Texture2D
+	_art_polish_tex_cache[cache_key] = tex
+	return tex
+
+func _season_crest_key(state: Dictionary) -> String:
+	if state.has("season"):
+		var s: int = clampi(_as_int(state.get("season"), 0), 0, 3)
+		return "ui_crest_spring" if s == 0 else "ui_crest_summer" if s == 1 else "ui_crest_autumn" if s == 2 else "ui_crest_winter"
+	var clock_str := str(state.get("clock", ""))
+	if clock_str.is_empty():
+		return ""
+	if clock_str.contains("夏"):
+		return "ui_crest_summer"
+	if clock_str.contains("秋"):
+		return "ui_crest_autumn"
+	if clock_str.contains("冬"):
+		return "ui_crest_winter"
+	if clock_str.contains("春"):
+		return "ui_crest_spring"
+	return ""
+
+func _weather_crest_key(weather_str: String) -> String:
+	if weather_str.is_empty():
+		return ""
+	if weather_str.contains("台风"):
+		return "ui_weather_typhoon"
+	if weather_str.contains("风") or weather_str.contains("雷") or weather_str.contains("暴"):
+		return "ui_weather_storm"
+	if weather_str.contains("雨"):
+		return "ui_weather_rain"
+	return "ui_weather_clear"
+
 func build_ui(font: Font, icon_provider: Callable) -> void:
 	_font = font
 	_icons = icon_provider
@@ -372,6 +467,25 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_money_pulse_age = 99.0
 	_money_pulsing = false
 	_money_pulse_gold = false
+	_hud_anim_time = 0.0
+	_display_stamina = -1.0
+	_target_stamina = 100.0
+	_display_hp = -1.0
+	_target_hp = 100.0
+	_target_hp_max = 100.0
+	_mine_hp_active = false
+	_modal_fade_age = 99.0
+	_guard_fade_age = 99.0
+	_last_season_crest_key = ""
+	_last_weather_crest_key = ""
+	_season_crest = null
+	_weather_crest = null
+	_tide_accent_stripe = null
+	_tide_bar_sheen = null
+	_stamina_lerp_overlay = null
+	_hp_lerp_overlay = null
+	_day_summary_callout = null
+	_day_summary_callout_label = null
 	_inventory_signature = ""
 	_last_inv_ref = []
 	_last_inv_hotbar = -1
@@ -653,6 +767,93 @@ func _process(delta: float) -> void:
 			_money_pulsing = false
 			_money_pulse_gold = false
 			_money.add_theme_color_override("font_color", INK)
+	# Subtle non-blocking modal & progress guard open fade-in (0.85 -> 1.0 over 0.12s).
+	if _modal_fade_age < MODAL_FADE_DURATION and is_instance_valid(_modal_layer):
+		_modal_fade_age += delta
+		var mt := clampf(_modal_fade_age / MODAL_FADE_DURATION, 0.0, 1.0)
+		var ma := lerpf(0.85, 1.0, 1.0 - (1.0 - mt) * (1.0 - mt))
+		_modal_layer.modulate.a = ma
+		if is_instance_valid(_shade):
+			_shade.modulate.a = ma
+	if _guard_fade_age < MODAL_FADE_DURATION and is_instance_valid(_progress_guard_layer):
+		_guard_fade_age += delta
+		var gt := clampf(_guard_fade_age / MODAL_FADE_DURATION, 0.0, 1.0)
+		_progress_guard_layer.modulate.a = lerpf(0.85, 1.0, 1.0 - (1.0 - gt) * (1.0 - gt))
+	_hud_anim_time += delta
+	if _hud_anim_time > 3600.0:
+		_hud_anim_time = fmod(_hud_anim_time, 60.0)
+	# Animated subtle tide-wave progress sheen along filled portion of tide bar.
+	if is_instance_valid(_tide_bar_sheen) and is_instance_valid(_tide_bar):
+		var tide_w := _tide_bar.size.x
+		var fill_w := clampf(float(_tide_bar.value), 0.0, 1.0) * tide_w
+		if not modal_open and fill_w > 18.0:
+			var sheen_w := minf(26.0, fill_w * 0.45)
+			var cycle := fmod(_hud_anim_time * 0.36, 1.0)
+			_tide_bar_sheen.size = Vector2(sheen_w, _tide_bar.size.y)
+			_tide_bar_sheen.position = Vector2(cycle * maxf(0.0, fill_w - sheen_w), 0.0)
+			_tide_bar_sheen.visible = true
+		else:
+			_tide_bar_sheen.visible = false
+	# Smooth eased Stamina trail & gentle low-stamina amber/coral warning pulse.
+	if is_instance_valid(_energy_bar):
+		if _display_stamina >= 0.0:
+			if absf(_display_stamina - _target_stamina) > 0.15:
+				_display_stamina = lerpf(_display_stamina, _target_stamina, clampf(delta * 9.0, 0.0, 1.0))
+			else:
+				_display_stamina = _target_stamina
+		if is_instance_valid(_stamina_lerp_overlay):
+			var bar_w := _energy_bar.size.x
+			var bar_h := _energy_bar.size.y
+			var diff_s := _display_stamina - _target_stamina
+			if absf(diff_s) > 0.35 and bar_w > 0.0:
+				var lo := clampf(minf(_display_stamina, _target_stamina) / 100.0, 0.0, 1.0) * bar_w
+				var hi := clampf(maxf(_display_stamina, _target_stamina) / 100.0, 0.0, 1.0) * bar_w
+				_stamina_lerp_overlay.position = Vector2(lo, 1.0)
+				_stamina_lerp_overlay.size = Vector2(maxf(1.0, hi - lo), maxf(2.0, bar_h - 2.0))
+				_stamina_lerp_overlay.color = Color(1.0, 0.90, 0.62, 0.72) if diff_s > 0.0 else Color(0.74, 0.96, 0.62, 0.55)
+				_stamina_lerp_overlay.visible = true
+			else:
+				_stamina_lerp_overlay.visible = false
+		if not modal_open and _target_stamina < 25.0:
+			var p := 0.5 + 0.5 * sin(_hud_anim_time * 5.2)
+			_energy_bar.modulate = Color(1.0, lerpf(0.76, 1.0, p), lerpf(0.72, 1.0, p), 1.0)
+		elif not modal_open and _target_stamina < 45.0:
+			var p := 0.5 + 0.5 * sin(_hud_anim_time * 3.0)
+			_energy_bar.modulate = Color(1.0, lerpf(0.92, 1.0, p), lerpf(0.84, 1.0, p), 1.0)
+		elif _energy_bar.modulate != Color.WHITE:
+			_energy_bar.modulate = Color.WHITE
+	# Smooth eased HP trail & gentle low-HP coral warning pulse in mine/skull scenes.
+	if is_instance_valid(_farm_progress):
+		if _mine_hp_active and _farm_progress.visible:
+			if _display_hp >= 0.0:
+				if absf(_display_hp - _target_hp) > 0.15:
+					_display_hp = lerpf(_display_hp, _target_hp, clampf(delta * 9.0, 0.0, 1.0))
+				else:
+					_display_hp = _target_hp
+			if is_instance_valid(_hp_lerp_overlay):
+				var hp_w := _farm_progress.size.x
+				var hp_h := _farm_progress.size.y
+				var diff_h := _display_hp - _target_hp
+				if absf(diff_h) > 0.35 and hp_w > 0.0 and _target_hp_max > 0.0:
+					var lo := clampf(minf(_display_hp, _target_hp) / _target_hp_max, 0.0, 1.0) * hp_w
+					var hi := clampf(maxf(_display_hp, _target_hp) / _target_hp_max, 0.0, 1.0) * hp_w
+					_hp_lerp_overlay.position = Vector2(lo, 1.0)
+					_hp_lerp_overlay.size = Vector2(maxf(1.0, hi - lo), maxf(2.0, hp_h - 2.0))
+					_hp_lerp_overlay.color = Color(1.0, 0.72, 0.58, 0.78) if diff_h > 0.0 else Color(0.66, 0.96, 0.68, 0.60)
+					_hp_lerp_overlay.visible = true
+				else:
+					_hp_lerp_overlay.visible = false
+			var hp_ratio := clampf(_target_hp / maxf(1.0, _target_hp_max), 0.0, 1.0)
+			if not modal_open and hp_ratio < 0.30:
+				var p := 0.5 + 0.5 * sin(_hud_anim_time * 5.8)
+				_farm_progress.modulate = Color(1.0, lerpf(0.72, 1.0, p), lerpf(0.70, 1.0, p), 1.0)
+			elif _farm_progress.modulate != Color.WHITE:
+				_farm_progress.modulate = Color.WHITE
+		else:
+			if is_instance_valid(_hp_lerp_overlay) and _hp_lerp_overlay.visible:
+				_hp_lerp_overlay.visible = false
+			if _farm_progress.modulate != Color.WHITE:
+				_farm_progress.modulate = Color.WHITE
 
 func _make_theme() -> Theme:
 	var result := Theme.new()
@@ -665,92 +866,211 @@ func _make_theme() -> Theme:
 	result.set_color("font_pressed_color", "Button", PAPER_LIGHT)
 	result.set_color("font_focus_color", "Button", ACCENT)
 	result.set_color("font_disabled_color", "Button", MUTED)
-	result.set_stylebox("normal", "Button", _box(PAPER_DARK, WOOD, 1))
-	result.set_stylebox("hover", "Button", _box(SELECTED_FILL, ACCENT, 2))
-	result.set_stylebox("pressed", "Button", _box(ACCENT, INK, 2))
-	result.set_stylebox("focus", "Button", _box(Color.TRANSPARENT, GOLD, 2))
-	result.set_stylebox("disabled", "Button", _box(Color("d9be91"), Color("a98a62"), 1))
-	result.set_stylebox("panel", "TooltipPanel", _box(PAPER_LIGHT, WOOD, 2))
+	result.set_stylebox("normal", "Button", _flat_box(PAPER_DARK, WOOD, 2, 3, 5, 3, Vector2(1, 2), SEPIA_SHADOW, 12, 8, 12, 8))
+	result.set_stylebox("hover", "Button", _flat_box(SELECTED_FILL, GOLD, 2, 3, 5, 4, Vector2(0, 2), Color(0.52, 0.31, 0.08, 0.36), 12, 8, 12, 8))
+	result.set_stylebox("pressed", "Button", _flat_box(ACCENT, INK, 3, 1, 5, 1, Vector2(0, 1), SEPIA_SHADOW, 12, 9, 12, 7))
+	var focus_box := _flat_box(Color(1.0, 0.93, 0.68, 0.08), GOLD.lightened(0.22), 2, 2, 6, 4, Vector2.ZERO, Color(0.95, 0.72, 0.22, 0.45), 0, 0, 0, 0).duplicate() as StyleBoxFlat
+	focus_box.set_expand_margin_all(1)
+	result.set_stylebox("focus", "Button", focus_box)
+	result.set_stylebox("disabled", "Button", _flat_box(Color("d9be91"), Color("a98a62"), 1, 1, 5, 0, Vector2.ZERO, Color.TRANSPARENT, 12, 8, 12, 8))
+	result.set_stylebox("panel", "TooltipPanel", _flat_box(PAPER_LIGHT, WOOD, 2, 3, 5, 5, Vector2(2, 3), SEPIA_SHADOW, 12, 8, 12, 8))
 	result.set_color("font_color", "TooltipLabel", INK)
 	result.set_font_size("font_size", "TooltipLabel", 24)
 	for scrollbar: String in ["VScrollBar", "HScrollBar"]:
-		result.set_stylebox("scroll", scrollbar, _box(PAPER_DARK))
-		result.set_stylebox("grabber", scrollbar, _box(WOOD))
-		result.set_stylebox("grabber_highlight", scrollbar, _box(GOLD))
-		result.set_stylebox("grabber_pressed", scrollbar, _box(ACCENT))
+		result.set_stylebox("scroll", scrollbar, _flat_box(PAPER_DARK.darkened(0.06), Color("c49762"), 1, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
+		result.set_stylebox("grabber", scrollbar, _flat_box(WOOD, INK.lightened(0.15), 1, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
+		result.set_stylebox("grabber_highlight", scrollbar, _flat_box(GOLD, WOOD, 1, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
+		result.set_stylebox("grabber_pressed", scrollbar, _flat_box(ACCENT, INK, 1, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
 	result.set_constant("outline_size", "Button", 0)
 	result.set_constant("h_separation", "Button", 8)
 	result.set_constant("separation", "VBoxContainer", 12)
 	result.set_constant("separation", "HBoxContainer", 10)
-	result.set_stylebox("background", "ProgressBar", _box(Color("98633a"), Color.TRANSPARENT))
+	result.set_stylebox("background", "ProgressBar", _flat_box(Color("7c4f2d"), Color("4a2c18"), 1, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
 	result.set_stylebox("fill", "ProgressBar", _box(Color("6b923a"), Color.TRANSPARENT))
 	return result
 
+func _flat_box(
+	fill: Color,
+	stroke: Color,
+	border_top_left: int,
+	border_bottom_right: int,
+	radius: int = 5,
+	shadow_sz: int = 0,
+	shadow_off: Vector2 = Vector2.ZERO,
+	shadow_col: Color = SEPIA_SHADOW,
+	pad_l: int = 12,
+	pad_t: int = 8,
+	pad_r: int = 12,
+	pad_b: int = 8
+) -> StyleBoxFlat:
+	var key := "%s|%s|%d|%d|%d|%d|%.1f,%.1f|%s|%d,%d,%d,%d" % [
+		fill.to_html(), stroke.to_html(), border_top_left, border_bottom_right,
+		radius, shadow_sz, shadow_off.x, shadow_off.y, shadow_col.to_html(),
+		pad_l, pad_t, pad_r, pad_b,
+	]
+	if _flat_box_cache.has(key):
+		return _flat_box_cache[key] as StyleBoxFlat
+	var flat := StyleBoxFlat.new()
+	flat.bg_color = fill
+	flat.border_color = stroke
+	flat.border_width_left = border_top_left
+	flat.border_width_top = border_top_left
+	flat.border_width_right = border_bottom_right
+	flat.border_width_bottom = border_bottom_right
+	flat.border_blend = border_top_left > 0 and border_bottom_right > 0
+	flat.set_corner_radius_all(radius)
+	flat.content_margin_left = pad_l
+	flat.content_margin_top = pad_t
+	flat.content_margin_right = pad_r
+	flat.content_margin_bottom = pad_b
+	if shadow_sz > 0:
+		flat.shadow_size = shadow_sz
+		flat.shadow_offset = shadow_off
+		flat.shadow_color = shadow_col
+	_flat_box_cache[key] = flat
+	return flat
+
 func _box(fill: Color, stroke: Color = Color.TRANSPARENT, thickness: int = 0) -> StyleBox:
-	# A tiny nine-slice frame keeps every edge square, stepped and sharply sampled.
 	var key := "%s:%s:%d" % [fill.to_html(), stroke.to_html(), thickness]
 	if _box_cache.has(key):
 		return _box_cache[key] as StyleBox
+	var flat := StyleBoxFlat.new()
+	flat.bg_color = fill
 	if thickness == 0 or fill.a == 0.0:
-		var flat := StyleBoxFlat.new()
-		flat.bg_color = fill
-		flat.border_color = stroke
-		flat.set_border_width_all(thickness)
-		if thickness == 0:
-			flat.set_corner_radius_all(2)
+		if thickness == 0 and fill.a > 0.0:
+			flat.border_color = fill.lightened(0.24)
+			flat.border_width_top = 1
+			flat.set_corner_radius_all(3)
+		else:
+			flat.border_color = stroke
+			flat.set_border_width_all(thickness)
+			flat.set_corner_radius_all(4)
 		flat.set_content_margin_all(0)
 		_box_cache[key] = flat
 		return flat
-	var edge := 8 if thickness >= 3 else 6 if thickness == 2 else 4
-	var image := Image.create(32, 32, false, Image.FORMAT_RGBA8)
-	image.fill(Color.TRANSPARENT)
-	var outer := stroke.darkened(0.44)
-	image.fill_rect(Rect2i(0, 2, 32, 28), outer)
-	image.fill_rect(Rect2i(2, 0, 28, 32), outer)
-	image.fill_rect(Rect2i(2, 2, 28, 28), stroke)
-	image.fill_rect(Rect2i(2, 2, 28, 2), stroke.lightened(0.34))
-	image.fill_rect(Rect2i(2, 4, 2, 24), stroke.lightened(0.23))
-	image.fill_rect(Rect2i(4, 28, 26, 2), stroke.darkened(0.22))
-	if edge >= 6:
-		image.fill_rect(Rect2i(4, 4, 24, 24), stroke.lightened(0.14))
-		image.fill_rect(Rect2i(edge - 2, edge - 2, 36 - edge * 2, 36 - edge * 2), outer)
-	image.fill_rect(Rect2i(edge, edge, 32 - edge * 2, 32 - edge * 2), fill)
-	# The inner top edge is a shadow; the lower edge catches the light.
-	image.fill_rect(Rect2i(edge, edge - 1, 32 - edge * 2, 1), fill.darkened(0.17))
-	image.fill_rect(Rect2i(edge, 32 - edge, 32 - edge * 2, 1), fill.lightened(0.12))
-	if edge >= 8:
-		for corner in [Vector2i(4, 4), Vector2i(26, 4), Vector2i(4, 26), Vector2i(26, 26)]:
-			image.fill_rect(Rect2i(corner, Vector2i(2, 2)), GOLD.lightened(0.2))
-	var box := StyleBoxTexture.new()
-	box.texture = ImageTexture.create_from_image(image)
-	box.texture_margin_left = edge
-	box.texture_margin_right = edge
-	box.texture_margin_top = edge
-	box.texture_margin_bottom = edge
-	box.content_margin_left = 12
-	box.content_margin_right = 12
-	box.content_margin_top = 8
-	box.content_margin_bottom = 8
-	_box_cache[key] = box
-	return box
+	# Handcrafted layered parchment & timber frame with double-tone bevel and warm sepia shadow.
+	var tl := 3 if thickness >= 3 else 2 if thickness == 2 else 1
+	var br := 4 if thickness >= 3 else 3 if thickness == 2 else 2
+	var radius := 6 if thickness >= 3 else 5 if thickness == 2 else 4
+	flat.border_color = stroke.darkened(0.10) if thickness >= 3 else stroke
+	flat.border_width_left = tl
+	flat.border_width_top = tl
+	flat.border_width_right = br
+	flat.border_width_bottom = br
+	flat.border_blend = true
+	flat.set_corner_radius_all(radius)
+	flat.content_margin_left = 12
+	flat.content_margin_right = 12
+	flat.content_margin_top = 8
+	flat.content_margin_bottom = 8
+	if thickness >= 3:
+		flat.shadow_size = 6
+		flat.shadow_offset = Vector2(2, 3)
+		flat.shadow_color = SEPIA_SHADOW
+	elif thickness == 2:
+		flat.shadow_size = 3
+		flat.shadow_offset = Vector2(1, 2)
+		flat.shadow_color = Color(0.20, 0.11, 0.05, 0.24)
+	else:
+		flat.shadow_size = 1
+		flat.shadow_offset = Vector2(0, 1)
+		flat.shadow_color = Color(0.20, 0.11, 0.05, 0.14)
+	_box_cache[key] = flat
+	return flat
 
 func _hud_pill_style() -> StyleBoxFlat:
 	if _hud_pill_style_cache != null:
 		return _hud_pill_style_cache
 	var pill := StyleBoxFlat.new()
-	pill.bg_color = Color(0.14, 0.09, 0.05, 0.80)
-	pill.border_color = Color(0.58, 0.38, 0.21, 0.88)
-	pill.set_border_width_all(1)
-	pill.set_corner_radius_all(4)
+	pill.bg_color = Color(0.14, 0.09, 0.05, 0.84)
+	pill.border_color = Color(0.76, 0.54, 0.28, 0.90)
+	pill.border_width_left = 1
+	pill.border_width_top = 1
+	pill.border_width_right = 1
+	pill.border_width_bottom = 2
+	pill.set_corner_radius_all(6)
 	pill.content_margin_left = 10
 	pill.content_margin_right = 10
 	pill.content_margin_top = 4
 	pill.content_margin_bottom = 4
-	pill.shadow_size = 3
-	pill.shadow_offset = Vector2(0, 2)
-	pill.shadow_color = Color(0.08, 0.05, 0.03, 0.35)
+	pill.shadow_size = 4
+	pill.shadow_offset = Vector2(1, 2)
+	pill.shadow_color = Color(0.08, 0.05, 0.03, 0.40)
 	_hud_pill_style_cache = pill
 	return pill
+
+func _dock_style() -> StyleBoxFlat:
+	if _dock_style_cache != null:
+		return _dock_style_cache
+	var dock_sb := StyleBoxFlat.new()
+	dock_sb.bg_color = Color("8f5228")
+	dock_sb.border_color = Color("5a3118")
+	dock_sb.border_width_left = 2
+	dock_sb.border_width_top = 2
+	dock_sb.border_width_right = 3
+	dock_sb.border_width_bottom = 4
+	dock_sb.border_blend = true
+	dock_sb.set_corner_radius_all(6)
+	dock_sb.content_margin_left = 12
+	dock_sb.content_margin_right = 12
+	dock_sb.content_margin_top = 8
+	dock_sb.content_margin_bottom = 8
+	dock_sb.shadow_size = 6
+	dock_sb.shadow_offset = Vector2(0, 3)
+	dock_sb.shadow_color = Color(0.14, 0.07, 0.03, 0.44)
+	_dock_style_cache = dock_sb
+	return dock_sb
+
+func _quality_pill_style(tier: int) -> StyleBoxFlat:
+	if _quality_pill_styles.has(tier):
+		return _quality_pill_styles[tier] as StyleBoxFlat
+	var pill := StyleBoxFlat.new()
+	pill.bg_color = Color("344656") if tier == 1 else Color("3d225c") if tier == 3 else Color("5e3e12")
+	pill.border_color = Color("171f28") if tier == 1 else Color("1c0e2e") if tier == 3 else Color("2b1906")
+	pill.set_border_width_all(1)
+	pill.set_corner_radius_all(4)
+	pill.content_margin_left = 2
+	pill.content_margin_right = 2
+	pill.content_margin_top = 0
+	pill.content_margin_bottom = 0
+	_quality_pill_styles[tier] = pill
+	return pill
+
+func _title_gradient(is_veil: bool) -> GradientTexture2D:
+	if is_veil:
+		if _title_veil_grad_cache != null:
+			return _title_veil_grad_cache
+		var g := Gradient.new()
+		g.set_offset(0, 0.0)
+		g.set_color(0, Color(0.05, 0.09, 0.16, 0.56))
+		g.set_offset(1, 1.0)
+		g.set_color(1, Color(0.05, 0.08, 0.15, 0.62))
+		g.add_point(0.5, Color(0.07, 0.12, 0.20, 0.36))
+		var tex := GradientTexture2D.new()
+		tex.gradient = g
+		tex.width = 64
+		tex.height = 64
+		tex.fill_from = Vector2(0.5, 0.0)
+		tex.fill_to = Vector2(0.5, 1.0)
+		_title_veil_grad_cache = tex
+		return tex
+	if _title_dawn_grad_cache != null:
+		return _title_dawn_grad_cache
+	var dg := Gradient.new()
+	dg.set_offset(0, 0.0)
+	dg.set_color(0, Color("1a324f"))
+	dg.set_offset(1, 1.0)
+	dg.set_color(1, Color("d89c62"))
+	dg.add_point(0.45, Color("3c6282"))
+	dg.add_point(0.76, Color("c47b54"))
+	var dtex := GradientTexture2D.new()
+	dtex.gradient = dg
+	dtex.width = 64
+	dtex.height = 64
+	dtex.fill_from = Vector2(0.5, 0.0)
+	dtex.fill_to = Vector2(0.5, 1.0)
+	_title_dawn_grad_cache = dtex
+	return dtex
 
 func _paper(at: Vector2, dimensions: Vector2, fill: Color = PAPER) -> PanelContainer:
 	var panel := PanelContainer.new()
@@ -778,10 +1098,13 @@ func _button(text: String, action: Callable, primary: bool = false) -> Button:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.pressed.connect(action)
 	if primary:
-		button.add_theme_stylebox_override("normal", _box(ACCENT, INK, 1))
+		button.add_theme_stylebox_override("normal", _flat_box(ACCENT, INK, 2, 3, 5, 4, Vector2(1, 2), SEPIA_SHADOW, 12, 8, 12, 8))
+		button.add_theme_stylebox_override("hover", _flat_box(GOLD, ACCENT.darkened(0.25), 2, 3, 5, 4, Vector2(0, 2), Color(0.58, 0.36, 0.08, 0.42), 12, 8, 12, 8))
+		button.add_theme_stylebox_override("pressed", _flat_box(ACCENT.darkened(0.20), INK, 3, 1, 5, 1, Vector2(0, 1), SEPIA_SHADOW, 12, 9, 12, 7))
 		button.add_theme_color_override("font_color", PAPER_LIGHT)
 		button.add_theme_color_override("font_focus_color", PAPER_LIGHT)
 		button.add_theme_color_override("font_hover_color", INK)
+		button.add_theme_color_override("font_pressed_color", PAPER_LIGHT)
 	return button
 
 func _place(node: Control, parent: Node, at: Vector2, dimensions: Vector2) -> void:
@@ -790,10 +1113,25 @@ func _place(node: Control, parent: Node, at: Vector2, dimensions: Vector2) -> vo
 	node.size = dimensions
 
 func _rule(parent: Node, at: Vector2, width: float) -> void:
-	var line := ColorRect.new()
-	line.color = Color("ba7a42")
+	var line := Panel.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(line, parent, at, Vector2(width, 2))
+	var rule_sb := _flat_box(Color("ba7a42"), PAPER_LIGHT, 0, 1, 1, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0)
+	line.add_theme_stylebox_override("panel", rule_sb)
+	_place(line, parent, at, Vector2(width, 3))
+
+func _maritime_rule(parent: Node, at: Vector2, width: float) -> void:
+	var wrap := Control.new()
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(wrap, parent, at, Vector2(width, 8))
+	var bar := Panel.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("panel", _flat_box(Color("ba7a42"), PAPER_LIGHT, 0, 1, 1, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
+	_place(bar, wrap, Vector2(0, 3), Vector2(width, 3))
+	var center_x := width * 0.5
+	var crest := Panel.new()
+	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crest.add_theme_stylebox_override("panel", _flat_box(GOLD, WOOD, 1, 1, 3, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
+	_place(crest, wrap, Vector2(center_x - 16.0, 0.0), Vector2(32.0, 8.0))
 
 func _build_hud() -> void:
 	_build_husbandry_hud()
@@ -817,6 +1155,11 @@ func _build_hud() -> void:
 	_farm_progress.custom_minimum_size = Vector2(256, 10)
 	_farm_progress.show_percentage = false
 	farm_rows.add_child(_farm_progress)
+	_hp_lerp_overlay = ColorRect.new()
+	_hp_lerp_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_lerp_overlay.color = Color(1.0, 0.72, 0.58, 0.78)
+	_hp_lerp_overlay.visible = false
+	_farm_progress.add_child(_hp_lerp_overlay)
 	_farm_hint = _label("",12,MUTED)
 	_farm_hint.custom_minimum_size = Vector2(256, 0)
 	_farm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -824,6 +1167,10 @@ func _build_hud() -> void:
 	_farm_panel.visible = false
 	_tide_sign = _paper(Vector2(24, 22), Vector2(236, 84))
 	_hud.add_child(_tide_sign)
+	_tide_accent_stripe = ColorRect.new()
+	_tide_accent_stripe.color = Color("5b9ab3")
+	_tide_accent_stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_tide_accent_stripe, _hud, Vector2(28, 28), Vector2(4, 72))
 	var tide_rows := VBoxContainer.new()
 	tide_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tide_rows.add_theme_constant_override("separation", 4)
@@ -841,6 +1188,11 @@ func _build_hud() -> void:
 	_tide_bar.add_theme_stylebox_override("fill", _box(Color("5b9ab3")))
 	_tide_bar_style = 0
 	tide_rows.add_child(_tide_bar)
+	_tide_bar_sheen = ColorRect.new()
+	_tide_bar_sheen.color = Color(1.0, 0.98, 0.88, 0.28)
+	_tide_bar_sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tide_bar_sheen.visible = false
+	_tide_bar.add_child(_tide_bar_sheen)
 	_tide_meta = _label("", 12, MUTED)
 	_tide_meta.custom_minimum_size = Vector2(212, 16)
 	_tide_meta.clip_text = true
@@ -854,11 +1206,29 @@ func _build_hud() -> void:
 	calendar.add_child(rows)
 	_date = _label("", 21)
 	rows.add_child(_date)
+	# Season pixel crest sits cleanly on top-right of the calendar plaque without
+	# changing _date.get_parent().get_parent() (required by precast layout test).
+	_season_crest = TextureRect.new()
+	_season_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_season_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_season_crest.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_season_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_season_crest.visible = false
+	_place(_season_crest, _hud, Vector2(1218, 30), Vector2(24, 24))
 	var money_row := HBoxContainer.new()
 	rows.add_child(money_row)
 	_money = _label("", 22)
 	_money.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	money_row.add_child(_money)
+	_weather_crest = TextureRect.new()
+	_weather_crest.custom_minimum_size = Vector2(20, 20)
+	_weather_crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_weather_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_weather_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_weather_crest.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_weather_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_weather_crest.visible = false
+	money_row.add_child(_weather_crest)
 	_weather = _label("", 18, MUTED)
 	_weather.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	money_row.add_child(_weather)
@@ -874,6 +1244,11 @@ func _build_hud() -> void:
 	_energy_bar.custom_minimum_size = Vector2(136, 12)
 	_energy_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	energy_row.add_child(_energy_bar)
+	_stamina_lerp_overlay = ColorRect.new()
+	_stamina_lerp_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stamina_lerp_overlay.color = Color(1.0, 0.90, 0.62, 0.72)
+	_stamina_lerp_overlay.visible = false
+	_energy_bar.add_child(_stamina_lerp_overlay)
 
 	_scene_pill = _paper(Vector2(266, 22), Vector2(0, 38), PAPER_LIGHT)
 	_scene_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -958,32 +1333,56 @@ func _build_hud() -> void:
 	_day_summary_title = _label("", 22, RUST)
 	_day_summary_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sum_rows.add_child(_day_summary_title)
+	var sum_hairline_top := ColorRect.new()
+	sum_hairline_top.color = Color("c9924e")
+	sum_hairline_top.custom_minimum_size = Vector2(520, 2)
+	sum_hairline_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sum_rows.add_child(sum_hairline_top)
 	var sum_meta_card := PanelContainer.new()
 	sum_meta_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sum_meta_card.add_theme_stylebox_override("panel", _box(PAPER, GOLD, 1))
+	sum_meta_card.add_theme_stylebox_override("panel", _flat_box(PAPER, GOLD, 1, 2, 5, 1, Vector2(0, 1), SEPIA_SHADOW, 10, 5, 10, 5))
 	sum_rows.add_child(sum_meta_card)
 	_day_summary_meta_label = _label("", 13, ACCENT)
-	_day_summary_meta_label.custom_minimum_size.x = 506
+	_day_summary_meta_label.custom_minimum_size.x = 500
 	_day_summary_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_day_summary_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_day_summary_meta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sum_meta_card.add_child(_day_summary_meta_label)
+	_day_summary_callout = PanelContainer.new()
+	_day_summary_callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_day_summary_callout.add_theme_stylebox_override("panel", _flat_box(Color("fbe0a0"), GOLD, 2, 2, 5, 2, Vector2(0, 1), Color(0.54, 0.34, 0.08, 0.30), 10, 4, 10, 4))
+	_day_summary_callout.visible = false
+	sum_rows.add_child(_day_summary_callout)
+	_day_summary_callout_label = _label("", 18, INK)
+	_day_summary_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_day_summary_callout_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_day_summary_callout.add_child(_day_summary_callout_label)
+	var ledger_card := PanelContainer.new()
+	ledger_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ledger_card.add_theme_stylebox_override("panel", _flat_box(Color("fff6df"), Color("c69257"), 1, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 6, 4, 6, 4))
+	sum_rows.add_child(ledger_card)
 	_day_summary_scroll = ScrollContainer.new()
 	_day_summary_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_day_summary_scroll.custom_minimum_size = Vector2(520, 92)
-	sum_rows.add_child(_day_summary_scroll)
+	_day_summary_scroll.custom_minimum_size = Vector2(508, 92)
+	ledger_card.add_child(_day_summary_scroll)
 	_day_summary_body = _label("", 15, INK)
 	_day_summary_body.add_theme_font_size_override("font_size", 16)
-	_day_summary_body.custom_minimum_size = Vector2(506, 0)
+	_day_summary_body.custom_minimum_size = Vector2(494, 0)
 	_day_summary_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_day_summary_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_day_summary_scroll.add_child(_day_summary_body)
+	var sum_hairline_btm := ColorRect.new()
+	sum_hairline_btm.color = Color("d4a46a")
+	sum_hairline_btm.custom_minimum_size = Vector2(520, 1)
+	sum_hairline_btm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sum_rows.add_child(sum_hairline_btm)
 	var sum_close := _button("收起（移动即可关闭）", dismiss_day_summary, true)
 	sum_close.focus_mode = Control.FOCUS_NONE
 	sum_close.custom_minimum_size.y = 38
 	sum_rows.add_child(sum_close)
 	_day_summary_panel.visible = false
 	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
+	dock.add_theme_stylebox_override("panel", _dock_style())
 	_skills_badge = _button("P  选择专精", func() -> void:
 		if not is_modal_open():
 			command.emit("skills", {}), true)
@@ -1043,6 +1442,9 @@ func _build_hud() -> void:
 	_precast_panel = _paper(Vector2(830, 350), Vector2(426, 190), PAPER_LIGHT)
 	_precast_panel.name = "FishingPrecast"
 	_precast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var precast_sb := _flat_box(PAPER_LIGHT, NAUTICAL_SLATE, 2, 3, 6, 5, Vector2(2, 3), SEPIA_SHADOW, 12, 8, 12, 8).duplicate() as StyleBoxFlat
+	precast_sb.border_width_top = 4
+	_precast_panel.add_theme_stylebox_override("panel", precast_sb)
 	_hud.add_child(_precast_panel)
 	var precast_rows := VBoxContainer.new()
 	precast_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1408,6 +1810,11 @@ func refresh(state: Dictionary) -> void:
 		_farm_progress.visible = true
 		_farm_progress.max_value = hp_max_val
 		_farm_progress.value = hp_val
+		if not _mine_hp_active or _display_hp < 0.0:
+			_display_hp = hp_val
+		_mine_hp_active = true
+		_target_hp = hp_val
+		_target_hp_max = hp_max_val
 		var live_mobs := 0
 		var mobs: Array = _as_array(mine.get("mobs"))
 		for m: Variant in mobs:
@@ -1426,12 +1833,30 @@ func refresh(state: Dictionary) -> void:
 		_set_label_text(_farm_hint, "\n".join(lines))
 	else:
 		_set_label_text(_farm_name, "")
+	if mine.is_empty():
+		_mine_hp_active = false
+		_display_hp = -1.0
 	if _farm_panel.visible:
 		if _farm_panel_dirty or not prev_farm_vis or _farm_name.text != prev_farm_name or _farm_growth.text != prev_farm_growth or _farm_hint.text != prev_farm_hint or _farm_progress.visible != prev_farm_prog_vis:
 			_farm_panel_dirty = false
 			_farm_panel.size = Vector2(288, 0)
 	_set_label_text(_date, str(state.get("clock", "")))
-	_set_label_text(_weather, str(state.get("weather", "")))
+	var weather_str := str(state.get("weather", ""))
+	_set_label_text(_weather, weather_str)
+	if is_instance_valid(_season_crest):
+		var s_key := _season_crest_key(state)
+		if s_key != _last_season_crest_key:
+			_last_season_crest_key = s_key
+			var stex: Texture2D = _polish_tex(s_key, 24)
+			_season_crest.texture = stex
+			_season_crest.visible = stex != null
+	if is_instance_valid(_weather_crest):
+		var w_key := _weather_crest_key(weather_str)
+		if w_key != _last_weather_crest_key:
+			_last_weather_crest_key = w_key
+			var wtex: Texture2D = _polish_tex(w_key, 20)
+			_weather_crest.texture = wtex
+			_weather_crest.visible = wtex != null
 	var tide_name := str(state.get("tide_phase", ""))
 	if tide_name.is_empty():
 		tide_name = str(state.get("tide_name", ""))
@@ -1443,6 +1868,9 @@ func refresh(state: Dictionary) -> void:
 	var stamina: float = _as_float(state.get("stamina"), 0.0)
 	_set_label_text(_energy, "力气  %d" % roundi(stamina))
 	_energy_bar.value = stamina
+	if _display_stamina < 0.0:
+		_display_stamina = stamina
+	_target_stamina = stamina
 	var tier := 2 if stamina < 25.0 else 1 if stamina < 55.0 else 0
 	if tier != _energy_bar_low_style:
 		_energy_bar_low_style = tier
@@ -1599,8 +2027,8 @@ func _clear_children(parent: Node) -> void:
 		child.queue_free()
 
 func _create_slot_widgets(button: Button, index: int, compact: bool) -> Dictionary:
-	button.add_theme_stylebox_override("hover", _box(Color("ffe1a1"), GOLD, 2))
-	button.add_theme_stylebox_override("pressed", _box(PAPER_DARK, RUST, 2))
+	button.add_theme_stylebox_override("hover", _flat_box(Color("ffe1a1"), GOLD, 2, 2, 4, 3, Vector2(0, 1), Color(0.55, 0.34, 0.08, 0.35), 4, 4, 4, 4))
+	button.add_theme_stylebox_override("pressed", _flat_box(PAPER_DARK, RUST, 2, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 4, 5, 4, 3))
 	var picture := TextureRect.new()
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -1616,18 +2044,20 @@ func _create_slot_widgets(button: Button, index: int, compact: bool) -> Dictiona
 	count.visible = false
 	_place(count, button, Vector2(17, 26) if compact else Vector2(39, 52), Vector2(28, 32) if compact else Vector2(38, 32))
 	var quality := _label("★", 12 if compact else 16, GOLD)
-	quality.add_theme_color_override("font_shadow_color", INK)
+	quality.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	quality.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	quality.add_theme_color_override("font_shadow_color", Color("1a0e06"))
 	quality.add_theme_constant_override("shadow_offset_x", 1)
 	quality.add_theme_constant_override("shadow_offset_y", 1)
 	quality.visible = false
-	_place(quality, button, Vector2(5, 37) if compact else Vector2(9, 62), Vector2(18, 20))
-	var accent: ColorRect = null
+	_place(quality, button, Vector2(4, 37) if compact else Vector2(8, 60), Vector2(18, 16) if compact else Vector2(22, 18))
+	var accent: Panel = null
 	if compact:
-		accent = ColorRect.new()
-		accent.color = GOLD
+		accent = Panel.new()
 		accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		accent.add_theme_stylebox_override("panel", _flat_box(GOLD.lightened(0.24), INK, 1, 1, 2, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
 		accent.visible = false
-		_place(accent, button, Vector2(4, 2), Vector2(42, 3))
+		_place(accent, button, Vector2(14, 1), Vector2(22, 5))
 	var number: Label = null
 	if index < 9:
 		number = _label(str(index + 1), 11 if compact else 13, MUTED)
@@ -1688,10 +2118,13 @@ func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, co
 	widgets["sig"] = sig
 	if sel_i != _as_int(widgets.get("selected"), -1):
 		widgets["selected"] = sel_i
-		button.add_theme_stylebox_override("normal", _box(SELECTED_FILL if selected else Color("dfb278"), RUST if selected else Color("ac713d"), 2 if selected else 1))
+		if selected:
+			button.add_theme_stylebox_override("normal", _flat_box(SELECTED_FILL, GOLD.lightened(0.10), 2, 2, 4, 4, Vector2.ZERO, Color(0.95, 0.72, 0.22, 0.48), 4, 4, 4, 4))
+		else:
+			button.add_theme_stylebox_override("normal", _flat_box(Color("dfb278"), Color("8f5a2c"), 2, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 4, 4, 4, 4))
 		var accent_v: Variant = widgets.get("accent")
-		if accent_v is ColorRect:
-			(accent_v as ColorRect).visible = selected and compact
+		if accent_v is Control:
+			(accent_v as Control).visible = selected and compact
 		var number_v: Variant = widgets.get("number")
 		if number_v is Label:
 			(number_v as Label).add_theme_color_override("font_color", ACCENT if selected else MUTED)
@@ -1713,7 +2146,8 @@ func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, co
 		if q > 0:
 			if q != _as_int(widgets.get("quality_tier"), -1):
 				widgets["quality_tier"] = q
-				quality_lbl.add_theme_color_override("font_color", Color("dce6ee") if q == 1 else Color("b984f5") if q == 3 else GOLD)
+				quality_lbl.add_theme_color_override("font_color", Color("e6f0f8") if q == 1 else Color("d8b2ff") if q == 3 else Color("ffd866"))
+				quality_lbl.add_theme_stylebox_override("normal", _quality_pill_style(q))
 			quality_lbl.visible = true
 		else:
 			quality_lbl.visible = false
@@ -1826,6 +2260,8 @@ func _refresh_tide_meta(state: Dictionary, flats_ok: bool) -> void:
 		_tide_bar_style = bar_style
 		var bar_col := RUST if bar_style == 3 else Color("d68a2c") if bar_style == 2 else Color("4a9980") if bar_style == 1 else Color("5b9ab3")
 		_tide_bar.add_theme_stylebox_override("fill", _box(bar_col))
+		if is_instance_valid(_tide_accent_stripe):
+			_tide_accent_stripe.color = bar_col
 	var meta := ""
 	var meta_col := MUTED
 	if typhoon:
@@ -1906,10 +2342,17 @@ func show_day_summary(summary: Dictionary) -> void:
 		var s: String = str(note)
 		if not s.is_empty():
 			lines.append("• " + s)
+	if is_instance_valid(_day_summary_callout) and is_instance_valid(_day_summary_callout_label):
+		if earned > 0:
+			var item_total := bin_items if bin_items > 0 else computed_items
+			_day_summary_callout_label.text = ("★ 昨日出货结算  +%d 金（%d 件）  ·  零钱 %d 金" % [earned, item_total, money]) if item_total > 0 else ("★ 昨日出货结算  +%d 金  ·  零钱 %d 金" % [earned, money])
+			_day_summary_callout.visible = true
+		else:
+			_day_summary_callout.visible = false
 	_day_summary_body.text = "\n".join(lines)
 	if is_instance_valid(_day_summary_scroll):
 		var target_h := clampf(float(lines.size()) * 24.0 + 12.0, 68.0, 210.0)
-		_day_summary_scroll.custom_minimum_size = Vector2(520, target_h)
+		_day_summary_scroll.custom_minimum_size = Vector2(508, target_h)
 		_day_summary_scroll.scroll_vertical = 0
 	_day_summary_duration = 14.0 if not item_lines.is_empty() else 8.5
 	_day_summary_age = 0.0
@@ -1934,6 +2377,19 @@ func reset_session_ui() -> void:
 	_money_pulse_age = 99.0
 	_money_pulsing = false
 	_money_pulse_gold = false
+	_display_stamina = -1.0
+	_display_hp = -1.0
+	_mine_hp_active = false
+	_last_season_crest_key = ""
+	_last_weather_crest_key = ""
+	if is_instance_valid(_stamina_lerp_overlay):
+		_stamina_lerp_overlay.visible = false
+	if is_instance_valid(_hp_lerp_overlay):
+		_hp_lerp_overlay.visible = false
+	if is_instance_valid(_energy_bar):
+		_energy_bar.modulate = Color.WHITE
+	if is_instance_valid(_farm_progress):
+		_farm_progress.modulate = Color.WHITE
 	if is_instance_valid(_money):
 		_money.add_theme_color_override("font_color", INK)
 	_inventory_signature = ""
@@ -2157,22 +2613,54 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	_progress_guard_error_scroll = null
 	_clear_children(_progress_guard_layer)
 	_progress_guard_layer.visible = true
-	var shade := ColorRect.new()
-	shade.name = "ProgressGuardShade"
-	shade.color = Color(0.14, 0.08, 0.04, 0.76)
-	shade.size = DESIGN
-	shade.mouse_filter = Control.MOUSE_FILTER_STOP
-	_progress_guard_layer.add_child(shade)
+	_guard_fade_age = 0.0
+	_progress_guard_layer.modulate.a = 0.85
+	if kind == "startup":
+		var harbor_tex: Texture2D = _polish_tex("title_harbor_bg", 0)
+		var backdrop := TextureRect.new()
+		backdrop.name = "TitleHarborBackdrop"
+		backdrop.texture = harbor_tex if harbor_tex != null else _title_gradient(false)
+		backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if harbor_tex != null else CanvasItem.TEXTURE_FILTER_LINEAR
+		backdrop.size = DESIGN
+		backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+		_progress_guard_layer.add_child(backdrop)
+		var veil := TextureRect.new()
+		veil.name = "ProgressGuardShade"
+		veil.texture = _title_gradient(true)
+		veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		veil.stretch_mode = TextureRect.STRETCH_SCALE
+		veil.size = DESIGN
+		veil.mouse_filter = Control.MOUSE_FILTER_STOP
+		_progress_guard_layer.add_child(veil)
+	else:
+		var shade := ColorRect.new()
+		shade.name = "ProgressGuardShade"
+		shade.color = Color(0.14, 0.08, 0.04, 0.76)
+		shade.size = DESIGN
+		shade.mouse_filter = Control.MOUSE_FILTER_STOP
+		_progress_guard_layer.add_child(shade)
 	var dimensions := Vector2(700, 580)
 	var panel := _paper(Vector2(290, 70), dimensions)
 	panel.name = "ProgressGuardPanel"
+	if kind == "startup":
+		panel.add_theme_stylebox_override("panel", _flat_box(PAPER, GOLD.darkened(0.08), 3, 4, 6, 10, Vector2(0, 5), Color(0.04, 0.06, 0.12, 0.56), 12, 8, 12, 8))
 	_progress_guard_layer.add_child(panel)
 	var content := Control.new()
 	content.custom_minimum_size = dimensions - Vector2(24, 16)
 	panel.add_child(content)
 	var title := "回到潮间村" if kind == "startup" else "离开这段日子？" if kind == "quit" else "替换上次记录？"
-	_place(_label(title, 30, INK), content, Vector2(24, 16), Vector2(620, 48))
-	_rule(content, Vector2(24, 70), 620)
+	var title_lbl := _label(title, 30, INK)
+	if kind == "startup":
+		title_lbl.add_theme_color_override("font_shadow_color", PAPER_LIGHT)
+		title_lbl.add_theme_constant_override("shadow_offset_x", 1)
+		title_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	_place(title_lbl, content, Vector2(24, 16), Vector2(620, 48))
+	if kind == "startup":
+		_maritime_rule(content, Vector2(24, 67), 620)
+	else:
+		_rule(content, Vector2(24, 70), 620)
 	var description := ""
 	if kind == "startup":
 		var status_badge := _paper(Vector2(490, 22), Vector2(154, 30), PAPER_LIGHT)
@@ -2233,9 +2721,11 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		entries = [["S  保存并退出", "save_exit"], ["不保存退出", "discard_exit"], ["Esc  返回游戏", "cancel"]]
 	else:
 		entries = [["替换上次记录", "confirm_overwrite"], ["Esc  返回", "cancel"]]
+	if kind == "startup":
+		_maritime_rule(content, Vector2(24, 279), 620)
 	for index in range(entries.size()):
 		var choice := str(entries[index][1])
-		var primary := choice == "continue" or choice == "save_exit"
+		var primary := (choice == "continue" and can_continue) or (kind == "startup" and not can_continue and choice == "new_game") or choice == "save_exit"
 		var button := _button(str(entries[index][0]), func() -> void: _emit_progress_choice(choice), primary)
 		button.name = "ProgressChoice_" + choice
 		button.set_meta("progress_choice", choice)
@@ -2299,9 +2789,11 @@ func close_progress_guard() -> void:
 	_progress_choice_pending = false
 	_progress_guard_buttons.clear()
 	_progress_guard_error_scroll = null
+	_guard_fade_age = 99.0
 	if is_instance_valid(_progress_guard_layer):
 		_clear_children(_progress_guard_layer)
 		_progress_guard_layer.visible = false
+		_progress_guard_layer.modulate.a = 1.0
 	if is_instance_valid(_progress_guard_previous_focus) and _progress_guard_previous_focus.is_inside_tree() and _progress_guard_previous_focus.is_visible_in_tree():
 		_progress_guard_previous_focus.grab_focus()
 	_progress_guard_previous_focus = null
@@ -2386,10 +2878,13 @@ func close_modal() -> void:
 	_supply_message_scroll = null
 	_recipe_scroll = null
 	_quests_scroll = null
+	_modal_fade_age = 99.0
 	if is_instance_valid(_modal_layer):
 		_clear_children(_modal_layer)
+		_modal_layer.modulate.a = 1.0
 	if is_instance_valid(_shade):
 		_shade.visible = false
+		_shade.modulate.a = 1.0
 	if is_instance_valid(_root):
 		var focus := _root.get_viewport().gui_get_focus_owner()
 		if focus != null:
@@ -2401,7 +2896,10 @@ func _start_modal(kind: String) -> void:
 	close_modal()
 	_modal = kind
 	if is_instance_valid(_note_feedback_button): _note_feedback_button.disabled = kind == "fishing"
+	_modal_fade_age = 0.0
 	_shade.visible = true
+	_shade.modulate.a = 0.85
+	_modal_layer.modulate.a = 0.85
 	_prompt.visible = false
 	_precast_panel.visible = false
 	if is_instance_valid(_objective_panel):
@@ -2784,15 +3282,22 @@ func show_dialog(data: Dictionary) -> void:
 		if ptex != null:
 			var pcard := _paper(Vector2(54, 374), Vector2(118, 144), PAPER_LIGHT)
 			pcard.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pcard.add_theme_stylebox_override("panel", _flat_box(PAPER_LIGHT, GOLD, 2, 3, 6, 6, Vector2(2, 3), SEPIA_SHADOW, 12, 8, 12, 8))
 			_modal_layer.add_child(pcard)
 			var pcontent := Control.new()
 			pcontent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			pcontent.custom_minimum_size = Vector2(94, 128)
 			pcard.add_child(pcontent)
-			var backdrop := ColorRect.new()
-			backdrop.color = PAPER_DARK
-			backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_place(backdrop, pcontent, Vector2(4, 4), Vector2(86, 92))
+			var frame_mat := Panel.new()
+			frame_mat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			frame_mat.add_theme_stylebox_override("panel", _flat_box(Color("e5c187"), Color("6e3e1e"), 2, 2, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
+			_place(frame_mat, pcontent, Vector2(3, 3), Vector2(88, 94))
+			var pip_positions: Array[Vector2] = [Vector2(5, 5), Vector2(85, 5), Vector2(5, 91), Vector2(85, 91)]
+			for pip_pos: Vector2 in pip_positions:
+				var pip := ColorRect.new()
+				pip.color = GOLD.lightened(0.22)
+				pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				_place(pip, pcontent, pip_pos, Vector2(4, 4))
 			var pic := TextureRect.new()
 			pic.texture = ptex
 			pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -2806,19 +3311,26 @@ func show_dialog(data: Dictionary) -> void:
 			_place(plabel, pcontent, Vector2(0, 100), Vector2(94, 24))
 	_dialog_hearts_card = _paper(Vector2(578, 22), Vector2(252, 30), PAPER_LIGHT)
 	_dialog_hearts_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dialog_hearts_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 1))
+	_dialog_hearts_card.add_theme_stylebox_override("panel", _flat_box(Color("fff1dc"), GOLD, 1, 2, 6, 2, Vector2(0, 1), Color(0.55, 0.34, 0.08, 0.25), 8, 2, 8, 2))
 	frame.add_child(_dialog_hearts_card)
 	_dialog_hearts_label = _label("", 12, RUST)
 	_dialog_hearts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_dialog_hearts_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_dialog_hearts_label.add_theme_color_override("font_shadow_color", Color(0.28, 0.12, 0.08, 0.38))
+	_dialog_hearts_label.add_theme_constant_override("shadow_offset_x", 1)
+	_dialog_hearts_label.add_theme_constant_override("shadow_offset_y", 1)
 	_dialog_hearts_label.clip_text = true
 	_dialog_hearts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_dialog_hearts_label, frame, Vector2(584, 24), Vector2(240, 26))
 	_refresh_dialog_hearts()
 	var speech_bg := _paper(Vector2(16, 100), Vector2(848, 86), PAPER_LIGHT)
 	speech_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	speech_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	speech_bg.add_theme_stylebox_override("panel", _flat_box(PAPER_LIGHT, WOOD, 2, 3, 5, 2, Vector2(1, 2), Color(0.20, 0.11, 0.05, 0.20), 12, 8, 12, 8))
 	frame.add_child(speech_bg)
+	var speech_trim := ColorRect.new()
+	speech_trim.color = GOLD
+	speech_trim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(speech_trim, frame, Vector2(18, 106), Vector2(3, 74))
 	_dialog_text_scroll = ScrollContainer.new()
 	_dialog_text_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_dialog_text_scroll.focus_mode = Control.FOCUS_ALL
@@ -2902,6 +3414,8 @@ func _refresh_dialog_hearts() -> void:
 		var max_h := 12 if can_marry else 10
 		var filled := clampi(int(hearts_val), 0, max_h)
 		_dialog_hearts_label.text = "%s%s  %d/%d" % ["♥".repeat(filled), "♡".repeat(max_h - filled), filled, max_h]
+		var heart_col := Color("c9343a") if filled >= 8 else RUST if filled > 0 else Color("9e5b4c")
+		_dialog_hearts_label.add_theme_color_override("font_color", heart_col)
 		_dialog_hearts_label.visible = true
 	else:
 		_dialog_hearts_label.visible = false
@@ -4087,7 +4601,7 @@ func show_fishing(state: Dictionary) -> void:
 	var frame := _modal_frame("钓鱼", "稳住鱼影，让它留在绿条内", Vector2(150, 50), Vector2(980, 620), _cancel_fishing)
 	var detail_card := _paper(Vector2(28, 98), Vector2(864, 112), PAPER_LIGHT)
 	detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	detail_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	detail_card.add_theme_stylebox_override("panel", _flat_box(PAPER_LIGHT, NAUTICAL_SLATE, 2, 3, 5, 3, Vector2(1, 2), SEPIA_SHADOW, 12, 8, 12, 8))
 	frame.add_child(detail_card)
 	_fish_detail = _label("", 16, MUTED)
 	_fish_detail.add_theme_font_size_override("font_size", 16)
@@ -4100,22 +4614,38 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_zone_tint = -1
 	_fish_progress_gold = -1
 	_fish_last_pos = 0.5
-	var rim := ColorRect.new()
-	rim.color = Color("4f3422")
+	var rim := Panel.new()
 	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(rim, _fish_track, Vector2(-3, -3), _fish_track.size + Vector2(6, 6))
+	rim.add_theme_stylebox_override("panel", _flat_box(Color("4f3422"), GOLD, 2, 2, 5, 4, Vector2(0, 2), SEPIA_SHADOW, 0, 0, 0, 0))
+	_place(rim, _fish_track, Vector2(-5, -5), _fish_track.size + Vector2(10, 10))
+	var rivet_positions: Array[Vector2] = [Vector2(-3, -3), Vector2(_fish_track.size.x - 1, -3), Vector2(-3, _fish_track.size.y - 1), Vector2(_fish_track.size.x - 1, _fish_track.size.y - 1)]
+	for rivet_pos: Vector2 in rivet_positions:
+		var rivet := ColorRect.new()
+		rivet.color = GOLD.lightened(0.26)
+		rivet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place(rivet, _fish_track, rivet_pos, Vector2(4, 4))
 	var background := ColorRect.new()
-	background.color = Color("1c5875")
+	background.color = Color("174b66")
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(background, _fish_track, Vector2.ZERO, _fish_track.size)
 	var mid_band := ColorRect.new()
-	mid_band.color = Color("2e7b98")
+	mid_band.color = Color("2b7794")
 	mid_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(mid_band, _fish_track, Vector2(0, 6), Vector2(_fish_track.size.x, 18))
+	var deep_band := ColorRect.new()
+	deep_band.color = Color("11394f")
+	deep_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(deep_band, _fish_track, Vector2(0, _fish_track.size.y - 7), Vector2(_fish_track.size.x, 7))
 	var surf_rim := ColorRect.new()
-	surf_rim.color = Color("79c2d4")
+	surf_rim.color = Color("86d0e0")
 	surf_rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(surf_rim, _fish_track, Vector2.ZERO, Vector2(_fish_track.size.x, 4))
+	var tick_fracs: Array[float] = [0.25, 0.50, 0.75]
+	for tick_frac: float in tick_fracs:
+		var tick := ColorRect.new()
+		tick.color = Color(0.82, 0.94, 0.98, 0.30)
+		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place(tick, _fish_track, Vector2(_fish_track.size.x * tick_frac - 1.0, _fish_track.size.y - 9.0), Vector2(2.0, 9.0))
 	_fish_zone = ColorRect.new()
 	_fish_zone.color = Color("5dd174")
 	_fish_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
