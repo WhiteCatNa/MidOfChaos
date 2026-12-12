@@ -222,3 +222,4 @@ add_sim_test(test_secret_note_actions secret_note_actions tests/test_secret_note
 
 add_sim_test(test_coastal_world coastal_world tests/test_coastal_world.cpp)
 add_sim_test(test_layout_migration layout_migration tests/test_layout_migration.cpp)
+add_sim_test(test_round1_adversarial round1_adversarial tests/test_round1_adversarial.cpp)
