@@ -138,6 +138,10 @@ var _palette: Array[Color] = []
 var _pal_packed: PackedInt32Array = PackedInt32Array()
 var _color_cache: Dictionary = {}
 var _season: int = 0
+var _polish_checked: bool = false
+var _polish_script: GDScript = null
+var _polish_has_get_tex: bool = false
+var _polish_tex_cache: Dictionary = {}
 
 static func _as_bool(value: Variant) -> bool:
 	return value is bool and value == true
@@ -2584,3 +2588,29 @@ func draw_village_harbor_work(canvas: CanvasItem, anchor: Vector2, available_pol
 	canvas.draw_rect(Rect2(p+Vector2(4,1.5),Vector2(3.5,2.5)),Color("6c422c"))
 	canvas.draw_rect(Rect2(p+Vector2(4.5,2.0),Vector2(2.5,1.5)),Color("9b5d3c"))
 	canvas.draw_rect(Rect2(p+Vector2(4.5,2.0),Vector2(2.5,0.5)),Color("e7a94f"))
+
+func polish_tex(key: String, target_h: int = 0) -> Texture2D:
+	if key.is_empty():
+		return null
+	var cache_key: String = "%s:%d" % [key, target_h]
+	if _polish_tex_cache.has(cache_key):
+		var cached: Variant = _polish_tex_cache.get(cache_key)
+		return cached as Texture2D if cached is Texture2D else null
+	if not _polish_checked:
+		_polish_checked = true
+		if ResourceLoader.exists("res://ArtPolish.gd"):
+			var loaded: Variant = load("res://ArtPolish.gd")
+			if loaded is GDScript:
+				var gs: GDScript = loaded as GDScript
+				for m: Dictionary in gs.get_script_method_list():
+					if str(m.get("name", "")) == "get_tex":
+						_polish_script = gs
+						_polish_has_get_tex = true
+						break
+	var result: Texture2D = null
+	if _polish_has_get_tex and _polish_script != null:
+		var raw: Variant = _polish_script.call("get_tex", key, target_h)
+		if raw is Texture2D:
+			result = raw as Texture2D
+	_polish_tex_cache[cache_key] = result
+	return result
