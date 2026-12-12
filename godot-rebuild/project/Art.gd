@@ -23,6 +23,67 @@ const PIXEL_PALETTE: Array[String] = [
 	"14592b","348836","6cc438","9ee34e","b54c22","e37d2c","738fe0","d6ebf7",
 	"52377c","805ac2","2fa69a","6ad6c7"
 ]
+const SOURCE_ALTERNATIVES: Dictionary = {
+	"res://assets/art/coastal-style-v1/buildings-warm-v1.png": UNIFIED + "buildings-warm.png",
+	BASE + "landmarks-v3.png": UNIFIED + "landmarks.png",
+	LIVESTOCK + "buildings-v1.png": UNIFIED + "livestock-buildings.png",
+}
+const BUILDING_ALTERNATIVES: Dictionary = {
+	"res://assets/art/museum-smith-v1/museum.png": UNIFIED + "museum.png",
+	"res://assets/art/museum-smith-v1/smith.png": UNIFIED + "smith.png",
+}
+const VILLAGE_BUILDING_SIZES: Dictionary = {
+	"home": Vector2i(92, 88),
+	"shop": Vector2i(98, 88),
+	"saloon": Vector2i(98, 110),
+}
+const VILLAGE_BUILDING_FILENAMES: Dictionary = {
+	"home": "home-v2.png",
+	"shop": "shop-v3.png",
+	"saloon": "saloon-v2.png",
+}
+const BUILDING_UNIFIED_HEIGHTS: Dictionary = {
+	"boatyard": 92,
+	"hall": 84,
+	"movie": 84,
+	"joja": 80,
+	"museum": 88,
+	"smith": 88,
+	"greenhouse": 76,
+	"coop": 58,
+	"barn": 68,
+}
+const BUILDING_REBUILT: Dictionary = {"home": 0, "shop": 1, "saloon": 2}
+const BUILDING_LEGACY_NAMES: Dictionary = {
+	"home": "bld_cottage.png",
+	"shop": "bld_fishmonger.png",
+	"saloon": "bld_restaurant.png",
+	"boatyard": "bld_boatyard.png",
+	"lab": "bld_scholar.png",
+	"hut": "bld_thatch.png",
+	"lighthouse": "bld_lighthouse.png",
+}
+const FURNITURE_REBUILT: Dictionary = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 10: 8, 11: 9}
+const FURNITURE_HEIGHTS: Array[int] = [54, 42, 32, 30, 46, 50, 26, 22, 26, 34, 30, 22]
+const FURNITURE_DEFINITIONS: Array = [
+	["props_c.png", 1, 1], ["props_c.png", 2, 1], ["props_c.png", 3, 1], ["props_d.png", 0, 0],
+	["props_e.png", 2, 0], ["props_e.png", 3, 0], ["props_e.png", 1, 0], ["props_e.png", 0, 0],
+	["props_f.png", 0, 1], ["props_f.png", 3, 0], ["props_d.png", 3, 1], ["props_d.png", 1, 0],
+	["props_f.png", 2, 1], ["props_f.png", 3, 1], ["props_d.png", 2, 0],
+]
+const ITEM_LEGACY: Dictionary = {34: 47, 44: 8, 45: 47, 51: 10, 52: 10, 86: 30}
+const ENV_FILES: Array[String] = ["environment.png", "environment-summer.png", "environment-autumn.png", "environment-winter.png"]
+const NPC_SHEETS: Array[String] = ["a", "b", "c", "d"]
+const _TAG_MINE_PROP: int = 1
+const _TAG_MINE_CREATURE: int = 2
+const _TAG_MINE_WEAPON: int = 3
+const _TAG_CROP: int = 4
+const _TAG_FARM_PROP: int = 5
+const _TAG_MACHINE: int = 6
+const _TAG_FURNITURE: int = 7
+const _TAG_NPC: int = 8
+const _TAG_PROP: int = 9
+const _TAG_PLANT: int = 10
 var _images: Dictionary = {}
 var _pieces: Dictionary = {}
 var _regions: Dictionary = {}
@@ -35,6 +96,11 @@ var _livestock_cache: Dictionary = {}
 var _native_cache: Dictionary = {}
 var _piece_native_cache: Dictionary = {}
 var _item_cache: Dictionary = {}
+var _item_small_cache: Dictionary = {}
+var _resolved_tex_cache: Dictionary = {}
+var _season_tex_cache: Dictionary = {}
+var _actor_pose_cache: Dictionary = {}
+var _actor_sheet_path: String = ""
 var _livestock_animal_by_kind: Dictionary = {}
 var _livestock_product_by_icon: Dictionary = {}
 var _building_source_cache: Dictionary = {}
@@ -42,6 +108,10 @@ var _village_building_cache: Dictionary = {}
 var _actor_rows: Dictionary = {}
 var _walk_surface_cache: Dictionary = {}
 var _water_cache_samples_ref: Array = []
+var _water_cache_samples_size: int = -1
+var _water_cache_s0: float = NAN
+var _water_cache_sm: float = NAN
+var _water_cache_s1: float = NAN
 var _water_cache_fallback: float = NAN
 var _water_cache_width: float = -1.0
 var _water_cache_tick: int = -1
@@ -60,6 +130,9 @@ var _flats_cache_excl_ref: Array = []
 var _flats_cache_excl_copy: Array = []
 var _flats_cache_bands: Array[Dictionary] = []
 var _flats_cache_patches: Array[Dictionary] = []
+var _lake_marks_rows_ref: Array = []
+var _lake_marks_rows_size: int = -1
+var _lake_marks_cache: Array[Dictionary] = []
 var _dike_tex_cache: Dictionary = {}
 var _palette: Array[Color] = []
 var _pal_packed: PackedInt32Array = PackedInt32Array()
@@ -87,10 +160,74 @@ func _canvas_visible_rect(canvas: CanvasItem, pad: float = 48.0) -> Variant:
 	return Rect2(min_p, max_p - min_p).grow(pad)
 
 func set_season(value: int) -> void:
-	_season = clampi(value, 0, 3)
+	var next: int = clampi(value, 0, 3)
+	if next != _season:
+		_season = next
+		_season_tex_cache.clear()
 
 func _environment() -> String:
-	return ["environment.png", "environment-summer.png", "environment-autumn.png", "environment-winter.png"][_season]
+	return ENV_FILES[_season]
+
+func _hard_used_rect(rgba: Image) -> Rect2i:
+	if rgba == null or rgba.is_empty():
+		return Rect2i()
+	var coarse: Rect2i = rgba.get_used_rect()
+	if not coarse.has_area():
+		return Rect2i()
+	var sub: Image = rgba.get_region(coarse)
+	var sw: int = sub.get_width()
+	var sh: int = sub.get_height()
+	var data: PackedByteArray = sub.get_data()
+	var row_stride: int = sw * 4
+	var top: int = -1
+	for y: int in range(sh):
+		var off: int = y * row_stride + 3
+		for _x: int in range(sw):
+			if data[off] >= 200:
+				top = y
+				break
+			off += 4
+		if top >= 0:
+			break
+	if top < 0:
+		return Rect2i()
+	var bottom: int = top
+	for y: int in range(sh - 1, top, -1):
+		var off: int = y * row_stride + 3
+		var found: bool = false
+		for _x: int in range(sw):
+			if data[off] >= 200:
+				found = true
+				break
+			off += 4
+		if found:
+			bottom = y
+			break
+	var left: int = sw
+	for x: int in range(sw):
+		var off: int = top * row_stride + x * 4 + 3
+		var found: bool = false
+		for _y: int in range(top, bottom + 1):
+			if data[off] >= 200:
+				found = true
+				break
+			off += row_stride
+		if found:
+			left = x
+			break
+	var right: int = left
+	for x: int in range(sw - 1, left, -1):
+		var off: int = top * row_stride + x * 4 + 3
+		var found: bool = false
+		for _y: int in range(top, bottom + 1):
+			if data[off] >= 200:
+				found = true
+				break
+			off += row_stride
+		if found:
+			right = x
+			break
+	return Rect2i(coarse.position.x + left, coarse.position.y + top, right - left + 1, bottom - top + 1)
 
 func _hard_image(source: Image) -> Image:
 	if source == null or source.is_empty():
@@ -177,7 +314,7 @@ func _native_from_path(path: String, height: int) -> Texture2D:
 	var key := "path:%s:%d" % [path, height]
 	if _native_cache.has(key):
 		return _native_cache[key] as Texture2D
-	var image: Image = _source(path)
+	var image: Image = _source(path, false)
 	if image == null:
 		_native_cache[key] = null
 		return null
@@ -186,18 +323,19 @@ func _native_from_path(path: String, height: int) -> Texture2D:
 	_native_cache[key] = result
 	return result
 
-func _native_smooth_pixels(source: Image, width: int, height: int) -> Image:
+func _native_smooth_pixels(source: Image, width: int, height: int, precomputed_used: Rect2i = Rect2i()) -> Image:
 	if source == null or source.is_empty() or height <= 0:
 		return null
-	var rgba: Image = source.duplicate()
-	if rgba.is_compressed() and rgba.decompress() != OK:
-		return null
+	var rgba: Image = source
+	if rgba.is_compressed():
+		rgba = source.duplicate() as Image
+		if rgba.decompress() != OK:
+			return null
 	if rgba.get_format() != Image.FORMAT_RGBA8:
+		if is_same(rgba, source):
+			rgba = source.duplicate() as Image
 		rgba.convert(Image.FORMAT_RGBA8)
-	var hard: Image = _hard_image(rgba)
-	if hard == null:
-		return null
-	var used: Rect2i = hard.get_used_rect()
+	var used: Rect2i = precomputed_used if precomputed_used.has_area() else _hard_used_rect(rgba)
 	if not used.has_area():
 		return null
 	var cropped: Image = rgba.get_region(used)
@@ -220,7 +358,7 @@ func _native_smooth_from_path(path: String, height: int) -> Texture2D:
 	var key := "smooth:%s:%d" % [path, height]
 	if _native_cache.has(key):
 		return _native_cache[key] as Texture2D
-	var image: Image = _source(path)
+	var image: Image = _source(path, false)
 	if image == null:
 		_native_cache[key] = null
 		return null
@@ -367,31 +505,34 @@ func piece(file: String, columns: int = 1, rows: int = 1, column: int = 0, row: 
 	_pieces[cache_key] = result
 	return result
 
-func _source(path: String) -> Image:
-	var alternatives := {
-		"res://assets/art/coastal-style-v1/buildings-warm-v1.png":UNIFIED+"buildings-warm.png",
-		BASE+"landmarks-v3.png":UNIFIED+"landmarks.png",
-		LIVESTOCK+"buildings-v1.png":UNIFIED+"livestock-buildings.png",
-	}
-	if alternatives.has(path) and ResourceLoader.exists(alternatives[path]): path = alternatives[path]
+func _source(path: String, cache_image: bool = true) -> Image:
+	if SOURCE_ALTERNATIVES.has(path):
+		var alt_path: String = str(SOURCE_ALTERNATIVES[path])
+		if ResourceLoader.exists(alt_path):
+			path = alt_path
 	if _images.has(path):
 		return _images[path] as Image
 	if not ResourceLoader.exists(path):
 		push_warning("Missing coastal art: " + path)
-		_images[path] = null
+		if cache_image:
+			_images[path] = null
 		return null
 	var texture: Texture2D = load(path) as Texture2D
 	if texture == null:
-		_images[path] = null
+		if cache_image:
+			_images[path] = null
 		return null
 	var image: Image = texture.get_image()
 	if image == null or image.is_empty():
-		_images[path] = null
+		if cache_image:
+			_images[path] = null
 		return null
 	if image.is_compressed() and image.decompress() != OK:
-		_images[path] = null
+		if cache_image:
+			_images[path] = null
 		return null
-	_images[path] = image
+	if cache_image:
+		_images[path] = image
 	return image
 
 func _load_regions() -> void:
@@ -420,6 +561,17 @@ func item(id: int) -> Texture2D:
 		return _item_cache[id] as Texture2D
 	var tex: Texture2D = _item_uncached(id)
 	_item_cache[id] = tex
+	return tex
+
+func item_small(id: int, height: int = 10) -> Texture2D:
+	if id < 0 or height <= 0:
+		return null
+	var key: int = (id << 8) | (height & 0xFF) if height < 256 else -1
+	if key >= 0 and _item_small_cache.has(key):
+		return _item_small_cache[key] as Texture2D
+	var tex: Texture2D = _native(item(id), height)
+	if key >= 0:
+		_item_small_cache[key] = tex
 	return tex
 
 func _item_uncached(id: int) -> Texture2D:
@@ -478,9 +630,8 @@ func _item_uncached(id: int) -> Texture2D:
 		return _piece_native("res://assets/art/ui-v3/tools.png", 2, 2, 0, 0, 24)
 	# Bridge reserves 20 + ItemId for named items outside the new common set.
 	# Only use a legacy cell when its actual silhouette depicts that item.
-	var legacy: Dictionary = {34:47, 44:8, 45:47, 51:10, 52:10, 86:30}
-	if legacy.has(id):
-		var index: int = int(legacy[id])
+	if ITEM_LEGACY.has(id):
+		var index: int = int(ITEM_LEGACY[id])
 		return _piece_native("res://assets/art/props@2x.png", 8, 8, index % 8, index / 8, 24)
 	return null
 
@@ -629,48 +780,71 @@ func livestock_product(icon: int) -> Texture2D:
 		return _livestock_piece("products", key).get("texture") as Texture2D
 	return null
 
+func _resolve_packed(tag: int, index: int, height: int) -> Variant:
+	if height > 0 and height < 1024 and index >= 0 and index < 1024:
+		return (tag << 20) | (index << 10) | height
+	return "%d:%d:%d" % [tag, index, height]
+
 func mine_prop(index: int, height: int = 24) -> Texture2D:
-	if index < 0 or index > 11: return null
+	if index < 0 or index > 11 or height <= 0: return null
+	var ckey: Variant = _resolve_packed(_TAG_MINE_PROP, index, height)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
 	var path := UNIFIED + ("props/mine-entrance.png" if index == 0 else "mine/prop_%d.png" % index)
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, height)
-	return _farm_piece("mine-props-v1.png",4,3,index%4,index/4,height)
+	var tex: Texture2D = _native_smooth_from_path(path, height) if ResourceLoader.exists(path) else _farm_piece("mine-props-v1.png", 4, 3, index % 4, index / 4, height)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func mine_creature(index: int, height: int = 24) -> Texture2D:
-	if index < 0 or index > 11: return null
+	if index < 0 or index > 11 or height <= 0: return null
+	var ckey: Variant = _resolve_packed(_TAG_MINE_CREATURE, index, height)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
 	var path := UNIFIED + "mine/creature_%d.png" % index
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, height)
-	return _farm_piece("mine-creatures-v1.png",4,3,index%4,index/4,height)
+	var tex: Texture2D = _native_smooth_from_path(path, height) if ResourceLoader.exists(path) else _farm_piece("mine-creatures-v1.png", 4, 3, index % 4, index / 4, height)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func mine_weapon(index: int, height: int = 24) -> Texture2D:
-	if index < 0 or index > 11: return null
+	if index < 0 or index > 11 or height <= 0: return null
+	var ckey: Variant = _resolve_packed(_TAG_MINE_WEAPON, index, height)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
 	var path := UNIFIED + "mine/weapon_%d.png" % index
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, height)
-	return _farm_piece("mine-weapons-v1.png",4,3,index%4,index/4,height)
+	var tex: Texture2D = _native_smooth_from_path(path, height) if ResourceLoader.exists(path) else _farm_piece("mine-weapons-v1.png", 4, 3, index % 4, index / 4, height)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func crop(id: int, height: int = 24) -> Texture2D:
-	if id < 1 or id > 30: return null
+	if id < 1 or id > 30 or height <= 0: return null
+	var ckey: Variant = _resolve_packed(_TAG_CROP, id, height)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
 	var path := UNIFIED + "farm/crop_%d.png" % id
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, height)
-	var index := id-1
-	return _farm_piece("crops-v1.png",6,5,index%6,index/6,height)
+	var index: int = id - 1
+	var tex: Texture2D = _native_smooth_from_path(path, height) if ResourceLoader.exists(path) else _farm_piece("crops-v1.png", 6, 5, index % 6, index / 6, height)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func farm_prop(index: int, height: int = 24) -> Texture2D:
-	if index < 0 or index > 8: return null
+	if index < 0 or index > 8 or height <= 0: return null
+	var ckey: Variant = _resolve_packed(_TAG_FARM_PROP, index, height)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
 	var path := UNIFIED + "farm/prop_%d.png" % index
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, height)
-	return _farm_piece("farm-props-v1.png",3,3,index%3,index/3,height)
+	var tex: Texture2D = _native_smooth_from_path(path, height) if ResourceLoader.exists(path) else _farm_piece("farm-props-v1.png", 3, 3, index % 3, index / 3, height)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func machine(index: int, height: int = 24) -> Texture2D:
-	if index < 0 or index > 14: return null
+	if index < 0 or index > 14 or height <= 0: return null
+	var ckey: Variant = _resolve_packed(_TAG_MACHINE, index, height)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
 	var path := UNIFIED + ("farm/machine_%d.png" % index if index <= 6 else "farm/artisan_%d.png" % (index - 7))
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, height)
-	return _farm_piece("farm-machines-v1.png",5,3,index%5,index/5,height)
+	var tex: Texture2D = _native_smooth_from_path(path, height) if ResourceLoader.exists(path) else _farm_piece("farm-machines-v1.png", 5, 3, index % 5, index / 5, height)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func seed_packet(crop_id: int) -> Texture2D:
 	var key := "seed-packet:%d" % crop_id
@@ -695,298 +869,359 @@ func seed_packet(crop_id: int) -> Texture2D:
 
 # Keep the original imported texture alive so _native can reuse its result.
 func _cached_building_texture(path: String) -> Texture2D:
-	var alternatives := {
-		"res://assets/art/museum-smith-v1/museum.png":UNIFIED+"museum.png",
-		"res://assets/art/museum-smith-v1/smith.png":UNIFIED+"smith.png",
-	}
-	if alternatives.has(path) and ResourceLoader.exists(alternatives[path]): path = alternatives[path]
+	if BUILDING_ALTERNATIVES.has(path):
+		var alt_path: String = str(BUILDING_ALTERNATIVES[path])
+		if ResourceLoader.exists(alt_path):
+			path = alt_path
 	if not _building_source_cache.has(path):
 		var texture: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
 		_building_source_cache[path] = texture
 	return _building_source_cache[path] as Texture2D
 
 func _village_building(key: String) -> Texture2D:
-	if _village_building_cache.has(key): return _village_building_cache[key] as Texture2D
-	var sizes := {"home":Vector2i(92,88),"shop":Vector2i(98,88),"saloon":Vector2i(98,110)}
-	if not sizes.has(key):
+	if _village_building_cache.has(key):
+		return _village_building_cache[key] as Texture2D
+	if not VILLAGE_BUILDING_SIZES.has(key):
 		_village_building_cache[key] = null
 		return null
-	var filenames := {"home":"home-v2.png", "shop":"shop-v3.png", "saloon":"saloon-v2.png"}
-	var path := UNIFIED+key+".png"
-	if not ResourceLoader.exists(path): path = "res://assets/art/coastal-village-v1/"+str(filenames[key])
+	var path: String = UNIFIED + key + ".png"
+	if not ResourceLoader.exists(path):
+		path = "res://assets/art/coastal-village-v1/" + str(VILLAGE_BUILDING_FILENAMES[key])
 	if not ResourceLoader.exists(path):
 		_village_building_cache[key] = null
 		return null
-	var target: Vector2i = sizes[key]
-	var tex_raw := _cached_building_texture(path)
-	if tex_raw == null:
-		_village_building_cache[key] = null
-		return null
-	var raw_img := tex_raw.get_image()
+	var target: Vector2i = VILLAGE_BUILDING_SIZES[key] as Vector2i
+	var raw_img: Image = _source(path, false)
 	if raw_img == null or raw_img.is_empty():
 		_village_building_cache[key] = null
 		return null
-	var hard_img := _hard_image(raw_img)
-	if hard_img == null:
-		_village_building_cache[key] = null
-		return null
-	var used: Rect2i = hard_img.get_used_rect()
+	var rgba: Image = raw_img
+	if rgba.get_format() != Image.FORMAT_RGBA8:
+		rgba = raw_img.duplicate() as Image
+		rgba.convert(Image.FORMAT_RGBA8)
+	var used: Rect2i = _hard_used_rect(rgba)
 	if not used.has_area():
 		_village_building_cache[key] = null
 		return null
-	var scale_factor := minf(float(target.x)/float(used.size.x),float(target.y)/float(used.size.y))
-	var fit := Vector2i(maxi(1,roundi(float(used.size.x)*scale_factor)),maxi(1,roundi(float(used.size.y)*scale_factor)))
-	var image := _native_smooth_pixels(raw_img, fit.x, fit.y)
+	var scale_factor: float = minf(float(target.x) / float(used.size.x), float(target.y) / float(used.size.y))
+	var fit: Vector2i = Vector2i(maxi(1, roundi(float(used.size.x) * scale_factor)), maxi(1, roundi(float(used.size.y) * scale_factor)))
+	var image: Image = _native_smooth_pixels(rgba, fit.x, fit.y, used)
 	if image == null:
 		_village_building_cache[key] = null
 		return null
-	var output := Image.create(target.x,target.y,false,Image.FORMAT_RGBA8)
+	var output: Image = Image.create(target.x, target.y, false, Image.FORMAT_RGBA8)
 	output.fill(Color.TRANSPARENT)
-	output.blit_rect(image,Rect2i(Vector2i.ZERO,fit),Vector2i((target.x-fit.x)/2,target.y-fit.y))
-	var texture := ImageTexture.create_from_image(output)
+	output.blit_rect(image, Rect2i(Vector2i.ZERO, fit), Vector2i((target.x - fit.x) / 2, target.y - fit.y))
+	var texture: ImageTexture = ImageTexture.create_from_image(output)
 	_village_building_cache[key] = texture
 	return texture
 
 func building(key: String) -> Texture2D:
-	var unified_heights := {
-		"boatyard": 92,
-		"hall": 84,
-		"movie": 84,
-		"joja": 80,
-		"museum": 88,
-		"smith": 88,
-		"greenhouse": 76,
-		"coop": 58,
-		"barn": 68,
-	}
-	if unified_heights.has(key):
-		var unified_path := UNIFIED + key + ".png"
+	var ckey: String = "bld:" + key
+	if _season_tex_cache.has(ckey):
+		return _season_tex_cache[ckey] as Texture2D
+	var tex: Texture2D = _building_uncached(key)
+	_season_tex_cache[ckey] = tex
+	return tex
+
+func _building_uncached(key: String) -> Texture2D:
+	if BUILDING_UNIFIED_HEIGHTS.has(key):
+		var unified_path: String = UNIFIED + key + ".png"
 		if ResourceLoader.exists(unified_path):
-			return _native_smooth_from_path(unified_path, int(unified_heights[key]))
+			return _native_smooth_from_path(unified_path, int(BUILDING_UNIFIED_HEIGHTS[key]))
 	if key == "boatyard":
-		return _native(piece(COASTAL_STYLE_SHEET,2,2,0,0),88)
+		return _native(piece(COASTAL_STYLE_SHEET, 2, 2, 0, 0), 88)
 	if key == "hall":
-		return _native(piece(COASTAL_STYLE_SHEET,2,2,1,0),66)
+		return _native(piece(COASTAL_STYLE_SHEET, 2, 2, 1, 0), 66)
 	if key == "movie":
-		return _native(piece(COASTAL_STYLE_SHEET,2,2,0,1),68)
+		return _native(piece(COASTAL_STYLE_SHEET, 2, 2, 0, 1), 68)
 	if key == "joja":
-		return _native(piece(COASTAL_STYLE_SHEET,2,2,1,1),64)
+		return _native(piece(COASTAL_STYLE_SHEET, 2, 2, 1, 1), 64)
 	if key == "museum":
 		return _native(_cached_building_texture("res://assets/art/museum-smith-v1/museum.png"), 88)
 	if key == "smith":
 		return _native(_cached_building_texture("res://assets/art/museum-smith-v1/smith.png"), 88)
 	if key == "greenhouse":
 		return null
-	var rebuilt: Dictionary = {"home":0, "shop":1, "saloon":2}
-	if rebuilt.has(key):
-		var replacement := _village_building(key)
-		if replacement != null: return replacement
-		return _farm_piece(_environment(), 3, 2, int(rebuilt[key]), 0, 110 if key == "saloon" else 88)
-	var names: Dictionary = {"home":"bld_cottage.png", "shop":"bld_fishmonger.png", "saloon":"bld_restaurant.png", "boatyard":"bld_boatyard.png", "lab":"bld_scholar.png", "hut":"bld_thatch.png", "lighthouse":"bld_lighthouse.png"}
-	return _piece_native(str(names.get(key, "bld_cottage.png")), 1, 1, 0, 0, 88)
+	if BUILDING_REBUILT.has(key):
+		var replacement: Texture2D = _village_building(key)
+		if replacement != null:
+			return replacement
+		return _farm_piece(_environment(), 3, 2, int(BUILDING_REBUILT[key]), 0, 110 if key == "saloon" else 88)
+	return _piece_native(str(BUILDING_LEGACY_NAMES.get(key, "bld_cottage.png")), 1, 1, 0, 0, 88)
 
 func shipping_bin() -> Texture2D:
-	var path := UNIFIED + "shipping-bin.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 24)
-	return furniture(3)
+	if _resolved_tex_cache.has("shipping_bin"):
+		return _resolved_tex_cache["shipping_bin"] as Texture2D
+	var path: String = UNIFIED + "shipping-bin.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 24) if ResourceLoader.exists(path) else furniture(3)
+	_resolved_tex_cache["shipping_bin"] = tex
+	return tex
 
 func travel_bus() -> Texture2D:
-	var path := UNIFIED + "props/bus.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 56)
-	return _native(piece("landmarks-v3.png",4,2,2,1),56)
+	if _resolved_tex_cache.has("travel_bus"):
+		return _resolved_tex_cache["travel_bus"] as Texture2D
+	var path: String = UNIFIED + "props/bus.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 56) if ResourceLoader.exists(path) else _native(piece("landmarks-v3.png", 4, 2, 2, 1), 56)
+	_resolved_tex_cache["travel_bus"] = tex
+	return tex
 
 func mine_entrance() -> Texture2D:
-	var path := UNIFIED + "props/mine-entrance.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 68)
-	return mine_prop(0, 64)
+	if _resolved_tex_cache.has("mine_entrance"):
+		return _resolved_tex_cache["mine_entrance"] as Texture2D
+	var path: String = UNIFIED + "props/mine-entrance.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 68) if ResourceLoader.exists(path) else mine_prop(0, 64)
+	_resolved_tex_cache["mine_entrance"] = tex
+	return tex
 
 func notice_board() -> Texture2D:
-	var path := UNIFIED + "props/notice-board.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 36)
-	return furniture(11)
+	if _resolved_tex_cache.has("notice_board"):
+		return _resolved_tex_cache["notice_board"] as Texture2D
+	var path: String = UNIFIED + "props/notice-board.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 36) if ResourceLoader.exists(path) else furniture(11)
+	_resolved_tex_cache["notice_board"] = tex
+	return tex
 
 func lamp_post() -> Texture2D:
-	var path := UNIFIED + "props/lamp-post.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 34)
-	return prop(15)
+	if _resolved_tex_cache.has("lamp_post"):
+		return _resolved_tex_cache["lamp_post"] as Texture2D
+	var path: String = UNIFIED + "props/lamp-post.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 34) if ResourceLoader.exists(path) else prop(15)
+	_resolved_tex_cache["lamp_post"] = tex
+	return tex
 
 func road_signpost() -> Texture2D:
-	var path := UNIFIED + "props/signpost.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 28)
-	return null
+	if _resolved_tex_cache.has("road_signpost"):
+		return _resolved_tex_cache["road_signpost"] as Texture2D
+	var path: String = UNIFIED + "props/signpost.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 28) if ResourceLoader.exists(path) else null
+	_resolved_tex_cache["road_signpost"] = tex
+	return tex
 
 func road_bench() -> Texture2D:
-	var path := UNIFIED + "props/road-bench.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 18)
-	return null
+	if _resolved_tex_cache.has("road_bench"):
+		return _resolved_tex_cache["road_bench"] as Texture2D
+	var path: String = UNIFIED + "props/road-bench.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 18) if ResourceLoader.exists(path) else null
+	_resolved_tex_cache["road_bench"] = tex
+	return tex
 
 func road_planter() -> Texture2D:
-	var file := "props/planter-box-winter.png" if _season == 3 else "props/planter-box-autumn.png" if _season == 2 else "props/planter-box.png"
-	var path := UNIFIED + file
+	if _season_tex_cache.has("road_planter"):
+		return _season_tex_cache["road_planter"] as Texture2D
+	var file: String = "props/planter-box-winter.png" if _season == 3 else "props/planter-box-autumn.png" if _season == 2 else "props/planter-box.png"
+	var path: String = UNIFIED + file
+	var tex: Texture2D = null
 	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 16)
-	var fallback := UNIFIED + "props/planter-box.png"
-	if ResourceLoader.exists(fallback):
-		return _native_smooth_from_path(fallback, 16)
-	return null
+		tex = _native_smooth_from_path(path, 16)
+	else:
+		var fallback: String = UNIFIED + "props/planter-box.png"
+		if ResourceLoader.exists(fallback):
+			tex = _native_smooth_from_path(fallback, 16)
+	_season_tex_cache["road_planter"] = tex
+	return tex
 
 func mooring_bollard() -> Texture2D:
-	var path := UNIFIED + "props/mooring-bollard.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 20)
-	return null
+	if _resolved_tex_cache.has("mooring_bollard"):
+		return _resolved_tex_cache["mooring_bollard"] as Texture2D
+	var path: String = UNIFIED + "props/mooring-bollard.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 20) if ResourceLoader.exists(path) else null
+	_resolved_tex_cache["mooring_bollard"] = tex
+	return tex
 
 func community_pond_tex(winter: bool = false) -> Texture2D:
-	var file := "props/lily-pond-winter.png" if (winter or _season == 3) else "props/lily-pond-autumn.png" if _season == 2 else "props/lily-pond.png"
-	var path := UNIFIED + file
+	var ckey: String = "pond_1" if (winter or _season == 3) else "pond_0"
+	if _season_tex_cache.has(ckey):
+		return _season_tex_cache[ckey] as Texture2D
+	var file: String = "props/lily-pond-winter.png" if (winter or _season == 3) else "props/lily-pond-autumn.png" if _season == 2 else "props/lily-pond.png"
+	var path: String = UNIFIED + file
+	var tex: Texture2D = null
 	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 28)
-	var fallback := UNIFIED + "props/lily-pond.png"
-	if ResourceLoader.exists(fallback):
-		return _native_smooth_from_path(fallback, 28)
-	return null
+		tex = _native_smooth_from_path(path, 28)
+	else:
+		var fallback: String = UNIFIED + "props/lily-pond.png"
+		if ResourceLoader.exists(fallback):
+			tex = _native_smooth_from_path(fallback, 28)
+	_season_tex_cache[ckey] = tex
+	return tex
 
 func moored_boat() -> Texture2D:
-	var path := UNIFIED + "props/boat.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 56)
-	return prop(9)
+	if _resolved_tex_cache.has("moored_boat"):
+		return _resolved_tex_cache["moored_boat"] as Texture2D
+	var path: String = UNIFIED + "props/boat.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 56) if ResourceLoader.exists(path) else prop(9)
+	_resolved_tex_cache["moored_boat"] = tex
+	return tex
 
 func scarecrow() -> Texture2D:
-	var path := UNIFIED + "props/scarecrow.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 36)
-	return farm_prop(1, 34)
+	if _resolved_tex_cache.has("scarecrow"):
+		return _resolved_tex_cache["scarecrow"] as Texture2D
+	var path: String = UNIFIED + "props/scarecrow.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 36) if ResourceLoader.exists(path) else farm_prop(1, 34)
+	_resolved_tex_cache["scarecrow"] = tex
+	return tex
 
 func minecart_prop() -> Texture2D:
-	var path := UNIFIED + "props/minecart.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 28)
-	return null
+	if _resolved_tex_cache.has("minecart_prop"):
+		return _resolved_tex_cache["minecart_prop"] as Texture2D
+	var path: String = UNIFIED + "props/minecart.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 28) if ResourceLoader.exists(path) else null
+	_resolved_tex_cache["minecart_prop"] = tex
+	return tex
 
 func quarry_prop() -> Texture2D:
-	var path := UNIFIED + "props/quarry-rocks.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 32)
-	return null
+	if _resolved_tex_cache.has("quarry_prop"):
+		return _resolved_tex_cache["quarry_prop"] as Texture2D
+	var path: String = UNIFIED + "props/quarry-rocks.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 32) if ResourceLoader.exists(path) else null
+	_resolved_tex_cache["quarry_prop"] = tex
+	return tex
 
 func flower_bush() -> Texture2D:
+	if _season_tex_cache.has("flower_bush"):
+		return _season_tex_cache["flower_bush"] as Texture2D
+	var tex: Texture2D = null
 	if _season == 2:
-		var apath := UNIFIED + "nature/flower-autumn.png"
+		var apath: String = UNIFIED + "nature/flower-autumn.png"
 		if ResourceLoader.exists(apath):
-			return _native_smooth_from_path(apath, 20)
-	var path := UNIFIED + "nature/flower-bush.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 20)
-	return prop(12)
+			tex = _native_smooth_from_path(apath, 20)
+	if tex == null:
+		var path: String = UNIFIED + "nature/flower-bush.png"
+		tex = _native_smooth_from_path(path, 20) if ResourceLoader.exists(path) else prop(12)
+	_season_tex_cache["flower_bush"] = tex
+	return tex
 
 func deep_cave_entry() -> Texture2D:
-	var path := UNIFIED + "props/deep-cave.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 64)
-	return _native(piece("landmarks-v3.png",4,2,0,1),62)
+	if _resolved_tex_cache.has("deep_cave_entry"):
+		return _resolved_tex_cache["deep_cave_entry"] as Texture2D
+	var path: String = UNIFIED + "props/deep-cave.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 64) if ResourceLoader.exists(path) else _native(piece("landmarks-v3.png", 4, 2, 0, 1), 62)
+	_resolved_tex_cache["deep_cave_entry"] = tex
+	return tex
 
 func desert_palm() -> Texture2D:
-	var path := UNIFIED + "props/desert-palm.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 48)
-	return null
+	if _resolved_tex_cache.has("desert_palm"):
+		return _resolved_tex_cache["desert_palm"] as Texture2D
+	var path: String = UNIFIED + "props/desert-palm.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 48) if ResourceLoader.exists(path) else null
+	_resolved_tex_cache["desert_palm"] = tex
+	return tex
 
 func desert_cactus() -> Texture2D:
-	var path := UNIFIED + "props/desert-cactus.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 24)
-	return null
+	if _resolved_tex_cache.has("desert_cactus"):
+		return _resolved_tex_cache["desert_cactus"] as Texture2D
+	var path: String = UNIFIED + "props/desert-cactus.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 24) if ResourceLoader.exists(path) else null
+	_resolved_tex_cache["desert_cactus"] = tex
+	return tex
 
 func greenhouse_fern() -> Texture2D:
-	var path := UNIFIED + "props/greenhouse-fern.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 20)
-	return null
+	if _resolved_tex_cache.has("greenhouse_fern"):
+		return _resolved_tex_cache["greenhouse_fern"] as Texture2D
+	var path: String = UNIFIED + "props/greenhouse-fern.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 20) if ResourceLoader.exists(path) else null
+	_resolved_tex_cache["greenhouse_fern"] = tex
+	return tex
 
 func travel_cart() -> Texture2D:
-	var path := UNIFIED + "props/travel-cart.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 56)
-	return farm_prop(0, 56)
+	if _resolved_tex_cache.has("travel_cart"):
+		return _resolved_tex_cache["travel_cart"] as Texture2D
+	var path: String = UNIFIED + "props/travel-cart.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 56) if ResourceLoader.exists(path) else farm_prop(0, 56)
+	_resolved_tex_cache["travel_cart"] = tex
+	return tex
 
 func tidal_rock(flipped: bool = false) -> Texture2D:
-	var path := UNIFIED + "props/tidal-rock.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 22)
-	return prop(1 if flipped else 0)
+	var ckey: String = "tidal_rock_1" if flipped else "tidal_rock_0"
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
+	var path: String = UNIFIED + "props/tidal-rock.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 22) if ResourceLoader.exists(path) else prop(1 if flipped else 0)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func kelp_rack() -> Texture2D:
-	var path := UNIFIED + "props/kelp-rack.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 26)
-	return prop(5)
+	if _resolved_tex_cache.has("kelp_rack"):
+		return _resolved_tex_cache["kelp_rack"] as Texture2D
+	var path: String = UNIFIED + "props/kelp-rack.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 26) if ResourceLoader.exists(path) else prop(5)
+	_resolved_tex_cache["kelp_rack"] = tex
+	return tex
 
 func furniture(id: int) -> Texture2D:
-	var rebuilt: Dictionary = {0:0, 1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 10:8, 11:9}
-	if rebuilt.has(id):
-		var index: int = int(rebuilt[id])
-		var heights: Array[int] = [54,42,32,30,46,50,26,22,26,34,30,22]
-		var path := UNIFIED + "interiors/furn_%d.png" % id
-		if ResourceLoader.exists(path):
-			return _native_smooth_from_path(path, heights[index])
-		return _farm_piece("furniture.png", 4, 3, index % 4, index / 4, heights[index])
-	var definitions: Array = [["props_c.png", 1, 1], ["props_c.png", 2, 1], ["props_c.png", 3, 1], ["props_d.png", 0, 0], ["props_e.png", 2, 0], ["props_e.png", 3, 0], ["props_e.png", 1, 0], ["props_e.png", 0, 0], ["props_f.png", 0, 1], ["props_f.png", 3, 0], ["props_d.png", 3, 1], ["props_d.png", 1, 0], ["props_f.png", 2, 1], ["props_f.png", 3, 1], ["props_d.png", 2, 0]]
-	if id < 0 or id >= definitions.size():
-		return null
-	var entry: Array = definitions[id]
-	return _piece_native(str(entry[0]), 4, 2, int(entry[1]), int(entry[2]), 30)
+	var ckey: Variant = (_TAG_FURNITURE << 20) | id if (id >= 0 and id < 1024) else ("furn:%d" % id)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
+	var tex: Texture2D = null
+	if FURNITURE_REBUILT.has(id):
+		var index: int = int(FURNITURE_REBUILT[id])
+		var path: String = UNIFIED + "interiors/furn_%d.png" % id
+		tex = _native_smooth_from_path(path, FURNITURE_HEIGHTS[index]) if ResourceLoader.exists(path) else _farm_piece("furniture.png", 4, 3, index % 4, index / 4, FURNITURE_HEIGHTS[index])
+	elif id >= 0 and id < FURNITURE_DEFINITIONS.size():
+		var entry: Array = FURNITURE_DEFINITIONS[id]
+		tex = _piece_native(str(entry[0]), 4, 2, int(entry[1]), int(entry[2]), 30)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func museum_case(cabinet: int) -> Texture2D:
+	if cabinet != 0 and cabinet != 1:
+		return null
+	var ckey: String = "museum_case_0" if cabinet == 0 else "museum_case_1"
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
+	var tex: Texture2D
 	if cabinet == 0:
-		var path := UNIFIED + "interiors/artifact-case.png"
-		if ResourceLoader.exists(path):
-			return _native_smooth_from_path(path, 46)
-		return _native_from_path("res://assets/art/museum-smith-v1/artifact-case.png", 46)
-	if cabinet == 1:
-		var path := UNIFIED + "interiors/mineral-case.png"
-		if ResourceLoader.exists(path):
-			return _native_smooth_from_path(path, 46)
-		return _native_from_path("res://assets/art/museum-smith-v1/mineral-case.png", 46)
-	return null
+		var path: String = UNIFIED + "interiors/artifact-case.png"
+		tex = _native_smooth_from_path(path, 46) if ResourceLoader.exists(path) else _native_from_path("res://assets/art/museum-smith-v1/artifact-case.png", 46)
+	else:
+		var path: String = UNIFIED + "interiors/mineral-case.png"
+		tex = _native_smooth_from_path(path, 46) if ResourceLoader.exists(path) else _native_from_path("res://assets/art/museum-smith-v1/mineral-case.png", 46)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func anvil() -> Texture2D:
-	var path := UNIFIED + "interiors/anvil.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 30)
-	return _native_from_path("res://assets/art/museum-smith-v1/anvil.png", 30)
+	if _resolved_tex_cache.has("anvil"):
+		return _resolved_tex_cache["anvil"] as Texture2D
+	var path: String = UNIFIED + "interiors/anvil.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 30) if ResourceLoader.exists(path) else _native_from_path("res://assets/art/museum-smith-v1/anvil.png", 30)
+	_resolved_tex_cache["anvil"] = tex
+	return tex
 
 func workbench() -> Texture2D:
-	var path := UNIFIED + "interiors/workbench.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 30)
-	return _farm_piece("furniture.png", 4, 3, 2, 2, 30)
+	if _resolved_tex_cache.has("workbench"):
+		return _resolved_tex_cache["workbench"] as Texture2D
+	var path: String = UNIFIED + "interiors/workbench.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 30) if ResourceLoader.exists(path) else _farm_piece("furniture.png", 4, 3, 2, 2, 30)
+	_resolved_tex_cache["workbench"] = tex
+	return tex
 
 func pet() -> Texture2D:
-	var path := UNIFIED + "interiors/pet.png"
-	if ResourceLoader.exists(path):
-		return _native_smooth_from_path(path, 22)
-	return _farm_piece("furniture.png", 4, 3, 3, 2, 22)
+	if _resolved_tex_cache.has("pet"):
+		return _resolved_tex_cache["pet"] as Texture2D
+	var path: String = UNIFIED + "interiors/pet.png"
+	var tex: Texture2D = _native_smooth_from_path(path, 22) if ResourceLoader.exists(path) else _farm_piece("furniture.png", 4, 3, 3, 2, 22)
+	_resolved_tex_cache["pet"] = tex
+	return tex
 
 func npc(id: int) -> Texture2D:
+	var ckey: Variant = (_TAG_NPC << 20) | id if (id >= 0 and id < 1024) else ("npc:%d" % id)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
 	var safe_id: int = clampi(id, 0, 27)
-	var unified_path := UNIFIED + "chars/npc_%d.png" % safe_id
+	var unified_path: String = UNIFIED + "chars/npc_%d.png" % safe_id
+	var tex: Texture2D
 	if ResourceLoader.exists(unified_path):
-		return _native_smooth_from_path(unified_path, 22 if safe_id == 21 else 28)
-	if id == 8:
-		return _farm_piece("mayor.png", 1, 1, 0, 0, 28)
-	if id >= 0 and id < 5:
-		return _farm_piece("villagers.png", 3, 2, id % 3, id / 3, 28)
-	if id == 21:
-		return _farm_piece("villagers.png", 3, 2, 2, 1, 22)
-	return _piece_native("npc_%s.png" % ["a", "b", "c", "d"][safe_id / 7], 4, 2, (safe_id % 7) % 4, (safe_id % 7) / 4, 28)
+		tex = _native_smooth_from_path(unified_path, 22 if safe_id == 21 else 28)
+	elif id == 8:
+		tex = _farm_piece("mayor.png", 1, 1, 0, 0, 28)
+	elif id >= 0 and id < 5:
+		tex = _farm_piece("villagers.png", 3, 2, id % 3, id / 3, 28)
+	elif id == 21:
+		tex = _farm_piece("villagers.png", 3, 2, 2, 1, 22)
+	else:
+		tex = _piece_native("npc_%s.png" % NPC_SHEETS[safe_id / 7], 4, 2, (safe_id % 7) % 4, (safe_id % 7) / 4, 28)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 func npc_portrait(id: int) -> Texture2D:
 	var safe_id: int = clampi(id, 0, 27)
@@ -995,19 +1230,19 @@ func npc_portrait(id: int) -> Texture2D:
 		return _native_cache[key] as Texture2D
 	var unified_path := UNIFIED + "chars/npc_%d.png" % safe_id
 	if ResourceLoader.exists(unified_path):
-		var src: Image = _source(unified_path)
+		var src: Image = _source(unified_path, false)
 		if src != null:
-			var rgba: Image = src.duplicate()
+			var rgba: Image = src
 			if rgba.get_format() != Image.FORMAT_RGBA8:
+				rgba = src.duplicate() as Image
 				rgba.convert(Image.FORMAT_RGBA8)
-			var hard: Image = _hard_image(rgba)
-			var used: Rect2i = hard.get_used_rect() if hard != null else Rect2i()
+			var used: Rect2i = _hard_used_rect(rgba)
 			if used.has_area():
-				var bust_h := maxi(1, roundi(float(used.size.y) * 0.72))
+				var bust_h: int = maxi(1, roundi(float(used.size.y) * 0.72))
 				var bust: Image = rgba.get_region(Rect2i(used.position, Vector2i(used.size.x, bust_h)))
-				var scale_factor := minf(56.0 / float(bust.get_width()), 58.0 / float(bust.get_height()))
-				var fw := maxi(1, roundi(float(bust.get_width()) * scale_factor))
-				var fh := maxi(1, roundi(float(bust.get_height()) * scale_factor))
+				var scale_factor: float = minf(56.0 / float(bust.get_width()), 58.0 / float(bust.get_height()))
+				var fw: int = maxi(1, roundi(float(bust.get_width()) * scale_factor))
+				var fh: int = maxi(1, roundi(float(bust.get_height()) * scale_factor))
 				var smooth: Image = _native_smooth_pixels(bust, fw, fh)
 				if smooth != null:
 					var canvas := Image.create(64, 64, false, Image.FORMAT_RGBA8)
@@ -1025,44 +1260,50 @@ func player(facing: float, frame: int) -> Dictionary:
 	var side: bool = absf(cos(safe_facing)) > absf(sin(safe_facing))
 	var row: int = (2 if cos(safe_facing) > 0.0 else 1) if side else (0 if sin(safe_facing) >= 0.0 else 3)
 	var column: int = posmod(frame, 4)
-	var cache_key := "actor:%d:%d" % [row, column]
-	if _native_cache.has(cache_key):
-		return {"texture":_native_cache[cache_key], "mirror":false}
-	var unified_player := UNIFIED + "chars/player.png"
-	var use_smooth := ResourceLoader.exists(unified_player)
+	var slot: int = (row << 2) | column
+	if _actor_pose_cache.has(slot):
+		return {"texture": _actor_pose_cache[slot], "mirror": false}
+	var unified_player: String = UNIFIED + "chars/player.png"
+	var use_smooth: bool = ResourceLoader.exists(unified_player)
 	# The generated sheet uses 300px spacing with a 40px left gutter. Uniform
 	# row crops preserve the same body axis and sole baseline for all four poses;
 	# independently fitting each pose to its opaque bounds causes visible wobble.
 	if not _actor_rows.has(row):
-		var original: Image = _source(unified_player if use_smooth else FARM + "player.png")
+		_actor_sheet_path = unified_player if use_smooth else FARM + "player.png"
+		var original: Image = _source(_actor_sheet_path)
 		if original == null:
 			_actor_rows[row] = {}
-			return {"texture":null, "mirror":false}
+			return {"texture": null, "mirror": false}
 		var cells: Array[Image] = []
 		var shared: Rect2i = Rect2i()
 		for index: int in range(4):
 			var raw_cell: Image = original.get_region(Rect2i(40 + index * 300, row * 300, 300, 300))
 			if raw_cell.get_format() != Image.FORMAT_RGBA8:
 				raw_cell.convert(Image.FORMAT_RGBA8)
-			var hard := _hard_image(raw_cell)
-			if hard == null:
-				_actor_rows[row] = {}
-				return {"texture":null, "mirror":false}
-			cells.append(raw_cell if use_smooth else hard)
-			var used: Rect2i = hard.get_used_rect()
-			shared = shared.merge(used) if shared.has_area() else used
-		_actor_rows[row] = {"cells":cells, "crop":shared, "smooth":use_smooth}
+			if use_smooth:
+				var used: Rect2i = _hard_used_rect(raw_cell)
+				cells.append(raw_cell)
+				shared = shared.merge(used) if shared.has_area() else used
+			else:
+				var hard: Image = _hard_image(raw_cell)
+				if hard == null:
+					_actor_rows[row] = {}
+					return {"texture": null, "mirror": false}
+				cells.append(hard)
+				var used: Rect2i = hard.get_used_rect()
+				shared = shared.merge(used) if shared.has_area() else used
+		_actor_rows[row] = {"cells": cells, "crop": shared, "smooth": use_smooth}
 	var definition: Dictionary = _actor_rows[row]
 	if definition.is_empty():
-		return {"texture":null, "mirror":false}
+		return {"texture": null, "mirror": false}
 	var crop_rect: Rect2i = definition.get("crop", Rect2i())
 	if not crop_rect.has_area():
-		return {"texture":null, "mirror":false}
+		return {"texture": null, "mirror": false}
 	var pixels: Image = (definition["cells"][column] as Image).get_region(crop_rect)
 	if pixels.is_empty() or pixels.get_width() <= 0 or pixels.get_height() <= 0:
-		return {"texture":null, "mirror":false}
+		return {"texture": null, "mirror": false}
 	var is_smooth: bool = _as_bool(definition.get("smooth", false))
-	var scale := minf(26.0 / float(pixels.get_height()), 20.0 / float(pixels.get_width()))
+	var scale: float = minf(26.0 / float(pixels.get_height()), 20.0 / float(pixels.get_width()))
 	var width: int = maxi(1, roundi(float(pixels.get_width()) * scale))
 	var height: int = maxi(1, roundi(float(pixels.get_height()) * scale))
 	pixels.resize(width, height, Image.INTERPOLATE_LANCZOS if is_smooth else Image.INTERPOLATE_NEAREST)
@@ -1079,55 +1320,72 @@ func player(facing: float, frame: int) -> Dictionary:
 		pixels.set_data(width, height, false, Image.FORMAT_RGBA8, data)
 	_palette_image(pixels)
 	var pose_used: Rect2i = pixels.get_used_rect()
-	if not pose_used.has_area():
-		_native_cache[cache_key] = null
-		return {"texture":null, "mirror":false}
-	var canvas: Image = Image.create(24, 28, false, Image.FORMAT_RGBA8)
-	canvas.fill(Color.TRANSPARENT)
-	var dst_x: int = clampi((24 - width) / 2, 2 - pose_used.position.x, 22 - pose_used.end.x)
-	var dst_y: int = 28 - pose_used.end.y
-	canvas.blit_rect(pixels, Rect2i(0, 0, width, height), Vector2i(dst_x, dst_y))
-	var texture: ImageTexture = ImageTexture.create_from_image(canvas)
-	_native_cache[cache_key] = texture
-	return {"texture":texture, "mirror":false}
+	var texture: Texture2D = null
+	if pose_used.has_area():
+		var canvas: Image = Image.create(24, 28, false, Image.FORMAT_RGBA8)
+		canvas.fill(Color.TRANSPARENT)
+		var dst_x: int = clampi((24 - width) / 2, 2 - pose_used.position.x, 22 - pose_used.end.x)
+		var dst_y: int = 28 - pose_used.end.y
+		canvas.blit_rect(pixels, Rect2i(0, 0, width, height), Vector2i(dst_x, dst_y))
+		texture = ImageTexture.create_from_image(canvas)
+	_actor_pose_cache[slot] = texture
+	var row_base: int = row << 2
+	if _actor_pose_cache.has(row_base) and _actor_pose_cache.has(row_base + 1) and _actor_pose_cache.has(row_base + 2) and _actor_pose_cache.has(row_base + 3):
+		_actor_rows.erase(row)
+		if _actor_pose_cache.size() >= 16 and not _actor_sheet_path.is_empty():
+			_images.erase(_actor_sheet_path)
+	return {"texture": texture, "mirror": false}
 
 func plant(id: int) -> Texture2D:
+	var ckey: Variant = (_TAG_PLANT << 20) | id if (id >= 0 and id < 1024) else ("plant:%d" % id)
+	if _season_tex_cache.has(ckey):
+		return _season_tex_cache[ckey] as Texture2D
+	var tex: Texture2D = _plant_uncached(id)
+	_season_tex_cache[ckey] = tex
+	return tex
+
+func _plant_uncached(id: int) -> Texture2D:
 	if id == 3 or id == 4:
-		var tree_file := "tree-spring.png"
+		var tree_file: String = "tree-spring.png"
 		if _season == 2:
 			tree_file = "tree-autumn.png"
 		elif _season == 3:
 			tree_file = "tree-winter.png"
 		elif id == 3:
 			tree_file = "tree-fruit.png"
-		var tree_path := UNIFIED + "nature/" + tree_file
+		var tree_path: String = UNIFIED + "nature/" + tree_file
 		if ResourceLoader.exists(tree_path):
 			return _native_smooth_from_path(tree_path, 64)
 		return _farm_piece(_environment(), 3, 2, 1 if id == 3 else 0, 1, 64)
 	if id == 0:
-		var bfile := "nature/bush-winter.png" if _season == 3 else "nature/bush-autumn.png" if _season == 2 else "nature/bush.png"
-		var bush_path := UNIFIED + bfile
+		var bfile: String = "nature/bush-winter.png" if _season == 3 else "nature/bush-autumn.png" if _season == 2 else "nature/bush.png"
+		var bush_path: String = UNIFIED + bfile
 		if ResourceLoader.exists(bush_path):
 			return _native_smooth_from_path(bush_path, 18)
 		return _farm_piece(_environment(), 3, 2, 2, 1, 14)
 	if id == 2:
-		var sbfile := "nature/bush-winter.png" if _season == 3 else "nature/bush-autumn.png" if _season == 2 else "nature/bush.png"
-		var small_bush_path := UNIFIED + sbfile
+		var sbfile: String = "nature/bush-winter.png" if _season == 3 else "nature/bush-autumn.png" if _season == 2 else "nature/bush.png"
+		var small_bush_path: String = UNIFIED + sbfile
 		if ResourceLoader.exists(small_bush_path):
 			return _native_smooth_from_path(small_bush_path, 13)
 		return _farm_piece(_environment(), 3, 2, 2, 1, 12)
 	if _season == 3:
-		var winter_path := UNIFIED + "nature/bush-winter.png"
+		var winter_path: String = UNIFIED + "nature/bush-winter.png"
 		if ResourceLoader.exists(winter_path):
 			return _native_smooth_from_path(winter_path, 15)
 		return _farm_piece(_environment(), 3, 2, 2, 1, 16)
-	var herb_path := UNIFIED + "nature/forage-herb.png"
+	var herb_path: String = UNIFIED + "nature/forage-herb.png"
 	if ResourceLoader.exists(herb_path):
 		return _native_smooth_from_path(herb_path, 16)
 	return _piece_native("plants.png", 5, 2, clampi(id, 0, 4), 0, 16)
 
 func prop(id: int) -> Texture2D:
-	return _piece_native("props_a.png" if id < 8 else "props_b.png", 4, 2, (id % 8) % 4, (id % 8) / 4, 68 if id == 9 else 32)
+	var ckey: Variant = (_TAG_PROP << 20) | id if (id >= 0 and id < 1024) else ("prop:%d" % id)
+	if _resolved_tex_cache.has(ckey):
+		return _resolved_tex_cache[ckey] as Texture2D
+	var tex: Texture2D = _piece_native("props_a.png" if id < 8 else "props_b.png", 4, 2, (id % 8) % 4, (id % 8) / 4, 68 if id == 9 else 32)
+	_resolved_tex_cache[ckey] = tex
+	return tex
 
 # South-facing white-chicken motion is an independent, reviewed native atlas.
 # Keep old livestock readers unchanged; callers fall back to their static animal
@@ -1327,45 +1585,72 @@ const WATER_WAVE_CREST := Color("7abcc0")
 const WATER_WAVE_SHADOW := Color("2b667a")
 const WATER_GLINT := Color("dcf2ec")
 
-func draw_coastal_water(canvas: CanvasItem, samples: Array, fallback: float, time: float, width: float = 640.0) -> void:
-	if canvas == null or samples.size() < 2 or not is_finite(fallback) or not is_finite(time) or not is_finite(width) or width <= 0.0:
+func draw_coastal_water(canvas: CanvasItem, samples: Array, fallback: float, time: float, width: float = 640.0, vis_override: Variant = null) -> void:
+	var s_count: int = samples.size()
+	if canvas == null or s_count < 2 or not is_finite(fallback) or not is_finite(time) or not is_finite(width) or width <= 0.0:
 		return
-	for s: Variant in samples:
-		if not (s is float or s is int) or not is_finite(float(s)):
-			return
-	var vis_var: Variant = _canvas_visible_rect(canvas, 16.0)
-	var has_vis := vis_var is Rect2
-	var vis_rect: Rect2 = vis_var if has_vis else Rect2(0.0, -1000.0, width, 2000.0)
+	var s0_v: Variant = samples[0]
+	var sm_v: Variant = samples[s_count / 2]
+	var s1_v: Variant = samples[s_count - 1]
+	if not (s0_v is float or s0_v is int) or not (sm_v is float or sm_v is int) or not (s1_v is float or s1_v is int):
+		return
+	var s0: float = float(s0_v)
+	var sm: float = float(sm_v)
+	var s1: float = float(s1_v)
+	if not is_finite(s0) or not is_finite(sm) or not is_finite(s1):
+		return
+	var same_samples: bool = is_same(samples, _water_cache_samples_ref) and s_count == _water_cache_samples_size and s0 == _water_cache_s0 and sm == _water_cache_sm and s1 == _water_cache_s1
+	if not same_samples:
+		for s: Variant in samples:
+			if not (s is float or s is int) or not is_finite(float(s)):
+				return
+	var vis_var: Variant = vis_override if vis_override is Rect2 else _canvas_visible_rect(canvas, 16.0)
+	var has_vis: bool = vis_var is Rect2
+	var vis_rect: Rect2 = vis_var as Rect2 if has_vis else Rect2(0.0, -1000.0, width, 2000.0)
 	if has_vis and (vis_rect.end.x <= 0.0 or vis_rect.position.x >= width):
 		return
-	var tick := int(floorf(time * 4.0))
-	var quantized_time := float(tick) * 0.25
-	var cache_valid: bool = not _water_band_runs.is_empty() and is_same(samples, _water_cache_samples_ref) and _water_cache_fallback == fallback and _water_cache_width == width and _water_cache_tick == tick
+	var tick: int = int(floorf(time * 4.0))
+	var quantized_time: float = float(tick) * 0.25
+	var cache_valid: bool = not _water_band_runs.is_empty() and same_samples and _water_cache_fallback == fallback and _water_cache_width == width and _water_cache_tick == tick
 	if not cache_valid:
 		_water_cache_samples_ref = samples
+		_water_cache_samples_size = s_count
+		_water_cache_s0 = s0
+		_water_cache_sm = sm
+		_water_cache_s1 = s1
 		_water_cache_fallback = fallback
 		_water_cache_width = width
 		_water_cache_tick = tick
 		_water_band_runs = [[], [], [], [], []]
 		_water_shore_runs = []
-		var cols := ceili(width)
+		var cols: int = ceili(width)
 		var open_x: PackedFloat32Array = PackedFloat32Array([-1.0, -1.0, -1.0, -1.0, -1.0])
 		var open_top: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
 		var open_bot: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
-		var shore_x := -1.0
-		var shore_y := -1.0
-		var step := 2
-		var x := 0
+		var shore_x: float = -1.0
+		var shore_y: float = -1.0
+		var step: int = 2
+		var x: int = 0
+		var sample_step: float = width / float(s_count - 1)
+		var inv_sample_step: float = 1.0 / sample_step
+		var qt_far: float = quantized_time * 0.08
+		var qt_mid: float = 1.2 + quantized_time * 0.06
 		while x < cols:
-			var seg_w := minf(float(step), width - float(x))
-			var sample_x := float(x) + seg_w * 0.5
-			var level := roundf(maxf(0.0, coastal_waterline_at(samples, fallback, sample_x, width)) * 2.0) * 0.5
-			var bands := coastal_water_bands(level, sample_x, quantized_time)
-			var prev_top := 0.0
+			var seg_w: float = minf(float(step), width - float(x))
+			var sample_x: float = float(x) + seg_w * 0.5
+			var s_idx: int = clampi(int(sample_x * inv_sample_step), 0, s_count - 2)
+			var wl_raw: float = lerpf(float(samples[s_idx]), float(samples[s_idx + 1]), clampf((sample_x - float(s_idx) * sample_step) * inv_sample_step, 0.0, 1.0))
+			var level: float = roundf(maxf(0.0, wl_raw) * 2.0) * 0.5
+			var b0: float = clampf(level * 0.30 + sin(sample_x * 0.012 + qt_far) * 1.4, 0.0, level)
+			var b1: float = clampf(level * 0.64 + sin(sample_x * 0.017 + qt_mid) * 1.8, b0, level)
+			var b2: float = clampf(level - 12.0, b1, level)
+			var b3: float = clampf(level - 4.0, b2, level)
+			var prev_top: float = 0.0
 			for b: int in range(5):
-				var b_top := roundf(prev_top * 2.0) * 0.5
-				var b_bot := roundf(float(bands[b]) * 2.0) * 0.5
-				prev_top = float(bands[b])
+				var band_val: float = b0 if b == 0 else b1 if b == 1 else b2 if b == 2 else b3 if b == 3 else level
+				var b_top: float = roundf(prev_top * 2.0) * 0.5
+				var b_bot: float = roundf(band_val * 2.0) * 0.5
+				prev_top = band_val
 				if b_bot <= b_top:
 					if open_x[b] >= 0.0:
 						(_water_band_runs[b] as Array).append(Rect2(open_x[b], open_top[b], float(x) - open_x[b], open_bot[b] - open_top[b]))
@@ -1482,24 +1767,47 @@ func coastal_flats_bands(samples: Array, fallback: float, seed: int, dike_y: flo
 		count += 1
 	return result
 
-func draw_coastal_flats(canvas: CanvasItem, samples: Array, fallback: float, seed: int, dike_y: float, width: float, exclusions: Array, mask_valid: bool = false) -> void:
-	if canvas == null or not mask_valid or samples.size() < 2 or samples.size() > 1025 or not is_finite(fallback) or not is_finite(width) or width <= 0.0 or not is_finite(dike_y): return
-	for sample: Variant in samples:
-		if not (sample is float or sample is int) or not is_finite(float(sample)): return
-	for exclusion: Variant in exclusions:
-		if not exclusion is Rect2 or not exclusion.position.is_finite() or not exclusion.size.is_finite(): return
-	var vis_var: Variant = _canvas_visible_rect(canvas, 16.0)
-	var has_vis := vis_var is Rect2
-	var vis_rect: Rect2 = vis_var if has_vis else Rect2(0.0, -1000.0, width, 2000.0)
+const FLATS_WET := Color("bbaa82")
+const FLATS_WET_HI := Color("ddd0a4")
+const FLATS_FOOT_HI := Color("aa9e7e")
+const FLATS_FOOT_LO := Color("958e76")
+const FLATS_P0_A := Color("d5c393")
+const FLATS_P0_B := Color("e8d7aa")
+const FLATS_P1_A := Color("66605a")
+const FLATS_P1_B := Color("aba38c")
+const FLATS_P1_C := Color("cec4a8")
+const FLATS_P1_D := Color("8a8170")
+const FLATS_P2_A := Color("81916a")
+const FLATS_P2_B := Color("516f50")
+const FLATS_P2_C := Color("5a7954")
+const FLATS_P2_D := Color("a4ae80")
+const FLATS_P3_A := Color("b5c5a4")
+const FLATS_P3_B := Color("d9d7b0")
+
+func draw_coastal_flats(canvas: CanvasItem, samples: Array, fallback: float, seed: int, dike_y: float, width: float, exclusions: Array, mask_valid: bool = false, vis_override: Variant = null) -> void:
+	var s_count: int = samples.size()
+	if canvas == null or not mask_valid or s_count < 2 or s_count > 1025 or not is_finite(fallback) or not is_finite(width) or width <= 0.0 or not is_finite(dike_y): return
+	var s0_v: Variant = samples[0]
+	var sm_v: Variant = samples[s_count / 2]
+	var s1_v: Variant = samples[s_count - 1]
+	if not (s0_v is float or s0_v is int) or not (sm_v is float or sm_v is int) or not (s1_v is float or s1_v is int): return
+	var s0: float = float(s0_v)
+	var sm: float = float(sm_v)
+	var s1: float = float(s1_v)
+	if not is_finite(s0) or not is_finite(sm) or not is_finite(s1): return
+	var same_samples: bool = is_same(samples, _flats_cache_samples_ref) and s_count == _flats_cache_samples_size and s0 == _flats_cache_s0 and sm == _flats_cache_sm and s1 == _flats_cache_s1
+	var same_excl: bool = is_same(exclusions, _flats_cache_excl_ref) or (exclusions.size() <= 64 and exclusions == _flats_cache_excl_copy)
+	var cache_ok: bool = same_samples and same_excl and _flats_cache_fallback == fallback and _flats_cache_seed == seed and _flats_cache_dike_y == dike_y and _flats_cache_width == width
+	if not cache_ok:
+		for sample: Variant in samples:
+			if not (sample is float or sample is int) or not is_finite(float(sample)): return
+		for exclusion: Variant in exclusions:
+			if not exclusion is Rect2 or not (exclusion as Rect2).position.is_finite() or not (exclusion as Rect2).size.is_finite(): return
+	var vis_var: Variant = vis_override if vis_override is Rect2 else _canvas_visible_rect(canvas, 16.0)
+	var has_vis: bool = vis_var is Rect2
+	var vis_rect: Rect2 = vis_var as Rect2 if has_vis else Rect2(0.0, -1000.0, width, 2000.0)
 	if has_vis and (vis_rect.end.x <= 0.0 or vis_rect.position.x >= width or vis_rect.position.y >= dike_y):
 		return
-	var s_count := samples.size()
-	var s0 := float(samples[0])
-	var sm := float(samples[s_count / 2])
-	var s1 := float(samples[s_count - 1])
-	var same_samples := is_same(samples, _flats_cache_samples_ref) and s_count == _flats_cache_samples_size and s0 == _flats_cache_s0 and sm == _flats_cache_sm and s1 == _flats_cache_s1
-	var same_excl := is_same(exclusions, _flats_cache_excl_ref) or (exclusions.size() <= 64 and exclusions == _flats_cache_excl_copy)
-	var cache_ok := same_samples and same_excl and _flats_cache_fallback == fallback and _flats_cache_seed == seed and _flats_cache_dike_y == dike_y and _flats_cache_width == width
 	if not cache_ok:
 		_flats_cache_samples_ref = samples
 		_flats_cache_samples_size = s_count
@@ -1519,34 +1827,33 @@ func draw_coastal_flats(canvas: CanvasItem, samples: Array, fallback: float, see
 		if has_vis and not rect.intersects(vis_rect):
 			continue
 		if band.kind == "wet":
-			canvas.draw_rect(rect,Color("bbaa82"))
-			if band.highlight: canvas.draw_rect(Rect2(rect.position,Vector2(rect.size.x,0.5)),Color("ddd0a4"))
+			canvas.draw_rect(rect, FLATS_WET)
+			if band.highlight: canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 0.5)), FLATS_WET_HI)
 		else:
-			canvas.draw_rect(rect,Color("aa9e7e") if band.highlight else Color("958e76"))
+			canvas.draw_rect(rect, FLATS_FOOT_HI if band.highlight else FLATS_FOOT_LO)
 	for patch: Dictionary in _flats_cache_patches:
 		var p: Vector2 = patch["pos"]
 		if has_vis and not vis_rect.has_point(p):
 			continue
 		match int(patch["kind"]):
 			0: # Shallow reflective wet sand; no dark deep-hole silhouette.
-				canvas.draw_rect(Rect2(p+Vector2(-3,0),Vector2(6,0.5)),Color("d5c393"))
-				canvas.draw_rect(Rect2(p+Vector2(-1,-0.5),Vector2(2,0.5)),Color("e8d7aa"))
+				canvas.draw_rect(Rect2(p + Vector2(-3, 0), Vector2(6, 0.5)), FLATS_P0_A)
+				canvas.draw_rect(Rect2(p + Vector2(-1, -0.5), Vector2(2, 0.5)), FLATS_P0_B)
 			1: # Varied, low reef cluster, within the checked 8x4 footprint.
-				canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-3.5,1),p+Vector2(-3,-1),p+Vector2(-1.5,-2),p+Vector2(0,-1),p+Vector2(0.5,1)]),Color("66605a"))
-				canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-2.8,-0.5),p+Vector2(-1.5,-1.5),p+Vector2(-0.5,-0.5),p+Vector2(-1,0.5)]),Color("aba38c"))
-				canvas.draw_rect(Rect2(p+Vector2(-2.5,-1),Vector2(1,0.5)),Color("cec4a8"))
-				canvas.draw_rect(Rect2(p+Vector2(1,0),Vector2(2,1)),Color("8a8170"))
-				canvas.draw_rect(Rect2(p+Vector2(1.5,-0.5),Vector2(1,0.5)),Color("cec4a8"))
+				canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(-3.5, 1), p + Vector2(-3, -1), p + Vector2(-1.5, -2), p + Vector2(0, -1), p + Vector2(0.5, 1)]), FLATS_P1_A)
+				canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(-2.8, -0.5), p + Vector2(-1.5, -1.5), p + Vector2(-0.5, -0.5), p + Vector2(-1, 0.5)]), FLATS_P1_B)
+				canvas.draw_rect(Rect2(p + Vector2(-2.5, -1), Vector2(1, 0.5)), FLATS_P1_C)
+				canvas.draw_rect(Rect2(p + Vector2(1, 0), Vector2(2, 1)), FLATS_P1_D)
+				canvas.draw_rect(Rect2(p + Vector2(1.5, -0.5), Vector2(1, 0.5)), FLATS_P1_C)
 			2: # A loose, asymmetrical seaweed group, not a harvestable item.
-				canvas.draw_rect(Rect2(p+Vector2(-3,0.5),Vector2(6,0.5)),Color("81916a"))
-				canvas.draw_line(p+Vector2(-2,1),p+Vector2(-2.5,-1),Color("516f50"),0.5)
-				canvas.draw_line(p+Vector2(-1,1),p+Vector2(-0.5,-2),Color("516f50"),0.5)
-				canvas.draw_line(p+Vector2(1,1),p+Vector2(2,-0.5),Color("5a7954"),0.5)
-				canvas.draw_rect(Rect2(p+Vector2(2.5,0),Vector2(1,0.5)),Color("a4ae80"))
-
+				canvas.draw_rect(Rect2(p + Vector2(-3, 0.5), Vector2(6, 0.5)), FLATS_P2_A)
+				canvas.draw_line(p + Vector2(-2, 1), p + Vector2(-2.5, -1), FLATS_P2_B, 0.5)
+				canvas.draw_line(p + Vector2(-1, 1), p + Vector2(-0.5, -2), FLATS_P2_B, 0.5)
+				canvas.draw_line(p + Vector2(1, 1), p + Vector2(2, -0.5), FLATS_P2_C, 0.5)
+				canvas.draw_rect(Rect2(p + Vector2(2.5, 0), Vector2(1, 0.5)), FLATS_P2_D)
 			3: # A pale, shallow tide-pool sheen, not a deep obstacle.
-				canvas.draw_rect(Rect2(p+Vector2(-2,-0.5),Vector2(4,1)),Color("b5c5a4"))
-				canvas.draw_rect(Rect2(p+Vector2(-1,-1),Vector2(2,0.5)),Color("d9d7b0"))
+				canvas.draw_rect(Rect2(p + Vector2(-2, -0.5), Vector2(4, 1)), FLATS_P3_A)
+				canvas.draw_rect(Rect2(p + Vector2(-1, -1), Vector2(2, 0.5)), FLATS_P3_B)
 
 func _dike_fill_rect(data: PackedByteArray, tex_w: int, tex_h: int, origin_y: float, rect: Rect2, col: Color) -> void:
 	var x0 := clampi(roundi(rect.position.x * 4.0), 0, tex_w)
@@ -1585,7 +1892,7 @@ func _dike_fill_rect(data: PackedByteArray, tex_w: int, tex_h: int, origin_y: fl
 
 # Draw the seawall beneath the actual raised walk polygons. The caller paints
 # those polygons afterward; no guessed entrance or collision is created here.
-func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float) -> void:
+func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float, vis_override: Variant = null) -> void:
 	if canvas == null or not is_finite(width) or width <= 0.0 or not geometry.has("beach_top") or not geometry.has("dike_top") or not geometry.has("village_top"): return
 	var b_v: Variant = geometry.get("beach_top")
 	var c_v: Variant = geometry.get("dike_top")
@@ -1598,7 +1905,7 @@ func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float) -
 	var sea_edge := maxf(beach,crest-2.0)
 	var toe := minf(village,crest+8.0)
 	if toe <= sea_edge: return
-	var vis_var: Variant = _canvas_visible_rect(canvas, 8.0)
+	var vis_var: Variant = vis_override if vis_override is Rect2 else _canvas_visible_rect(canvas, 8.0)
 	if vis_var is Rect2:
 		var vis_rect: Rect2 = vis_var
 		if vis_rect.end.x <= 0.0 or vis_rect.position.x >= width or vis_rect.end.y <= sea_edge or vis_rect.position.y >= toe + 2.0:
@@ -1671,8 +1978,8 @@ func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float) -
 			while tuft_x < width - 12.0:
 				var in_opening := (tuft_x >= 95.0 and tuft_x <= 113.0) or (tuft_x >= 222.0 and tuft_x <= 252.0)
 				if not in_opening:
-					var tc_dark := Color("9bb3c4") if _season == 3 else Color("427433")
-					var tc_hi := Color("dce9f2") if _season == 3 else Color("77b052")
+					var tc_dark: Color = Color("9bb3c4") if _season == 3 else Color("846934") if _season == 2 else Color("427433")
+					var tc_hi: Color = Color("dce9f2") if _season == 3 else Color("caa554") if _season == 2 else Color("77b052")
 					_dike_fill_rect(data, tex_w, tex_h, origin_y, Rect2(tuft_x, toe + 0.5, 2.5, 0.5), tc_dark)
 					_dike_fill_rect(data, tex_w, tex_h, origin_y, Rect2(tuft_x + 0.5, toe, 1.5, 0.5), tc_hi)
 				tuft_x += 23.0 + float(posmod(tuft_i * 7, 11))
@@ -1749,8 +2056,8 @@ func draw_coastal_dike(canvas: CanvasItem, geometry: Dictionary, width: float) -
 	while tuft_x < width - 12.0:
 		var in_opening := (tuft_x >= 95.0 and tuft_x <= 113.0) or (tuft_x >= 222.0 and tuft_x <= 252.0)
 		if not in_opening:
-			var tc_dark := Color("9bb3c4") if _season == 3 else Color("427433")
-			var tc_hi := Color("dce9f2") if _season == 3 else Color("77b052")
+			var tc_dark: Color = Color("9bb3c4") if _season == 3 else Color("846934") if _season == 2 else Color("427433")
+			var tc_hi: Color = Color("dce9f2") if _season == 3 else Color("caa554") if _season == 2 else Color("77b052")
 			canvas.draw_rect(Rect2(tuft_x, toe + 0.5, 2.5, 0.5), tc_dark)
 			canvas.draw_rect(Rect2(tuft_x + 0.5, toe, 1.5, 0.5), tc_hi)
 		tuft_x += 23.0 + float(posmod(tuft_i * 7, 11))
@@ -1782,6 +2089,39 @@ func coastal_polygon_rows(polygon: PackedVector2Array, spacing: float = 2.0) -> 
 		y += spacing
 	return rows
 
+const WALK_PILE_DARK := Color("4f311f")
+const WALK_PILE_HI := Color("8a5d3a")
+const WALK_PILE_WET := Color("2b4e4a")
+const WALK_PILE_RIPPLE := Color(0.72, 0.90, 0.92, 0.62)
+const WALK_SHADOW := Color(0.08, 0.14, 0.16, 0.28)
+const WALK_BORDER := Color("6d472d")
+const WALK_PLANK_A := Color("be935e")
+const WALK_PLANK_B := Color("b38754")
+const WALK_PLANK_C := Color("c89d68")
+const WALK_RIM_A := Color("dfc28d")
+const WALK_RIM_B := Color("d1b17a")
+const WALK_SEAM := Color("8c643e")
+const WALK_GRAIN_A := Color("966d43")
+const WALK_GRAIN_B := Color("d7b884")
+const WALK_BEAM := Color("8d603b")
+const WALK_BOLT := Color("4f3c33")
+const WALK_POST_DARK := Color("5b3926")
+const WALK_POST_CAP := Color("e5c994")
+const WALK_APRON_DARK := Color("7d725c")
+const WALK_APRON_MID := Color("b8ae90")
+const WALK_APRON_HI := Color("e0d5b5")
+const WALK_RAIL_DARK := Color("6d4429")
+const WALK_RAIL_HI := Color("cfa972")
+const WALK_ROPE_DARK := Color("7d6644")
+const WALK_ROPE_HI := Color("c4ab7e")
+
+func _walk_surface_fast_id(polygon: PackedVector2Array) -> int:
+	var n: int = polygon.size()
+	var p0: Vector2 = polygon[0]
+	var pm: Vector2 = polygon[n >> 1]
+	var pl: Vector2 = polygon[n - 1]
+	return (n * 73856093) ^ (roundi(p0.x * 16.0) * 19349663) ^ (roundi(p0.y * 16.0) * 83492791) ^ (roundi(pm.x * 16.0) * 265443576) ^ (roundi(pl.y * 16.0) * 1000003)
+
 func _walk_surface_key(polygon: PackedVector2Array) -> String:
 	var parts := PackedStringArray()
 	parts.resize(polygon.size())
@@ -1790,91 +2130,104 @@ func _walk_surface_key(polygon: PackedVector2Array) -> String:
 		parts[i] = "%.3f,%.3f" % [pt.x, pt.y]
 	return "|".join(parts)
 
-func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array) -> void:
+func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array, vis_override: Variant = null) -> void:
 	if canvas == null or polygon.size() < 3: return
-	for pt: Vector2 in polygon:
-		if not pt.is_finite():
-			return
-	var key := _walk_surface_key(polygon)
-	var cached: Dictionary
-	if _walk_surface_cache.has(key):
-		cached = _walk_surface_cache[key]
+	if not polygon[0].is_finite() or not polygon[polygon.size() >> 1].is_finite() or not polygon[polygon.size() - 1].is_finite():
+		return
+	var fast_id: int = _walk_surface_fast_id(polygon)
+	var cached: Dictionary = {}
+	var fast_hit: Variant = _walk_surface_cache.get(fast_id)
+	if fast_hit is Dictionary and (fast_hit as Dictionary).get("polygon") == polygon:
+		cached = fast_hit as Dictionary
 	else:
-		var bounds := Rect2(polygon[0], Vector2.ZERO)
-		var shadow_poly := PackedVector2Array()
-		shadow_poly.resize(polygon.size())
-		for i: int in range(polygon.size()):
-			bounds = bounds.expand(polygon[i])
-			shadow_poly[i] = polygon[i] + Vector2(1.0, 1.5)
-		var planks := coastal_polygon_rows(polygon, 2.5)
-		var pilings: Array[Vector2] = []
-		var rails: Array[PackedVector2Array] = []
-		var ropes: Array[PackedVector2Array] = []
-		var left_posts: Array[Vector2] = []
-		var right_posts: Array[Vector2] = []
-		var top_y := INF
-		var bot_y := -INF
-		for seg: PackedVector2Array in planks:
-			top_y = minf(top_y, seg[0].y)
-			bot_y = maxf(bot_y, seg[0].y)
-		for idx: int in range(planks.size()):
-			var seg := planks[idx]
-			var lx := seg[0].x + 0.5
-			var rx := seg[1].x - 0.5
-			var y := seg[0].y
-			if rx - lx <= 3.5:
-				continue
-			if idx % 7 == 2 or idx == planks.size() - 1:
-				pilings.append(Vector2(lx - 1.5, y))
-				pilings.append(Vector2(rx, y))
-			if idx % 5 == 1:
-				left_posts.append(Vector2(lx - 0.5, y - 1.5))
-				right_posts.append(Vector2(rx - 0.5, y - 1.5))
-			if idx > 0:
-				var prev := planks[idx - 1]
-				var plx := prev[0].x + 0.5
-				var prx := prev[1].x - 0.5
-				if prx - plx > 3.5 and y - prev[0].y <= 3.0 and y > top_y + 2.0 and y < bot_y - 2.0:
-					if absf(lx - plx) <= 1.5:
-						rails.append(PackedVector2Array([Vector2(plx, prev[0].y - 1.5), Vector2(lx, y - 1.5)]))
-					if absf(rx - prx) <= 1.5:
-						rails.append(PackedVector2Array([Vector2(prx - 0.5, prev[0].y - 1.5), Vector2(rx - 0.5, y - 1.5)]))
-		for i: int in range(left_posts.size() - 1):
-			var pa := left_posts[i]
-			var pb := left_posts[i + 1]
-			if pb.y - pa.y <= 20.0:
-				var mid := (pa + pb) * 0.5 + Vector2(-0.5, 1.5)
-				ropes.append(PackedVector2Array([pa, mid, pb]))
-		for i: int in range(right_posts.size() - 1):
-			var pa := right_posts[i]
-			var pb := right_posts[i + 1]
-			if pb.y - pa.y <= 20.0:
-				var mid := (pa + pb) * 0.5 + Vector2(0.5, 1.5)
-				ropes.append(PackedVector2Array([pa, mid, pb]))
-		cached = {
-			"bounds": bounds.grow(8.0),
-			"shadow": shadow_poly,
-			"planks": planks,
-			"pilings": pilings,
-			"rails": rails,
-			"ropes": ropes,
-		}
-		_walk_surface_cache[key] = cached
-	var vis_var: Variant = _canvas_visible_rect(canvas, 8.0)
+		for pt: Vector2 in polygon:
+			if not pt.is_finite():
+				return
+		var key: String = _walk_surface_key(polygon)
+		if _walk_surface_cache.has(key):
+			cached = _walk_surface_cache[key] as Dictionary
+		else:
+			var bounds := Rect2(polygon[0], Vector2.ZERO)
+			var shadow_poly := PackedVector2Array()
+			shadow_poly.resize(polygon.size())
+			for i: int in range(polygon.size()):
+				bounds = bounds.expand(polygon[i])
+				shadow_poly[i] = polygon[i] + Vector2(1.0, 1.5)
+			var planks := coastal_polygon_rows(polygon, 2.5)
+			var pilings: Array[Vector2] = []
+			var rails: Array[PackedVector2Array] = []
+			var ropes: Array[PackedVector2Array] = []
+			var ropes_hi: Array[PackedVector2Array] = []
+			var left_posts: Array[Vector2] = []
+			var right_posts: Array[Vector2] = []
+			var top_y := INF
+			var bot_y := -INF
+			for seg: PackedVector2Array in planks:
+				top_y = minf(top_y, seg[0].y)
+				bot_y = maxf(bot_y, seg[0].y)
+			for idx: int in range(planks.size()):
+				var seg := planks[idx]
+				var lx := seg[0].x + 0.5
+				var rx := seg[1].x - 0.5
+				var y := seg[0].y
+				if rx - lx <= 3.5:
+					continue
+				if idx % 7 == 2 or idx == planks.size() - 1:
+					pilings.append(Vector2(lx - 1.5, y))
+					pilings.append(Vector2(rx, y))
+				if idx % 5 == 1:
+					left_posts.append(Vector2(lx - 0.5, y - 1.5))
+					right_posts.append(Vector2(rx - 0.5, y - 1.5))
+				if idx > 0:
+					var prev := planks[idx - 1]
+					var plx := prev[0].x + 0.5
+					var prx := prev[1].x - 0.5
+					if prx - plx > 3.5 and y - prev[0].y <= 3.0 and y > top_y + 2.0 and y < bot_y - 2.0:
+						if absf(lx - plx) <= 1.5:
+							rails.append(PackedVector2Array([Vector2(plx, prev[0].y - 1.5), Vector2(lx, y - 1.5)]))
+						if absf(rx - prx) <= 1.5:
+							rails.append(PackedVector2Array([Vector2(prx - 0.5, prev[0].y - 1.5), Vector2(rx - 0.5, y - 1.5)]))
+			for i: int in range(left_posts.size() - 1):
+				var pa := left_posts[i]
+				var pb := left_posts[i + 1]
+				if pb.y - pa.y <= 20.0:
+					var mid := (pa + pb) * 0.5 + Vector2(-0.5, 1.5)
+					ropes.append(PackedVector2Array([pa, mid, pb]))
+					ropes_hi.append(PackedVector2Array([pa + Vector2(0.0, -0.5), mid + Vector2(0.0, -0.5), pb + Vector2(0.0, -0.5)]))
+			for i: int in range(right_posts.size() - 1):
+				var pa := right_posts[i]
+				var pb := right_posts[i + 1]
+				if pb.y - pa.y <= 20.0:
+					var mid := (pa + pb) * 0.5 + Vector2(0.5, 1.5)
+					ropes.append(PackedVector2Array([pa, mid, pb]))
+					ropes_hi.append(PackedVector2Array([pa + Vector2(0.0, -0.5), mid + Vector2(0.0, -0.5), pb + Vector2(0.0, -0.5)]))
+			cached = {
+				"polygon": polygon.duplicate(),
+				"bounds": bounds.grow(8.0),
+				"shadow": shadow_poly,
+				"planks": planks,
+				"pilings": pilings,
+				"rails": rails,
+				"ropes": ropes,
+				"ropes_hi": ropes_hi,
+			}
+			_walk_surface_cache[key] = cached
+		_walk_surface_cache[fast_id] = cached
+	var vis_var: Variant = vis_override if vis_override is Rect2 else _canvas_visible_rect(canvas, 8.0)
 	if vis_var is Rect2 and not (cached["bounds"] as Rect2).intersects(vis_var as Rect2):
 		return
 	# Vertical timber support pilings anchored outside the pier deck with wet-tide bases & water ripples.
 	for pile: Vector2 in cached["pilings"]:
 		var px := pile.x
 		var py := pile.y
-		canvas.draw_rect(Rect2(px, py - 0.5, 1.5, 4.5), Color("4f311f"))
-		canvas.draw_rect(Rect2(px, py - 0.5, 0.5, 4.5), Color("8a5d3a"))
-		canvas.draw_rect(Rect2(px, py + 3.0, 1.5, 1.0), Color("2b4e4a"))
-		canvas.draw_rect(Rect2(px - 0.5, py + 4.0, 2.5, 0.5), Color(0.72, 0.90, 0.92, 0.62))
+		canvas.draw_rect(Rect2(px, py - 0.5, 1.5, 4.5), WALK_PILE_DARK)
+		canvas.draw_rect(Rect2(px, py - 0.5, 0.5, 4.5), WALK_PILE_HI)
+		canvas.draw_rect(Rect2(px, py + 3.0, 1.5, 1.0), WALK_PILE_WET)
+		canvas.draw_rect(Rect2(px - 0.5, py + 4.0, 2.5, 0.5), WALK_PILE_RIPPLE)
 	# Drop shadow beneath pier/bridge deck over sand and water.
-	canvas.draw_colored_polygon(cached["shadow"], Color(0.08, 0.14, 0.16, 0.28))
+	canvas.draw_colored_polygon(cached["shadow"], WALK_SHADOW)
 	# Dark weathered timber border framing the deck edges.
-	canvas.draw_colored_polygon(polygon, Color("6d472d"))
+	canvas.draw_colored_polygon(polygon, WALK_BORDER)
 	var planks_list: Array = cached["planks"]
 	var row := 0
 	for segment: PackedVector2Array in planks_list:
@@ -1884,26 +2237,26 @@ func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array) 
 		if span <= 0.5:
 			row += 1
 			continue
-		var plank_col := Color("be935e") if row % 3 == 0 else Color("b38754") if row % 3 == 1 else Color("c89d68")
+		var plank_col := WALK_PLANK_A if row % 3 == 0 else WALK_PLANK_B if row % 3 == 1 else WALK_PLANK_C
 		# Individual weathered timber plank with crisp sunlit top rim, subtle salt grain & warm recessed seam.
 		canvas.draw_rect(Rect2(left.x, left.y - 1.0, span, 2.0), plank_col)
-		canvas.draw_rect(Rect2(left.x, left.y - 1.0, span, 0.5), Color("dfc28d") if row % 2 == 0 else Color("d1b17a"))
-		canvas.draw_rect(Rect2(left.x, left.y + 1.0, span, 0.5), Color("8c643e"))
+		canvas.draw_rect(Rect2(left.x, left.y - 1.0, span, 0.5), WALK_RIM_A if row % 2 == 0 else WALK_RIM_B)
+		canvas.draw_rect(Rect2(left.x, left.y + 1.0, span, 0.5), WALK_SEAM)
 		if span > 5.0 and row % 4 != 3:
 			var gx := left.x + 1.5 + float(posmod(row * 7, maxi(1, int(span - 4.0))))
-			canvas.draw_rect(Rect2(gx, left.y, minf(2.0, right.x - gx - 1.0), 0.5), Color("966d43") if row % 2 == 0 else Color("d7b884"))
+			canvas.draw_rect(Rect2(gx, left.y, minf(2.0, right.x - gx - 1.0), 0.5), WALK_GRAIN_A if row % 2 == 0 else WALK_GRAIN_B)
 		# Side edge beams + iron bolt heads + periodic pier mooring posts.
 		if span > 3.5:
-			canvas.draw_rect(Rect2(left.x, left.y - 1.0, 1.0, 2.5), Color("8d603b"))
-			canvas.draw_rect(Rect2(right.x - 1.0, left.y - 1.0, 1.0, 2.5), Color("8d603b"))
+			canvas.draw_rect(Rect2(left.x, left.y - 1.0, 1.0, 2.5), WALK_BEAM)
+			canvas.draw_rect(Rect2(right.x - 1.0, left.y - 1.0, 1.0, 2.5), WALK_BEAM)
 			if row % 2 == 0:
-				canvas.draw_rect(Rect2(left.x + 1.0, left.y - 0.5, 0.5, 0.5), Color("4f3c33"))
-				canvas.draw_rect(Rect2(right.x - 1.5, left.y - 0.5, 0.5, 0.5), Color("4f3c33"))
+				canvas.draw_rect(Rect2(left.x + 1.0, left.y - 0.5, 0.5, 0.5), WALK_BOLT)
+				canvas.draw_rect(Rect2(right.x - 1.5, left.y - 0.5, 0.5, 0.5), WALK_BOLT)
 			if row % 5 == 1:
 				# Sturdy timber pier posts along both edges of the boardwalk.
 				for px: float in [left.x - 0.5, right.x - 1.0]:
-					canvas.draw_rect(Rect2(px, left.y - 2.5, 1.5, 3.0), Color("5b3926"))
-					canvas.draw_rect(Rect2(px, left.y - 2.5, 1.5, 0.5), Color("e5c994"))
+					canvas.draw_rect(Rect2(px, left.y - 2.5, 1.5, 3.0), WALK_POST_DARK)
+					canvas.draw_rect(Rect2(px, left.y - 2.5, 1.5, 0.5), WALK_POST_CAP)
 		row += 1
 	# Grounded stone-and-timber landing threshold apron at the south entrance of each boardwalk.
 	if not planks_list.is_empty():
@@ -1911,16 +2264,19 @@ func draw_coastal_walk_surface(canvas: CanvasItem, polygon: PackedVector2Array) 
 		var sx0 := south[0].x - 0.5
 		var sspan := (south[1].x + 0.5) - sx0
 		if sspan > 3.0:
-			canvas.draw_rect(Rect2(sx0, south[0].y + 1.5, sspan, 2.0), Color("7d725c"))
-			canvas.draw_rect(Rect2(sx0 + 0.5, south[0].y + 1.5, sspan - 1.0, 1.5), Color("b8ae90"))
-			canvas.draw_rect(Rect2(sx0 + 0.5, south[0].y + 1.5, sspan - 1.0, 0.5), Color("e0d5b5"))
+			canvas.draw_rect(Rect2(sx0, south[0].y + 1.5, sspan, 2.0), WALK_APRON_DARK)
+			canvas.draw_rect(Rect2(sx0 + 0.5, south[0].y + 1.5, sspan - 1.0, 1.5), WALK_APRON_MID)
+			canvas.draw_rect(Rect2(sx0 + 0.5, south[0].y + 1.5, sspan - 1.0, 0.5), WALK_APRON_HI)
 	# Low weathered timber side handrails & sagging marine ropes between pier posts.
 	for rail: PackedVector2Array in cached["rails"]:
-		canvas.draw_line(rail[0], rail[1], Color("6d4429"), 1.0)
-		canvas.draw_line(rail[0] + Vector2(0.0, -0.5), rail[1] + Vector2(0.0, -0.5), Color("cfa972"), 0.5)
-	for rope: PackedVector2Array in cached.get("ropes", []):
-		canvas.draw_polyline(rope, Color("7d6644"), 1.0)
-		canvas.draw_polyline(PackedVector2Array([rope[0] + Vector2(0, -0.25), rope[1] + Vector2(0, -0.25), rope[2] + Vector2(0, -0.25)]), Color("c4ab7e"), 0.5)
+		canvas.draw_line(rail[0], rail[1], WALK_RAIL_DARK, 1.0)
+		canvas.draw_line(rail[0] + Vector2(0.0, -0.5), rail[1] + Vector2(0.0, -0.5), WALK_RAIL_HI, 0.5)
+	var ropes_list: Array = cached.get("ropes", [])
+	var ropes_hi_list: Array = cached.get("ropes_hi", [])
+	for ri: int in range(ropes_list.size()):
+		canvas.draw_polyline(ropes_list[ri] as PackedVector2Array, WALK_ROPE_DARK, 1.0)
+		if ri < ropes_hi_list.size():
+			canvas.draw_polyline(ropes_hi_list[ri] as PackedVector2Array, WALK_ROPE_HI, 0.5)
 
 # Roads are painted from the supplied authoritative centerline and width. The
 # darker rim and sparse sand flecks stay inside that visual stroke.
@@ -1962,23 +2318,33 @@ func coastal_lake_marks(rows: Array) -> Array[Dictionary]:
 			if finish>start: marks.append({"a":Vector2(start,a.y),"b":Vector2(finish,a.y),"kind":1})
 	return marks
 
+const LAKE_MARK_EDGE := Color("9abca6")
+const LAKE_MARK_GLINT := Color("a5ccc0")
+const LAKE_PAD_DARK := Color("3c703b")
+const LAKE_PAD_HI := Color("5da34a")
+const LAKE_LOTUS := Color("f5b6c8")
+
 func draw_coastal_lake_details(canvas: CanvasItem, rows: Array) -> void:
-	for mark: Dictionary in coastal_lake_marks(rows):
-		var color := Color("9abca6") if int(mark.kind)==0 else Color("a5ccc0")
-		canvas.draw_line(mark.a,mark.b,color,0.5)
+	if not (is_same(rows, _lake_marks_rows_ref) and rows.size() == _lake_marks_rows_size):
+		_lake_marks_rows_ref = rows
+		_lake_marks_rows_size = rows.size()
+		_lake_marks_cache = coastal_lake_marks(rows)
+	for mark: Dictionary in _lake_marks_cache:
+		var color: Color = LAKE_MARK_EDGE if int(mark["kind"]) == 0 else LAKE_MARK_GLINT
+		canvas.draw_line(mark["a"] as Vector2, mark["b"] as Vector2, color, 0.5)
 	if _season == 3 or rows.size() < 8:
 		return
-	var pad_count := 0
+	var pad_count: int = 0
 	for i: int in range(2, rows.size() - 2, maxi(3, rows.size() / 4)):
 		var span: PackedVector2Array = rows[i]
-		var w := span[1].x - span[0].x
+		var w: float = span[1].x - span[0].x
 		if w < 10.0: continue
-		var px := span[0].x + w * (0.28 if pad_count % 2 == 0 else 0.72)
-		var py := span[0].y
-		canvas.draw_rect(Rect2(px - 1.5, py - 0.5, 3.0, 1.5), Color("3c703b"))
-		canvas.draw_rect(Rect2(px - 1.0, py - 0.5, 2.0, 1.0), Color("5da34a"))
+		var px: float = span[0].x + w * (0.28 if pad_count % 2 == 0 else 0.72)
+		var py: float = span[0].y
+		canvas.draw_rect(Rect2(px - 1.5, py - 0.5, 3.0, 1.5), LAKE_PAD_DARK)
+		canvas.draw_rect(Rect2(px - 1.0, py - 0.5, 2.0, 1.0), LAKE_PAD_HI)
 		if _season < 2 and pad_count % 2 == 0:
-			canvas.draw_rect(Rect2(px - 0.5, py - 1.0, 1.0, 1.0), Color("f5b6c8"))
+			canvas.draw_rect(Rect2(px - 0.5, py - 1.0, 1.0, 1.0), LAKE_LOTUS)
 		pad_count += 1
 		if pad_count >= 4: break
 
