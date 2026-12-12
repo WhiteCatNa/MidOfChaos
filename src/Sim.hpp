@@ -39,7 +39,8 @@ TideInfo ComputeTide(const Clock& c, Weather weather);
 const char* TidePhaseName(TidePhase p);
 const char* TideHint(const TideInfo& t);
 
-// Next low after 06:00 on each of the next `daysAhead` calendar days.
+// Next low after 06:00 on each of the next `daysAhead` calendar days
+// (promoted to that day's deepest spring-tide low if one occurs outside 06:00+).
 struct TideLowMark {
   int year = 1;
   int day = 1;

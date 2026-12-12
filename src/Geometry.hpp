@@ -85,7 +85,9 @@ struct WorldGeometry {
 // Immutable per-layout catalogues; no global mutable current-layout selector.
 const WorldGeometry& Geometry(LayoutId id);
 const GeometryLandmark* FindLandmark(LayoutId id, const std::string& key);
+const GeometryLandmark* FindLandmark(LayoutId id, const char* key);
 const GeometryNpcAnchor* FindNpcAnchor(LayoutId id, const std::string& key);
+const GeometryNpcAnchor* FindNpcAnchor(LayoutId id, const char* key);
 bool GeometryContains(const std::vector<Vec2>& polygon, Vec2 at);
 bool GeometryBuildingContains(LayoutId id, Vec2 at, float margin=0);
 float GeometryWaterline(LayoutId id, float base, float x, uint64_t seed);

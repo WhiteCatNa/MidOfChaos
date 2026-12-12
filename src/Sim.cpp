@@ -1,6 +1,7 @@
 #include "Sim.hpp"
 #include "Content.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -15,15 +16,117 @@ constexpr double kS2Freq = 2.0 * kPi / kS2Minutes;
 constexpr double kN2Freq = 2.0 * kPi / kN2Minutes;
 
 int WrapDay(int day) {
-  while (day > kDaysPerYear) day -= kDaysPerYear;
-  while (day < 1) day += kDaysPerYear;
-  return day;
+  int r = (day - 1) % kDaysPerYear;
+  if (r < 0) r += kDaysPerYear;
+  return r + 1;
 }
 
-// Shared scan used by ComputeTide: finds next low/high in one pass.
-// Returns {lowDt, highDt}. Exactly matches the per-wantHigh scan
-// (step 4, same thresholds) but halves RawTideHeight calls.
-inline std::pair<float, float> ComputeNextPair(double fromAbs, int maxScanMin);
+// 2-minute phasor-rotation stepper for the 3-constituent tide harmonic.
+// Computes 3 sin/cos pairs once at `fromAbs`, then advances each 2-min step
+// with pure FMAs (bit-identical dt to repeated RawTideHeight calls).
+struct TidePhasor {
+  double sm, cm, ss, cs, sn, cn;
+
+  explicit TidePhasor(double fromAbs) {
+    const double t0 = fromAbs + kTidePhaseOffset;
+    const double am = t0 * kM2Freq;
+    const double as = t0 * kS2Freq;
+    const double an = t0 * kN2Freq;
+    sm = std::sin(am);
+    cm = std::cos(am);
+    ss = std::sin(as);
+    cs = std::cos(as);
+    sn = std::sin(an);
+    cn = std::cos(an);
+  }
+
+  float Height() const {
+    double h = 0.50 + 0.33 * sm + 0.11 * ss + 0.06 * sn;
+    if (h < 0.02) h = 0.02;
+    if (h > 0.98) h = 0.98;
+    return static_cast<float>(h);
+  }
+
+  void Step2Min() {
+    static const double kSinM2 = std::sin(2.0 * kM2Freq);
+    static const double kCosM2 = std::cos(2.0 * kM2Freq);
+    static const double kSinS2 = std::sin(2.0 * kS2Freq);
+    static const double kCosS2 = std::cos(2.0 * kS2Freq);
+    static const double kSinN2 = std::sin(2.0 * kN2Freq);
+    static const double kCosN2 = std::cos(2.0 * kN2Freq);
+    const double nsm = sm * kCosM2 + cm * kSinM2;
+    cm = cm * kCosM2 - sm * kSinM2;
+    sm = nsm;
+    const double nss = ss * kCosS2 + cs * kSinS2;
+    cs = cs * kCosS2 - ss * kSinS2;
+    ss = nss;
+    const double nsn = sn * kCosN2 + cn * kSinN2;
+    cn = cn * kCosN2 - sn * kSinN2;
+    sn = nsn;
+  }
+};
+
+struct TideSample {
+  float height = 0.5f;
+  TidePhase phase = TidePhase::High;
+  float minutesToNextLow = 0.f;
+  float minutesToNextHigh = 0.f;
+};
+
+TidePhase PhaseFromHeights(float h, float hSoon) {
+  if (hSoon > h + 0.002f) return (h > 0.62f) ? TidePhase::High : TidePhase::Rising;
+  if (hSoon < h - 0.002f) return (h < 0.38f) ? TidePhase::Low : TidePhase::Falling;
+  return (h > 0.5f) ? TidePhase::High : TidePhase::Low;
+}
+
+// Shared single-pass phasor scan used by ComputeTide: computes height at
+// `fromAbs`, height at `fromAbs + 8`, and next low/high in one pass (6 trig
+// calls total).
+TideSample ComputeTideSample(double fromAbs, int maxScanMin) {
+  TidePhasor ph(fromAbs);
+  float prev = ph.Height();
+  const float h0 = prev;
+  float hSoon = h0;
+  bool haveSoon = false;
+  ph.Step2Min();
+  float hMid = ph.Height();
+  float prevD = hMid - prev;
+  float nextLow = static_cast<float>(maxScanMin);
+  float nextHigh = static_cast<float>(maxScanMin);
+  bool foundLow = false;
+  bool foundHigh = false;
+  for (int dt = 4; dt <= maxScanMin; dt += 4) {
+    ph.Step2Min();
+    const float h = ph.Height();
+    if (dt == 8) {
+      hSoon = h;
+      haveSoon = true;
+    }
+    const float d = h - hMid;
+    if (!foundHigh && prevD > 0 && d <= 0 && prev > 0.55f) {
+      nextHigh = static_cast<float>(dt);
+      foundHigh = true;
+    }
+    if (!foundLow && prevD < 0 && d >= 0 && prev < 0.45f) {
+      nextLow = static_cast<float>(dt);
+      foundLow = true;
+    }
+    if (foundLow && foundHigh && haveSoon) break;
+    prev = h;
+    prevD = d;
+    if (dt + 4 <= maxScanMin) {
+      ph.Step2Min();
+      hMid = ph.Height();
+    }
+  }
+  if (!haveSoon) hSoon = RawTideHeight(fromAbs + 8.0);
+  TideSample out;
+  out.height = h0;
+  out.phase = PhaseFromHeights(h0, hSoon);
+  out.minutesToNextLow = nextLow;
+  out.minutesToNextHigh = nextHigh;
+  return out;
+}
 
 }  // namespace
 
@@ -58,15 +161,14 @@ const char* SeasonName(int day) { return SeasonName(GetSeason(day)); }
 namespace {
 int NormalizeMinute(float minute) {
   if (!std::isfinite(minute)) return 0;
-  const double wrapped = std::fmod(static_cast<double>(minute), static_cast<double>(kMinutesPerDay));
-  int m = static_cast<int>(wrapped);
+  const double wrapped =
+      std::fmod(static_cast<double>(minute), static_cast<double>(kMinutesPerDay));
+  int m = static_cast<int>(std::floor(wrapped));
   if (m < 0) m += kMinutesPerDay;
   return ClampInt(m, 0, kMinutesPerDay - 1);
 }
-}  // namespace
 
-const char* DayPartName(float minute) {
-  const int m = NormalizeMinute(minute);
+const char* DayPartNameNormalized(int m) {
   if (m < 5 * 60) return "夜里";
   if (m < 8 * 60) return "清晨";
   if (m < 11 * 60) return "上午";
@@ -77,39 +179,44 @@ const char* DayPartName(float minute) {
   return "深夜";
 }
 
-const char* ShichenName(float minute) {
+const char* ShichenNameNormalized(int m) {
   static const char* kNames[] = {"子", "丑", "寅", "卯", "辰", "巳",
                                  "午", "未", "申", "酉", "戌", "亥"};
-  const int m = NormalizeMinute(minute);
   const int idx = ((m + 60) / 120) % 12;
   return kNames[idx];
+}
+}  // namespace
+
+const char* DayPartName(float minute) {
+  return DayPartNameNormalized(NormalizeMinute(minute));
+}
+
+const char* ShichenName(float minute) {
+  return ShichenNameNormalized(NormalizeMinute(minute));
 }
 
 std::string FormatClock(const Clock& c) {
   const int m = NormalizeMinute(c.minute);
+  const int d = WrapDay(c.day);
   const int hh = m / 60;
   const int mm = m % 60;
   char buf[96];
   std::snprintf(buf, sizeof(buf), "第%d年 · %s · 第%d日  %s时 %s  %02d:%02d", c.year,
-                SeasonName(c.day), ((c.day - 1) % kDaysPerSeason) + 1, ShichenName(c.minute),
-                DayPartName(c.minute), hh, mm);
+                SeasonName(d), ((d - 1) % kDaysPerSeason) + 1, ShichenNameNormalized(m),
+                DayPartNameNormalized(m), hh, mm);
   return buf;
 }
 
 std::string FormatClockShort(const Clock& c) {
   const int m = NormalizeMinute(c.minute);
+  const int d = WrapDay(c.day);
   char buf[48];
-  std::snprintf(buf, sizeof(buf), "%s%d日 %02d:%02d", SeasonName(c.day),
-                ((c.day - 1) % kDaysPerSeason) + 1, m / 60, m % 60);
+  std::snprintf(buf, sizeof(buf), "%s%d日 %02d:%02d", SeasonName(d),
+                ((d - 1) % kDaysPerSeason) + 1, m / 60, m % 60);
   return buf;
 }
 
 float RawTideHeight(double absMinutes) {
-  // Cache exact last t (saves the duplicate Raw(abs) between ComputeTide
-  // and the start of NextExtremum's scan). Frequency form avoids divisions.
-  static double lastT = std::numeric_limits<double>::quiet_NaN();
-  static float lastH = 0.5f;
-  if (absMinutes == lastT) return lastH;
   const double t = absMinutes + kTidePhaseOffset;
   const double m2 = std::sin(t * kM2Freq);
   const double s2 = std::sin(t * kS2Freq);
@@ -117,108 +224,56 @@ float RawTideHeight(double absMinutes) {
   double h = 0.50 + 0.33 * m2 + 0.11 * s2 + 0.06 * n2;
   if (h < 0.02) h = 0.02;
   if (h > 0.98) h = 0.98;
-  lastT = absMinutes;
-  lastH = static_cast<float>(h);
-  return lastH;
+  return static_cast<float>(h);
 }
-
-namespace {
-inline std::pair<float, float> ComputeNextPair(double fromAbs, int maxScanMin) {
-  float prev = RawTideHeight(fromAbs);
-  float prevD = RawTideHeight(fromAbs + 2.0) - prev;
-  float nextLow = static_cast<float>(maxScanMin);
-  float nextHigh = static_cast<float>(maxScanMin);
-  bool foundLow = false, foundHigh = false;
-  for (int dt = 4; dt <= maxScanMin; dt += 4) {
-    const float h = RawTideHeight(fromAbs + dt);
-    const float d = h - RawTideHeight(fromAbs + dt - 2.0);
-    if (!foundHigh && prevD > 0 && d <= 0 && prev > 0.55f) {
-      nextHigh = static_cast<float>(dt);
-      foundHigh = true;
-    }
-    if (!foundLow && prevD < 0 && d >= 0 && prev < 0.45f) {
-      nextLow = static_cast<float>(dt);
-      foundLow = true;
-    }
-    if (foundLow && foundHigh) break;
-    prev = h;
-    prevD = d;
-  }
-  return {nextLow, nextHigh};
-}
-}  // namespace
 
 std::pair<float, bool> NextExtremum(double fromAbs, bool wantHigh, int maxScanMin) {
-  // Single-want path: keep exact step-4 semantics, reuse frequency-optimized Raw.
-  float prev = RawTideHeight(fromAbs);
-  float prevD = RawTideHeight(fromAbs + 2.0) - prev;
+  TidePhasor ph(fromAbs);
+  float prev = ph.Height();
+  ph.Step2Min();
+  float hMid = ph.Height();
+  float prevD = hMid - prev;
   for (int dt = 4; dt <= maxScanMin; dt += 4) {
-    const float h = RawTideHeight(fromAbs + dt);
-    const float d = h - RawTideHeight(fromAbs + dt - 2.0);
+    ph.Step2Min();
+    const float h = ph.Height();
+    const float d = h - hMid;
     const bool peak = wantHigh && prevD > 0 && d <= 0 && prev > 0.55f;
     const bool trough = !wantHigh && prevD < 0 && d >= 0 && prev < 0.45f;
     if (peak || trough) return {static_cast<float>(dt), wantHigh};
     prev = h;
     prevD = d;
+    if (dt + 4 <= maxScanMin) {
+      ph.Step2Min();
+      hMid = ph.Height();
+    }
   }
   return {static_cast<float>(maxScanMin), wantHigh};
 }
 
 TideInfo ComputeTide(const Clock& c, Weather weather) {
   const double abs = AbsoluteMinutes(c);
-  // Bucket cache: World::Tick calls ComputeTide every frame (~15 frames per
-  // integer minute). Reuse the expensive NextExtremum scan when we stay
-  // inside the same minute bucket and away from a turning point.
-  static int64_t lastBucket = INT64_MIN;
-  static Weather lastWeather = Weather::Clear;
-  static TideInfo lastInfo{};
-  static double lastAbs = 0;
-  static bool hasCache = false;
-  int64_t bucket = static_cast<int64_t>(std::floor(abs + 1e-9));
-  if (hasCache && bucket == lastBucket && weather == lastWeather) {
-    double delta = abs - lastAbs;
-    float adjLow = lastInfo.minutesToNextLow - static_cast<float>(delta);
-    float adjHigh = lastInfo.minutesToNextHigh - static_cast<float>(delta);
-    // Near a turning point the quantized dt matters; fall through to exact scan.
-    if (adjLow > 6.0f && adjHigh > 6.0f && delta >= 0 && delta < 1.5) {
-      const float h = RawTideHeight(abs);
-      const float hSoon = RawTideHeight(abs + 8.0);
-      TidePhase ph;
-      if (hSoon > h + 0.002f) ph = (h > 0.62f) ? TidePhase::High : TidePhase::Rising;
-      else if (hSoon < h - 0.002f) ph = (h < 0.38f) ? TidePhase::Low : TidePhase::Falling;
-      else ph = (h > 0.5f) ? TidePhase::High : TidePhase::Low;
-      TideInfo info = lastInfo;
-      info.height = h;
-      info.phase = ph;
-      info.minutesToNextLow = adjLow;
-      info.minutesToNextHigh = adjHigh;
-      info.typhoonSurge = (weather == Weather::Typhoon);
-      info.flatsWalkable = !info.typhoonSurge && h < 0.47f;
-      info.deepExposed = !info.typhoonSurge && h < 0.30f;
-      return info;
-    }
+  // Thread-local exact-abs weather-independent cache (zero drift, 100% deterministic).
+  static thread_local double lastAbs = std::numeric_limits<double>::quiet_NaN();
+  static thread_local TideSample lastSample{};
+  static thread_local bool hasCache = false;
+  TideSample sample;
+  if (hasCache && abs == lastAbs) {
+    sample = lastSample;
+  } else {
+    sample = ComputeTideSample(abs, 18 * 60);
+    lastAbs = abs;
+    lastSample = sample;
+    hasCache = true;
   }
 
   TideInfo info;
-  const float h = RawTideHeight(abs);
-  const float hSoon = RawTideHeight(abs + 8.0);
-  info.height = h;
-  if (hSoon > h + 0.002f) info.phase = (h > 0.62f) ? TidePhase::High : TidePhase::Rising;
-  else if (hSoon < h - 0.002f) info.phase = (h < 0.38f) ? TidePhase::Low : TidePhase::Falling;
-  else info.phase = (h > 0.5f) ? TidePhase::High : TidePhase::Low;
-
-  auto pr = ComputeNextPair(abs, 18 * 60);
-  info.minutesToNextLow = pr.first;
-  info.minutesToNextHigh = pr.second;
+  info.height = sample.height;
+  info.phase = sample.phase;
+  info.minutesToNextLow = sample.minutesToNextLow;
+  info.minutesToNextHigh = sample.minutesToNextHigh;
   info.typhoonSurge = (weather == Weather::Typhoon);
-  info.flatsWalkable = !info.typhoonSurge && h < 0.47f;
-  info.deepExposed = !info.typhoonSurge && h < 0.30f;
-
-  lastBucket = bucket;
-  lastWeather = weather;
-  lastInfo = info;
-  lastAbs = abs;
-  hasCache = true;
+  info.flatsWalkable = !info.typhoonSurge && sample.height < 0.47f;
+  info.deepExposed = !info.typhoonSurge && sample.height < 0.30f;
   return info;
 }
 
@@ -249,22 +304,71 @@ std::vector<TideLowMark> ForecastLows(const Clock& from, int daysAhead) {
   for (int i = 0; i < daysAhead; ++i) {
     int day = from.day + i;
     int year = from.year;
-    while (day > kDaysPerYear) {
-      day -= kDaysPerYear;
-      year++;
+    if (day > kDaysPerYear || day < 1) {
+      const int zeroBased = day - 1;
+      int yearShift = zeroBased / kDaysPerYear;
+      int rem = zeroBased % kDaysPerYear;
+      if (rem < 0) {
+        rem += kDaysPerYear;
+        --yearShift;
+      }
+      year += yearShift;
+      day = rem + 1;
     }
-    Clock snap{year, day, 6.f * 60.f};
-    const auto nxt = NextExtremum(AbsoluteMinutes(snap), false, 18 * 60);
-    int clock = 6 * 60 + static_cast<int>(std::lround(nxt.first));
-    while (clock >= kMinutesPerDay) {
-      clock -= kMinutesPerDay;
-      day++;
-      if (day > kDaysPerYear) {
-        day = 1;
-        year++;
+    const double dayStart = AbsoluteMinutes(Clock{year, day, 0.f});
+    // Single-pass 24h phasor scan starting 4 min before midnight to capture
+    // every trough in [00:00, 24:00) using only 6 trig calls per day.
+    TidePhasor ph(dayStart - 4.0);
+    float prev = ph.Height();
+    ph.Step2Min();
+    float hMid = ph.Height();
+    float prevD = hMid - prev;
+    int primaryM = -1;
+    float primaryH = 1.f;
+    int springM = -1;
+    float springH = 1.f;
+    for (int m = 0; m < kMinutesPerDay; m += 4) {
+      ph.Step2Min();
+      const float h = ph.Height();
+      const float d = h - hMid;
+      if (prevD < 0 && d >= 0 && prev < 0.45f) {
+        if (primaryM < 0 && m >= 6 * 60 + 4) {
+          primaryM = m;
+          primaryH = h;
+        }
+        if (h <= kSpringTideLowThreshold && h < springH) {
+          springM = m;
+          springH = h;
+        }
+      }
+      prev = h;
+      prevD = d;
+      if (m + 4 < kMinutesPerDay) {
+        ph.Step2Min();
+        hMid = ph.Height();
       }
     }
-    while (clock < 0) clock += kMinutesPerDay;
+    int clock = primaryM;
+    if (clock >= 0) {
+      // Promote to the deepest spring-tide low of this calendar day if the
+      // daytime 06:00-anchored low is normal while another low today is spring.
+      if (primaryH > kSpringTideLowThreshold && springM >= 0) {
+        clock = springM;
+      }
+    } else {
+      Clock snap{year, day, 6.f * 60.f};
+      const auto nxt = NextExtremum(AbsoluteMinutes(snap), false, 18 * 60);
+      clock = 6 * 60 + static_cast<int>(std::lround(nxt.first));
+      while (clock >= kMinutesPerDay) {
+        clock -= kMinutesPerDay;
+        day++;
+        if (day > kDaysPerYear) {
+          day = 1;
+          year++;
+        }
+      }
+      while (clock < 0) clock += kMinutesPerDay;
+    }
     out.push_back(TideLowMark{year, day, clock});
   }
   return out;
@@ -280,16 +384,19 @@ bool IsSpringTideLow(const TideLowMark& m) {
 }
 
 std::string FormatTideLow(const TideLowMark& m) {
+  const int d = WrapDay(m.day);
+  int minOfDay = m.minuteOfDay % kMinutesPerDay;
+  if (minOfDay < 0) minOfDay += kMinutesPerDay;
   char buf[48];
-  std::snprintf(buf, sizeof(buf), "%s%d日 %02d:%02d", SeasonName(m.day),
-                ((m.day - 1) % kDaysPerSeason) + 1, m.minuteOfDay / 60, m.minuteOfDay % 60);
+  std::snprintf(buf, sizeof(buf), "%s%d日 %02d:%02d", SeasonName(d),
+                ((d - 1) % kDaysPerSeason) + 1, minOfDay / 60, minOfDay % 60);
   return buf;
 }
 
 DayForecast ForecastForDay(uint64_t worldSeed, int year, int day) {
   DayForecast f;
-  auto roll = [&](int d) {
-    Rng rng(Mix(worldSeed ^ (uint64_t(year) * 10007) ^ (uint64_t(d) * 9176)));
+  auto roll = [&](int y, int d) {
+    Rng rng(Mix(worldSeed ^ (uint64_t(y) * 10007) ^ (uint64_t(d) * 9176)));
     const Season s = GetSeason(d);
     float r = rng.F01();
     Weather w = Weather::Clear;
@@ -313,8 +420,11 @@ DayForecast ForecastForDay(uint64_t worldSeed, int year, int day) {
     }
     return w;
   };
-  f.weather = roll(day);
-  f.tomorrow = roll(WrapDay(day + 1));
+  const int curDay = WrapDay(day);
+  const int nextYear = (curDay == kDaysPerYear) ? year + 1 : year;
+  const int nextDay = (curDay == kDaysPerYear) ? 1 : curDay + 1;
+  f.weather = roll(year, curDay);
+  f.tomorrow = roll(nextYear, nextDay);
   f.swallowsLow = (f.weather == Weather::Rain || f.weather == Weather::Storm ||
                    f.weather == Weather::Typhoon);
   f.chenFishes = (f.weather != Weather::Typhoon && f.weather != Weather::Storm);
@@ -427,15 +537,11 @@ bool IsGift(ItemId id) {
 }
 
 bool ShopKeepsItem(ItemId id) {
-  if (IsGift(id) || CropFromSeed(id) != CropId::None) return true;
+  if (IsGift(id)) return true;
   switch (id) {
     case ItemId::SeedClam:
     case ItemId::OysterSpat:
     case ItemId::SeedVial:
-    case ItemId::SeedGreens:
-    case ItemId::SeedMelon:
-    case ItemId::SeedTaro:
-    case ItemId::SeedRadish:
     case ItemId::BirdGift:
     case ItemId::DiaryPage:
     case ItemId::InjuredBird:
@@ -458,7 +564,7 @@ bool ShopKeepsItem(ItemId id) {
     case ItemId::ParrotToken:
       return true;
     default:
-      return false;
+      return CropFromSeed(id) != CropId::None;
   }
 }
 
