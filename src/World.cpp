@@ -355,41 +355,59 @@ bool ValidSavedWorld(const World& w) {
       !SavedItem(int(w.hutchCritter)) || !SavedItem(int(w.lastFish))) return false;
   for (int n : {w.forageCount, w.shopVisitsWinter, w.winterUniqueVisitors, w.marriedDays,
                 w.sandDigsToday, w.shellDigsToday, w.foodBuffDays, w.desertVisits,
-                w.qiQuests, w.furnitureOwned, w.forgeUses, w.mushroomCaveDay})
+                w.qiQuests, w.furnitureOwned, w.forgeUses, w.mushroomCaveDay,
+                w.wineJarsLeft, w.diaryCount, w.storyStage,
+                w.quarryDigsToday, w.walnutBushToday})
     if (n < 0 || n == std::numeric_limits<int>::max()) return false;
+  if (w.knockoutCount < 0 || w.rescueCount < 0) return false;
+  if (!SavedRange(w.petHearts, 0, kHeartMax) ||
+      w.birdDaysLeft < -1 || w.birdDaysLeft == std::numeric_limits<int>::max()) return false;
   for (int n : {w.qiangBuildDay, w.lastLowSpawnDay, w.lastHighSpawnDay, w.lastPetDay,
                 w.weddingOn, w.movieDay, w.festLootDay})
     if (!date(n)) return false;
   for (int xp : w.skillXp)
     if (xp < 0 || xp > std::numeric_limits<int>::max() - 10000) return false;
+  for (uint8_t p : w.skillProf5) if (p > 2) return false;
+  for (uint8_t p : w.skillProf10) if (p > 2) return false;
   for (int tier : w.toolTier) if (!SavedRange(tier, 0, 4)) return false;
   for (const auto& s : w.inv) if (!slot(s)) return false;
   for (const auto& s : w.bin) if (!slot(s)) return false;
+  for (const auto& b : w.bundles) {
+    for (ItemId id : b.need) if (!SavedItem(int(id))) return false;
+    for (int h : b.have) if (h < 0) return false;
+  }
   for (ItemId id : w.rings) if (!SavedItem(int(id))) return false;
   if (!SavedItem(int(w.shoes)) || !SavedItem(int(w.weaponEq)) ||
       !tiles(w.farm) || !tiles(w.ghFarm) || !tiles(w.islandFarm)) return false;
   if (!ValidMuseumCollection(w)) return false;
   for (const auto& p : w.plots)
     if (!SavedPosition(p.pos) || !finiteRange(p.growth, 0, 1) || !date(p.plantDay) ||
-        !date(p.lastTendDay) || p.dirtyDays < 0 || p.dirtyDays == std::numeric_limits<int>::max())
+        !date(p.lastTendDay) || p.dirtyDays < 0 || p.dirtyDays == std::numeric_limits<int>::max() ||
+        !SavedRange(int(p.kind), 0, int(PlotKind::Longline)) || !SavedItem(int(p.crop)))
       return false;
   for (const auto& n : w.npcs)
-    if (!SavedPosition(n.pos) || !SavedRange(n.relation, 0, kRelationCap) ||
-        !date(n.lastTalkDay) || n.giftsThisWeek < 0 || n.giftsThisWeek == std::numeric_limits<int>::max())
+    if (!SavedPosition(n.pos) || !SavedRange(int(n.id), 0, int(NpcId::COUNT) - 1) ||
+        !SavedRange(n.relation, 0, kRelationCap) ||
+        !date(n.lastTalkDay) || n.giftsThisWeek < 0 || n.giftsThisWeek == std::numeric_limits<int>::max() ||
+        n.giftWeek < -1)
       return false;
-  for (const auto& r : w.rocks) if (!SavedPosition(r.pos)) return false;
+  for (const auto& r : w.rocks) if (!SavedPosition(r.pos) || !SavedItem(int(r.hide))) return false;
   for (const auto& b : w.bubbles) if (!SavedPosition(b.pos)) return false;
-  for (const auto& d : w.drift) if (!SavedPosition(d.pos)) return false;
-  for (const auto& c : w.casks) if (!date(c.startDay)) return false;
+  for (const auto& d : w.drift) if (!SavedPosition(d.pos) || !SavedItem(int(d.item))) return false;
+  for (const auto& c : w.casks) if (!date(c.startDay) || !SavedItem(int(c.item))) return false;
   for (const auto& m : w.machines)
-    if (!SavedPosition(m.pos) || !date(m.startDay) || !date(m.readyDay)) return false;
+    if (!SavedPosition(m.pos) || !date(m.startDay) || !date(m.readyDay) ||
+        !SavedRange(int(m.kind), 0, int(MachineKind::Incubator)) ||
+        !SavedItem(int(m.input)) || !SavedItem(int(m.output))) return false;
   for (const auto* animals : {&w.coopAnimals, &w.barnAnimals})
     for (const auto& a : *animals)
-      if (!SavedPosition(a.pos) || !SavedRange(a.mood, 0, 100) || !SavedRange(a.incubateDays, 0, 1000))
+      if (!SavedPosition(a.pos) || !SavedRange(int(a.kind), 0, int(AnimalKind::Dinosaur)) ||
+          !SavedRange(a.mood, 0, 100) || !SavedRange(a.incubateDays, 0, 1000))
         return false;
-  for (const auto& r : w.mineRocks) if (!SavedPosition(r.pos)) return false;
+  for (const auto& r : w.mineRocks) if (!SavedPosition(r.pos) || !SavedItem(int(r.drop))) return false;
   for (const auto& m : w.mineMobs)
-    if (!SavedPosition(m.pos) || !finiteRange(m.hp, -1000000.f, 1000000.f) ||
+    if (!SavedPosition(m.pos) || !SavedRange(int(m.kind), 0, int(MobKind::Dragon)) ||
+        !finiteRange(m.hp, -1000000.f, 1000000.f) ||
         !SavedPosition(m.home) || !SavedPosition(m.attackTarget) ||
         !finiteRange(m.maxHp, 0.f, 1000000.f) || !finiteRange(m.phase, 0.f, 1000.f) ||
         !finiteRange(m.cooldown, 0.f, 10.f) || !finiteRange(m.windup, 0.f, 1.f) ||
@@ -398,7 +416,7 @@ bool ValidSavedWorld(const World& w) {
         (m.dead && (m.fled || m.windup != 0.f))) return false;
   if (!finiteRange(w.mineAttackCooldown, 0.f, 10.f) || w.mineStorySeen >= (1u << kMineStoryCount)) return false;
   for (const auto& t : w.fruitTrees)
-    if (!SavedPosition(t.pos) || !SavedRange(t.stage, 0, 3)) return false;
+    if (!SavedPosition(t.pos) || !SavedRange(t.stage, 0, 3) || !SavedItem(int(t.sapKind))) return false;
   for (const auto& c : w.chests) {
     if (!SavedPosition(c.pos)) return false;
     for (const auto& s : c.slots) if (!slot(s)) return false;
@@ -1807,14 +1825,26 @@ bool World::TryCraftIndex(int recipeIndex, std::string* msg) {
   const CraftRecipe& r = rs[recipeIndex];
   for (int i = 0; i < 3; ++i) {
     if (r.need[i] == ItemId::None || r.qty[i] <= 0) continue;
-    if (CountItem(r.need[i]) < r.qty[i]) {
+    bool first = true;
+    int required = 0;
+    for (int j = 0; j < 3; ++j) {
+      if (j < i && r.need[j] == r.need[i]) first = false;
+      if (r.need[j] == r.need[i] && r.qty[j] > 0) required += r.qty[j];
+    }
+    if (!first) continue;
+    if (CountItem(r.need[i]) < required) {
       if (msg) *msg = std::string("还缺：") + ItemName(r.need[i]);
       return false;
     }
   }
   const auto before = inv;
-  for (int i = 0; i < 3; ++i)
-    if (r.need[i] != ItemId::None && r.qty[i] > 0) TakeItem(r.need[i], r.qty[i]);
+  for (int i = 0; i < 3; ++i) {
+    if (r.need[i] != ItemId::None && r.qty[i] > 0 && !TakeItem(r.need[i], r.qty[i])) {
+      inv = before;
+      if (msg) *msg = std::string("还缺：") + ItemName(r.need[i]);
+      return false;
+    }
+  }
   if (AddItem(r.result, 1, AbsDay()) < 1) {
     inv = before;
     if (msg) *msg = "背包满了，先腾个位置。";
@@ -1827,7 +1857,7 @@ bool World::TryCraftIndex(int recipeIndex, std::string* msg) {
 bool World::TrySmelt(std::string* msg) {
   auto smelt = [&](ItemId ore, int n, ItemId bar) {
     const auto before = inv;
-    TakeItem(ore, n);
+    if (!TakeItem(ore, n)) return false;
     if (AddItem(bar, 1, AbsDay()) < 1) {
       inv = before;
       if (msg) *msg = "背包满了，先腾个位置。";
@@ -1959,7 +1989,10 @@ bool World::TryUpgradeTool(ToolId id, std::string* msg) {
     if (msg) *msg = "钱不够。";
     return false;
   }
-  TakeItem(bar, cost);
+  if (!TakeItem(bar, cost)) {
+    if (msg) *msg = std::string("还缺：") + ItemName(bar);
+    return false;
+  }
   money -= pay;
   toolTier[i] = t + 1;
   CheckSeasonAchievements();
@@ -1986,7 +2019,10 @@ bool World::TryUpgradeWeapon(std::string* msg) {
   }
   const ItemId oldWeapon = weaponEq;
   const auto before = inv;
-  TakeItem(bar, barCount);
+  if (!TakeItem(bar, barCount)) {
+    if (msg) *msg = std::string("还缺：") + ItemName(bar);
+    return false;
+  }
   bool foundOld = false;
   bool synced = false;
   if (oldWeapon != ItemId::None) {
@@ -2304,18 +2340,18 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* c
   }
   const ItemId hand = HotbarItem();
   if (FarmFertilizer(hand) && t.tilled) {
-    if (t.crop != CropId::None && t.stage > 0)
+    if (t.crop != CropId::None && (t.stage > 0 || t.giant))
       return "庄稼已经长出苗了，现在没法施肥。";
     if (hand == ItemId::SpeedGro) {
       if (t.speedGro) return "这格已经撒过生长激素了。";
-      TakeItem(hand, 1);
+      if (!TakeItem(hand, 1)) return "需要生长激素。";
       t.speedGro = true;
       AddSkillXp(SkillId::Farming, 2);
       return "生长激素洒上了。";
     }
     if (t.fertilized || t.fertTier > 0)
       return "这格已经施过肥了，先把手里的肥料收好。";
-    TakeItem(hand, 1);
+    if (!TakeItem(hand, 1)) return "需要肥泥。";
     t.fertilized = true;
     t.fertTier = hand == ItemId::FertilizerBest ? 3 : (hand == ItemId::FertilizerFine ? 2 : 1);
     AddSkillXp(SkillId::Farming, 2);
@@ -2324,7 +2360,7 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* c
   if (FarmSprinkler(hand) && t.tilled) {
     if (t.HasSprinkler()) return "这格已有潮灌，先把手里的潮灌收好。";
     if (!allowSprinkler) return "海滩畦不能用潮灌。";
-    TakeItem(hand, 1);
+    if (!TakeItem(hand, 1)) return "需要潮灌。";
     t.sprinkler = true;
     t.sprinklerTier = hand == ItemId::SprinklerBest ? 3 : (hand == ItemId::SprinklerFine ? 2 : 1);
     t.watered = true;
@@ -2346,10 +2382,11 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* c
     if (!greenhouse && !CropAnySeason(pick) && CropSeasonOf(pick) != s) return "这个季节不长。暖棚里可以。";
     const std::string e = tool(2, ToolId::Hoe);
     if (!e.empty()) return e;
-    TakeItem(CropSeedOf(pick), 1);
+    if (!TakeItem(CropSeedOf(pick), 1)) return "需要种子。";
     t.crop = pick;
     t.stage = 0;
-    t.watered = t.watered || (allowSprinkler && t.HasSprinkler());
+    t.watered = t.watered || (rainAllowed && IsRainWeather(forecast.weather)) ||
+                (allowSprinkler && t.HasSprinkler());
     flags2 |= SeasonCropSeenBit(pick);
     AddSkillXp(SkillId::Farming, 2);
     CheckSeasonAchievements();
@@ -2371,7 +2408,8 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* c
     const CropId harvestedCrop = t.crop;
     const std::string name = CropName(t.crop);
     t.ClearCrop();
-    t.watered = t.watered || (allowSprinkler && t.HasSprinkler());
+    t.watered = t.watered || (rainAllowed && IsRainWeather(forecast.weather)) ||
+                (allowSprinkler && t.HasSprinkler());
     t.quality = q;
     flags2 |= SeasonCropSeenBit(harvestedCrop);
     CheckSeasonAchievements();
@@ -4021,7 +4059,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
       if (HotbarItem() == ItemId::ScarecrowKit) {
         if (scene != Scene::Overworld) return "草人只能扎在露天菜畦。";
         if (scarecrowOnFarm || HasFlag(flags, Flag::HasScarecrow)) return "草人已经扎好了，留一个下次用。";
-        TakeItem(ItemId::ScarecrowKit, 1);
+        if (!TakeItem(ItemId::ScarecrowKit, 1)) return "草人已经扎好了，留一个下次用。";
         scarecrowOnFarm = true;
         SetFlag(flags, Flag::HasScarecrow);
         return "草人扎上了。乌鸦会绕开。";
@@ -4174,8 +4212,8 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
       if (pondFish == ItemId::None) {
         if (!IsFishItem(hand) && hand != ItemId::Crab && hand != ItemId::Grouper)
           return "塘是空的。丢一条活鱼下去。";
+        if (!TakeItem(hand, 1)) return "塘是空的。丢一条活鱼下去。";
         pondFish = hand;
-        TakeItem(hand, 1);
         pondRoe = false;
         return "鱼进塘了。隔夜会结一层子。";
       }
@@ -4209,7 +4247,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
     }
     case InteractKind::Chest: {
       if (HotbarItem() == ItemId::ChestKit) {
-        TakeItem(ItemId::ChestKit, 1);
+        if (!TakeItem(ItemId::ChestKit, 1)) return "箱子不在。";
         chests.push_back(Chest{player, scene, {}});
         return "放下一个箱子。";
       }
@@ -4337,15 +4375,15 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
       const ItemId hand = HotbarItem();
       if (hutchCritter == ItemId::None) {
         if (hand == ItemId::SlimeEgg || hand == ItemId::Slime) {
+          if (!TakeItem(hand, 1)) return "池是空的。丢一只活蟹或海胆。";
           hutchCritter = hand;
-          TakeItem(hand, 1);
           hutchReady = false;
           return "史莱姆进池了。打赢会结球。";
         }
         if (hand != ItemId::Crab && hand != ItemId::Urchin && hand != ItemId::Snail)
           return "池是空的。丢一只活蟹或海胆。";
+        if (!TakeItem(hand, 1)) return "池是空的。丢一只活蟹或海胆。";
         hutchCritter = hand;
-        TakeItem(hand, 1);
         hutchReady = false;
         return "潮池有东西了。隔夜会结沫。";
       }
@@ -4378,7 +4416,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
       const ItemId hand = HotbarItem();
       if (hand != ItemId::RiceWine && hand != ItemId::Wine && hand != ItemId::Fruit)
         return "米酒、果酒或时鲜果才能下坛。";
-      TakeItem(hand, 1);
+      if (!TakeItem(hand, 1)) return "米酒、果酒或时鲜果才能下坛。";
       c.item = hand;
       c.startDay = AbsDay();
       return "封上了。";
@@ -4438,7 +4476,11 @@ bool World::TryCook(int recipeIndex, std::string* msg) {
       if (j < i && r.need[j] == r.need[i]) first = false;
       if (r.need[j] == r.need[i] && r.qty[j] > 0) required += r.qty[j];
     }
-    if (first) TakeItem(r.need[i], required);
+    if (first && !TakeItem(r.need[i], required)) {
+      inv = before;
+      if (msg) *msg = std::string("还缺：") + ItemName(r.need[i]);
+      return false;
+    }
   }
   if (AddItem(r.result, 1, AbsDay()) < 1) {
     inv = before;
@@ -6156,7 +6198,7 @@ bool World::TryShipSelected(std::string* msg, int count) {
   if (IsEquippedProtected(*this, src.id, quantity))
     return fail("正穿着或握在手里的唯一装备不能出货。");
   for (auto& b : bin) {
-    if (b.id == src.id && b.day == src.day && b.quality == src.quality && b.count >= 0 &&
+    if (b.count > 0 && b.id == src.id && b.day == src.day && b.quality == src.quality &&
         quantity <= std::numeric_limits<int>::max() - b.count) {
       b.count += quantity;
       src.count -= quantity;
@@ -6188,7 +6230,8 @@ void World::SettleBinAt(int settleDay) {
   int64_t total = 0;
   int64_t totalItems = 0;
   for (auto& s : bin) {
-    if (s.count <= 0) continue;
+    if (s.count <= 0) { s = {}; continue; }
+    if (!SavedItem(int(s.id)) || s.id == ItemId::None) { s = {}; continue; }
     const int p = ValueOf(s.id, ItemFreshnessDays(s.id, s.day, settleDay), s.quality);
     AddSaleValue(total, p, s.count);
     totalItems = std::min<int64_t>(std::numeric_limits<int>::max(), totalItems + s.count);
