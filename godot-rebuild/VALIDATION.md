@@ -1,3 +1,22 @@
+# 2026-12-13 五轮监督式递归自我迭代、云端实图验收与开局果树闭环（v8.1.0）
+
+- **基线与变更范围（`7869fc1..67bbf2c` + 本文档）**:
+  - 围绕 `src/*`、`godot-rebuild/bridge/*`、`godot-rebuild/project/*`、`v8-polish/*.png` 与对抗/实图 E2E 测试完成 5 轮递归迭代（Round 1–5），全流程由独立只读监督者审查评分，全部编译、全量回归与 Xvfb+Mesa OpenGL 4.5 实图渲染均在隔离 Google Colab CPU 环境（`moc-iter`）执行完毕并已释放云端 VM（零本地编译/重渲染干扰，未执行远端推送）。
+  - **Round 1–3 核心、美术、UI、手感与对抗测试（`8388f9f..3b7c9a9`）**:
+    - `Core/Bridge` (`8388f9f`, `9a577c0`, `401bade`): NaN/Inf/溢出/坏档边界与 `ValidSavedWorld` 全面加固、满包制作/烹饪原子回滚、`TakeItem` 与户外降雨/温室干燥一致性、日切换与昏迷/救援不变量；桥接预缓存 `475` 项 `SnapshotKeys` 与 `EnumStrings` 16 个辅助方法（`0` 裸 C 字符串字典键，`src/` 与 `bridge/` 在 `-Wall -Wextra` 下均 `0` 警告）。
+    - `World/Art/Shaders` (`83d70a9`, `b21781a`, `dd7e69e`): 通过 Codex CLI 新增 16 张 40 色 `manifest.json` 像素道具并统一既有 16 张玩法/UI 像素图，达成 `32/32` 玩法/UI `v8-polish/*.png` 逐像素 100% 40 色二值透明（共 33 张含 `title_harbor_bg.png`，零改动既有冻结图）；`ArtPolish.gd` 升级真 LRU 淘汰；`WorldView.gd` 消除每帧 `.duplicate()`、提升 20 处热循环数组为 `const`；`AtmosphereLayer` 零分配辉光流与 `weather_code` 对齐。
+    - `UI/Map/Flow/Audio` (`c75f418`, `804ed58`, `e52b35b`, `9023a1d`, `2f6194a`, `ff80703`): `CoastalMapView` 非退化带状多边形剖分与零分配悬停 ETA/风险提示；`SampleUI` 消除变量遮蔽、全量补齐 8 个项目脚本 `for`/返回值/字典显式类型（`0` 无类型循环/`0` `bool()`）与 `_exit_tree()`；`Main` 与 `AudioDirector` 补齐里程碑音乐闪避、分房间声学、镜头前瞻/微振与输入缓冲。
+    - 对抗测试（`80b104b`, `9b172d7`, `3b7c9a9`）: 新增 `tests/test_round{1,2,3}_adversarial.cpp` 与 `godot-rebuild/tests/test_round{1,2,3}_adversarial.gd`，在 Colab 达成 **CTest `47/47 PASS`（`16.20s`）** 与 **Godot 4.7.2 无头 `34/34 PASS`**（`0` 错误/`0` 警告/`0` 泄漏）。
+  - **Round 4 四处实图 UI 遮挡修复与存档覆盖保护回归（`7c782d7`, `a242fb2`）**:
+    - 修复 `SampleUI.gd` 右侧「今日目标」初进/重载纵向拉长（~320px -> `52px`/`71px`）、弹窗开启时 `_notice` 置顶 28px 独立栏避免压下边框、启动卡片 25 字单行文案与 `Label` 预置宽度消除 `977px` 膨胀（维持 `MOUSE_FILTER_IGNORE` 无点击拦截/穿透）；修复 `CoastalMapView.gd` 三环胶囊防重叠排布（`29/30` 枚胶囊 `0` 重叠）；在 `godot-rebuild/tools/build_sample.sh` 为 Linux `.so` 增加 `-Wl,-Bsymbolic -Wl,--exclude-libs,ALL` 隔离静态 `libstdc++`。
+    - 新增 `godot-rebuild/tests/test_round4_ui_and_save_safety.gd`，在 Colab Xvfb + Mesa OpenGL 4.5 实图验收 **`84/84 PASS`**（11 张 PNG 肉眼复查 `oob=0, clipped=0`，含关闭 `canvas_items` 缩放的独立逻辑视口 `960×540` 与逐字节 SHA-256 存档不被覆盖回归：`new_game` -> 首次 `save` 弹确认 -> `cancel` -> 旧档完整读回 -> `confirm_overwrite` 后写入隔离测试档）+ `19/19` 受影响无头套件全绿。
+  - **Round 5 新手首日果树目标引导与海图可导航闭环（`ccfbec3`, `67bbf2c`）**:
+    - 基于实时 `state["fruit_trees"]`、`player` 与 `places`（零硬编码坐标、零新增常驻面板、零玩法平衡改动），在 `SampleUI.gd` 补充动态地标相对方向与可收处数（单次采收果实或树液即时同步 `5 -> 4`），并在 `CoastalMapView.gd` 增加动态可收果树点位与 1 枚参与防重叠排布的可导航胶囊（`可收果树`，`30` 枚胶囊 `0` 重叠，采空后自动切向下一棵成熟树）。
+    - 新增 `godot-rebuild/tests/test_round5_orchard_closure.gd`，在 Colab Xvfb + Mesa OpenGL 4.5 实图验收 **`62/62 PASS`**（6 张 PNG：新游戏见明确目标 -> 海图 `可收果树` 公开寻路正常步行到达 `walked=29.73px` -> `E` 采收一次背包 `+1` 且计数即时 `5 -> 4` -> 保存重载后不重复领取且目标动态切至下一棵树），同时复测 Round 4 `84/84 PASS` 与 `11/11` 受影响无头套件全绿，`0` 错误/`0` 泄漏。
+- **独立监督者终审与平台差异**:
+  - 监督者经 5 轮递归迭代终审通过（`R1=9.8 / R2=9.6 / R3=9.7 / R4=9.8 / R5=9.6`，`0` 个 P0/P1/P2 遗留缺陷）。
+  - 平台差异说明：上述编译、回归与 OpenGL 4.5 实图均在 Colab Linux（`libtide_game.so` + Mesa `llvmpipe`）验证；本机 macOS ARM64 `libtide_game.dylib`、Metal 实机渲染、外放音频与 `.app` 签名打包仍待后续授权后在 macOS 单独重编验收。
+
 # 2026-12-12 全链路性能优化、画质全面升级与 Google Colab 云端无头验收（v8.0.0）
 
 - **基线与变更范围（`62c76e2..7c05fdf` + 本文档）**:
