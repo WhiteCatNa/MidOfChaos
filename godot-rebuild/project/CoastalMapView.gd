@@ -142,6 +142,8 @@ var _hover_cache_valid: bool = false
 var _hover_tt_text: String = ""
 var _hover_tt_badge := Rect2()
 var _hover_tt_text_pos := Vector2.ZERO
+var _hover_tt_max_w: float = -1.0
+var _hover_tt_dot_pos := Vector2.ZERO
 var _hover_tt_fill := Color("fff0bb")
 var _hover_tt_border := Color("59351e")
 var _hover_tt_ink := Color("59351e")
@@ -1667,10 +1669,10 @@ func _draw() -> void:
 
 	# 5A. Icon pass (all roofs, pond, cart, fish spots, NPC pins, farm ready dots).
 	for icon: Dictionary in _c_icon_draws:
-		var itype: String = str(icon["type"])
+		var itype: String = icon["type"] as String
 		var mp: Vector2 = icon["pos"] as Vector2
 		if itype == "roof":
-			var rkind: String = str(icon["kind"])
+			var rkind: String = icon["kind"] as String
 			if rkind == "quarry":
 				var q_out_v: Variant = icon.get("q_outer")
 				var q_in_v: Variant = icon.get("q_inner")
@@ -1707,7 +1709,7 @@ func _draw() -> void:
 			var prect: Rect2 = pill["rect"] as Rect2
 			draw_rect(prect, pill["fill"] as Color)
 			draw_rect(prect, pill["border"] as Color, false, 1.0)
-			draw_string(_font, pill["text_pos"] as Vector2, str(pill["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, pill["ink"] as Color)
+			draw_string(_font, pill["text_pos"] as Vector2, pill["text"] as String, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, pill["ink"] as Color)
 
 	# 6. Ornate 8-point nautical compass rose with radial degree ticks + HUD strips (below player & hover).
 	draw_circle(_s_compass_center, 18.0, Color(0.96, 0.87, 0.66, 0.92))
@@ -1750,6 +1752,7 @@ func _draw() -> void:
 			draw_string(_font, _s_scale_bar_label_pos, "海里尺", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
 		if not _c_brief_text.is_empty():
 			draw_rect(_c_brief_rect, _c_brief_fill)
+			draw_line(_c_brief_rect.position + Vector2(1.0, 1.5), Vector2(_c_brief_rect.end.x - 1.0, _c_brief_rect.position.y + 1.5), Color(1.0, 0.98, 0.90, 0.55), 1.0)
 			draw_rect(_c_brief_rect, _c_brief_border, false, 1.2 if (_c_typhoon_surge or _c_is_spring_tide) else 1.0)
 			draw_string(_font, _c_brief_rect.position + Vector2(5.0, 2.0 + ascent), _c_brief_text, HORIZONTAL_ALIGNMENT_LEFT, _c_brief_max_w, 12, _c_brief_ink)
 
@@ -1787,6 +1790,7 @@ func _draw() -> void:
 
 		if _c_leg_box.size.x > 0.0:
 			draw_rect(_c_leg_box, Color(0.98, 0.93, 0.79, 0.92))
+			draw_line(_c_leg_box.position + Vector2(1.0, 1.5), Vector2(_c_leg_box.end.x - 1.0, _c_leg_box.position.y + 1.5), Color(1.0, 0.98, 0.90, 0.50), 1.0)
 			draw_rect(_c_leg_box, Color(0.51, 0.28, 0.17, 0.55), false, 1.0)
 			var lx: float = _c_leg_box.position.x + 6.0
 			var lcy: float = _c_leg_box.position.y + _c_leg_box.size.y * 0.5
@@ -1794,7 +1798,7 @@ func _draw() -> void:
 			for entry: Dictionary in _c_leg_items:
 				if lx >= _c_leg_box.end.x - 14.0:
 					break
-				var shape: String = str(entry["shape"])
+				var shape: String = entry["shape"] as String
 				var dot_col: Color = entry["dot"] as Color
 				var ic := Vector2(lx + 4.5, lcy)
 				if shape == "player":
@@ -1815,7 +1819,7 @@ func _draw() -> void:
 					draw_rect(Rect2(ic - Vector2(3.0, 3.0), Vector2(6.0, 1.0)), Color("5ea0c9"))
 				lx += 13.0
 				var avail_w: float = maxf(8.0, _c_leg_box.end.x - lx - 4.0)
-				draw_string(_font, Vector2(lx, lbase), str(entry["text"]), HORIZONTAL_ALIGNMENT_LEFT, avail_w, 12, Color("512e1c"))
+				draw_string(_font, Vector2(lx, lbase), entry["text"] as String, HORIZONTAL_ALIGNMENT_LEFT, avail_w, 12, Color("512e1c"))
 				lx += _as_float(entry.get("width"), 0.0) + 10.0
 
 	# 7. Player marker & tag (drawn above static HUD strips so never occluded).
@@ -1887,7 +1891,8 @@ func _draw() -> void:
 			draw_rect(_hover_tt_badge, _hover_tt_fill)
 			draw_rect(Rect2(_hover_tt_badge.position, Vector2(3.0, _hover_tt_badge.size.y)), _hover_tt_accent)
 			draw_rect(_hover_tt_badge, _hover_tt_border, false, 1.2)
-			draw_string(_font, _hover_tt_text_pos, _hover_tt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, _hover_tt_ink)
+			draw_circle(_hover_tt_dot_pos, 2.3, _hover_tt_accent)
+			draw_string(_font, _hover_tt_text_pos, _hover_tt_text, HORIZONTAL_ALIGNMENT_LEFT, _hover_tt_max_w, 12, _hover_tt_ink)
 
 func _ensure_hover_cache() -> void:
 	if _hover_cache_valid and _hover_cache_idx == _hover_index:
@@ -1896,6 +1901,8 @@ func _ensure_hover_cache() -> void:
 	_hover_cache_valid = true
 	_hover_tt_text = ""
 	_hover_tt_badge = Rect2()
+	_hover_tt_max_w = -1.0
+	_hover_tt_dot_pos = Vector2.ZERO
 	_hover_route_valid = false
 	_hover_route_risk = false
 	_hover_route_dist = 0.0
@@ -1927,15 +1934,25 @@ func _ensure_hover_cache() -> void:
 		var eta_part: String = ""
 		if _is_finite_vec2(wpos_t):
 			var wdist: float = _c_player_world.distance_to(wpos_t as Vector2)
-			if is_finite(wdist) and wdist >= 24.0:
-				eta_part = " · 约%d秒" % maxi(1, roundi(wdist / 65.0))
-		suffix = eta_part + (" · 注意风浪" if is_risk else " · 点击/Enter前往")
+			if is_finite(wdist):
+				if wdist < 24.0:
+					eta_part = " · 就在附近"
+				else:
+					var pace_steps: int = maxi(1, roundi(wdist / 12.0))
+					var eta_sec: int = maxi(1, roundi(wdist / 65.0))
+					eta_part = " · %d步 · 约%d秒" % [pace_steps, eta_sec]
+		suffix = eta_part + (" · ⚠台风浪险" if is_risk else " · 点击/Enter前往")
 	_hover_tt_text = tlabel + ((" (" + thint + ")") if not thint.is_empty() else "") + suffix
 	if is_risk:
 		_hover_tt_fill = Color("fde8dc")
 		_hover_tt_border = Color("a63c24")
 		_hover_tt_ink = Color("7d2816")
 		_hover_tt_accent = Color("c4472c")
+	elif _c_scene != "overworld":
+		_hover_tt_fill = Color("efe6d2")
+		_hover_tt_border = Color("7c6248")
+		_hover_tt_ink = Color("5a4430")
+		_hover_tt_accent = Color("8c7056")
 	elif not thint.is_empty():
 		_hover_tt_fill = Color("fff3c8")
 		_hover_tt_border = Color("a65329")
@@ -1951,7 +1968,10 @@ func _ensure_hover_cache() -> void:
 		_hover_tt_border = Color("59351e")
 		_hover_tt_ink = Color("59351e")
 		_hover_tt_accent = Color("b47a32")
-	var extent: Vector2 = _font.get_string_size(_hover_tt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(12.0, 5.0)
+	var raw_ext: Vector2 = _font.get_string_size(_hover_tt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(20.0, 5.0)
+	var max_badge_w: float = maxf(80.0, _map_rect.size.x - 16.0)
+	var extent := Vector2(minf(raw_ext.x, max_badge_w), raw_ext.y)
+	_hover_tt_max_w = maxf(24.0, extent.x - 20.0)
 	var tt_offsets: Array[Vector2] = [
 		Vector2(12.0, 10.0),
 		Vector2(-extent.x - 12.0, 10.0),
@@ -1959,7 +1979,8 @@ func _ensure_hover_cache() -> void:
 		Vector2(-extent.x - 12.0, -extent.y - 10.0)
 	]
 	_hover_tt_badge = _pick_badge_rect(extent, mp, tt_offsets, _c_hud_rects)
-	_hover_tt_text_pos = _hover_tt_badge.position + Vector2(7.0, 2.5 + _font.get_ascent(12))
+	_hover_tt_dot_pos = Vector2(_hover_tt_badge.position.x + 8.5, _hover_tt_badge.position.y + _hover_tt_badge.size.y * 0.5)
+	_hover_tt_text_pos = _hover_tt_badge.position + Vector2(14.0, 2.5 + _font.get_ascent(12))
 
 func _draw_tooltip(text: String, anchor: Vector2, font_size: int, fill: Color, ink: Color) -> void:
 	var extent: Vector2 = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).ceil() + Vector2(8.0, 4.0)
