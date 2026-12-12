@@ -16,9 +16,20 @@ static func get_cache_size() -> int:
 	return _cache.size()
 
 
+static func _touch_cache(cache_key: String) -> void:
+	var idx: int = _cache_order.find(cache_key)
+	if idx >= 0:
+		if idx < _cache_order.size() - 1:
+			_cache_order.remove_at(idx)
+			_cache_order.append(cache_key)
+	else:
+		_cache_order.append(cache_key)
+
+
 static func _put_cache(cache_key: String, value: Variant) -> void:
 	if _cache.has(cache_key):
 		_cache[cache_key] = value
+		_touch_cache(cache_key)
 		return
 	while _cache_order.size() >= MAX_CACHE_ENTRIES:
 		var evicted: String = _cache_order.pop_front()
@@ -50,6 +61,7 @@ static func get_tex(key: String, target_h: int = 0) -> Texture2D:
 	var safe_h: int = clampi(target_h, 0, 2048)
 	var cache_key: String = "%s:%d" % [key, safe_h]
 	if _cache.has(cache_key):
+		_touch_cache(cache_key)
 		var cached: Variant = _cache.get(cache_key)
 		return cached as Texture2D if cached is Texture2D else null
 
