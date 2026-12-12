@@ -1,12 +1,30 @@
 extends RefCounted
 
 const BASE_DIR: String = "res://assets/art/coastal-unified-v1/v8-polish/"
+const MAX_CACHE_ENTRIES: int = 128
 
 static var _cache: Dictionary = {}
+static var _cache_order: Array[String] = []
 
 
 static func clear_cache() -> void:
 	_cache.clear()
+	_cache_order.clear()
+
+
+static func get_cache_size() -> int:
+	return _cache.size()
+
+
+static func _put_cache(cache_key: String, value: Variant) -> void:
+	if _cache.has(cache_key):
+		_cache[cache_key] = value
+		return
+	while _cache_order.size() >= MAX_CACHE_ENTRIES:
+		var evicted: String = _cache_order.pop_front()
+		_cache.erase(evicted)
+	_cache[cache_key] = value
+	_cache_order.append(cache_key)
 
 
 static func _valid_key(key: String) -> bool:
@@ -42,7 +60,7 @@ static func get_tex(key: String, target_h: int = 0) -> Texture2D:
 		if loaded is Texture2D:
 			var imported: Texture2D = loaded as Texture2D
 			if safe_h <= 0 or imported.get_height() == safe_h:
-				_cache[cache_key] = imported
+				_put_cache(cache_key, imported)
 				return imported
 			var source: Image = imported.get_image()
 			if source != null and not source.is_empty():
@@ -60,7 +78,7 @@ static func get_tex(key: String, target_h: int = 0) -> Texture2D:
 			if bytes.is_empty() or img.load_png_from_buffer(bytes) != OK:
 				img = null
 	if img == null or img.is_empty():
-		_cache[cache_key] = null
+		_put_cache(cache_key, null)
 		return null
 
 	if safe_h > 0 and img.get_height() != safe_h and img.get_height() > 0:
@@ -70,5 +88,5 @@ static func get_tex(key: String, target_h: int = 0) -> Texture2D:
 		img.resize(new_w, safe_h, Image.INTERPOLATE_NEAREST)
 
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
-	_cache[cache_key] = tex
+	_put_cache(cache_key, tex)
 	return tex

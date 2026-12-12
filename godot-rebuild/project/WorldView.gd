@@ -111,6 +111,13 @@ var _cached_full_excl_semi_ver: int = -1
 var _cached_full_excl_npcs_ref: Variant = null
 var _cached_full_excl_player: Vector2 = Vector2(NAN, NAN)
 var _cached_full_excl_result: Dictionary = {"valid": false, "rects": []}
+var _harbor_occupied_scratch: Array[Rect2] = []
+var _harbor_excl_scratch: Array = []
+var _excl_scratch: Array = []
+var _flats_scratch_a: Array = []
+var _flats_scratch_b: Array = []
+var _flats_scratch_idx: int = 0
+var _dynamic_flats_scratch: Array = []
 var _excl_version: int = 0
 var _cached_decor_semi_ver: int = -1
 var _cached_decor_seed: int = -1
@@ -398,6 +405,14 @@ func _exit_tree() -> void:
 	_terrain_cache.clear()
 	_terrain_cache_order.clear()
 	_desert_oasis_polys.clear()
+	_harbor_occupied_scratch.clear()
+	_harbor_excl_scratch.clear()
+	_excl_scratch.clear()
+	_flats_scratch_a.clear()
+	_flats_scratch_b.clear()
+	_dynamic_flats_scratch.clear()
+	if _art != null:
+		_art.clear_polish_cache()
 	_glow_tex = null
 	_terrain = null
 	_atmo_has_stream_glow = false
@@ -1315,32 +1330,37 @@ func _draw_village_harbor_work() -> void:
 			break
 	if not any_visible:
 		return
-	var occupied: Array[Rect2] = []
+	_harbor_occupied_scratch.clear()
 	for key: String in ["machines","machine_sites","fruit_trees","plots"]:
 		var entities: Variant = _state.get(key)
 		if not entities is Array: return
 		for row: Variant in entities:
-			if not row is Dictionary or not row.get("pos") is Vector2 or not row.pos.is_finite(): return
-			occupied.append(Rect2(row.pos,Vector2.ZERO).grow(8.0))
+			if not row is Dictionary or not _is_finite_vec2((row as Dictionary).get("pos")): return
+			var rpos: Vector2 = (row as Dictionary).get("pos") as Vector2
+			_harbor_occupied_scratch.append(Rect2(rpos, Vector2.ZERO).grow(8.0))
 	# Outdoor objects are queued but not painted yet. Use their actual
 	# destination rectangles, with the same crop, scale and anchor as paint.
 	for object: Dictionary in _objects:
 		var orect: Rect2 = object["rect"] as Rect2 if object.has("rect") else _object_rect(object)
-		occupied.append(orect.abs().grow(1.0))
+		_harbor_occupied_scratch.append(orect.abs().grow(1.0))
 	for site: Dictionary in _village_harbor_sites:
 		var site_bounds: Rect2 = site["bounds"] as Rect2
 		if not _frame_vis_rect.intersects(site_bounds):
 			continue
-		var exclusions: Array = (site["exclusions"] as Array).duplicate()
-		for area: Rect2 in occupied:
-			if area.intersects(site_bounds): exclusions.append(area)
+		var static_exclusions: Array = site["exclusions"] as Array
 		for point: Vector2 in site["candidates"]:
+			if not point.is_finite(): continue
 			var footprint := _harbor_footprint(point)
 			var blocked: bool = false
-			for ex_area: Variant in exclusions:
+			for ex_area: Variant in static_exclusions:
 				if ex_area is Rect2 and footprint.intersects(ex_area as Rect2):
 					blocked = true
 					break
+			if not blocked:
+				for occ_area: Rect2 in _harbor_occupied_scratch:
+					if footprint.intersects(occ_area):
+						blocked = true
+						break
 			if blocked: continue
 			# Soft organic worn-earth & coastal-pebble ground patch beneath net/crates (no flat box).
 			var p0 := footprint.position
@@ -1354,7 +1374,13 @@ func _draw_village_harbor_work() -> void:
 			if harbor_tex != null:
 				_add_object(harbor_tex, point + Vector2(0.0, 3.5), 17.5, 13.0, 0.5, false)
 			else:
-				_art.draw_village_harbor_work(self, point, site.polygon, exclusions, true)
+				_harbor_excl_scratch.clear()
+				for ex_v: Variant in static_exclusions:
+					_harbor_excl_scratch.append(ex_v)
+				for occ_area: Rect2 in _harbor_occupied_scratch:
+					if occ_area.intersects(site_bounds):
+						_harbor_excl_scratch.append(occ_area)
+				_art.draw_village_harbor_work(self, point, site["polygon"] as PackedVector2Array, _harbor_excl_scratch, true)
 			_village_harbor_selected_anchor = point
 			return
 
@@ -2793,32 +2819,43 @@ func _coastal_decoration_exclusions() -> Dictionary:
 	var player_pos: Vector2 = player_var
 	if _cached_full_excl_semi_ver == _cached_semi_version and is_same(npcs_var, _cached_full_excl_npcs_ref) and player_pos == _cached_full_excl_player:
 		return _cached_full_excl_result
-	var dike_y: float = float((geometry as Dictionary).get("dike_top", 180.0))
-	var exclusions: Array = _cached_semi_rects.duplicate()
-	var dynamic_flats: Array = []
+	var dike_y: float = _safe_float((geometry as Dictionary).get("dike_top"), 180.0)
+	var semi_n: int = _cached_semi_rects.size()
+	_excl_scratch.resize(semi_n)
+	for si: int in range(semi_n):
+		_excl_scratch[si] = _cached_semi_rects[si]
+	_dynamic_flats_scratch.clear()
 	for row: Variant in npcs_var:
 		if not row is Dictionary or not _is_finite_vec2((row as Dictionary).get("pos")):
 			return {"valid":false, "rects":[]}
-		var position: Vector2 = (row as Dictionary).pos
+		var position: Vector2 = (row as Dictionary).get("pos") as Vector2
 		var nrect: Rect2 = Rect2(position - Vector2(16, 16), Vector2(32, 32))
-		exclusions.append(nrect)
+		_excl_scratch.append(nrect)
 		if nrect.position.y < dike_y and nrect.end.y > 0.0:
-			dynamic_flats.append(nrect)
+			_dynamic_flats_scratch.append(nrect)
 	var prect: Rect2 = Rect2(player_pos - Vector2(16, 16), Vector2(32, 32))
-	exclusions.append(prect)
+	_excl_scratch.append(prect)
 	if prect.position.y < dike_y and prect.end.y > 0.0:
-		dynamic_flats.append(prect)
+		_dynamic_flats_scratch.append(prect)
 	var flats_rects: Array = _cached_semi_flats_rects
-	if not dynamic_flats.is_empty():
-		flats_rects = _cached_semi_flats_rects.duplicate()
-		flats_rects.append_array(dynamic_flats)
+	if not _dynamic_flats_scratch.is_empty():
+		# Double-buffered scratch arrays guarantee a distinct ref on change for Art.draw_coastal_flats cache check with zero .duplicate() churn.
+		_flats_scratch_idx = 1 - _flats_scratch_idx
+		flats_rects = _flats_scratch_a if _flats_scratch_idx == 0 else _flats_scratch_b
+		var semi_fn: int = _cached_semi_flats_rects.size()
+		var dyn_fn: int = _dynamic_flats_scratch.size()
+		flats_rects.resize(semi_fn + dyn_fn)
+		for fi: int in range(semi_fn):
+			flats_rects[fi] = _cached_semi_flats_rects[fi]
+		for di: int in range(dyn_fn):
+			flats_rects[semi_fn + di] = _dynamic_flats_scratch[di]
 	_excl_version += 1
 	_cached_full_excl_semi_ver = _cached_semi_version
 	_cached_full_excl_npcs_ref = npcs_var
 	_cached_full_excl_player = player_pos
 	_cached_full_excl_result = {
 		"valid": true,
-		"rects": exclusions,
+		"rects": _excl_scratch,
 		"semi_rects": _cached_semi_rects,
 		"semi_version": _cached_semi_version,
 		"shore_targets": _cached_semi_shore,
@@ -2948,9 +2985,9 @@ func _draw_tidepool_corals(mask: Dictionary, dike_top_y: float, vis_coastal: Rec
 		_tidepool_coral_seed = world_seed
 		_tidepool_coral_dike = dike_top_y
 		_tidepool_coral_spots.clear()
-		for i: int in range(10):
-			var cx: float = _snap(26.0 + float(posmod(i * 61 + world_seed * 19, 588)))
-			var cy: float = _snap(dike_top_y - 12.0 - float(posmod(i * 23 + world_seed * 7, 30)))
+		for i: int in range(12):
+			var cx: float = _snap(24.0 + float(posmod(i * 53 + world_seed * 19, 592)))
+			var cy: float = _snap(dike_top_y - 11.5 - float(posmod(i * 23 + world_seed * 7, 30)))
 			_tidepool_coral_spots.append(Vector2(cx, cy))
 	var flats_excl_var: Variant = mask.get("flats_rects", mask.get("rects", []))
 	if not flats_excl_var is Array:
@@ -2958,9 +2995,11 @@ func _draw_tidepool_corals(mask: Dictionary, dike_top_y: float, vis_coastal: Rec
 	var flats_excl: Array = flats_excl_var as Array
 	var coral_tex: Texture2D = _polish_tex("tidepool_coral", 18)
 	var starfish_tex: Texture2D = _polish_tex("tidepool_starfish", 16)
+	var driftwood_tex: Texture2D = _polish_tex("beach_driftwood_shells", 16)
+	var anemone_tex: Texture2D = _polish_tex("tidepool_kelp_anemone", 16)
 	for idx: int in range(_tidepool_coral_spots.size()):
 		var p: Vector2 = _tidepool_coral_spots[idx]
-		if not vis_coastal.has_point(p):
+		if not p.is_finite() or not vis_coastal.has_point(p):
 			continue
 		if p.y < _waterline(p.x) + 7.5 or p.y > dike_top_y - 9.0:
 			continue
@@ -2972,18 +3011,38 @@ func _draw_tidepool_corals(mask: Dictionary, dike_top_y: float, vis_coastal: Rec
 				break
 		if blocked:
 			continue
-		# Shallow reflective tidepool ring + subtle water-glint beneath coral/starfish cluster.
+		var slot_kind: int = idx % 4
+		if slot_kind == 2 and driftwood_tex != null:
+			# Damp sand shadow ring grounding weathered driftwood & shells.
+			draw_rect(Rect2(p + Vector2(-5.5, -0.5), Vector2(11.0, 2.0)), Color(0.55, 0.48, 0.34, 0.38))
+			_add_object(driftwood_tex, p + Vector2(0.0, 1.0), 13.5, 9.0, 0.5, false, idx % 8 >= 4)
+			continue
+		# Shallow reflective tidepool ring + subtle water-glint beneath coral/starfish/anemone cluster.
 		draw_rect(Rect2(p + Vector2(-4.0, -1.0), Vector2(8.0, 2.0)), Color(0.45, 0.75, 0.78, 0.34))
 		draw_rect(Rect2(p + Vector2(-3.0, -1.5), Vector2(6.0, 3.0)), Color(0.62, 0.86, 0.86, 0.24))
 		var pool_glint: float = sin(_time * 2.4 + float(idx) * 1.9)
 		if pool_glint > 0.35:
 			var gx: float = _snap(p.x - 2.5 + float(idx % 3) * 1.5)
 			draw_rect(Rect2(gx, _snap(p.y - 0.5), 1.5, PIXEL), Color(0.90, 0.99, 0.98, 0.45 * pool_glint))
-		var use_starfish: bool = (idx % 2 == 1) and starfish_tex != null
-		if use_starfish:
-			_add_object(starfish_tex, p + Vector2(0.0, 1.0), 10.5, 8.5, 0.5, false, idx % 4 == 3)
+		var chosen_tex: Texture2D = null
+		var max_w: float = 11.0
+		var max_h: float = 9.0
+		if slot_kind == 1 and starfish_tex != null:
+			chosen_tex = starfish_tex
+			max_w = 10.5
+			max_h = 8.5
+		elif slot_kind == 3 and anemone_tex != null:
+			chosen_tex = anemone_tex
+			max_w = 10.5
+			max_h = 8.5
 		elif coral_tex != null:
-			_add_object(coral_tex, p + Vector2(0.0, 1.0), 11.0, 9.0, 0.5, false, idx % 4 == 2)
+			chosen_tex = coral_tex
+		elif starfish_tex != null:
+			chosen_tex = starfish_tex
+			max_w = 10.5
+			max_h = 8.5
+		if chosen_tex != null:
+			_add_object(chosen_tex, p + Vector2(0.0, 1.0), max_w, max_h, 0.5, false, idx % 8 >= 4)
 		else:
 			# Crisp procedural coastal tidepool coral fallback.
 			draw_rect(Rect2(p + Vector2(-2.5, -1.0), Vector2(5.0, 1.5)), Color("6a6870"))
@@ -3262,29 +3321,39 @@ func _draw_coastal_plant_groups(mask: Dictionary) -> void:
 			if vis_rect.has_point(lp):
 				_add_object(lamp_tex, lp, 11.0, 16.5, 0.5, true)
 	# Roadside wayfinding signposts, mooring bollards, benches & flower planters.
+	var signpost_tex: Texture2D = _polish_tex("coastal_signpost", 26)
+	var bollard_tex: Texture2D = _polish_tex("harbor_bollard_rope", 20)
+	var bench_tex: Texture2D = _polish_tex("village_bench_coastal", 18)
 	for rp: Dictionary in _cached_visible_road_props:
-		if not vis_rect.has_point(rp.pos):
+		var raw_rp_pos: Variant = rp.get("pos")
+		if not _is_finite_vec2(raw_rp_pos):
 			continue
-		var kind: String = str(rp.kind)
+		var rp_pos: Vector2 = raw_rp_pos as Vector2
+		if not vis_rect.has_point(rp_pos):
+			continue
+		var kind: String = str(rp.get("kind", ""))
 		var rtex: Texture2D = null
-		var rh := 10.0
+		var rw: float = 10.0
+		var rh: float = 10.0
 		match kind:
 			"signpost":
-				rtex = _art.road_signpost()
-				rh = 11.0
+				rtex = signpost_tex if signpost_tex != null else _art.road_signpost()
+				rw = 10.5
+				rh = 12.0
 			"bollard":
-				rtex = _polish_tex("harbor_bollard_rope", 20)
-				if rtex == null:
-					rtex = _art.mooring_bollard()
+				rtex = bollard_tex if bollard_tex != null else _art.mooring_bollard()
+				rw = 7.5
 				rh = 7.5
 			"bench":
-				rtex = _art.road_bench()
-				rh = 7.5
+				rtex = bench_tex if bench_tex != null else _art.road_bench()
+				rw = 13.0 if bench_tex != null else 7.5
+				rh = 8.5 if bench_tex != null else 7.5
 			"planter":
 				rtex = _art.road_planter()
+				rw = 8.0
 				rh = 8.0
 		if rtex != null:
-			_add_object(rtex, rp.pos, rh, rh, 0.5, kind != "planter")
+			_add_object(rtex, rp_pos, rw, rh, 0.5, kind != "planter")
 	for plant: Dictionary in _cached_visible_plants:
 		var ppos: Vector2 = plant["pos"] as Vector2
 		if vis_rect.has_point(ppos):
@@ -3744,12 +3813,15 @@ func _draw_farm() -> void:
 	if not greenhouse and _as_bool(_state.get("scarecrow")):
 		var scare_base: Vector2 = _place("scarecrow", Vector2(20, 268))
 		if _is_finite_vec2(scare_base):
-			var sway_x := _snap(sin(_time * 1.9) * 0.5)
-			var scare_pos := scare_base + Vector2(sway_x, 0.0)
-			_add_object(_art.scarecrow(), scare_pos, 18.0, 18.5)
-			var s_min := float(_state.get("minute", 720.0))
+			var sway_x: float = _snap(sin(_time * 1.9) * 0.5)
+			var scare_pos: Vector2 = scare_base + Vector2(sway_x, 0.0)
+			var scare_polish: Texture2D = _polish_tex("farm_scarecrow_coastal", 36)
+			var scare_tex: Texture2D = scare_polish if scare_polish != null else _art.scarecrow()
+			_add_object(scare_tex, scare_pos, 18.0, 18.5)
+			var s_min: float = _safe_float(_state.get("minute"), 720.0)
 			if s_min >= 1040.0 or s_min < 360.0:
-				var lpos := _snap_point(scare_pos + Vector2(5.5, -10.0))
+				var lantern_off: Vector2 = Vector2(4.5, -8.0) if scare_polish != null else Vector2(5.5, -10.0)
+				var lpos: Vector2 = _snap_point(scare_pos + lantern_off)
 				var s_alpha: float = 0.35 + 0.08 * sin(_time * 2.7)
 				if _has_add_glow():
 					_push_emissive(lpos, 9.0, Color(1.0, 0.76, 0.32), s_alpha * 1.15)
@@ -4911,7 +4983,9 @@ func _draw_people(scene: String) -> void:
 			_objects[prev_count]["hurt"] = _hurt_age < 0.25
 
 func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height: float, anchor: float = 0.5, occludes: bool = false, mirror: bool = false, opacity: float = 1.0, tint: Color = Color.WHITE, lift_y: float = 0.0) -> void:
-	if texture == null or texture.get_height() == 0: return
+	if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0: return
+	if not feet.is_finite() or not is_finite(max_width) or not is_finite(max_height) or not is_finite(anchor) or not is_finite(opacity) or not is_finite(lift_y): return
+	if max_width <= 0.0 or max_height <= 0.0: return
 	var ratio: float = minf(max_width / float(texture.get_width()), max_height / float(texture.get_height()))
 	var size: Vector2 = Vector2(_snap(float(texture.get_width()) * ratio), _snap(float(texture.get_height()) * ratio))
 	var position: Vector2 = _snap_point(feet)

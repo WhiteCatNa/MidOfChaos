@@ -2600,6 +2600,9 @@ func draw_village_harbor_work(canvas: CanvasItem, anchor: Vector2, available_pol
 	canvas.draw_rect(Rect2(p+Vector2(4.5,2.0),Vector2(2.5,1.5)),Color("9b5d3c"))
 	canvas.draw_rect(Rect2(p+Vector2(4.5,2.0),Vector2(2.5,0.5)),Color("e7a94f"))
 
+func clear_polish_cache() -> void:
+	_polish_tex_cache.clear()
+
 func polish_tex(key: String, target_h: int = 0) -> Texture2D:
 	if key.is_empty():
 		return null
