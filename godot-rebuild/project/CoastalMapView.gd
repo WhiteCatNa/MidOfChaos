@@ -17,6 +17,8 @@ var _state: Dictionary = {}
 var _font: Font
 var _mouse_inside: bool = false
 var _last_mouse_pos := Vector2.ZERO
+var _anim_time: float = 0.0
+var _anim_redraw_accum: float = 0.0
 
 # 3-tier dirty flags:
 # 1. Static terrain/layout/season geometry cache
@@ -36,6 +38,10 @@ var _cache_bus_pos := Vector2(-1.0, -1.0)
 
 var _s_outer_frame := Rect2()
 var _s_inner_frame := Rect2()
+var _s_neatline_dark: Array[Rect2] = []
+var _s_neatline_light: Array[Rect2] = []
+var _s_corner_ticks := PackedVector2Array()
+var _s_corner_rivets := PackedVector2Array()
 var _s_sand_rect := Rect2()
 var _s_meadow_col := Color("88b764")
 var _s_meadow_hi_col := Color("99c774")
@@ -61,6 +67,9 @@ var _s_pier_planks := PackedVector2Array()
 var _s_grid_lines := PackedVector2Array()
 var _s_compass_center := Vector2.ZERO
 var _s_compass_polys: Array[PackedVector2Array] = []
+var _s_compass_shade_polys: Array[PackedVector2Array] = []
+var _s_compass_minor_polys: Array[PackedVector2Array] = []
+var _s_compass_ticks := PackedVector2Array()
 var _s_compass_rect := Rect2()
 
 # Tier 2 cache keys & bathymetry
@@ -75,6 +84,11 @@ var _cache_tide_size := Vector2.ZERO
 var _t_sea_poly_100 := PackedVector2Array()
 var _t_sea_poly_080 := PackedVector2Array()
 var _t_sea_poly_045 := PackedVector2Array()
+var _t_wet_sand_poly := PackedVector2Array()
+var _t_contour_092 := PackedVector2Array()
+var _t_contour_080 := PackedVector2Array()
+var _t_contour_045 := PackedVector2Array()
+var _t_shore_hachures := PackedVector2Array()
 var _t_surf_pts := PackedVector2Array()
 
 # Tier 3 state-layout cache
@@ -90,6 +104,7 @@ var _c_forecast_box := Rect2()
 var _c_forecast_label: String = ""
 var _c_forecast_label_pos := Vector2.ZERO
 var _c_forecast_chips: Array[Dictionary] = []
+var _c_forecast_has_spring: bool = false
 var _c_forecast_spring_tag: String = ""
 var _c_forecast_spring_pos := Vector2.ZERO
 var _c_leg_box := Rect2()
@@ -124,6 +139,21 @@ const DAY_TAGS: Array[String] = ["今", "明", "后"]
 const WIDE_ROOF_KINDS: Array[String] = ["boatyard", "hall", "museum", "saloon", "joja"]
 const FARM_ROOF_KINDS: Array[String] = ["home", "coop", "barn", "carpenter"]
 const CIVIC_ROOF_KINDS: Array[String] = ["hall", "museum", "saloon", "movie", "smith"]
+
+func _ready() -> void:
+	set_process(is_visible_in_tree())
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree() or not is_finite(delta) or delta <= 0.0:
+		return
+	if size.x <= 8.0 or size.y <= 8.0:
+		return
+	_anim_time = fposmod(_anim_time + delta, 3600.0)
+	_anim_redraw_accum += delta
+	var interval: float = 0.05 if _hover_index >= 0 else 0.10
+	if _anim_redraw_accum >= interval:
+		_anim_redraw_accum = 0.0
+		queue_redraw()
 
 func setup(font: Font) -> void:
 	_font = font
@@ -440,7 +470,43 @@ func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_o
 	var sy: float = _map_scale.y
 
 	_s_outer_frame = Rect2(ox - 4.0, oy - 4.0, map_w + 8.0, map_h + 8.0)
-	_s_inner_frame = Rect2(ox - 2.0, oy - 2.0, map_w + 4.0, map_h + 4.0)
+	_s_inner_frame = Rect2(ox - 2.5, oy - 2.5, map_w + 5.0, map_h + 5.0)
+	_s_neatline_dark.clear()
+	_s_neatline_light.clear()
+	var h_segs: int = 16
+	var h_step: float = map_w / float(h_segs)
+	for hi: int in range(h_segs):
+		var hx: float = ox + float(hi) * h_step
+		var top_seg := Rect2(hx, oy - 2.5, h_step, 2.0)
+		var bot_seg := Rect2(hx, oy + map_h + 0.5, h_step, 2.0)
+		if (hi % 2) == 0:
+			_s_neatline_dark.append(top_seg)
+			_s_neatline_light.append(bot_seg)
+		else:
+			_s_neatline_light.append(top_seg)
+			_s_neatline_dark.append(bot_seg)
+	var v_segs: int = 10
+	var v_step: float = map_h / float(v_segs)
+	for vi: int in range(v_segs):
+		var vy: float = oy + float(vi) * v_step
+		var left_seg := Rect2(ox - 2.5, vy, 2.0, v_step)
+		var right_seg := Rect2(ox + map_w + 0.5, vy, 2.0, v_step)
+		if (vi % 2) == 0:
+			_s_neatline_dark.append(left_seg)
+			_s_neatline_light.append(right_seg)
+		else:
+			_s_neatline_light.append(left_seg)
+			_s_neatline_dark.append(right_seg)
+
+	_s_corner_ticks = PackedVector2Array()
+	_s_corner_rivets = PackedVector2Array()
+	var c_in: float = 4.0
+	var c_len: float = clampf(10.0 * minf(sx, sy), 7.0, 13.0)
+	_append_corner_ticks(Vector2(ox + c_in, oy + c_in), Vector2(1.0, 0.0), Vector2(0.0, 1.0), c_len, Vector2(ox - 2.0, oy - 2.0))
+	_append_corner_ticks(Vector2(ox + map_w - c_in, oy + c_in), Vector2(-1.0, 0.0), Vector2(0.0, 1.0), c_len, Vector2(ox + map_w + 2.0, oy - 2.0))
+	_append_corner_ticks(Vector2(ox + c_in, oy + map_h - c_in), Vector2(1.0, 0.0), Vector2(0.0, -1.0), c_len, Vector2(ox - 2.0, oy + map_h + 2.0))
+	_append_corner_ticks(Vector2(ox + map_w - c_in, oy + map_h - c_in), Vector2(-1.0, 0.0), Vector2(0.0, -1.0), c_len, Vector2(ox + map_w + 2.0, oy + map_h + 2.0))
+
 	_s_sand_rect = Rect2(ox, oy, map_w, dike_top * sy)
 	_s_meadow_col = SEASON_MEADOW[s_idx]
 	_s_meadow_hi_col = SEASON_MEADOW_HI[s_idx]
@@ -564,17 +630,53 @@ func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_o
 
 	_s_compass_center = Vector2(ox + map_w - 28.0, oy + 34.0)
 	_s_compass_rect = Rect2(_s_compass_center - Vector2(22.0, 34.0), Vector2(44.0, 56.0))
+	_s_compass_ticks = PackedVector2Array()
+	for ti: int in range(24):
+		var ta: float = float(ti) * (TAU / 24.0)
+		var tdir := Vector2(cos(ta), sin(ta))
+		var r_in: float = 13.0 if (ti % 6) == 0 else (14.2 if (ti % 3) == 0 else 15.4)
+		var r_out: float = 17.6 if (ti % 3) == 0 else 17.0
+		_s_compass_ticks.append(_s_compass_center + tdir * r_in)
+		_s_compass_ticks.append(_s_compass_center + tdir * r_out)
+	_s_compass_minor_polys.clear()
+	for m_idx: int in range(4):
+		var ma: float = float(m_idx) * PI * 0.5 + PI * 0.25
+		var mdir := Vector2(cos(ma), sin(ma))
+		var mside := Vector2(-mdir.y, mdir.x) * 2.1
+		_s_compass_minor_polys.append(PackedVector2Array([
+			_s_compass_center + mdir * 10.2,
+			_s_compass_center + mside,
+			_s_compass_center - mdir * 1.6,
+			_s_compass_center - mside
+		]))
 	_s_compass_polys.clear()
+	_s_compass_shade_polys.clear()
 	for angle_idx: int in range(4):
 		var a: float = float(angle_idx) * PI * 0.5
 		var dir := Vector2(cos(a), sin(a))
 		var side := Vector2(-dir.y, dir.x) * 3.0
 		_s_compass_polys.append(PackedVector2Array([
-			_s_compass_center + dir * 13.0,
+			_s_compass_center + dir * 13.4,
 			_s_compass_center + side,
 			_s_compass_center - dir * 2.0,
 			_s_compass_center - side
 		]))
+		_s_compass_shade_polys.append(PackedVector2Array([
+			_s_compass_center + dir * 13.4,
+			_s_compass_center + side,
+			_s_compass_center
+		]))
+
+func _append_corner_ticks(cp: Vector2, dx: Vector2, dy: Vector2, c_len: float, rivet: Vector2) -> void:
+	_s_corner_ticks.append(cp)
+	_s_corner_ticks.append(cp + dx * c_len)
+	_s_corner_ticks.append(cp)
+	_s_corner_ticks.append(cp + dy * c_len)
+	_s_corner_ticks.append(cp + dx * (c_len * 0.55) - dy * 1.5)
+	_s_corner_ticks.append(cp + dx * (c_len * 0.55) + dy * 1.5)
+	_s_corner_ticks.append(cp + dy * (c_len * 0.55) - dx * 1.5)
+	_s_corner_ticks.append(cp + dy * (c_len * 0.55) + dx * 1.5)
+	_s_corner_rivets.append(rivet)
 
 func _append_cached_road(rdict: Dictionary, sx: float) -> void:
 	var pts_raw: Array = _as_array(rdict.get("points"))
@@ -635,9 +737,43 @@ func _rebuild_tide_cache(samples: Array, fallback_wl: float, dike_top: float, s0
 		sampled_wy.append(wy_fb)
 
 	_t_surf_pts = PackedVector2Array()
+	_t_contour_092 = PackedVector2Array()
+	_t_contour_080 = PackedVector2Array()
+	_t_contour_045 = PackedVector2Array()
 	var count: int = sampled_wx.size()
 	for idx: int in range(count):
-		_t_surf_pts.append(Vector2(ox + sampled_wx[idx] * sx, oy + sampled_wy[idx] * sy))
+		var wx_px: float = ox + sampled_wx[idx] * sx
+		var wy_raw: float = sampled_wy[idx]
+		_t_surf_pts.append(Vector2(wx_px, oy + wy_raw * sy))
+		_t_contour_092.append(Vector2(wx_px, oy + clampf(wy_raw * 0.92, 0.0, dike_top) * sy))
+		_t_contour_080.append(Vector2(wx_px, oy + clampf(wy_raw * 0.80, 0.0, dike_top) * sy))
+		_t_contour_045.append(Vector2(wx_px, oy + clampf(wy_raw * 0.45, 0.0, dike_top) * sy))
+
+	_t_wet_sand_poly = PackedVector2Array()
+	if count >= 2:
+		for idx: int in range(count):
+			_t_wet_sand_poly.append(_t_surf_pts[idx])
+		for idx: int in range(count - 1, -1, -1):
+			var wet_y: float = minf(dike_top, sampled_wy[idx] + 6.0)
+			_t_wet_sand_poly.append(Vector2(ox + sampled_wx[idx] * sx, oy + wet_y * sy))
+
+	_t_shore_hachures = PackedVector2Array()
+	if count >= 3:
+		var h_idx: int = 1
+		while h_idx + 1 < count:
+			var p_a: Vector2 = _t_surf_pts[h_idx]
+			var p_b: Vector2 = _t_surf_pts[h_idx + 1]
+			var seg_mid: Vector2 = p_a.lerp(p_b, 0.5)
+			var h_off_a: float = clampf(3.2 * sy, 2.2, 4.5)
+			var h_off_b: float = clampf(6.6 * sy, 4.4, 8.5)
+			if p_a.y - h_off_a > oy + 2.0:
+				_t_shore_hachures.append(p_a - Vector2(0.0, h_off_a))
+				_t_shore_hachures.append(p_b - Vector2(0.0, h_off_a))
+			if (h_idx % 4) == 1 and seg_mid.y - h_off_b > oy + 2.0:
+				var half_w: float = clampf(4.0 * sx, 2.5, 5.5)
+				_t_shore_hachures.append(Vector2(seg_mid.x - half_w, seg_mid.y - h_off_b))
+				_t_shore_hachures.append(Vector2(seg_mid.x + half_w, seg_mid.y - h_off_b))
+			h_idx += 2
 
 	_t_sea_poly_100 = _build_sea_poly(sampled_wx, sampled_wy, 1.0, dike_top, ox, oy, map_w, sx, sy)
 	_t_sea_poly_080 = _build_sea_poly(sampled_wx, sampled_wy, 0.80, dike_top, ox, oy, map_w, sx, sy)
@@ -687,6 +823,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 	_c_forecast_box = Rect2()
 	_c_forecast_label = ""
 	_c_forecast_label_pos = Vector2.ZERO
+	_c_forecast_has_spring = false
 	_c_forecast_spring_tag = ""
 	_c_forecast_spring_pos = Vector2.ZERO
 
@@ -742,7 +879,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			_c_brief_rect = Rect2(Vector2(ox + 12.0, oy + 10.0).floor(), bext)
 			placed_rects.append(_c_brief_rect)
 
-		# Per-day 3-day tide forecast chips (highlighting ONLY spring-tide day chip)
+		# Per-day 3-day tide forecast nautical tide-card with sparklines & golden spring-tide star badge
 		var forecast_arr: Array = _as_array(_state.get("tide_forecast"))
 		if not forecast_arr.is_empty():
 			var chip_specs: Array[Dictionary] = []
@@ -757,38 +894,68 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 				var is_sp: bool = _as_bool(fd.get("is_spring_tide"))
 				if is_sp:
 					any_spring = true
+				var low_h: float = clampf(_as_float(fd.get("low_height"), 0.22), 0.02, 0.45)
 				var prefix: String = DAY_TAGS[fi] if fi < DAY_TAGS.size() else ("+%d日" % fi)
-				var ctext: String = "%s %s%s" % [prefix, ttxt, "★" if is_sp else ""]
+				var ctext: String = "%s %s" % [prefix, ttxt]
 				var csz: Vector2 = _font.get_string_size(ctext, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil()
 				chip_specs.append({
 					"text": ctext,
 					"text_w": csz.x,
+					"low_height": low_h,
 					"is_spring": is_sp
 				})
 			if not chip_specs.is_empty():
+				_c_forecast_has_spring = any_spring
 				var fy: float = (_c_brief_rect.end.y + 4.0) if not _c_brief_text.is_empty() else (oy + 10.0)
-				_c_forecast_label = "低潮："
+				_c_forecast_label = "低潮"
 				var lbl_w: float = ceilf(_font.get_string_size(_c_forecast_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
-				var chip_h: float = font_h + 2.0
-				var box_h: float = chip_h + 6.0
-				var cur_x: float = ox + 12.0 + 6.0
-				_c_forecast_label_pos = Vector2(cur_x, fy + 4.0 + _font.get_ascent(12))
-				cur_x += lbl_w + 4.0
+				var chip_h: float = font_h + 3.0
+				var box_h: float = chip_h + 7.0
+				var cur_x: float = ox + 12.0 + 9.0
+				_c_forecast_label_pos = Vector2(cur_x, fy + 4.5 + _font.get_ascent(12))
+				cur_x += lbl_w + 6.0
 				var limit_x: float = ox + 12.0 + hud_max_w - 6.0
+				var spark_w: float = 20.0
+				var spark_h: float = clampf(chip_h - 5.0, 8.0, 12.0)
 				for ci: int in range(chip_specs.size()):
 					var cs: Dictionary = chip_specs[ci]
-					var cw: float = _as_float(cs.get("text_w"), 0.0) + 8.0
+					var is_sp_chip: bool = _as_bool(cs.get("is_spring"))
+					var text_x_off: float = 15.0 if is_sp_chip else 5.0
+					var text_w: float = _as_float(cs.get("text_w"), 0.0)
+					var cw: float = text_x_off + text_w + 4.0 + spark_w + 4.0
 					if cur_x + cw > limit_x and ci > 0:
 						break
-					var crect := Rect2(floorf(cur_x), floorf(fy + 3.0), cw, chip_h)
-					var is_sp_chip: bool = _as_bool(cs.get("is_spring"))
+					var crect := Rect2(floorf(cur_x), floorf(fy + 3.5), cw, chip_h)
+					var srect := Rect2(floorf(crect.position.x + text_x_off + text_w + 4.0), floorf(crect.position.y + (chip_h - spark_h) * 0.5), spark_w, spark_h)
+					var low_h_val: float = _as_float(cs.get("low_height"), 0.22)
+					var depth_t: float = clampf((0.45 - low_h_val) / 0.43, 0.0, 1.0)
+					var spark_pts := PackedVector2Array()
+					var spark_trough: Vector2 = Vector2.ZERO
+					for si: int in range(7):
+						var u: float = float(si) / 6.0
+						var dip: float = sin(u * PI)
+						var sx_pt: float = srect.position.x + 1.0 + u * (srect.size.x - 2.0)
+						var sy_pt: float = srect.position.y + 1.5 + dip * (srect.size.y - 3.0) * (0.34 + 0.66 * depth_t)
+						var spt := Vector2(sx_pt, sy_pt)
+						spark_pts.append(spt)
+						if si == 3:
+							spark_trough = spt
+					var star_poly := PackedVector2Array()
+					if is_sp_chip:
+						var star_c := Vector2(crect.position.x + 7.5, crect.position.y + chip_h * 0.5)
+						star_poly = _build_star_poly(star_c, 4.3, 1.9)
 					_c_forecast_chips.append({
 						"rect": crect,
 						"text": str(cs["text"]),
+						"text_x_off": text_x_off,
 						"is_spring": is_sp_chip,
 						"fill": Color("fae0a2") if is_sp_chip else Color(0.93, 0.87, 0.73, 0.90),
 						"border": Color("b45824") if is_sp_chip else Color(0.51, 0.28, 0.17, 0.45),
-						"ink": Color("7d3110") if is_sp_chip else Color("512e1c")
+						"ink": Color("7d3110") if is_sp_chip else Color("512e1c"),
+						"spark_rect": srect,
+						"spark_pts": spark_pts,
+						"spark_trough": spark_trough,
+						"star_poly": star_poly
 					})
 					cur_x += cw + 4.0
 				if any_spring:
@@ -796,7 +963,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 					var sw: float = ceilf(_font.get_string_size(stag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 					if cur_x + sw + 2.0 <= limit_x:
 						_c_forecast_spring_tag = stag
-						_c_forecast_spring_pos = Vector2(cur_x + 2.0, fy + 4.0 + _font.get_ascent(12))
+						_c_forecast_spring_pos = Vector2(cur_x + 2.0, fy + 4.5 + _font.get_ascent(12))
 						cur_x += sw + 6.0
 				var box_w: float = clampf(cur_x - (ox + 12.0) + 4.0, 40.0, hud_max_w)
 				_c_forecast_box = Rect2(floorf(ox + 12.0), floorf(fy), ceilf(box_w), ceilf(box_h))
@@ -1117,6 +1284,14 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 		if not _targets.is_empty() and prev_hover_index >= _targets.size():
 			_hover_index = -1
 
+func _build_star_poly(center: Vector2, outer_r: float, inner_r: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i: int in range(10):
+		var a: float = -PI * 0.5 + float(i) * (PI / 5.0)
+		var r: float = outer_r if (i % 2) == 0 else inner_r
+		pts.append(center + Vector2(cos(a) * r, sin(a) * r))
+	return pts
+
 func _draw() -> void:
 	if not _ensure_caches():
 		return
@@ -1124,17 +1299,27 @@ func _draw() -> void:
 	var ox: float = _map_rect.position.x
 	var map_w: float = _map_rect.size.x
 
-	# 1. Nautical parchment frame & seasonal meadow background.
-	draw_rect(_s_outer_frame, Color("6e3b24"))
+	# 1. Nautical parchment frame with alternating cartography neatline & seasonal meadow background.
+	draw_rect(_s_outer_frame, Color("562d1a"))
 	draw_rect(_s_inner_frame, Color("eabd7e"))
+	for nrect: Rect2 in _s_neatline_dark:
+		draw_rect(nrect, Color("6e3b24"))
+	for lrect: Rect2 in _s_neatline_light:
+		draw_rect(lrect, Color("f6e4bc"))
+	for rivet: Vector2 in _s_corner_rivets:
+		draw_circle(rivet, 1.6, Color("472415"))
+		draw_circle(rivet, 0.9, Color("e6b86a"))
 	draw_rect(_map_rect, _s_meadow_col)
+	draw_rect(_map_rect, Color("5a3420"), false, 1.0)
 	for gi: int in range(_s_groves.size()):
 		var crown: Vector2 = _s_groves[gi]
 		draw_circle(crown, _s_grove_r_outer, Color("486c46"))
 		draw_circle(crown - _map_scale, _s_grove_r_inner, _s_meadow_hi_col)
 
-	# 2. Beach strip, inland streams & multi-band bathymetric ocean.
+	# 2. Beach strip, wet-sand apron, inland streams & multi-band bathymetric ocean.
 	draw_rect(_s_sand_rect, _s_sand_col)
+	if _t_wet_sand_poly.size() >= 3:
+		draw_colored_polygon(_t_wet_sand_poly, Color(0.68, 0.55, 0.34, 0.22))
 	for wi: int in range(_s_water_polys.size()):
 		draw_colored_polygon(_s_water_polys[wi], Color("3c7c93"))
 		draw_polyline(_s_water_strokes[wi], Color("86c6c4"), 1.5, true)
@@ -1145,8 +1330,34 @@ func _draw() -> void:
 		draw_colored_polygon(_t_sea_poly_080, Color("448ba3"))
 	if _t_sea_poly_045.size() >= 3:
 		draw_colored_polygon(_t_sea_poly_045, Color("2f6e88"))
+	# Soft bathymetric depth contour lines baked in Tier-2 cache.
+	if _t_contour_092.size() >= 2:
+		draw_polyline(_t_contour_092, Color(0.84, 0.96, 0.95, 0.30), 1.0)
+	if _t_contour_080.size() >= 2:
+		draw_polyline(_t_contour_080, Color(0.65, 0.87, 0.91, 0.38), 1.0)
+	if _t_contour_045.size() >= 2:
+		draw_polyline(_t_contour_045, Color(0.45, 0.72, 0.82, 0.36), 1.0)
+	# Coastal wave-crest hachures baked in Tier-2 cache.
+	if _t_shore_hachures.size() >= 2:
+		var hach_col := Color(0.85, 0.96, 0.96, 0.34)
+		var hi: int = 0
+		while hi + 1 < _t_shore_hachures.size():
+			draw_line(_t_shore_hachures[hi], _t_shore_hachures[hi + 1], hach_col, 1.0)
+			hi += 2
 	if _t_surf_pts.size() >= 2:
 		draw_polyline(_t_surf_pts, Color("e3f5f1"), 2.0)
+		# Gentle lightweight shoreline wave-shimmer animation (zero cache invalidation).
+		if is_visible_in_tree():
+			var sh_i: int = 0
+			while sh_i + 1 < _t_surf_pts.size():
+				var sh_phase: float = 0.5 + 0.5 * sin(_anim_time * 2.3 + float(sh_i) * 0.85)
+				if sh_phase > 0.38:
+					var sh_alpha: float = (sh_phase - 0.38) * 0.72
+					var p0: Vector2 = _t_surf_pts[sh_i]
+					var p1: Vector2 = _t_surf_pts[sh_i + 1]
+					var lift: Vector2 = Vector2(0.0, -0.7 - sh_phase * 0.8)
+					draw_line(p0.lerp(p1, 0.15) + lift, p0.lerp(p1, 0.85) + lift, Color(0.97, 1.0, 1.0, sh_alpha), 1.3)
+				sh_i += 2
 	if _c_is_spring_tide and _t_surf_pts.size() >= 4:
 		var spring_col := Color(0.95, 0.78, 0.34, 0.65)
 		var si: int = 0
@@ -1155,10 +1366,15 @@ func _draw() -> void:
 			si += 2
 
 	var ci: int = 0
+	var wave_idx: int = 0
+	var anim_vis: bool = is_visible_in_tree()
 	while ci + 2 < _s_wave_chevrons.size():
-		draw_line(_s_wave_chevrons[ci], _s_wave_chevrons[ci + 1], Color("8ccad1"), 1.2)
-		draw_line(_s_wave_chevrons[ci + 1], _s_wave_chevrons[ci + 2], Color("8ccad1"), 1.2)
+		var w_glow: float = (0.5 + 0.5 * sin(_anim_time * 1.7 + float(wave_idx) * 1.1)) if anim_vis else 0.0
+		var w_col: Color = Color("8ccad1").lerp(Color("c6ecf0"), w_glow * 0.45)
+		draw_line(_s_wave_chevrons[ci], _s_wave_chevrons[ci + 1], w_col, 1.2)
+		draw_line(_s_wave_chevrons[ci + 1], _s_wave_chevrons[ci + 2], w_col, 1.2)
 		ci += 3
+		wave_idx += 1
 
 	# 3. Seawall dike line, Harbor Quay & Saloon Square plazas, farm paddock & flowers.
 	draw_line(Vector2(ox, _s_dike_y), Vector2(ox + map_w, _s_dike_y), Color("6d7d74"), 3.5)
@@ -1190,12 +1406,17 @@ func _draw() -> void:
 		draw_line(_s_pier_planks[pki], _s_pier_planks[pki + 1], Color("7d4d2a"), 1.0)
 		pki += 2
 
-	# Subtle nautical chart latitude/longitude gridlines.
+	# Subtle nautical chart latitude/longitude gridlines & maritime corner tick marks.
 	var grid_col := Color(0.28, 0.22, 0.14, 0.13)
 	var gli: int = 0
 	while gli + 1 < _s_grid_lines.size():
 		draw_line(_s_grid_lines[gli], _s_grid_lines[gli + 1], grid_col, 1.0)
 		gli += 2
+	var corner_col := Color(0.36, 0.21, 0.13, 0.45)
+	var cti: int = 0
+	while cti + 1 < _s_corner_ticks.size():
+		draw_line(_s_corner_ticks[cti], _s_corner_ticks[cti + 1], corner_col, 1.1)
+		cti += 2
 
 	# 5A. Icon pass (all roofs, pond, cart, fish spots, NPC pins, farm ready dots).
 	for icon: Dictionary in _c_icon_draws:
@@ -1234,13 +1455,25 @@ func _draw() -> void:
 			draw_rect(prect, pill["border"] as Color, false, 1.0)
 			draw_string(_font, pill["text_pos"] as Vector2, str(pill["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, pill["ink"] as Color)
 
-	# 6. Ornate nautical compass rose + HUD strips (drawn below player marker & hover).
-	draw_circle(_s_compass_center, 18.0, Color(0.96, 0.87, 0.66, 0.90))
-	draw_circle(_s_compass_center, 18.0, Color("6e3b24"), false, 1.5)
-	draw_circle(_s_compass_center, 14.0, Color(0.51, 0.28, 0.17, 0.45), false, 1.0)
+	# 6. Ornate 8-point nautical compass rose with radial degree ticks + HUD strips (below player & hover).
+	draw_circle(_s_compass_center, 18.0, Color(0.96, 0.87, 0.66, 0.92))
+	draw_circle(_s_compass_center, 18.0, Color("6e3b24"), false, 1.6)
+	draw_circle(_s_compass_center, 15.2, Color(0.51, 0.28, 0.17, 0.35), false, 0.9)
+	draw_circle(_s_compass_center, 12.8, Color(0.51, 0.28, 0.17, 0.42), false, 1.0)
+	var tki: int = 0
+	while tki + 1 < _s_compass_ticks.size():
+		var is_major_tick: bool = ((tki >> 1) % 3) == 0
+		draw_line(_s_compass_ticks[tki], _s_compass_ticks[tki + 1], Color(0.43, 0.23, 0.14, 0.72 if is_major_tick else 0.38), 1.1 if is_major_tick else 0.8)
+		tki += 2
+	for mi: int in range(_s_compass_minor_polys.size()):
+		draw_colored_polygon(_s_compass_minor_polys[mi], Color("b88446"))
 	for ai: int in range(_s_compass_polys.size()):
-		draw_colored_polygon(_s_compass_polys[ai], Color("c84539") if ai == 3 else Color("81472c"))
-	draw_circle(_s_compass_center, 3.0, Color("f6d79b"))
+		draw_colored_polygon(_s_compass_polys[ai], Color("d44b3e") if ai == 3 else Color("985734"))
+		if ai < _s_compass_shade_polys.size():
+			draw_colored_polygon(_s_compass_shade_polys[ai], Color("8f2922") if ai == 3 else Color("5c301c"))
+	draw_circle(_s_compass_center, 3.2, Color("5a311e"))
+	draw_circle(_s_compass_center, 2.2, Color("f6d79b"))
+	draw_circle(_s_compass_center, 0.9, Color("fff6d6"))
 	if _font != null:
 		draw_string(_font, _s_compass_center + Vector2(-6.0, -20.0), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
 
@@ -1251,15 +1484,34 @@ func _draw() -> void:
 			draw_string(_font, _c_brief_rect.position + Vector2(5.0, 2.0 + ascent), _c_brief_text, HORIZONTAL_ALIGNMENT_LEFT, _c_brief_max_w, 12, _c_brief_ink)
 
 		if _c_forecast_box.size.x > 0.0 and not _c_forecast_chips.is_empty():
-			draw_rect(_c_forecast_box, Color(0.98, 0.93, 0.79, 0.93))
+			draw_rect(_c_forecast_box, Color(0.98, 0.93, 0.79, 0.94))
+			draw_rect(Rect2(_c_forecast_box.position, Vector2(3.0, _c_forecast_box.size.y)), Color("c46a28") if _c_forecast_has_spring else Color("2a6f78"))
 			draw_rect(_c_forecast_box, Color("512e1c"), false, 1.0)
 			draw_string(_font, _c_forecast_label_pos, _c_forecast_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
 			for chip: Dictionary in _c_forecast_chips:
 				var crect: Rect2 = chip["rect"] as Rect2
 				var is_sp: bool = _as_bool(chip.get("is_spring"))
+				var tx_off: float = _as_float(chip.get("text_x_off"), 5.0)
 				draw_rect(crect, chip["fill"] as Color)
+				if is_sp:
+					draw_rect(Rect2(crect.position, Vector2(crect.size.x, 1.5)), Color("d98c2b"))
 				draw_rect(crect, chip["border"] as Color, false, 1.2 if is_sp else 1.0)
-				draw_string(_font, crect.position + Vector2(4.0, 1.0 + ascent), str(chip["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, chip["ink"] as Color)
+				if is_sp:
+					var star_pts: PackedVector2Array = chip["star_poly"] as PackedVector2Array
+					if star_pts.size() >= 3:
+						draw_colored_polygon(star_pts, Color("d47b1c"))
+						var star_center := Vector2(crect.position.x + 7.5, crect.position.y + crect.size.y * 0.5)
+						draw_circle(star_center, 2.0, Color("ffe577"))
+				draw_string(_font, crect.position + Vector2(tx_off, 1.5 + ascent), str(chip["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, chip["ink"] as Color)
+				var srect: Rect2 = chip["spark_rect"] as Rect2
+				var spts: PackedVector2Array = chip["spark_pts"] as PackedVector2Array
+				if srect.size.x > 2.0 and spts.size() >= 2:
+					draw_rect(srect, Color(0.86, 0.94, 0.95, 0.72) if not is_sp else Color(0.99, 0.94, 0.82, 0.85))
+					draw_line(Vector2(srect.position.x + 1.0, srect.end.y - 1.5), Vector2(srect.end.x - 1.0, srect.end.y - 1.5), Color(0.76, 0.62, 0.36, 0.45), 1.0)
+					draw_polyline(spts, Color("b45824") if is_sp else Color("2c7992"), 1.3, true)
+					var trough_pt: Vector2 = chip["spark_trough"] as Vector2
+					draw_circle(trough_pt, 1.6, Color("d46b1e") if is_sp else Color("1f5d74"))
+					draw_circle(trough_pt, 0.8, Color("fff4b8") if is_sp else Color("b4edf5"))
 			if not _c_forecast_spring_tag.is_empty():
 				draw_string(_font, _c_forecast_spring_pos, _c_forecast_spring_tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("8c3e1d"))
 
@@ -1304,25 +1556,49 @@ func _draw() -> void:
 		draw_rect(_c_player_tag_rect, Color("c84539"))
 		draw_string(_font, _c_player_tag_rect.position + Vector2(4.0, 1.0 + _font.get_ascent(12)), _c_player_tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("fff6c7"))
 
-	# 8. Hover/keyboard selection overlay (lightweight; zero layout work).
+	# 8. Hover/keyboard selection overlay: animated sea/land dotted route preview & pulsing target ring.
 	if _hover_index >= 0 and _hover_index < _targets.size():
 		var target: Dictionary = _targets[_hover_index]
 		var mp: Vector2 = target["map_pos"] as Vector2
+		var pulse: float = 0.5 + 0.5 * sin(_anim_time * 5.2)
 		if _c_scene == "overworld" and is_finite(_c_player_map.x) and is_finite(_c_player_map.y):
 			var dist: float = _c_player_map.distance_to(mp)
-			if dist >= 18.0:
-				var steps: int = clampi(int(dist / 10.0), 3, 18)
-				for si: int in range(1, steps):
-					var dot_p: Vector2 = _c_player_map.lerp(mp, float(si) / float(steps))
-					draw_circle(dot_p, 2.2, Color(0.32, 0.18, 0.11, 0.55))
-					draw_circle(dot_p, 1.2, Color(Color("fff0bb"), 0.85))
+			if dist >= 16.0:
+				var dir_n: Vector2 = (mp - _c_player_map) / dist
+				var steps: int = clampi(int(dist / 9.5), 3, 24)
+				var march: float = fposmod(_anim_time * 1.6, 1.0)
+				for si: int in range(steps):
+					var t_dot: float = (float(si) + march) / float(steps)
+					if t_dot <= 0.06 or t_dot >= 0.94:
+						continue
+					var dot_p: Vector2 = _c_player_map.lerp(mp, t_dot)
+					var over_sea: bool = dot_p.y < _s_dike_y
+					var rim_col: Color = Color(0.11, 0.30, 0.42, 0.70) if over_sea else Color(0.32, 0.18, 0.11, 0.65)
+					var core_col: Color = Color(0.84, 0.97, 1.0, 0.92) if over_sea else Color(1.0, 0.94, 0.73, 0.92)
+					draw_circle(dot_p, 2.3, rim_col)
+					draw_circle(dot_p, 1.3, core_col)
+				var tip_p: Vector2 = mp - dir_n * 10.5
+				var perp: Vector2 = Vector2(-dir_n.y, dir_n.x)
+				draw_line(tip_p, tip_p - dir_n * 4.2 + perp * 3.0, Color("59351e"), 2.0)
+				draw_line(tip_p, tip_p - dir_n * 4.2 - perp * 3.0, Color("59351e"), 2.0)
+				draw_line(tip_p, tip_p - dir_n * 4.0 + perp * 2.8, Color("fff0bb"), 1.1)
+				draw_line(tip_p, tip_p - dir_n * 4.0 - perp * 2.8, Color("fff0bb"), 1.1)
 		var pill_v: Variant = target.get("pill_rect")
 		if pill_v is Rect2:
 			var pill_r: Rect2 = pill_v as Rect2
 			if pill_r.size.x > 0.0 and pill_r.size.y > 0.0:
 				draw_rect(pill_r.grow(1.0), Color("d89b3c"), false, 1.8)
-		draw_circle(mp, 9.0, Color("d89b3c"), false, 2.0, true)
-		draw_circle(mp, 7.5, Color("fff0bb"), false, 1.0, true)
+		var halo_r: float = 9.0 + pulse * 4.2
+		var halo_a: float = 0.62 - pulse * 0.44
+		draw_circle(mp, halo_r, Color(0.95, 0.72, 0.28, halo_a), false, 1.6, true)
+		draw_circle(mp, 8.6 + pulse * 0.7, Color("d89b3c"), false, 2.0, true)
+		draw_circle(mp, 7.2 + pulse * 0.4, Color("fff0bb"), false, 1.0, true)
+		var tick_in: float = 10.2 + pulse * 0.8
+		var tick_out: float = tick_in + 2.6
+		draw_line(mp + Vector2(0.0, -tick_in), mp + Vector2(0.0, -tick_out), Color("fff0bb"), 1.2)
+		draw_line(mp + Vector2(0.0, tick_in), mp + Vector2(0.0, tick_out), Color("fff0bb"), 1.2)
+		draw_line(mp + Vector2(-tick_in, 0.0), mp + Vector2(-tick_out, 0.0), Color("fff0bb"), 1.2)
+		draw_line(mp + Vector2(tick_in, 0.0), mp + Vector2(tick_out, 0.0), Color("fff0bb"), 1.2)
 		if _font != null:
 			var tlabel: String = str(target["label"])
 			var thint: String = str(target.get("hint", ""))
@@ -1381,6 +1657,14 @@ func _notification(what: int) -> void:
 		_tide_dirty = true
 		_state_dirty = true
 		queue_redraw()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
+		var active_vis: bool = is_inside_tree() and is_visible_in_tree()
+		set_process(active_vis)
+		if active_vis:
+			_anim_redraw_accum = 0.0
+			queue_redraw()
+	elif what == NOTIFICATION_EXIT_TREE:
+		set_process(false)
 	elif what == NOTIFICATION_MOUSE_EXIT:
 		_mouse_inside = false
 		if _hover_index != -1:

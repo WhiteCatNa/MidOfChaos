@@ -24,6 +24,9 @@ const SFX_STORM_EXEMPT := {"door": true, "levelup": true, "fest": true}
 const TOAST_QUEUE_MAX := 8
 const CELEBRATION_QUEUE_MAX := 6
 const MAX_FRAME_BURSTS := 4
+const TRANSITION_NAVY: Color = Color(0.05, 0.08, 0.16, 1.0)
+const TRANSITION_MINE: Color = Color(0.04, 0.05, 0.09, 1.0)
+const TRANSITION_DAWN: Color = Color(0.98, 0.84, 0.58, 1.0)
 ## Tests and alternate profiles set this absolute path before add_child/ready.
 ## The normal application uses its own user directory when it is empty.
 @export var save_path_override: String = ""
@@ -105,6 +108,21 @@ var _talked_day := -1
 var _has_quest_beacon := false
 var _action_combo := 0
 var _action_combo_timer := 0.0
+var _transition_layer: CanvasLayer = null
+var _transition_rect: ColorRect = null
+var _transition_time: float = 0.0
+var _transition_duration: float = 0.16
+var _transition_peak_alpha: float = 0.65
+var _transition_color: Color = TRANSITION_NAVY
+var _suppress_next_transition: bool = false
+var _cam_impulse_dir: Vector2 = Vector2.ZERO
+var _cam_impulse_strength: float = 0.0
+var _cam_impulse_time: float = 0.0
+var _cam_impulse_duration: float = 0.12
+var _atmo_time: float = 0.0
+var _atmo_sync_accum: float = 0.0
+var _fallback_atmo_layer: Node = null
+var _atmo_fallback_checked: bool = false
 
 static func _as_bool(value: Variant, fallback: bool = false) -> bool:
 	return value if value is bool else fallback
@@ -170,6 +188,7 @@ func _ready() -> void:
 	ui.build_ui(font, world_view.icon)
 	ui.set_portrait_provider(world_view.portrait)
 	ui.command.connect(_command)
+	_setup_transition_curtain()
 	_setup_audio()
 	_load_gameplay_settings()
 	if ui.has_method("set_morning_autosave"):
@@ -439,9 +458,203 @@ func _set_audio_volume(payload: Dictionary) -> bool:
 func _shutdown_audio() -> void:
 	if is_instance_valid(_audio_director): _audio_director.shutdown()
 
+func _setup_transition_curtain() -> void:
+	if is_instance_valid(_transition_layer):
+		return
+	_transition_layer = CanvasLayer.new()
+	_transition_layer.name = "SceneTransitionLayer"
+	_transition_layer.layer = 50
+	add_child(_transition_layer)
+	_transition_rect = ColorRect.new()
+	_transition_rect.name = "SceneTransitionCurtain"
+	_transition_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_transition_rect.anchor_left = 0.0
+	_transition_rect.anchor_top = 0.0
+	_transition_rect.anchor_right = 1.0
+	_transition_rect.anchor_bottom = 1.0
+	_transition_rect.offset_left = 0.0
+	_transition_rect.offset_top = 0.0
+	_transition_rect.offset_right = 0.0
+	_transition_rect.offset_bottom = 0.0
+	_transition_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_transition_rect.focus_mode = Control.FOCUS_NONE
+	_transition_rect.color = Color(TRANSITION_NAVY.r, TRANSITION_NAVY.g, TRANSITION_NAVY.b, 0.0)
+	_transition_rect.visible = false
+	_transition_layer.add_child(_transition_rect)
+
+func _trigger_transition_curtain(color: Color, duration: float = 0.16, peak_alpha: float = 0.65) -> void:
+	if not is_instance_valid(_transition_rect):
+		return
+	if not is_finite(duration) or duration <= 0.0 or not is_finite(peak_alpha) or peak_alpha <= 0.0:
+		_clear_transition_curtain()
+		return
+	_transition_color = Color(color.r, color.g, color.b, 1.0)
+	_transition_duration = clampf(duration, 0.05, 0.35)
+	_transition_time = _transition_duration
+	_transition_peak_alpha = clampf(peak_alpha, 0.05, 0.85)
+	_transition_rect.color = Color(_transition_color.r, _transition_color.g, _transition_color.b, _transition_peak_alpha)
+	_transition_rect.visible = true
+
+func _clear_transition_curtain() -> void:
+	_transition_time = 0.0
+	if is_instance_valid(_transition_rect):
+		_transition_rect.visible = false
+		_transition_rect.color = Color(_transition_color.r, _transition_color.g, _transition_color.b, 0.0)
+
+func _advance_transition_curtain(delta: float) -> void:
+	if _transition_time <= 0.0:
+		return
+	if not is_instance_valid(_transition_rect):
+		_transition_time = 0.0
+		return
+	var dt: float = maxf(delta, 0.0) if is_finite(delta) else 0.0
+	_transition_time = maxf(0.0, _transition_time - dt)
+	if _transition_time <= 0.0 or _transition_duration <= 0.0:
+		_clear_transition_curtain()
+		return
+	var t: float = clampf(_transition_time / _transition_duration, 0.0, 1.0)
+	var a: float = _transition_peak_alpha * t * t
+	_transition_rect.color = Color(_transition_color.r, _transition_color.g, _transition_color.b, a)
+	_transition_rect.visible = a > 0.002
+
+func _trigger_camera_impulse(dir: Vector2, strength: float, duration: float = 0.12) -> void:
+	if not is_finite(strength) or strength <= 0.0 or not is_finite(duration) or duration <= 0.0:
+		return
+	var safe_dir: Vector2 = Vector2(0.0, 1.0)
+	if is_finite(dir.x) and is_finite(dir.y) and dir.length_squared() > 0.0001:
+		safe_dir = dir.normalized()
+	if _cam_impulse_time > 0.0 and strength < _cam_impulse_strength * 0.75:
+		return
+	_cam_impulse_dir = safe_dir
+	_cam_impulse_strength = clampf(strength, 0.0, 4.0)
+	_cam_impulse_duration = clampf(duration, 0.04, 0.35)
+	_cam_impulse_time = _cam_impulse_duration
+
+func _clear_camera_impulse() -> void:
+	_cam_impulse_time = 0.0
+	_cam_impulse_strength = 0.0
+	_cam_impulse_dir = Vector2.ZERO
+	if is_instance_valid(camera) and camera.offset != Vector2.ZERO:
+		camera.offset = Vector2.ZERO
+
+func _advance_camera_impulse(delta: float) -> Vector2:
+	if _cam_impulse_time <= 0.0 or _cam_impulse_duration <= 0.0:
+		return Vector2.ZERO
+	var dt: float = maxf(delta, 0.0) if is_finite(delta) else 0.0
+	_cam_impulse_time = maxf(0.0, _cam_impulse_time - dt)
+	if _cam_impulse_time <= 0.0:
+		_cam_impulse_strength = 0.0
+		return Vector2.ZERO
+	var progress: float = clampf(1.0 - (_cam_impulse_time / _cam_impulse_duration), 0.0, 1.0)
+	var decay: float = (1.0 - progress) * (1.0 - progress)
+	var wave: float = sin(progress * PI * 2.5) * 0.65 + (1.0 - progress) * 0.55
+	return _cam_impulse_dir * (_cam_impulse_strength * decay * wave)
+
+func _resolve_atmosphere_node() -> Node:
+	if is_instance_valid(world_view):
+		var w_atmo: Variant = world_view.get("_atmo_layer")
+		if w_atmo is Node and is_instance_valid(w_atmo as Node):
+			if is_instance_valid(_fallback_atmo_layer):
+				if _fallback_atmo_layer.has_method("clear_effects"):
+					_fallback_atmo_layer.call("clear_effects")
+				if _fallback_atmo_layer.get_parent() == self:
+					remove_child(_fallback_atmo_layer)
+				_fallback_atmo_layer.queue_free()
+				_fallback_atmo_layer = null
+			return w_atmo as Node
+	if is_instance_valid(_fallback_atmo_layer):
+		return _fallback_atmo_layer
+	if not _atmo_fallback_checked:
+		_atmo_fallback_checked = true
+		if ResourceLoader.exists("res://AtmosphereLayer.gd"):
+			var atmo_res: Resource = load("res://AtmosphereLayer.gd")
+			if atmo_res is Script:
+				var inst: Variant = (atmo_res as Script).call("new")
+				if inst is Node:
+					_fallback_atmo_layer = inst as Node
+					_fallback_atmo_layer.name = "MainAtmosphereLayer"
+					add_child(_fallback_atmo_layer)
+					return _fallback_atmo_layer
+	return null
+
+func _clear_atmosphere_effects() -> void:
+	if is_instance_valid(_fallback_atmo_layer) and _fallback_atmo_layer.has_method("clear_effects"):
+		_fallback_atmo_layer.call("clear_effects")
+
+func _sync_atmosphere_mood() -> void:
+	if state.is_empty():
+		return
+	var has_wv_hook: bool = is_instance_valid(world_view) and world_view.has_method("set_atmosphere_mood")
+	var atmo_node: Node = null if has_wv_hook else _resolve_atmosphere_node()
+	if not has_wv_hook and (atmo_node == null or not atmo_node.has_method("configure_atmosphere")):
+		return
+	var scene: String = str(state.get("scene_key", "overworld"))
+	var minute: float = _float_or(state.get("minute"), 720.0)
+	var season: int = clampi(_int_or(state.get("season"), 0), 0, 3)
+	var weather: String = str(state.get("weather", "晴"))
+	var typhoon: bool = _as_bool(state.get("tide_typhoon_surge", false))
+	var storm: bool = typhoon or weather.contains("风") or weather.contains("雷")
+	var rainy: bool = storm or weather.contains("雨")
+	var tint: Color = Color(1.0, 0.98, 0.94, 1.0)
+	var vignette: float = 0.08
+	var warmth: float = 0.04
+	if scene == "overworld" or scene == "desert":
+		var dawn: float = smoothstep(300.0, 380.0, minute) * (1.0 - smoothstep(400.0, 480.0, minute))
+		var sunset: float = smoothstep(950.0, 1055.0, minute) * (1.0 - smoothstep(1090.0, 1185.0, minute))
+		var night: float = maxf(smoothstep(1035.0, 1245.0, minute), 1.0 - smoothstep(295.0, 395.0, minute))
+		if scene == "desert":
+			tint = Color(1.0, 0.88, 0.66, 1.0)
+			vignette = 0.14
+			warmth = 0.18
+		elif season == 2:
+			tint = Color(1.0, 0.90, 0.74, 1.0)
+			vignette = 0.10
+			warmth = 0.12
+		elif season == 3:
+			tint = Color(0.84, 0.91, 1.0, 1.0)
+			vignette = 0.12
+			warmth = -0.10
+		elif season == 1:
+			tint = Color(1.0, 0.97, 0.88, 1.0)
+			vignette = 0.08
+			warmth = 0.08
+		if dawn > 0.01 and not rainy:
+			tint = tint.lerp(Color(1.0, 0.80, 0.56, 1.0), dawn * 0.65)
+			vignette = lerpf(vignette, 0.16, dawn)
+			warmth = lerpf(warmth, 0.22, dawn)
+		if sunset > 0.01 and not rainy:
+			tint = tint.lerp(Color(0.98, 0.60, 0.34, 1.0), sunset * 0.75)
+			vignette = lerpf(vignette, 0.22, sunset)
+			warmth = lerpf(warmth, 0.28, sunset)
+		if night > 0.01:
+			tint = tint.lerp(Color(0.24, 0.36, 0.64, 1.0), night * 0.85)
+			vignette = lerpf(vignette, 0.30, night)
+			warmth = lerpf(warmth, -0.22, night)
+		if scene == "overworld" and rainy:
+			var rain_col: Color = Color(0.36, 0.46, 0.58, 1.0) if storm else Color(0.52, 0.62, 0.74, 1.0)
+			tint = tint.lerp(rain_col, 0.55 if storm else 0.38)
+			vignette = maxf(vignette, 0.30 if storm else 0.20)
+			warmth = minf(warmth, -0.16 if storm else -0.10)
+	elif MINE_SCENES.has(scene):
+		tint = Color(0.42, 0.28, 0.52, 1.0) if scene == "skull" else Color(0.28, 0.34, 0.48, 1.0)
+		vignette = 0.34
+		warmth = -0.12
+	else:
+		tint = Color(1.0, 0.88, 0.68, 1.0)
+		vignette = 0.18
+		warmth = 0.16
+	if has_wv_hook:
+		world_view.call("set_atmosphere_mood", tint, vignette, warmth, _atmo_time)
+	elif atmo_node != null:
+		atmo_node.call("configure_atmosphere", tint, vignette, warmth, _atmo_time)
+
 func _exit_tree() -> void:
 	if is_instance_valid(ui) and ui.command.is_connected(_command):
 		ui.command.disconnect(_command)
+	_clear_transition_curtain()
+	_suppress_next_transition = true
+	_clear_camera_impulse()
+	_clear_atmosphere_effects()
 	_shutdown_audio()
 
 func _configured_save_path() -> String:
@@ -682,9 +895,23 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 					_suppress_next_pickup_fx = true
 				if fresh and world_view != null:
 					var ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
+					var is_legend: bool = _as_bool(result.get("legend_changed", false))
+					var is_big_fish: bool = is_legend or _int_or(result.get("xp_delta"), 0) >= 25
+					if not is_big_fish:
+						for award_v: Variant in _as_array(result.get("awards")):
+							if award_v is Dictionary and _int_or((award_v as Dictionary).get("quality"), 0) >= 2:
+								is_big_fish = true
+								break
 					world_view.trigger_action_lunge(_float_or(state.get("facing"), PI * 0.5))
 					world_view.spawn_burst(ppos + Vector2(0, -8), "harvest")
-					world_view.spawn_popup(ppos + Vector2(0, -18), "起网成功！", Color("ffe87c"), true)
+					if is_big_fish:
+						world_view.spawn_burst(ppos + Vector2(0, -12), "coin")
+						world_view.trigger_shake(1.9 if is_legend else 1.45, 0.16 if is_legend else 0.13)
+						_trigger_camera_impulse(Vector2(0.0, -1.0), 2.1 if is_legend else 1.65, 0.16)
+						world_view.spawn_popup(ppos + Vector2(0, -18), "传说大鱼！" if is_legend else "大鱼起网！", Color("ffe87c"), true)
+					else:
+						_trigger_camera_impulse(Vector2(0.0, -1.0), 0.8, 0.10)
+						world_view.spawn_popup(ppos + Vector2(0, -18), "起网成功！", Color("ffe87c"), true)
 			"escaped": _fish_audio_transition(result, AudioSource.FishingSound.ESCAPED, false)
 			"cancelled": _fish_audio_transition(result, AudioSource.FishingSound.CANCEL, false)
 		# Replace the begin notice only for the actual, non-replayed terminal
@@ -982,6 +1209,7 @@ func _snapshot_farm_map(s: Dictionary, scene: String) -> Dictionary:
 			"watered": _as_bool(row_dict.get("watered", false)),
 			"crop": _int_or(row_dict.get("crop"), 0),
 			"stage": _int_or(row_dict.get("stage"), 0),
+			"giant": _as_bool(row_dict.get("giant", false)),
 			"pos": _finite_vec2(row_dict.get("pos"), Vector2.ZERO)
 		}
 	return map
@@ -1151,6 +1379,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_spawn_player_popup(player, "体力不支晕倒！", Color("ff6b6b"), true, -16.0)
 		_spawn_fx_burst(player + Vector2(0, -6), "hit", true)
 		world_view.trigger_shake(3.0, 0.28)
+		_trigger_camera_impulse(Vector2(0.0, 1.0), 2.4, 0.24)
 	_fx_knockout_count = knockout_count
 	var rescue_count := _int_or(s.get("rescue_count"), 0)
 	if rescue_count > _fx_rescue_count:
@@ -1158,6 +1387,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_spawn_player_popup(player, "潮汐救援上岸！", Color("7fe6dc"), true, -16.0)
 		_spawn_fx_burst(player + Vector2(0, -4), "ripple", true)
 		world_view.trigger_shake(1.8, 0.16)
+		_trigger_camera_impulse(Vector2(0.0, -1.0), 1.3, 0.14)
 	_fx_rescue_count = rescue_count
 	var hp := _float_or(s.get("hp"), 100.0)
 	if hp < _fx_hp - 0.1 and scene == _fx_scene and not knocked_out:
@@ -1165,6 +1395,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_play_sfx("hurt")
 		_spawn_player_popup(player, "-%d" % dmg, Color("ff6b6b"), true, -14.0)
 		world_view.trigger_shake(2.4, 0.16)
+		var hurt_facing: float = _float_or(s.get("facing"), PI * 0.5)
+		_trigger_camera_impulse(Vector2(-cos(hurt_facing), -sin(hurt_facing)), 1.55, 0.14)
 	_fx_hp = hp
 	var prof_skill := _int_or(s.get("pending_profession_skill"), -1)
 	if prof_skill >= 0 and _fx_pending_prof < 0:
@@ -1207,6 +1439,13 @@ func _process_state_feedback(s: Dictionary) -> void:
 						farm_acted = true
 						_play_sfx("harvest", _bump_combo(pos, "丰收"))
 						_spawn_fx_burst(pos, "harvest")
+						if _as_bool(prev.get("giant", false)) and cur_crop == 0:
+							_spawn_fx_burst(pos + Vector2(0.0, -6.0), "harvest", true)
+							_spawn_player_popup(pos, "巨型丰收！", Color("ffe87c"), true, -20.0)
+							world_view.trigger_shake(1.6, 0.15)
+							_trigger_camera_impulse(Vector2(0.0, -1.0), 1.75, 0.16)
+						else:
+							_trigger_camera_impulse(Vector2(0.0, -1.0), 0.42, 0.07)
 					elif not _as_bool(prev.get("tilled", false)) and _as_bool(cur.get("tilled", false)):
 						farm_acted = true
 						_play_sfx("till", _bump_combo(pos, "连翻"))
@@ -1247,6 +1486,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 				for bpos: Vector2 in broken_positions:
 					_spawn_fx_burst(bpos, "rock")
 				world_view.trigger_shake(1.4, 0.11)
+				_trigger_camera_impulse(first_broken - player, 1.5 if broken_positions.size() >= 2 else 1.15, 0.11)
 			_fx_rocks_broken = cur_broken
 			_fx_broken_rocks = cur_broken_rocks
 			var cur_mobs: Dictionary = _as_dict(ms.get("mobs"))
@@ -1267,6 +1507,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 					world_view.spawn_popup(mpos + Vector2(0, -12), "-%d" % mdmg, Color("ffbe6b"), died or mdmg >= 15)
 					_spawn_fx_burst(mpos + Vector2(0, -4), "ko" if died else "hit")
 					world_view.trigger_shake(1.9 if died else 1.3, 0.13)
+					_trigger_camera_impulse(mpos - player, 1.85 if died else 1.2, 0.14 if died else 0.10)
 			_fx_mobs = cur_mobs
 	var suppress_pickup := _suppress_next_pickup_fx
 	_suppress_next_pickup_fx = false
@@ -1298,6 +1539,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 				_spawn_fx_burst(player + Vector2(0, -6), "pickup")
 
 func _process(delta: float) -> void:
+	_advance_transition_curtain(delta)
 	if _window_focused and _session_started and _progress_kind.is_empty() and ui != null:
 		var modal_open: bool = ui.is_modal_open()
 		if _action_combo > 0 and not modal_open:
@@ -1310,9 +1552,21 @@ func _process(delta: float) -> void:
 		if not modal_open and not _celebration_queue.is_empty():
 			_pump_celebration_queue()
 	if world_view != null and not state.is_empty():
+		var dt: float = maxf(delta, 0.0) if is_finite(delta) else 0.0
+		_atmo_time = fposmod(_atmo_time + dt, 3600.0)
+		_atmo_sync_accum += dt
+		if _atmo_sync_accum >= 0.25:
+			_atmo_sync_accum = 0.0
+			_sync_atmosphere_mood()
 		world_view.advance_time(delta)
+		var impulse_off: Vector2 = _advance_camera_impulse(delta)
 		if camera != null:
-			camera.offset = world_view.get_shake_offset()
+			var total_off: Vector2 = world_view.get_shake_offset() + impulse_off
+			if total_off.length_squared() <= 0.000001:
+				if camera.offset != Vector2.ZERO:
+					camera.offset = Vector2.ZERO
+			else:
+				camera.offset = total_off
 
 func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	# Some commands close a modal and refresh immediately (for example load).
@@ -1327,15 +1581,25 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	var mine_state: Dictionary = _as_dict(state.get("mine"))
 	var location := scene + (":" + str(_int_or(mine_state.get("floor"), 0)) if MINE_SCENES.has(scene) else "")
 	if location != _previous_scene:
+		var had_prev_scene: bool = not _previous_scene.is_empty()
+		var prev_was_mine: bool = _previous_scene.begins_with("mine:") or _previous_scene.begins_with("skull:")
 		if ui.modal_kind() == "hall":
 			bridge.close_interaction()
 			ui.close_modal()
 		_end_journal()
 		_clear_route()
+		_clear_camera_impulse()
 		_hold_interact_timer = 0.0
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
 		_previous_scene = location
+		var skip_curtain: bool = _suppress_next_transition
+		_suppress_next_transition = false
+		if not skip_curtain and had_prev_scene and _session_started and _progress_kind.is_empty():
+			var curtain_col: Color = TRANSITION_MINE if (MINE_SCENES.has(scene) or prev_was_mine) else TRANSITION_NAVY
+			_trigger_transition_curtain(curtain_col, 0.16, 0.65)
+	elif _suppress_next_transition:
+		_suppress_next_transition = false
 	_refresh_audio_context()
 	var seen := _int_or(state.get("mine_story_seen"), 0)
 	var fresh := seen & ~_mine_story_seen
@@ -1369,6 +1633,7 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 		_cam_synced = true
 	ui.refresh(state)
 	world_view.update_state(state,0)
+	_sync_atmosphere_mood()
 	_process_state_feedback(state)
 	_drain_toasts(defer_toasts)
 	var qday := _int_or(state.get("day"), -1)
@@ -1605,6 +1870,8 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 		_clear_route()
 		_refresh_time = 0.0
 		_refresh()
+		if _session_started and _progress_kind.is_empty():
+			_trigger_transition_curtain(TRANSITION_NAVY, 0.14, 0.48)
 	if str(result.get("kind", "")) != "fishing": _note_feedback(result)
 
 func _hall_page(value: Variant, message: String, opening: bool = false) -> void:
@@ -1709,6 +1976,11 @@ func _reset_transient_session_state() -> void:
 	_dash_ghost_accum = 0.0
 	_action_combo = 0
 	_action_combo_timer = 0.0
+	_clear_transition_curtain()
+	_suppress_next_transition = true
+	_clear_camera_impulse()
+	_clear_atmosphere_effects()
+	_atmo_sync_accum = 0.0
 	if world_view != null:
 		if world_view.has_method("set_dash_ratio"):
 			world_view.call("set_dash_ratio", 1.0)
@@ -2077,6 +2349,7 @@ func _command(action: String,payload: Dictionary) -> void:
 							"notes": notes
 						})
 					_play_sfx("levelup" if earned > 0 else "fest")
+					_trigger_transition_curtain(TRANSITION_DAWN, 0.18, 0.45)
 					_pump_toast_queue()
 				else:
 					var smsg := str(result.get("message", ""))
@@ -2173,6 +2446,7 @@ func _command(action: String,payload: Dictionary) -> void:
 	_apply_result(result)
 
 func _show_progress(kind: String, error: String = "") -> void:
+	_clear_transition_curtain()
 	_end_journal()
 	if COUNTER_MODALS.has(ui.modal_kind()):
 		bridge.close_interaction()
@@ -2358,6 +2632,10 @@ func _quit_cleanly() -> void:
 	if _quitting:
 		return
 	_quitting = true
+	_clear_transition_curtain()
+	_suppress_next_transition = true
+	_clear_camera_impulse()
+	_clear_atmosphere_effects()
 	_end_journal()
 	if ui != null and ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
 	set_process(false)
