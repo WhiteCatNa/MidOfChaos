@@ -497,7 +497,7 @@ struct Vec2 {
   float Len() const { return std::sqrt(x * x + y * y); }
   Vec2 Norm() const {
     float l = Len();
-    return l > 1e-5f ? Vec2{x / l, y / l} : Vec2{};
+    return (l > 1e-5f && std::isfinite(l)) ? Vec2{x / l, y / l} : Vec2{};
   }
 };
 
@@ -532,27 +532,39 @@ struct Rng {
 };
 
 inline float Smooth01(float t) {
-  if (t <= 0.f) return 0.f;
+  if (!(t > 0.f)) return 0.f;
   if (t >= 1.f) return 1.f;
   return t * t * (3.f - 2.f * t);
 }
 
-inline int SeasonDayOf(int day) { return ((day - 1) % kDaysPerSeason) + 1; }
+inline int SafeMinuteInt(float minute) {
+  return std::isfinite(minute) ? static_cast<int>(minute) : 0;
+}
+
+inline int WrapYearDay0(int day) {
+  int r = (day - 1) % kDaysPerYear;
+  if (r < 0) r += kDaysPerYear;
+  return r;
+}
+
+inline int SeasonDayOf(int day) { return (WrapYearDay0(day) % kDaysPerSeason) + 1; }
 
 inline bool IsLanternFestival(int day) {
-  return ((day - 1) / kDaysPerSeason) % 4 == 2 && SeasonDayOf(day) == 15;
+  const int d0 = WrapYearDay0(day);
+  return (d0 / kDaysPerSeason) == 2 && (d0 % kDaysPerSeason) + 1 == 15;
 }
 
 // Twelve festival days a year on a 28-day season. Tide still runs that day.
 inline bool IsNightMarketDay(int day) {
-  const int sd = SeasonDayOf(day);
-  const int season = ((day - 1) / kDaysPerSeason) % 4;
-  return season == 3 && (sd == 15 || sd == 16 || sd == 17);
+  const int d0 = WrapYearDay0(day);
+  const int sd = (d0 % kDaysPerSeason) + 1;
+  return (d0 / kDaysPerSeason) == 3 && (sd == 15 || sd == 16 || sd == 17);
 }
 
 inline const char* FestivalName(int day) {
-  const int sd = SeasonDayOf(day);
-  const int season = ((day - 1) / kDaysPerSeason) % 4;
+  const int d0 = WrapYearDay0(day);
+  const int sd = (d0 % kDaysPerSeason) + 1;
+  const int season = d0 / kDaysPerSeason;
   if (season == 0) {
     if (sd == 13) return "蛋节";
     if (sd == 24) return "花舞";
@@ -591,7 +603,10 @@ inline float QualityPriceMul(int q) {
   return 2.f;
 }
 
-inline bool IsTravelCartDay(int day) { return (day % 7) == 5; }
+inline bool IsTravelCartDay(int day) {
+  const int r = day % 7;
+  return (r < 0 ? r + 7 : r) == 5;
+}
 
 inline int SkillLevelFromXp(int xp) {
   static constexpr int kNeed[11] = {0, 100, 280, 530, 870, 1330, 1920, 2660, 3560, 4660, 6000};
@@ -636,6 +651,7 @@ inline const char* ToolTierName(int tier) {
 inline bool SceneIsRoom(Scene s) { return s != Scene::Overworld; }
 
 inline float ValueNoise(float x, float y, uint64_t seed) {
+  if (!std::isfinite(x) || !std::isfinite(y)) return 0.5f;
   const int x0 = static_cast<int>(std::floor(x));
   const int y0 = static_cast<int>(std::floor(y));
   auto h = [&](int ix, int iy) -> float {
@@ -657,6 +673,7 @@ inline float ValueNoise(float x, float y, uint64_t seed) {
 }
 
 inline float ShoreJog(float x, uint64_t seed) {
+  if (!std::isfinite(x)) return 0.f;
   float j = 14.f * std::sin(x * 0.021f + 0.3f);
   j += 9.f * std::sin(x * 0.047f + 1.9f);
   auto bump = [&](float cx, float amp, float invW) -> float {

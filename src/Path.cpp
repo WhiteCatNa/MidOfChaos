@@ -249,17 +249,19 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
     const int c = stack[i];
     out.push_back(CellCenter(c % W, c / W));
   }
-  const Vec2 last = out.back();
-  const float edx = last.x - goal.x;
-  const float edy = last.y - goal.y;
-  const float endDistSq = edx * edx + edy * edy;
-  if (endDistSq < float(kTile * 2) * float(kTile * 2) && w.CanTraverse(last, goal)) {
-    if (endDistSq > 4.f) {
-      out.push_back(goal);
-    } else if (w.CanTraverse(out.size() > 1 ? out[out.size() - 2] : from, goal)) {
-      out.back() = goal;
-    } else {
-      out.push_back(goal);
+  if (!out.empty()) {
+    const Vec2 last = out.back();
+    const float edx = last.x - goal.x;
+    const float edy = last.y - goal.y;
+    const float endDistSq = edx * edx + edy * edy;
+    if (endDistSq < float(kTile * 2) * float(kTile * 2) && w.CanTraverse(last, goal)) {
+      if (endDistSq > 4.f) {
+        out.push_back(goal);
+      } else if (w.CanTraverse(out.size() > 1 ? out[out.size() - 2] : from, goal)) {
+        out.back() = goal;
+      } else {
+        out.push_back(goal);
+      }
     }
   }
   return out;

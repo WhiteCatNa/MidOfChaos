@@ -223,6 +223,7 @@ int SprinklerReach(int tier) {
 }
 
 void SprinklerOffsets(int tier, int* dx, int* dy, int* n) {
+  if (!n) return;
   *n = 0;
   if (tier <= 0 || !dx || !dy) return;
   const int r = tier >= 3 ? 2 : 1;

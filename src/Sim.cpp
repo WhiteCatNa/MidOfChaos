@@ -28,7 +28,8 @@ struct TidePhasor {
   double sm, cm, ss, cs, sn, cn;
 
   explicit TidePhasor(double fromAbs) {
-    const double t0 = fromAbs + kTidePhaseOffset;
+    const double safeAbs = std::isfinite(fromAbs) ? fromAbs : 0.0;
+    const double t0 = safeAbs + kTidePhaseOffset;
     const double am = t0 * kM2Freq;
     const double as = t0 * kS2Freq;
     const double an = t0 * kN2Freq;
@@ -217,6 +218,7 @@ std::string FormatClockShort(const Clock& c) {
 }
 
 float RawTideHeight(double absMinutes) {
+  if (!std::isfinite(absMinutes)) return 0.5f;
   const double t = absMinutes + kTidePhaseOffset;
   const double m2 = std::sin(t * kM2Freq);
   const double s2 = std::sin(t * kS2Freq);
@@ -228,6 +230,8 @@ float RawTideHeight(double absMinutes) {
 }
 
 std::pair<float, bool> NextExtremum(double fromAbs, bool wantHigh, int maxScanMin) {
+  if (maxScanMin < 0) maxScanMin = 0;
+  if (!std::isfinite(fromAbs)) fromAbs = 0.0;
   TidePhasor ph(fromAbs);
   float prev = ph.Height();
   ph.Step2Min();
@@ -251,7 +255,8 @@ std::pair<float, bool> NextExtremum(double fromAbs, bool wantHigh, int maxScanMi
 }
 
 TideInfo ComputeTide(const Clock& c, Weather weather) {
-  const double abs = AbsoluteMinutes(c);
+  double abs = AbsoluteMinutes(c);
+  if (!std::isfinite(abs)) abs = 0.0;
   // Thread-local exact-abs weather-independent cache (zero drift, 100% deterministic).
   static thread_local double lastAbs = std::numeric_limits<double>::quiet_NaN();
   static thread_local TideSample lastSample{};

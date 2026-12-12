@@ -701,7 +701,7 @@ void World::Tick(float dtReal, bool timeFlowing, float timeScale) {
 
   const TidePhase before = tide.phase;
   const int64_t oldAbsMin =
-      static_cast<int64_t>(AbsDay()) * kMinutesPerDay + static_cast<int64_t>(clock.minute);
+      static_cast<int64_t>(AbsDay()) * kMinutesPerDay + static_cast<int64_t>(SafeMinuteInt(clock.minute));
   const bool oldFlats = tide.flatsWalkable;
   clock.minute += deltaMin;
   while (clock.minute >= kMinutesPerDay) {
@@ -749,7 +749,7 @@ void World::Tick(float dtReal, bool timeFlowing, float timeScale) {
   if (sitting) fatigue = std::max(0.f, fatigue - dtReal * 4.f);
 
   const int64_t newAbsMin =
-      static_cast<int64_t>(AbsDay()) * kMinutesPerDay + static_cast<int64_t>(clock.minute);
+      static_cast<int64_t>(AbsDay()) * kMinutesPerDay + static_cast<int64_t>(SafeMinuteInt(clock.minute));
   if (newAbsMin != oldAbsMin || tide.flatsWalkable != oldFlats) UpdateNpcs();
   MaybeShopVisitor();
   MaybeFinishBoat();
@@ -773,7 +773,7 @@ float World::MineIncomingDamage() const {
 void World::TickMineCombat(float dt) {
   // Use real seconds and bounded substeps, including the native auto-player's
   // larger ticks. Pauses never call this method through Tick(timeFlowing=false).
-  if (!IsMineScene(scene)) return;
+  if (!std::isfinite(dt) || dt <= 0.f || !IsMineScene(scene)) return;
   bool anyActive = false;
   for (const auto& m : mineMobs) {
     if (!m.dead && !m.fled) {
@@ -864,6 +864,7 @@ void World::TickMineCombat(float dt) {
 }
 
 void World::AdvanceTo(float minuteOfDay, int addDays) {
+  if (!std::isfinite(minuteOfDay)) minuteOfDay = 6.f * 60.f;
   const TidePhase before = tide.phase;
   for (int i = 0; i < addDays; ++i) AdvanceDay();
   clock.minute = minuteOfDay;
@@ -1843,7 +1844,8 @@ GeodeOpenResult World::OpenGeode() {
     const int start = rng.Int(0, kMineralN - 1);
     bool ownedOrDonated[kMineralN]{};
     const int minFirst = static_cast<int>(ItemId::MinFirst);
-    for (int i = 0; i < museumN; ++i) {
+    const int museumLimit = ClampInt(museumN, 0, kMuseumSlots);
+    for (int i = 0; i < museumLimit; ++i) {
       const int idx = static_cast<int>(museum[i]) - minFirst;
       if (idx >= 0 && idx < kMineralN) ownedOrDonated[idx] = true;
     }
@@ -2073,10 +2075,11 @@ MuseumDonationPlan PlanMuseumDonation(const World& w,int cabinet,ItemId item,boo
     p.consumeSlot=i;p.consumeCountBefore=w.inv[i].count;p.consumeQuality=w.inv[i].quality;p.consumeDay=w.inv[i].day;break;
   }
   if (p.consumeSlot<0) {p.code=MuseumDonationCode::NotOwned;return plan;}
-  if (std::find(w.museum.begin(),w.museum.begin()+w.museumN,item)!=w.museum.begin()+w.museumN) {
+  const int museumLimit=ClampInt(w.museumN,0,kMuseumSlots);
+  if (std::find(w.museum.begin(),w.museum.begin()+museumLimit,item)!=w.museum.begin()+museumLimit) {
     p.code=MuseumDonationCode::AlreadyDonated;return plan;
   }
-  if (w.museumN>=kMuseumSlots) {p.code=MuseumDonationCode::CabinetFull;return plan;}
+  if (w.museumN<0 || w.museumN>=kMuseumSlots) {p.code=MuseumDonationCode::CabinetFull;return plan;}
   switch(w.museumN+1) {
     case 5:p.rewardItem=ItemId::SeedGreens;p.rewardCount=8;break;
     case 10:p.rewardItem=ItemId::Fertilizer;p.rewardCount=2;break;
@@ -2366,6 +2369,7 @@ std::string World::ActFarmTile(FarmTile& t, bool greenhouse, ActionCommitFact* c
 }
 
 bool World::TrySpendStamina(float cost, std::string* blocked) {
+  if (!std::isfinite(cost) || cost < 0.f) return true;
   if (stamina <= 0.f) {
     if (blocked) *blocked = "没力气了。";
     return false;
@@ -2579,7 +2583,7 @@ void World::UpdateNpcs() {
   const bool low = tide.flatsWalkable;
   const bool hours = ShopHours();
   const bool fest = IsLanternFestival(clock.day);
-  const int m = static_cast<int>(clock.minute);
+  const int m = SafeMinuteInt(clock.minute);
   const Season season = GetSeason(clock.day);
   const bool legacy = layoutId == LayoutId::Legacy;
   const bool married = HasFlag(flags, Flag::Married);
@@ -2619,13 +2623,13 @@ void World::UpdateNpcs() {
 }
 
 bool World::ShopHours() const {
-  const int m = static_cast<int>(clock.minute);
+  const int m = SafeMinuteInt(clock.minute);
   return m >= kShopOpenStartMin && m <= kShopOpenEndMin;
 }
 
 void World::MaybeShopVisitor() {
   if (!shopOpenToday) return;
-  const int m = static_cast<int>(clock.minute);
+  const int m = SafeMinuteInt(clock.minute);
   if (!ShopHours()) return;
   if (forecast.weather == Weather::Typhoon) return;
   if (m - lastVisitorMinute < 35) return;
@@ -2666,7 +2670,8 @@ void World::MaybeFinishBoat() {
 int World::CountItem(ItemId id) const {
   int n = 0;
   for (const auto& s : inv)
-    if (s.id == id && s.count > 0) n += s.count;
+    if (s.id == id && s.count > 0)
+      n = (s.count > std::numeric_limits<int>::max() - n) ? std::numeric_limits<int>::max() : n + s.count;
   return n;
 }
 
@@ -2946,6 +2951,7 @@ bool World::CanTraverse(Vec2 from, Vec2 to) const {
 
 Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
   Interactable best;
+  if (!std::isfinite(pos.x) || !std::isfinite(pos.y)) return best;
   float bestD2 = 1e12f;
   auto tryHit = [&](InteractKind kind, Vec2 pp, float r, const char* verb, const char* title,
                     int index, int animalArea = -1) -> bool {
@@ -3006,7 +3012,7 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
 
   if (scene == Scene::Home) {
     if (!skipOverworldNpcs) {
-      const int m = static_cast<int>(clock.minute);
+      const int m = SafeMinuteInt(clock.minute);
       if (HasFlag(flags, Flag::Married) && spouseId != NpcId::COUNT && (m >= 18 * 60 || m < 9 * 60)) {
         if (const Npc* sp = FindNpc(*this, spouseId)) {
           const Vec2 p = sp->pos;
@@ -3503,7 +3509,7 @@ FestivalClaimCode World::TryClaimFestival(Vec2 actor, std::string* message) {
   const Place stall = FestivalStallPlace(layoutId);
   const bool realActor = Dist(actor, player) < 0.001f || (coopOn && Dist(actor, coopPos) < 0.001f);
   if (!realActor || scene != Scene::Overworld || !IsFestivalDay(clock.day) ||
-      int(clock.minute) < 16 * 60 || Dist(actor, stall.pos) > stall.radius) {
+      SafeMinuteInt(clock.minute) < 16 * 60 || Dist(actor, stall.pos) > stall.radius) {
     if (message) *message = "现在不能在这里领取节庆礼物。";
     return FestivalClaimCode::InvalidContext;
   }
@@ -3817,6 +3823,7 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
                            : GeometryWaterline(layoutId, WaterlineY(), it.pos.x, seed);
       if (tide.height < 0.47f && it.pos.y < wl) return "水还没退到这里。";
       if (sandDigsToday >= kMaxSandDigs) return "留一点给明天。";
+      if (!std::isfinite(it.pos.x) || !std::isfinite(it.pos.y)) return "沙是松的，底下没有。";
       Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(it.pos.x) * 13 + int(it.pos.y))));
       const ItemId got = RandomSand(rng, false, it.pos.x > 420.f, GetSeason(clock.day));
       if (got != ItemId::None && !CanAddItem(got, 1, AbsDay()))
@@ -4054,8 +4061,9 @@ std::string World::Act(const Interactable& it, std::string* dialogSpeaker, Actio
       if (HasProf(SkillId::Combat, true, 1)) dmg += dmg * 0.15f;
       if (foodBuff == BuffId::Attack) dmg *= 1.2f;
       if (HasProf(SkillId::Combat, false, 2)) {
+        const float safeHp = std::isfinite(m.hp) ? std::clamp(m.hp, 0.f, 1e6f) : 0.f;
         const uint64_t hpEntropy =
-            static_cast<uint64_t>(std::max(0, static_cast<int>(m.hp * 16.f)));
+            static_cast<uint64_t>(std::max(0, static_cast<int>(safeHp * 16.f)));
         Rng critRng(Mix(seed ^ uint64_t(mineFloor) ^ (uint64_t(it.index) << 16) ^
                         uint64_t(AbsDay()) ^ (hpEntropy * 0x9E3779B97F4A7C15ULL)));
         if (critRng.Chance(0.5f)) dmg += dmg * 0.5f;
@@ -6098,6 +6106,7 @@ void World::ExitInterior() {
   if (!CanWalk(player)) {
     player.y += 8.f;
     if (!CanWalk(player)) player.x += 8.f;
+    if (!CanWalk(player) && scene == Scene::Overworld) player = Geometry(layoutId).playerSpawn;
   }
   UpdateNpcs();
 }

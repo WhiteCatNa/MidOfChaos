@@ -106,6 +106,21 @@ class TideGameBridge : public godot::RefCounted {
     godot::String light_radius, attack_cooldown, weapon_name, weapon_icon, door, ladder, mobs;
     godot::String max_hp, dead, fled, fleeing, windup, attack_target, phase;
     godot::String v_present, v_missing, v_unavailable, v_outdoor, v_greenhouse;
+    godot::String icon, value, fresh, zhen_sale_status, zhen_sale_text;
+    godot::String equipable, edible, equipped, category, growing_info;
+    godot::String role, relation, flipped, replaced, looted, dug, taken;
+    godot::String occupied, growth, broken, drop, sprite;
+    godot::String tapped, harvested, blocked, sap_kind, sap_ready_abs_day, sap_ready, fruit_ready;
+    godot::String output, output_name, output_icon, days_left, have_kit, placing, plan;
+    godot::String active, paused, session_id, epoch, scene, spot_index, spot_name;
+    godot::String water, water_name, rod_tier, rod_name, bait_id, bait_name, bait_count;
+    godot::String bait_policy, bait_policy_label, bait_kind, bait_slot, bait_loss_per_second;
+    godot::String bait_effect_text, prepared_bait_kind, prepared_bait_id, prepared_bait_name;
+    godot::String prepared_bait_effect_text, prepared_bait_count, hooks, item_id, passive;
+    godot::String bar_center, bar_min, bar_max, fish_center, progress, inside;
+    godot::String confirm_threshold, auto_threshold, can_confirm, code, message;
+    godot::String v_no_bait, v_bait_policy, v_bait_policy_label;
+    godot::String v_paused, v_active, v_terminal, v_idle, v_unsupported;
   };
   static constexpr size_t kSceneCacheCount = static_cast<size_t>(tide::Scene::Quarry) + 1;
   struct EnumStrings {
@@ -223,6 +238,18 @@ class TideGameBridge : public godot::RefCounted {
   mutable bool cached_save_valid_ = false;
   mutable bool cached_has_save_ = false;
   mutable std::string cached_save_error_;
+  mutable godot::String cached_save_error_str_;
+  mutable godot::Dictionary cached_empty_dict_;
+  mutable tide::ItemId cached_weapon_eq_ = tide::ItemId::COUNT;
+  mutable godot::String cached_weapon_name_str_;
+  mutable bool cached_prompt_valid_ = false;
+  mutable tide::InteractKind cached_prompt_kind_ = tide::InteractKind::None;
+  mutable int cached_prompt_index_ = -1;
+  mutable tide::Vec2 cached_prompt_pos_{};
+  mutable const char* cached_prompt_title_ptr_ = nullptr;
+  mutable const char* cached_prompt_verb_ptr_ = nullptr;
+  mutable bool cached_prompt_precast_ = false;
+  mutable godot::Dictionary cached_prompt_dict_;
   struct CachedNpcEntry {
     int index = -1;
     tide::NpcId id = tide::NpcId::COUNT;

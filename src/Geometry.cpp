@@ -318,7 +318,7 @@ const GeometryNpcAnchor* FindNpcAnchor(LayoutId id,const char* key){
   return key ? FindNpcAnchorView(id, key) : nullptr;
 }
 bool GeometryContains(const std::vector<Vec2>& polygon,Vec2 at){
-  if(polygon.size()<3)return false;
+  if(polygon.size()<3||!std::isfinite(at.x)||!std::isfinite(at.y))return false;
   bool inside=false;
   for(size_t i=0,j=polygon.size()-1;i<polygon.size();j=i++){
     const auto a=polygon[i],b=polygon[j];
@@ -339,7 +339,9 @@ bool GeometryBuildingContains(LayoutId id,Vec2 at,float margin){
   return BuildingContainsCompiled(Compiled(id), at, margin);
 }
 float GeometryWaterline(LayoutId id,float base,float x,uint64_t seed){
-  return std::min(Compiled(id).world.dikeTop,base+ShoreJog(x,seed));
+  const float dike=Compiled(id).world.dikeTop;
+  if(!std::isfinite(base)||!std::isfinite(x))return dike;
+  return std::min(dike,base+ShoreJog(x,seed));
 }
 bool GeometryWalkable(LayoutId id,Scene scene,Vec2 at,Weather weather,bool inBoat,float base,uint64_t seed){
   if(scene!=Scene::Overworld){

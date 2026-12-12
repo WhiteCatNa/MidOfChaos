@@ -37,7 +37,8 @@ bool InvStacksWith(const InvSlot& s, ItemId id, int day, uint8_t quality) {
 int CountItemIn(const InvArray& inv, ItemId id) {
   int n = 0;
   for (const auto& s : inv)
-    if (s.id == id && s.count > 0) n += s.count;
+    if (s.id == id && s.count > 0)
+      n = (s.count > std::numeric_limits<int>::max() - n) ? std::numeric_limits<int>::max() : n + s.count;
   return n;
 }
 
@@ -463,7 +464,7 @@ int World::PickFishIndex() const {
   const int n = FishSpeciesCount();
   const int skill = SkillLevel(SkillId::Fishing);
   const FishSpotKind spot = CurrentFishSpot(*this);
-  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(int(clock.minute)) ^ uint64_t(forageCount)));
+  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(SafeMinuteInt(clock.minute)) ^ uint64_t(forageCount)));
   int pick = -1;
   if (skill >= 6) {
     const bool hasDeluxe = CountItem(ItemId::BaitDeluxe) > 0;
@@ -503,7 +504,7 @@ bool CommitFishCatch(World& w, int pick, FishingResolution resolution, std::stri
   const int today = w.AbsDay();
   const int skill = w.SkillLevel(SkillId::Fishing);
   const int rod = w.toolTier[int(ToolId::Rod)];
-  Rng rng(Mix(w.seed ^ uint64_t(today) ^ uint64_t(int(w.clock.minute)) ^ uint64_t(w.forageCount)));
+  Rng rng(Mix(w.seed ^ uint64_t(today) ^ uint64_t(SafeMinuteInt(w.clock.minute)) ^ uint64_t(w.forageCount)));
   const bool qualityHook = CountItemIn(stagedInv, ItemId::HookQuality) > 0;
   const bool barbedHook = CountItemIn(stagedInv, ItemId::HookBarbed) > 0;
   const uint8_t fishQuality =
@@ -571,7 +572,8 @@ bool CommitFishCatch(World& w, int pick, FishingResolution resolution, std::stri
     static_assert(kArtifactN > 0 && kArtifactN <= 64, "artifact mask requires kArtifactN <= 64");
     const int artBase = static_cast<int>(ItemId::ArtFirst);
     uint64_t ownedOrDonated = 0;
-    for (int i = 0; i < w.museumN; ++i) {
+    const int museumLimit = ClampInt(w.museumN, 0, kMuseumSlots);
+    for (int i = 0; i < museumLimit; ++i) {
       const int idx = static_cast<int>(w.museum[i]) - artBase;
       if (idx >= 0 && idx < kArtifactN) ownedOrDonated |= (1ull << idx);
     }
@@ -665,12 +667,17 @@ bool World::TryCatchFish(std::string* msg) {
 }
 
 bool World::TryResetSkills(std::string* msg) {
-  const int cost = 10000 * (skillResets + 1);
-  if (money < cost) {
+  constexpr int kMaxResets = std::numeric_limits<int>::max() / 10000 - 1;
+  if (skillResets < 0 || skillResets >= kMaxResets) {
+    if (msg) *msg = "雕像已经不再回应了。";
+    return false;
+  }
+  const int64_t cost64 = 10000LL * (static_cast<int64_t>(skillResets) + 1LL);
+  if (money < cost64) {
     if (msg) *msg = "雕像要的钱不够。";
     return false;
   }
-  money -= cost;
+  money -= static_cast<int>(cost64);
   skillResets++;
   for (int i = 0; i < (int)SkillId::COUNT; ++i) {
     skillProf5[i] = 0;
@@ -1098,8 +1105,11 @@ bool World::TryHarvestMachine(int index, std::string* msg) {
       if (msg) *msg = "酿酒桶要水果、作物或酒。";
       return false;
     }
+    if (!TakeItem(hand, 1)) {
+      if (msg) *msg = "酿酒桶要水果、作物或酒。";
+      return false;
+    }
     m.input = hand;
-    TakeItem(hand, 1);
     m.output = ProcessKeg(hand);
     if (m.output == ItemId::None) m.output = ItemId::Wine;
     m.startDay = today;
@@ -1113,8 +1123,11 @@ bool World::TryHarvestMachine(int index, std::string* msg) {
       if (msg) *msg = "制罐机要水果或作物。";
       return false;
     }
+    if (!TakeItem(hand, 1)) {
+      if (msg) *msg = "制罐机要水果或作物。";
+      return false;
+    }
     m.input = hand;
-    TakeItem(hand, 1);
     m.output = out;
     m.startDay = today;
     m.readyDay = today + 1;
@@ -1122,11 +1135,10 @@ bool World::TryHarvestMachine(int index, std::string* msg) {
     return true;
   }
   if (m.kind == MachineKind::Recycle) {
-    if (hand != ItemId::Trash) {
+    if (hand != ItemId::Trash || !TakeItem(hand, 1)) {
       if (msg) *msg = "回收机要垃圾。";
       return false;
     }
-    TakeItem(hand, 1);
     m.input = hand;
     m.output = ItemId::Stone;
     m.startDay = today;
@@ -1569,14 +1581,16 @@ int World::GrowNeed(CropId c) const {
 
 int World::MuseumArtifactCount() const {
   int n = 0;
-  for (int i = 0; i < museumN; ++i)
+  const int limit = ClampInt(museumN, 0, kMuseumSlots);
+  for (int i = 0; i < limit; ++i)
     if (IsArtifact(museum[i])) n++;
   return n;
 }
 
 int World::MuseumMineralCount() const {
   int n = 0;
-  for (int i = 0; i < museumN; ++i)
+  const int limit = ClampInt(museumN, 0, kMuseumSlots);
+  for (int i = 0; i < limit; ++i)
     if (IsMineral(museum[i])) n++;
   return n;
 }
@@ -1774,7 +1788,7 @@ FishingResult World::StepFishing(uint64_t session, int axis, float dt) {
   if (fishingSession.phase == FishingPhase::Paused) return FishResult(FishingCode::Paused,"已暂停。",true);
   if (!ValidFishContext(*this)) return FinishFish(*this,ChangedFishContext(*this));
   const int prevDay = AbsDay();
-  const int prevMinute = static_cast<int>(clock.minute);
+  const int prevMinute = SafeMinuteInt(clock.minute);
   const Weather prevWeather = forecast.weather;
   const TidePhase prevPhase = tide.phase;
   const bool prevFlats = tide.flatsWalkable;
@@ -1792,12 +1806,12 @@ FishingResult World::StepFishing(uint64_t session, int axis, float dt) {
   const bool stateStable =
       !inMineScene && scene == prevScene && mineFloor == prevFloor &&
       mineKind == prevMineKind && player.x == prevPlayer.x && player.y == prevPlayer.y &&
-      AbsDay() == prevDay && static_cast<int>(clock.minute) == prevMinute &&
+      AbsDay() == prevDay && SafeMinuteInt(clock.minute) == prevMinute &&
       forecast.weather == prevWeather && tide.phase == prevPhase &&
       tide.flatsWalkable == prevFlats && hasBoat == prevHasBoat && inBoat == prevInBoat &&
       lastVisitorMinute == prevLastVisitorMin;
   bool postValid = false;
-  if (stateStable) {
+  if (stateStable && ValidFishingBaitContext(*this)) {
     if (WaterlineY() == prevWaterline) {
       postValid = true;
     } else {

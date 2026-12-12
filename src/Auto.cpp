@@ -242,8 +242,8 @@ void DonateAll(World& w, std::string* log) {
   for (int i = 0; i < kInvSlots; ++i) {
     const ItemId id = w.inv[i].id;
     if (w.inv[i].count <= 0 || !(IsArtifact(id) || IsMineral(id))) continue;
-    if (std::find(w.museum.begin(), w.museum.begin() + w.museumN, id) !=
-        w.museum.begin() + w.museumN)
+    const auto museumEnd = w.museum.begin() + ClampInt(w.museumN, 0, kMuseumSlots);
+    if (std::find(w.museum.begin(), museumEnd, id) != museumEnd)
       continue;
     if (!AutoSelectHotbar(w, id)) continue;
     if (w.TryDonateMuseum(&msg, IsArtifact(id) ? 0 : 1) && log) {
@@ -398,7 +398,7 @@ int AutoQuestNeed(const World& w, ItemId id) {
         n += 4;
     }
   if (IsArtifact(id) || IsMineral(id)) {
-    const auto end = w.museum.begin() + w.museumN;
+    const auto end = w.museum.begin() + ClampInt(w.museumN, 0, kMuseumSlots);
     if (std::find(w.museum.begin(), end, id) == end) n += 1;
   }
   return n;

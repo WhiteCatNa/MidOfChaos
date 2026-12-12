@@ -386,7 +386,10 @@ const char* ItemName(ItemId id) { return GetItem(id).name; }
 
 int SellPrice(ItemId id, int freshnessDays, int quality) {
   int p = GetItem(id).sellPrice;
-  if (IsSeafood(id) && freshnessDays > 0) p = std::max(1, p - freshnessDays * 3);
+  if (IsSeafood(id) && freshnessDays > 0 && p > 0) {
+    const int64_t decay = static_cast<int64_t>(freshnessDays) * 3;
+    p = decay >= p ? 1 : static_cast<int>(p - decay);
+  }
   if (id == ItemId::Bottle) return 0;
   p = static_cast<int>(p * QualityPriceMul(quality) + 0.5f);
   return p;
@@ -470,7 +473,7 @@ bool NpcInTown(NpcId id, Season season) {
 
 static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, uint64_t flags) {
   (void)flags;
-  const int m = static_cast<int>(c.minute);
+  const int m = SafeMinuteInt(c.minute);
   if (!NpcInTown(id, GetSeason(c.day))) return {-999, -999};
   if ((f.weather == Weather::Storm || f.weather == Weather::Typhoon) &&
       id != NpcId::Cart && id != NpcId::Parrot && id != NpcId::QQ &&
@@ -737,7 +740,7 @@ std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int 
   std::vector<Line> L;
   const char* n = NpcName(id);
   const Season season = GetSeason(c.day);
-  const int m = static_cast<int>(c.minute);
+  const int m = SafeMinuteInt(c.minute);
 
   if (giftedJustNow) {
     if (id == NpcId::Chen && gift == ItemId::RiceWine) {

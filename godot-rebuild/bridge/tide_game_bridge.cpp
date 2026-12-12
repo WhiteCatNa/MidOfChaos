@@ -12,7 +12,6 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
-#include <map>
 #include <queue>
 
 using namespace godot;
@@ -124,8 +123,9 @@ bool equipable(ItemId id) {
 int compute_edible_stamina(ItemId id) {
   if (id == ItemId::None) return 0;
   if (id == ItemId::StarFruit || id == ItemId::CropStar) return 40;
-  if (id == ItemId::AncientFruit || id == ItemId::CropAncient) return 22;
-  if (id == ItemId::Fruit) return 18;
+  if (id == ItemId::AncientFruit || id == ItemId::CropAncient ||
+      id == ItemId::Cheese || id == ItemId::Jam) return 22;
+  if (id == ItemId::Fruit || id == ItemId::Mayo || id == ItemId::Honey) return 18;
   if (id == ItemId::Tea) return 8;
   int recipeN = 0;
   const tide::Recipe* recipes = tide::Recipes(&recipeN);
@@ -137,7 +137,7 @@ int compute_edible_stamina(ItemId id) {
   }
   const int raw = int(id);
   const bool generated_food = raw >= int(ItemId::FoodFirst) && raw < int(ItemId::FishFirst);
-  if (!meal && !generated_food) return tide::IsCropHarvest(id) ? 12 : 0;
+  if (!meal && !generated_food) return (id == ItemId::Mushroom || tide::IsCropHarvest(id)) ? 12 : 0;
   const int strength = meal ? meal->buffMin : 4;
   return std::max(8, strength * 2);
 }
@@ -292,9 +292,10 @@ bool farm_tiles_equal(const std::array<tide::FarmTile, N>& a,
 }
 bool is_town_mine_fishing_spot(const tide::World& w) {
   const auto& session = w.fishingSession;
+  const auto& spots = tide::FishSpots(w.layoutId);
   return session.scene == Scene::Mine && session.mineKind == tide::MineKind::Town &&
-         session.spot >= 0 && session.spot < int(tide::FishSpots().size()) &&
-         tide::FishSpots()[size_t(session.spot)].scene == Scene::Mine;
+         session.spot >= 0 && session.spot < int(spots.size()) &&
+         spots[size_t(session.spot)].scene == Scene::Mine;
 }
 bool near_husbandry_door(const tide::World& w) {
   if (w.scene == Scene::Coop || w.scene == Scene::Barn) {
@@ -562,7 +563,7 @@ PackedByteArray TideGameBridge::generate_coastal_ground_rgb8(
   // 0:grass_mid, 1:grass_light, 2:grass_dark, 3:grass_deep, 4:tuft_hi,
   // 5:shore_lip, 6:sand_dry, 7:sand_mid, 8:sand_damp, 9:sand_hi, 10:sand_speck,
   // 11:flower_a, 12:flower_b, 13:flower_c
-  if (noise_l8.size() != W * H || edge_ys.size() != W || palette_rgb.size() < 42) {
+  if (!std::isfinite(land_y) || noise_l8.size() != W * H || edge_ys.size() != W || palette_rgb.size() < 42) {
     return PackedByteArray();
   }
   PackedByteArray data;
@@ -744,14 +745,16 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
     const float bx = segs[i * 6 + 2];
     const float by = segs[i * 6 + 3];
     const float half_w = segs[i * 6 + 4];
-    const uint8_t style = static_cast<uint8_t>(std::clamp(int(segs[i * 6 + 5] + 0.5f), 0, 3));
+    const float style_raw = segs[i * 6 + 5];
     if (!std::isfinite(ax) || !std::isfinite(ay) || !std::isfinite(bx) ||
-        !std::isfinite(by) || !std::isfinite(half_w) || half_w <= 0.0f) {
+        !std::isfinite(by) || !std::isfinite(half_w) || !std::isfinite(style_raw) || half_w <= 0.0f) {
       continue;
     }
+    const uint8_t style = static_cast<uint8_t>(std::clamp(int(style_raw + 0.5f), 0, 3));
     const float abx = bx - ax;
     const float aby = by - ay;
     const float len2 = abx * abx + aby * aby;
+    const float inv_len2 = len2 > 1e-6f ? (1.0f / len2) : 0.0f;
     const float pad = half_w + 3.0f;
     const float reject_r = half_w + 2.501f;
     const float reject_r2 = reject_r * reject_r;
@@ -767,12 +770,13 @@ PackedByteArray TideGameBridge::paint_coastal_roads_rgb8(
 
     for (int y = y0; y <= y1; ++y) {
       const float wy = float(y) * PIXEL;
+      const float wy_term = (wy - ay) * aby;
       const size_t row_off = size_t(y) * size_t(W);
       for (int x = x0; x <= x1; ++x) {
         const float wx = float(x) * PIXEL;
         float t = 0.0f;
-        if (len2 > 1e-6f) {
-          t = std::clamp(((wx - ax) * abx + (wy - ay) * aby) / len2, 0.0f, 1.0f);
+        if (inv_len2 > 0.0f) {
+          t = std::clamp(((wx - ax) * abx + wy_term) * inv_len2, 0.0f, 1.0f);
         }
         const float cx = ax + abx * t;
         const float cy = ay + aby * t;
@@ -1106,7 +1110,38 @@ TideGameBridge::SnapshotKeys::SnapshotKeys()
       max_hp("max_hp"), dead("dead"), fled("fled"), fleeing("fleeing"),
       windup("windup"), attack_target("attack_target"), phase("phase"),
       v_present("present"), v_missing("missing"), v_unavailable("unavailable"),
-      v_outdoor("outdoor"), v_greenhouse("greenhouse") {}
+      v_outdoor("outdoor"), v_greenhouse("greenhouse"),
+      icon("icon"), value("value"), fresh("fresh"),
+      zhen_sale_status("zhen_sale_status"), zhen_sale_text("zhen_sale_text"),
+      equipable("equipable"), edible("edible"), equipped("equipped"),
+      category("category"), growing_info("growing_info"),
+      role("role"), relation("relation"), flipped("flipped"), replaced("replaced"),
+      looted("looted"), dug("dug"), taken("taken"),
+      occupied("occupied"), growth("growth"), broken("broken"), drop("drop"), sprite("sprite"),
+      tapped("tapped"), harvested("harvested"), blocked("blocked"),
+      sap_kind("sap_kind"), sap_ready_abs_day("sap_ready_abs_day"),
+      sap_ready("sap_ready"), fruit_ready("fruit_ready"),
+      output("output"), output_name("output_name"), output_icon("output_icon"),
+      days_left("days_left"), have_kit("have_kit"), placing("placing"), plan("plan"),
+      active("active"), paused("paused"), session_id("session_id"), epoch("epoch"),
+      scene("scene"), spot_index("spot_index"), spot_name("spot_name"),
+      water("water"), water_name("water_name"), rod_tier("rod_tier"), rod_name("rod_name"),
+      bait_id("bait_id"), bait_name("bait_name"), bait_count("bait_count"),
+      bait_policy("bait_policy"), bait_policy_label("bait_policy_label"),
+      bait_kind("bait_kind"), bait_slot("bait_slot"), bait_loss_per_second("bait_loss_per_second"),
+      bait_effect_text("bait_effect_text"), prepared_bait_kind("prepared_bait_kind"),
+      prepared_bait_id("prepared_bait_id"), prepared_bait_name("prepared_bait_name"),
+      prepared_bait_effect_text("prepared_bait_effect_text"),
+      prepared_bait_count("prepared_bait_count"), hooks("hooks"),
+      item_id("item_id"), passive("passive"),
+      bar_center("bar_center"), bar_min("bar_min"), bar_max("bar_max"),
+      fish_center("fish_center"), progress("progress"), inside("inside"),
+      confirm_threshold("confirm_threshold"), auto_threshold("auto_threshold"),
+      can_confirm("can_confirm"), code("code"), message("message"),
+      v_no_bait(str("无饵")), v_bait_policy("selected_hotbar_optional"),
+      v_bait_policy_label(str("从快捷栏选饵；无饵也可")),
+      v_paused("paused"), v_active("active"), v_terminal("terminal"),
+      v_idle("idle"), v_unsupported("unsupported") {}
 
 TideGameBridge::EnumStrings::EnumStrings() {
   for (size_t i = 0; i < seasons.size(); ++i)
@@ -1216,7 +1251,9 @@ Dictionary TideGameBridge::skills_data() const {
     }
     pending["branches"]=branches;
   }
-  const int reset_cost=10000*(world_.skillResets+1);
+  constexpr int kMaxResets=std::numeric_limits<int>::max()/10000-1;
+  const bool resets_in_range=world_.skillResets>=0&&world_.skillResets<kMaxResets;
+  const int64_t reset_cost=10000LL*(int64_t(std::max(0,world_.skillResets))+1LL);
   data["skills"]=skills;
   data["pending"]=pending;
   data["has_pending"]=!pending.is_empty();
@@ -1224,7 +1261,7 @@ Dictionary TideGameBridge::skills_data() const {
   data["reset_count"]=world_.skillResets;
   data["reset_cost"]=reset_cost;
   data["money"]=world_.money;
-  data["can_reset"]=has_chosen_any&&world_.money>=reset_cost;
+  data["can_reset"]=has_chosen_any&&resets_in_range&&int64_t(world_.money)>=reset_cost;
   return data;
 }
 Dictionary TideGameBridge::choose_profession(int64_t skill_id,bool ten,int64_t branch){
@@ -1304,6 +1341,7 @@ double TideGameBridge::move_towards(Vector2 target,double delta) {
   const Vector2 offset=target-vec(world_.player);const float distance=offset.length();
   if(distance<.0001f){world_.moving=false;return 0;}
   const float speed=movement_speed();
+  if(!std::isfinite(speed)||speed<=1e-5f){world_.moving=false;return budget;}
   const double duration=std::min(budget,double(distance/speed));
   move_step(offset.normalized()*std::min(distance,speed*float(duration)),offset);
   // A blocked step consumes its frame budget. A reached waypoint returns only
@@ -1329,7 +1367,7 @@ bool TideGameBridge::npc_visible(int index) const {
   if(world_.scene==Scene::Shop) {
     if(!n.visitingShop)return false;
   } else if(world_.scene==Scene::Home) {
-    const int minute=int(world_.clock.minute);
+    const int minute=tide::SafeMinuteInt(world_.clock.minute);
     const bool has_spouse=tide::HasFlag(world_.flags,tide::Flag::Married)&&world_.spouseId!=tide::NpcId::COUNT;
     if(n.visitingShop||!has_spouse||world_.spouseId!=n.id||!(minute>=18*60||minute<9*60))return false;
   } else {
@@ -1417,7 +1455,9 @@ bool TideGameBridge::npc_near(int index) const {
     tide::Dist(world_.player,world_.npcs[index].pos)<=18.f;
 }
 Dictionary TideGameBridge::social_data(int index) const {
-  Dictionary d;const auto& n=world_.npcs[size_t(index)];
+  Dictionary d;
+  if(index<0||index>=int(world_.npcs.size()))return d;
+  const auto& n=world_.npcs[size_t(index)];
   d["npc"]=index;d["npc_id"]=int(n.id);d["can_marry"]=tide::CanMarry(n.id);
   d["hearts"]=tide::HeartsOf(n.relation);
   const char* state="single";
@@ -1432,8 +1472,9 @@ Dictionary TideGameBridge::social_data(int index) const {
   return d;
 }
 Dictionary TideGameBridge::dialog_for(int index,const std::vector<tide::Line>& lines) {
+  if(index<0||index>=int(world_.npcs.size()))return result(false,"镇上没有这个人。");
   Dictionary d=social_data(index);d["ok"]=true;d["message"]="";d["kind"]="dialog";
-  const auto& n=world_.npcs[index];d["name"]=str(tide::NpcName(n.id));
+  const auto& n=world_.npcs[size_t(index)];d["name"]=str(tide::NpcName(n.id));
   d["role"]=str(tide::NpcRole(n.id));d["relation"]=n.relation;
   d["can_trade"]=n.id==tide::NpcId::Zhen;Array text;
   for(const auto& line:lines)text.append(str(line.text));d["lines"]=text;
@@ -1480,33 +1521,35 @@ Dictionary TideGameBridge::fishing_data_for(const tide::Interactable& target,int
     return cached_fishing_dict_;
   }
   Dictionary data;
-  data["active"]=active;data["paused"]=paused;data["session_id"]=fishing_token_;data["epoch"]=fishing_epoch_;
-  data["phase"]=active?(paused?"paused":"active"):session.phase==tide::FishingPhase::Terminal?"terminal":"idle";
-  data["scene"]=supported_scene(world_.scene)?str(scene_key(world_.scene)):String("unsupported");
-  data["spot_index"]=spot;String name;int water=-1;
-  if(spot>=0&&spot<int(tide::FishSpots().size())){const auto& place=tide::FishSpots()[size_t(spot)];name=str(place.place.name);water=int(place.water);}
-  data["name"]=name;data["spot_name"]=name;data["water"]=water;
+  data[k_.active]=active;data[k_.paused]=paused;data[k_.session_id]=fishing_token_;data[k_.epoch]=fishing_epoch_;
+  data[k_.phase]=active?(paused?k_.v_paused:k_.v_active):session.phase==tide::FishingPhase::Terminal?k_.v_terminal:k_.v_idle;
+  const size_t sc_idx=static_cast<size_t>(world_.scene);
+  data[k_.scene]=supported_scene(world_.scene)?(sc_idx<kSceneCacheCount?str_cache_.scene_keys[sc_idx]:str(scene_key(world_.scene))):k_.v_unsupported;
+  data[k_.spot_index]=spot;String name;int water=-1;
+  const auto& fish_spots=tide::FishSpots(world_.layoutId);
+  if(spot>=0&&spot<int(fish_spots.size())){const auto& place=fish_spots[size_t(spot)];name=str(place.place.name);water=int(place.water);}
+  data[k_.name]=name;data[k_.spot_name]=name;data[k_.water]=water;
   static const char* waterNames[]={"海","河","湖","矿洞","水道","荒滩"};
-  data["water_name"]=water>=0&&water<6?str(waterNames[water]):String();
-  data["rod_tier"]=rod;data["rod_name"]=str(tide::RodTierDisplay(rod));
-  data["bait_id"]=int(bait);data["bait_name"]=bait==ItemId::None?str("无饵"):str(tide::ItemName(bait));
-  data["bait_count"]=bait_count;data["bait_policy"]="selected_hotbar_optional";
-  data["bait_policy_label"]=str("从快捷栏选饵；无饵也可");
-  data["bait_kind"]=int(bait_kind);data["bait_slot"]=bait_slot;
-  data["bait_loss_per_second"]=world_.FishingProgressLossRate();data["bait_effect_text"]=str(world_.FishingBaitEffectText());
-  data["prepared_bait_kind"]=int(prepared);data["prepared_bait_id"]=int(preparedItem);
-  data["prepared_bait_name"]=preparedItem==ItemId::None?str("无饵"):str(tide::ItemName(preparedItem));
-  data["prepared_bait_effect_text"]=str(world_.PreparedFishingBaitEffectText());
-  data["prepared_bait_count"]=prepared_count;
+  data[k_.water_name]=water>=0&&water<6?str(waterNames[water]):String();
+  data[k_.rod_tier]=rod;data[k_.rod_name]=str(tide::RodTierDisplay(rod));
+  data[k_.bait_id]=int(bait);data[k_.bait_name]=bait==ItemId::None?k_.v_no_bait:str(tide::ItemName(bait));
+  data[k_.bait_count]=bait_count;data[k_.bait_policy]=k_.v_bait_policy;
+  data[k_.bait_policy_label]=k_.v_bait_policy_label;
+  data[k_.bait_kind]=int(bait_kind);data[k_.bait_slot]=bait_slot;
+  data[k_.bait_loss_per_second]=world_.FishingProgressLossRate();data[k_.bait_effect_text]=str(world_.FishingBaitEffectText());
+  data[k_.prepared_bait_kind]=int(prepared);data[k_.prepared_bait_id]=int(preparedItem);
+  data[k_.prepared_bait_name]=preparedItem==ItemId::None?k_.v_no_bait:str(tide::ItemName(preparedItem));
+  data[k_.prepared_bait_effect_text]=str(world_.PreparedFishingBaitEffectText());
+  data[k_.prepared_bait_count]=prepared_count;
   Array hooks;
   const std::pair<ItemId,int> hook_counts[]={{ItemId::HookQuality,hook_q},{ItemId::HookBarbed,hook_b}};
   for(const auto& [hook,count]:hook_counts){if(count<=0)continue;
-    Dictionary row;row["item_id"]=int(hook);row["name"]=str(tide::ItemName(hook));row["icon"]=item_icon(hook);row["count"]=count;row["passive"]=true;hooks.append(row);}
-  data["hooks"]=hooks;data["bar_center"]=world_.fishGameBar;
-  data["bar_min"]=std::max(0.f,world_.fishGameBar-world_.FishingBarHalfWidth());data["bar_max"]=std::min(1.f,world_.fishGameBar+world_.FishingBarHalfWidth());
-  data["fish_center"]=world_.fishPos;data["progress"]=std::clamp(world_.fishGameProg,0.f,1.f);data["inside"]=world_.FishingInside();
-  data["confirm_threshold"]=.55;data["auto_threshold"]=1.;data["can_confirm"]=active&&!paused&&world_.fishGameProg>=.55f;
-  data["code"]=str(tide::FishingCodeName(code));data["message"]=str(session.last.message);
+    Dictionary row;row[k_.item_id]=int(hook);row[k_.name]=str(tide::ItemName(hook));row[k_.icon]=item_icon(hook);row[k_.count]=count;row[k_.passive]=true;hooks.append(row);}
+  data[k_.hooks]=hooks;data[k_.bar_center]=world_.fishGameBar;
+  data[k_.bar_min]=std::max(0.f,world_.fishGameBar-world_.FishingBarHalfWidth());data[k_.bar_max]=std::min(1.f,world_.fishGameBar+world_.FishingBarHalfWidth());
+  data[k_.fish_center]=world_.fishPos;data[k_.progress]=std::clamp(world_.fishGameProg,0.f,1.f);data[k_.inside]=world_.FishingInside();
+  data[k_.confirm_threshold]=.55;data[k_.auto_threshold]=1.;data[k_.can_confirm]=active&&!paused&&world_.fishGameProg>=.55f;
+  data[k_.code]=str(tide::FishingCodeName(code));data[k_.message]=str(session.last.message);
   if(!active){
     cached_fishing_scene_=world_.scene;cached_fishing_spot_=spot;cached_fishing_rod_=rod;
     cached_fishing_bait_=bait;cached_fishing_bait_count_=bait_count;cached_fishing_bait_kind_=bait_kind;
@@ -1529,7 +1572,7 @@ Dictionary TideGameBridge::fishing_error(tide::FishingCode code,const char* mess
   tide::FishingResult failure;failure.code=code;failure.message=message;return fishing_response(failure);
 }
 Dictionary TideGameBridge::fishing_begin(int64_t spot_index){
-  if(spot_index<0||spot_index>=int64_t(tide::FishSpots().size()))return fishing_error(tide::FishingCode::InvalidArgument,"钓点编号无效。");
+  if(spot_index<0||spot_index>=int64_t(tide::FishSpots(world_.layoutId).size()))return fishing_error(tide::FishingCode::InvalidArgument,"钓点编号无效。");
   if(world_.scene!=Scene::Overworld && !(world_.scene==Scene::Mine&&world_.mineKind==tide::MineKind::Town))
     return fishing_error(tide::FishingCode::UnsupportedScene,"这一水域尚未接入。");
   if(fishing_token_sequence_==std::numeric_limits<int64_t>::max())return fishing_error(tide::FishingCode::InvalidArgument,"会话编号已用尽。");
@@ -1644,12 +1687,12 @@ Dictionary TideGameBridge::husbandry_data_for(const tide::Interactable& focus) c
   Array animals,facilities;
   struct Group { tide::AnimalPresence p; int count=0; };
   std::vector<Group> groups;
-  std::map<std::pair<float,float>,size_t> positions;
+  groups.reserve(all.size());
   int visible_total=0;
   if(has_selected) {
     const size_t offset=selected_animal_area_==0?0:world_.coopAnimals.size();
     const auto& herd=selected_animal_area_==0?world_.coopAnimals:world_.barnAnimals;
-    if(size_t(selected_animal_index_)<herd.size()){
+    if(size_t(selected_animal_index_)<herd.size() && offset+size_t(selected_animal_index_)<all.size()){
       const auto& selected=all[offset+size_t(selected_animal_index_)];
       if(selected.scene==world_.scene && tide::Dist(world_.player,selected.pos)<=selected.radius){
         focus_area=selected_animal_area_;focus_index=selected_animal_index_;
@@ -1659,14 +1702,16 @@ Dictionary TideGameBridge::husbandry_data_for(const tide::Interactable& focus) c
   for(const auto& p:all){
     if(p.scene!=world_.scene)continue;
     ++visible_total;
-    const auto key=std::make_pair(p.pos.x,p.pos.y);
-    auto it=positions.find(key);
-    if(it==positions.end()){
-      positions.emplace(key,groups.size());groups.push_back({p,1});
-    }else{
-      auto& group=groups[it->second];++group.count;
-      if(p.ref.area==focus_area&&p.ref.index==focus_index)group.p=p;
+    bool grouped=false;
+    for(auto& group:groups){
+      if(group.p.pos.x==p.pos.x && group.p.pos.y==p.pos.y){
+        ++group.count;
+        if(p.ref.area==focus_area&&p.ref.index==focus_index)group.p=p;
+        grouped=true;
+        break;
+      }
     }
+    if(!grouped)groups.push_back({p,1});
   }
   for(const auto& group:groups){
       const auto& p=group.p;
@@ -1829,7 +1874,12 @@ void TideGameBridge::invalidate_snapshot_caches() const {
   cached_fishing_valid_=false; cached_fishing_dict_=Dictionary();
   cached_husbandry_valid_=false; cached_husbandry_has_sel_=false; cached_husbandry_sel_area_=-1; cached_husbandry_sel_index_=-1;
   cached_husbandry_coop_.clear(); cached_husbandry_barn_.clear(); cached_husbandry_obstacles_.clear(); cached_husbandry_dict_=Dictionary();
-  cached_save_valid_=false; cached_has_save_=false; cached_save_error_.clear();
+  cached_save_valid_=false; cached_has_save_=false; cached_save_error_.clear(); cached_save_error_str_=String();
+  cached_empty_dict_=Dictionary();
+  cached_weapon_eq_=ItemId::COUNT; cached_weapon_name_str_=String();
+  cached_prompt_valid_=false; cached_prompt_kind_=InteractKind::None; cached_prompt_index_=-1;
+  cached_prompt_pos_={}; cached_prompt_title_ptr_=nullptr; cached_prompt_verb_ptr_=nullptr;
+  cached_prompt_precast_=false; cached_prompt_dict_=Dictionary();
 }
 String TideGameBridge::current_scene_key() const {
   const size_t idx=static_cast<size_t>(world_.scene);
@@ -1858,7 +1908,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   int clock_min=0;
   if(std::isfinite(world_.clock.minute)){
     const double wrapped=std::fmod(double(world_.clock.minute),double(tide::kMinutesPerDay));
-    clock_min=int(wrapped);
+    clock_min=int(std::floor(wrapped));
     if(clock_min<0)clock_min+=tide::kMinutesPerDay;
     clock_min=std::clamp(clock_min,0,tide::kMinutesPerDay-1);
   }
@@ -1886,7 +1936,8 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   s[k_.tide_forecast_unlocked]=world_.TideForecastUnlocked();
   s[k_.minutes_to_next_low]=world_.tide.minutesToNextLow;
   s[k_.minutes_to_next_high]=world_.tide.minutesToNextHigh;
-  const int next_low_raw=int(std::lround(world_.clock.minute+world_.tide.minutesToNextLow));
+  const double next_low_sum=double(world_.clock.minute)+double(world_.tide.minutesToNextLow);
+  const int next_low_raw=std::isfinite(next_low_sum)?int(std::lround(next_low_sum)):0;
   s[k_.next_low_tide_minute]=((next_low_raw%tide::kMinutesPerDay)+tide::kMinutesPerDay)%tide::kMinutesPerDay;
   if(!cached_forecast_valid_ || cached_forecast_year_!=world_.clock.year || cached_forecast_day_!=world_.clock.day){
     const auto lows=tide::ForecastLows(world_.clock,3);
@@ -1998,7 +2049,8 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   const size_t scene_idx=static_cast<size_t>(world_.scene);
   s[k_.scene_key]=scene_idx<kSceneCacheCount?str_cache_.scene_keys[scene_idx]:String(scene_key(world_.scene));
   s[k_.scene_name]=scene_idx<kSceneCacheCount?str_cache_.scene_names[scene_idx]:str(scene_name(world_.scene));
-  const ItemId museum_last=world_.museumN>0?world_.museum[size_t(world_.museumN-1)]:ItemId::None;
+  const int museum_limit=std::clamp(world_.museumN,0,int(world_.museum.size()));
+  const ItemId museum_last=museum_limit>0?world_.museum[size_t(museum_limit-1)]:ItemId::None;
   if(!cached_museum_valid_ || cached_museum_n_!=world_.museumN || cached_museum_last_!=museum_last){
     Dictionary museum;
     museum[k_.artifact_count]=world_.MuseumArtifactCount();museum[k_.artifact_total]=tide::kArtifactN;
@@ -2029,22 +2081,22 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
       }
       Dictionary d;d[k_.id]=int(item.id);d[k_.name]=str(tide::ItemName(item.id));
       d[k_.count]=item.count;d[k_.day]=item.day;d[k_.quality]=int(item.quality);
-      d[k_.quality_name]=str(tide::QualityName(item.quality));d["icon"]=item_icon(item.id);
+      d[k_.quality_name]=str(tide::QualityName(item.quality));d[k_.icon]=item_icon(item.id);
       const int fresh=tide::ItemFreshnessDays(item.id,item.day,abs_day);
-      d["value"]=world_.ValueOf(item.id,fresh,item.quality);d["fresh"]=tide::IsSeafood(item.id)&&fresh<=1;
+      d[k_.value]=world_.ValueOf(item.id,fresh,item.quality);d[k_.fresh]=tide::IsSeafood(item.id)&&fresh<=1;
       const auto sale_status=tide::ZhenSaleStatusFor(item.id,item.day,abs_day,item.count);
-      d["zhen_sale_status"]=str(tide::ZhenSaleStatusKey(sale_status));
-      d["zhen_sale_text"]=str(tide::ZhenSaleStatusText(sale_status));
+      d[k_.zhen_sale_status]=str(tide::ZhenSaleStatusKey(sale_status));
+      d[k_.zhen_sale_text]=str(tide::ZhenSaleStatusText(sale_status));
       const int food_stamina=item.count>0?edible_stamina(item.id):0;
-      d["equipable"]=item.count>0&&equipable(item.id);d["edible"]=food_stamina>0;
+      d[k_.equipable]=item.count>0&&equipable(item.id);d[k_.edible]=food_stamina>0;
       if(food_stamina>0)d[k_.stamina]=food_stamina;
-      d["equipped"]=item.id!=ItemId::None&&(item.id==world_.weaponEq||item.id==world_.shoes||item.id==world_.rings[0]||item.id==world_.rings[1]);
-      d["category"]=str(tide::IsSeafood(item.id)?"赶海与渔获":tide::CropFromSeed(item.id)!=tide::CropId::None?"田间种苗":tide::IsCookFood(item.id)?"料理与饮品":"材料与用品");
+      d[k_.equipped]=item.id!=ItemId::None&&(item.id==world_.weaponEq||item.id==world_.shoes||item.id==world_.rings[0]||item.id==world_.rings[1]);
+      d[k_.category]=str(tide::IsSeafood(item.id)?"赶海与渔获":tide::CropFromSeed(item.id)!=tide::CropId::None?"田间种苗":tide::IsCookFood(item.id)?"料理与饮品":"材料与用品");
       const auto seed=tide::CropFromSeed(item.id);
       if(seed!=tide::CropId::None){
         const size_t cs=size_t(tide::CropSeasonOf(seed));
         const String cs_name=cs<str_cache_.seasons.size()?str_cache_.seasons[cs]:str(tide::SeasonName(tide::CropSeasonOf(seed)));
-        d["growing_info"]=(tide::CropAnySeason(seed)?str("四季可种"):cs_name+str("季可种"))+str(" · 需生长 ")+String::num_int64(world_.GrowNeed(seed))+str(" 天");
+        d[k_.growing_info]=(tide::CropAnySeason(seed)?str("四季可种"):cs_name+str("季可种"))+str(" · 需生长 ")+String::num_int64(world_.GrowNeed(seed))+str(" 天");
       }
       inventory[int(i)]=d;
     }
@@ -2081,23 +2133,38 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   else if(trade_open_)s[k_.trade_kind]=trade_kind_;
   if(check_save_disk || !cached_save_valid_){
     bool has_save=false;
-    cached_save_error_=inspect_save_path(save_path_,&has_save);
+    std::string next_err=inspect_save_path(save_path_,&has_save);
+    if(!cached_save_valid_ || next_err!=cached_save_error_){
+      cached_save_error_=std::move(next_err);
+      cached_save_error_str_=cached_save_error_.empty()?String():str(cached_save_error_);
+    }
     cached_has_save_=has_save;cached_save_valid_=true;
   }
   s[k_.hotbar]=world_.hotbarSel;s[k_.has_save]=cached_has_save_;
   s[k_.save_status]=cached_save_error_.empty()?(cached_has_save_?k_.v_present:k_.v_missing):k_.v_unavailable;
-  s[k_.save_access_error]=str(cached_save_error_);
+  s[k_.save_access_error]=cached_save_error_str_;
   s[k_.inventory]=cached_inv_array_;
-  Dictionary prompt;
-  prompt[k_.title]=str(q.title);prompt[k_.verb]=str(display_verb(world_,q));prompt[k_.pos]=vec(q.pos);
-  prompt[k_.kind]=int(q.kind);prompt[k_.index]=q.index;
+  const char* prompt_verb_ptr=display_verb(world_,q);
   const bool fishingScene=world_.scene==Scene::Overworld ||
       (world_.scene==Scene::Mine && world_.mineKind==tide::MineKind::Town);
-  const bool fishingSpot=q.kind==InteractKind::FishSpot && q.index>=0 && q.index<int(tide::FishSpots().size()) &&
-      tide::FishSpots()[size_t(q.index)].scene==world_.scene &&
-      tide::Dist(world_.player,tide::FishSpots()[size_t(q.index)].place.pos)<=tide::FishSpots()[size_t(q.index)].place.radius;
-  prompt[k_.is_fishing_precast_target]=fishingScene && fishingSpot && !fishing_busy() && can_walk(vec(world_.player));
-  s[k_.prompt]=prompt;
+  const auto& fish_spots_snap=tide::FishSpots(world_.layoutId);
+  const bool fishingSpot=q.kind==InteractKind::FishSpot && q.index>=0 && q.index<int(fish_spots_snap.size()) &&
+      fish_spots_snap[size_t(q.index)].scene==world_.scene &&
+      tide::Dist(world_.player,fish_spots_snap[size_t(q.index)].place.pos)<=fish_spots_snap[size_t(q.index)].place.radius;
+  const bool precast_target=fishingScene && fishingSpot && !fishing_busy() && can_walk(vec(world_.player));
+  if(!cached_prompt_valid_ || cached_prompt_kind_!=q.kind || cached_prompt_index_!=q.index ||
+     cached_prompt_pos_.x!=q.pos.x || cached_prompt_pos_.y!=q.pos.y ||
+     cached_prompt_title_ptr_!=q.title || cached_prompt_verb_ptr_!=prompt_verb_ptr ||
+     cached_prompt_precast_!=precast_target){
+    Dictionary prompt;
+    prompt[k_.title]=str(q.title);prompt[k_.verb]=str(prompt_verb_ptr);prompt[k_.pos]=vec(q.pos);
+    prompt[k_.kind]=int(q.kind);prompt[k_.index]=q.index;
+    prompt[k_.is_fishing_precast_target]=precast_target;
+    cached_prompt_kind_=q.kind;cached_prompt_index_=q.index;cached_prompt_pos_=q.pos;
+    cached_prompt_title_ptr_=q.title;cached_prompt_verb_ptr_=prompt_verb_ptr;
+    cached_prompt_precast_=precast_target;cached_prompt_dict_=prompt;cached_prompt_valid_=true;
+  }
+  s[k_.prompt]=cached_prompt_dict_;
   {
     const bool npcs_possible=world_.scene==Scene::Overworld||world_.scene==Scene::Shop||world_.scene==Scene::Home;
     bool npcs_match=cached_npcs_valid_ && cached_npcs_scene_==world_.scene;
@@ -2130,7 +2197,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
       Array npcs;npcs.resize(int(cached_npcs_.size()));
       for(size_t i=0;i<cached_npcs_.size();++i){
         const auto& e=cached_npcs_[i];
-        Dictionary d;d[k_.index]=e.index;d[k_.id]=int(e.id);d[k_.name]=str(tide::NpcName(e.id));d["role"]=str(tide::NpcRole(e.id));d[k_.pos]=vec(e.pos);d["relation"]=e.relation;
+        Dictionary d;d[k_.index]=e.index;d[k_.id]=int(e.id);d[k_.name]=str(tide::NpcName(e.id));d[k_.role]=str(tide::NpcRole(e.id));d[k_.pos]=vec(e.pos);d[k_.relation]=e.relation;
         npcs[int(i)]=d;
       }
       cached_npcs_scene_=world_.scene;cached_npcs_array_=npcs;cached_npcs_valid_=true;
@@ -2146,7 +2213,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   }
   if(!rocks_match){
     Array rocks;rocks.resize(int(world_.rocks.size()));
-    for(size_t i=0;i<world_.rocks.size();++i){const auto& r=world_.rocks[i];Dictionary d;d[k_.pos]=vec(r.pos);d["flipped"]=r.flipped;d["replaced"]=r.replaced;d["looted"]=r.looted;d["icon"]=item_icon(r.hide);rocks[int(i)]=d;}
+    for(size_t i=0;i<world_.rocks.size();++i){const auto& r=world_.rocks[i];Dictionary d;d[k_.pos]=vec(r.pos);d[k_.flipped]=r.flipped;d[k_.replaced]=r.replaced;d[k_.looted]=r.looted;d[k_.icon]=item_icon(r.hide);rocks[int(i)]=d;}
     cached_rocks_=world_.rocks;cached_rocks_array_=rocks;cached_rocks_valid_=true;
   }
   s[k_.rocks]=cached_rocks_array_;
@@ -2159,7 +2226,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   }
   if(!bubbles_match){
     Array bubbles;bubbles.resize(int(world_.bubbles.size()));
-    for(size_t i=0;i<world_.bubbles.size();++i){const auto& b=world_.bubbles[i];Dictionary d;d[k_.pos]=vec(b.pos);d["dug"]=b.dug;bubbles[int(i)]=d;}
+    for(size_t i=0;i<world_.bubbles.size();++i){const auto& b=world_.bubbles[i];Dictionary d;d[k_.pos]=vec(b.pos);d[k_.dug]=b.dug;bubbles[int(i)]=d;}
     cached_bubbles_=world_.bubbles;cached_bubbles_array_=bubbles;cached_bubbles_valid_=true;
   }
   s[k_.bubbles]=cached_bubbles_array_;
@@ -2172,7 +2239,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   }
   if(!drift_match){
     Array drift;drift.resize(int(world_.drift.size()));
-    for(size_t i=0;i<world_.drift.size();++i){const auto& b=world_.drift[i];Dictionary d;d[k_.pos]=vec(b.pos);d["taken"]=b.taken;d["icon"]=item_icon(b.item);drift[int(i)]=d;}
+    for(size_t i=0;i<world_.drift.size();++i){const auto& b=world_.drift[i];Dictionary d;d[k_.pos]=vec(b.pos);d[k_.taken]=b.taken;d[k_.icon]=item_icon(b.item);drift[int(i)]=d;}
     cached_drift_=world_.drift;cached_drift_array_=drift;cached_drift_valid_=true;
   }
   s[k_.drift]=cached_drift_array_;
@@ -2253,18 +2320,18 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
     for(int i=0;i<int(world_.machines.size());++i){
       const auto& machine=world_.machines[i];const int kind=int(machine.kind);if(kind<0||kind>=7)continue;
       Dictionary row;row[k_.index]=i;row[k_.kind]=kind;row[k_.name]=str(tide::ItemName(kMachineKits[kind]));row[k_.pos]=vec(machine.pos);
-      row["output"]=int(machine.output);row["output_name"]=str(tide::ItemName(machine.output));row["output_icon"]=item_icon(machine.output);
+      row[k_.output]=int(machine.output);row[k_.output_name]=str(tide::ItemName(machine.output));row[k_.output_icon]=item_icon(machine.output);
       row[k_.ready]=machine.output!=ItemId::None&&machine.readyDay>=0&&machine.readyDay<=abs_day;
-      row["days_left"]=std::max(0,machine.readyDay-abs_day);machines.append(row);
+      row[k_.days_left]=std::max(0,machine.readyDay-abs_day);machines.append(row);
     }
     for(int kind=0;kind<6;++kind){
       const auto site=world_.PlayPlace(kMachineKinds[kind]);Dictionary row;
       row[k_.kind]=kind;row[k_.pos]=vec(site.pos);row[k_.name]=str(tide::ItemName(kMachineKits[kind]));
       const bool have=(kit_mask&(1u<<kind))!=0;
-      row["have_kit"]=have;row["placing"]=have;row["plan"]=!have;
+      row[k_.have_kit]=have;row[k_.placing]=have;row[k_.plan]=!have;
       bool occupied=false;for(const auto& machine:world_.machines)
         if(int(machine.kind)==kind&&tide::Dist(machine.pos,site.pos)<tide::kTile)occupied=true;
-      row["occupied"]=occupied;sites.append(row);
+      row[k_.occupied]=occupied;sites.append(row);
     }
     cached_machines_layout_=world_.layoutId;cached_machines_overworld_=machines_overworld;cached_machines_day_=abs_day;cached_machines_kit_mask_=kit_mask;
     cached_machines_=world_.machines;cached_machines_array_=machines;cached_machine_sites_array_=sites;
@@ -2285,13 +2352,14 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
     }
   }
   s[k_.machines]=cached_machines_array_;s[k_.machine_sites]=cached_machine_sites_array_;s[k_.machine_focus]=machine_focus;
-  Dictionary mine;
   if(world_.scene==Scene::Mine||world_.scene==Scene::Skull){
+    Dictionary mine;
     mine[k_.floor]=world_.mineFloor;mine[k_.max_floor]=world_.scene==Scene::Skull?tide::kMineDeepMax:tide::kMineTownFloors;
     if(world_.scene==Scene::Mine){mine[k_.elevator]=world_.mineElevator;mine[k_.lift]=vec(world_.PlayPlace(InteractKind::Elevator).pos);}
     else mine[k_.elevator_available]=false;
     mine[k_.light_radius]=world_.MineLightRadius();mine[k_.attack_cooldown]=world_.mineAttackCooldown;
-    mine[k_.weapon_name]=str(tide::ItemName(world_.weaponEq));mine[k_.weapon_icon]=item_icon(world_.weaponEq);
+    if(cached_weapon_eq_!=world_.weaponEq){cached_weapon_eq_=world_.weaponEq;cached_weapon_name_str_=str(tide::ItemName(world_.weaponEq));}
+    mine[k_.weapon_name]=cached_weapon_name_str_;mine[k_.weapon_icon]=item_icon(world_.weaponEq);
     mine[k_.door]=vec(tide::InteriorDoor().pos);mine[k_.ladder]=vec(tide::InteriorLadder().pos);
     bool mine_rocks_match=cached_mine_rocks_valid_ && cached_mine_rocks_scene_==world_.scene &&
         cached_mine_rocks_floor_==world_.mineFloor && cached_mine_rocks_.size()==world_.mineRocks.size();
@@ -2304,8 +2372,8 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
     if(!mine_rocks_match){
       Array rocks;rocks.resize(int(world_.mineRocks.size()));
       for(int i=0;i<int(world_.mineRocks.size());++i){const auto& rock=world_.mineRocks[i];Dictionary row;
-        row[k_.index]=i;row[k_.pos]=vec(rock.pos);row["broken"]=rock.broken;row["drop"]=int(rock.drop);
-        row[k_.name]=str(tide::ItemName(rock.drop));row["icon"]=item_icon(rock.drop);row["sprite"]=mine_prop_for(rock.drop);rocks[i]=row;}
+        row[k_.index]=i;row[k_.pos]=vec(rock.pos);row[k_.broken]=rock.broken;row[k_.drop]=int(rock.drop);
+        row[k_.name]=str(tide::ItemName(rock.drop));row[k_.icon]=item_icon(rock.drop);row[k_.sprite]=mine_prop_for(rock.drop);rocks[i]=row;}
       cached_mine_rocks_scene_=world_.scene;cached_mine_rocks_floor_=world_.mineFloor;cached_mine_rocks_=world_.mineRocks;
       cached_mine_rocks_array_=rocks;cached_mine_rocks_valid_=true;
     }
@@ -2332,11 +2400,13 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
       cached_mine_mobs_array_=mobs;cached_mine_mobs_valid_=true;
     }
     mine[k_.rocks]=cached_mine_rocks_array_;mine[k_.mobs]=cached_mine_mobs_array_;
+    s[k_.mine]=mine;
+  } else {
+    s[k_.mine]=cached_empty_dict_;
   }
-  s[k_.mine]=mine;
   s[k_.mine_story_seen]=int64_t(world_.mineStorySeen);
   s[k_.cart_today]=tide::IsTravelCartDay(world_.clock.day);
-  int shipped=0;for(const auto& slot:world_.bin)shipped+=slot.count;s[k_.shipping_count]=shipped;
+  int shipped=0;for(const auto& slot:world_.bin)if(slot.count>0)shipped+=slot.count;s[k_.shipping_count]=shipped;
   bool plots_match=cached_plots_valid_ && cached_plots_.size()==world_.plots.size();
   if(plots_match){
     for(size_t i=0;i<world_.plots.size();++i){
@@ -2346,7 +2416,7 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   }
   if(!plots_match){
     Array plots;plots.resize(int(world_.plots.size()));
-    for(size_t i=0;i<world_.plots.size();++i){const auto& p=world_.plots[i];Dictionary d;d[k_.pos]=vec(p.pos);d["occupied"]=p.occupied;d["growth"]=p.growth;d["icon"]=item_icon(p.crop);d[k_.kind]=int(p.kind);plots[int(i)]=d;}
+    for(size_t i=0;i<world_.plots.size();++i){const auto& p=world_.plots[i];Dictionary d;d[k_.pos]=vec(p.pos);d[k_.occupied]=p.occupied;d[k_.growth]=p.growth;d[k_.icon]=item_icon(p.crop);d[k_.kind]=int(p.kind);plots[int(i)]=d;}
     cached_plots_=world_.plots;cached_plots_array_=plots;cached_plots_valid_=true;
   }
   s[k_.plots]=cached_plots_array_;
@@ -2360,10 +2430,10 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   if(!trees_match){
     Array fruit_trees;fruit_trees.resize(int(world_.fruitTrees.size()));
     for(size_t i=0;i<world_.fruitTrees.size();++i){const auto& tree=world_.fruitTrees[i];Dictionary d;
-      d[k_.index]=int(i);d[k_.pos]=vec(tree.pos);d[k_.stage]=tree.stage;d["tapped"]=tree.tapped;d["harvested"]=tree.harvested;d["blocked"]=tree.blocked;
-      d["sap_kind"]=int(tree.sapKind);d["sap_ready_abs_day"]=tree.sapReadyAbsDay;
-      d["sap_ready"]=tree.stage>=3&&tree.tapped&&tree.sapReadyAbsDay>=0&&abs_day>=tree.sapReadyAbsDay;
-      d["fruit_ready"]=tree.stage>=3&&!tree.harvested&&tide::FruitTreeSeason(int(i))==season;
+      d[k_.index]=int(i);d[k_.pos]=vec(tree.pos);d[k_.stage]=tree.stage;d[k_.tapped]=tree.tapped;d[k_.harvested]=tree.harvested;d[k_.blocked]=tree.blocked;
+      d[k_.sap_kind]=int(tree.sapKind);d[k_.sap_ready_abs_day]=tree.sapReadyAbsDay;
+      d[k_.sap_ready]=tree.stage>=3&&tree.tapped&&tree.sapReadyAbsDay>=0&&abs_day>=tree.sapReadyAbsDay;
+      d[k_.fruit_ready]=tree.stage>=3&&!tree.harvested&&tide::FruitTreeSeason(int(i))==season;
       fruit_trees[int(i)]=d;
     }
     cached_trees_=world_.fruitTrees;cached_trees_day_=abs_day;cached_trees_season_=season;cached_trees_array_=fruit_trees;cached_trees_valid_=true;
@@ -2508,7 +2578,8 @@ Dictionary TideGameBridge::museum_inspect_explicit(int64_t item_id,int64_t revis
   const bool category=museum_cabinet_==0?(tide::IsArtifact(item)||item==ItemId::Starfish||item==ItemId::RareSpecimen):tide::IsMineral(item);
   if(!category)return d;
   d["ok"]=true;d["code"]="no_observation";
-  const bool donated=std::find(world_.museum.begin(),world_.museum.begin()+world_.museumN,item)!=world_.museum.begin()+world_.museumN;
+  const int museum_limit=std::clamp(world_.museumN,0,int(world_.museum.size()));
+  const bool donated=std::find(world_.museum.begin(),world_.museum.begin()+museum_limit,item)!=world_.museum.begin()+museum_limit;
   if(donated&&world_.secretNotes[22]){Dictionary observation;observation["note_id"]=22;observation["content_key"]="secret_note:22";observation["title"]=str(tide::SecretNoteReadingTitle(22));observation["text"]=str(tide::SecretNoteReadingObservation(22));Array observations;observations.append(observation);d["note_observations"]=observations;d["code"]="observed";}
   return d;
 }
@@ -2782,8 +2853,9 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact) {
       Dictionary d=result(!before&&after,message);d["kind"]="husbandry_action";d["action"]="auto_feed";return d;
     }
     case InteractKind::Npc:{
+      if(it.index<0||it.index>=int(world_.npcs.size()))return result(false,"镇上没有这个人。");
       world_.Act(it,nullptr,&fact);
-      const auto id=world_.npcs[it.index].id;
+      const auto id=world_.npcs[size_t(it.index)].id;
       const bool dedicated=world_.pendingHeartKind==tide::HeartPendingKind::Dedicated && world_.pendingHeartNpc==id;
       const int threshold=world_.pendingHeartThreshold, revision=world_.pendingHeartRevision;
       const auto lines=world_.Talk(id,false);
@@ -2862,7 +2934,11 @@ Dictionary TideGameBridge::swap_slot(int64_t slot){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(slot<0||slot>=tide::kInvSlots||world_.inv[size_t(slot)].count<=0)return result(false,"这一格是空的。");
   if(slot<tide::kHotbarSlots)world_.hotbarSel=int(slot);
-  else std::swap(world_.inv[size_t(slot)],world_.inv[size_t(world_.hotbarSel)]);
+  else {
+    const int dst=std::clamp(world_.hotbarSel,0,tide::kHotbarSlots-1);
+    world_.hotbarSel=dst;
+    std::swap(world_.inv[size_t(slot)],world_.inv[size_t(dst)]);
+  }
   return result(true,"已经放到手边了。");
 }
 Dictionary TideGameBridge::sell(int64_t kind){
@@ -3098,7 +3174,8 @@ Dictionary TideGameBridge::load_game(){
   }
   // Legacy saves allowed any of 24 inventory slots as the held slot.
   // Preserve the selected stack and all metadata while fitting the new 9-slot HUD.
-  if(candidate.hotbarSel>=tide::kHotbarSlots){std::swap(candidate.inv[0],candidate.inv[size_t(candidate.hotbarSel)]);candidate.hotbarSel=0;}
+  if(candidate.hotbarSel<0||candidate.hotbarSel>=tide::kInvSlots)candidate.hotbarSel=0;
+  else if(candidate.hotbarSel>=tide::kHotbarSlots){std::swap(candidate.inv[0],candidate.inv[size_t(candidate.hotbarSel)]);candidate.hotbarSel=0;}
   std::string after;
   if(!read_save_contents(save_path_,&after)||before!=after)return result(false,"读取期间记录发生了变化，当前生活已保留，请重试。");
   if(candidate.fishGameId>=0 && fishing_token_sequence_==std::numeric_limits<int64_t>::max())
@@ -3142,6 +3219,9 @@ Array TideGameBridge::pop_toasts() {
       overlap = k;
       break;
     }
+  }
+  if (overlap == cur.size() && cur.size() == seen_toasts_.size()) {
+    return out;
   }
   for (size_t i = overlap; i < cur.size(); ++i) {
     out.append(str(cur[i].text));
@@ -3330,17 +3410,20 @@ Dictionary TideGameBridge::buy_fishing_supply(int64_t offer_id,int64_t revision)
 }
 Dictionary TideGameBridge::buy_seed(){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
-  if(world_.scene!=Scene::Overworld||!tide::IsTravelCartDay(world_.clock.day)||tide::Dist(world_.player,tide::TravelCartPlace().pos)>tide::TravelCartPlace().radius)
+  const auto p=tide::TravelCartPlace(world_.layoutId);
+  if(world_.scene!=Scene::Overworld||!tide::IsTravelCartDay(world_.clock.day)||tide::Dist(world_.player,p.pos)>p.radius)
     return result(false,"等货郎到访时，到堤坝东侧的种苗担前看看。");
   const auto offer=world_.CartSeedOffer();
   if(world_.money<tide::World::kCartSeedPrice)return result(false,"零钱不够，先收些东西卖吧。");
   if(!world_.CanAddItem(offer,1,world_.AbsDay(),0))return result(false,"竹筐满了，先留一格给种苗。");
-  const auto p=tide::TravelCartPlace();
   return result(true,world_.Act({InteractKind::TravelCart,p.pos,p.radius,"","",0},nullptr));
 }
 Dictionary TideGameBridge::elevator_data() const {
-  Dictionary data;data["reached"]=world_.mineElevator;Array floors;
-  for(int floor=0;floor<=std::min(tide::kMineTownFloors,world_.mineElevator);++floor){
+  const int reached=tide::HasFlag(world_.flags,tide::Flag::HasElevator)
+                        ?std::max(world_.mineElevator,10)
+                        :world_.mineElevator;
+  Dictionary data;data["reached"]=reached;Array floors;
+  for(int floor=0;floor<=std::min(tide::kMineTownFloors,reached);++floor){
     if(floor>1&&floor%5!=0)continue;
     Dictionary row;row["floor"]=floor;row["name"]=floor==0?str("地面出口"):str("第 ")+String::num_int64(floor)+str(" 层");floors.append(row);
   }data["floors"]=floors;return data;
@@ -3357,7 +3440,11 @@ Dictionary TideGameBridge::equip_slot(int64_t slot) {
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(slot<0||slot>=tide::kInvSlots||world_.inv[size_t(slot)].count<=0||!equipable(world_.inv[size_t(slot)].id))return result(false,"这一件不能装备。");
   if(slot<tide::kHotbarSlots)world_.hotbarSel=int(slot);
-  else std::swap(world_.inv[size_t(slot)],world_.inv[size_t(world_.hotbarSel)]);
+  else {
+    const int dst=std::clamp(world_.hotbarSel,0,tide::kHotbarSlots-1);
+    world_.hotbarSel=dst;
+    std::swap(world_.inv[size_t(slot)],world_.inv[size_t(dst)]);
+  }
   std::string message;const bool ok=world_.TryEquipSelected(&message);return result(ok,message);
 }
 Dictionary TideGameBridge::eat_slot(int64_t slot) {
@@ -3365,7 +3452,11 @@ Dictionary TideGameBridge::eat_slot(int64_t slot) {
   if(slot<0||slot>=tide::kInvSlots||world_.inv[size_t(slot)].count<=0||!edible(world_.inv[size_t(slot)].id))
     return result(false,"这一格不能食用。");
   if(slot<tide::kHotbarSlots)world_.hotbarSel=int(slot);
-  else std::swap(world_.inv[size_t(slot)],world_.inv[size_t(world_.hotbarSel)]);
+  else {
+    const int dst=std::clamp(world_.hotbarSel,0,tide::kHotbarSlots-1);
+    world_.hotbarSel=dst;
+    std::swap(world_.inv[size_t(slot)],world_.inv[size_t(dst)]);
+  }
   const float before_stamina=world_.stamina;
   const tide::BuffId before_buff=world_.foodBuff;
   std::string message;
@@ -3491,6 +3582,6 @@ Dictionary TideGameBridge::journal_read_explicit(const String& content_key,int64
 Dictionary TideGameBridge::quest_action(int64_t index){
   if(fishing_busy())return fishing_error(tide::FishingCode::Busy,"先完成或取消这一杆。");
   if(index<0||index>=int64_t(world_.quests.size()))return result(false,"没有这张委托。");
-  if(world_.scene!=Scene::Overworld||tide::Dist(world_.player,tide::QuestBoardPlace().pos)>20)return result(false,"请到主街的告示板前查看委托。");
+  if(world_.scene!=Scene::Overworld||tide::Dist(world_.player,tide::QuestBoardPlace(world_.layoutId).pos)>20)return result(false,"请到主街的告示板前查看委托。");
   std::string message;const bool ok=world_.quests[size_t(index)].accepted?world_.TryTurnInQuest(int(index),&message):world_.TryAcceptQuest(int(index),&message);return result(ok,message);
 }
