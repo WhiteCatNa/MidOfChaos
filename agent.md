@@ -5,14 +5,14 @@
 ## 当前执行规则
 
 - 不再新建工作树，不再按阶段排队构建；当前只交付切片1。布局4/切片2仅设计归档，不实施；河口布局3也不混入候选。
-- 唯一集成树 `/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/coastal-style-unify-client-20261119`。主库 `/Users/jiangzhiwei/Developer/MidOfChaos-Godot` 的 main 由架构单写；Documents 和 SU700 的旧副本不继续开发。
+- 唯一集成树 `~/Developer/MidOfChaos-worktrees/coastal-style-unify-client-20261119`。主库 `~/Developer/MidOfChaos-Godot` 的 main 由架构单写；Documents 和 SU700 的旧副本不继续开发。
 - 改文件先核实际分支/status/所有权。不得切换共用树分支、覆盖他人文件、整文件复制旧树内容或重置 WIP。并行只允许按文件责任边界合作。
 - 当前客户端独占 `WorldView.gd`、道路/港场/外滩显示。原美术独占 `Art.gd`、离线确定性生成脚本及受控资产。主程序负责同树构建/导包；QA负责固定实际包的运行验证。其它所有者未经新任务只读。
 - 当前停止 ImageGen，使用本地确定性 32–48 色暖色板；像素尺度、左上光、深暖褐轮廓保持一致，保留 alpha/feet/门锚。当前实现为40色八组素材，不能把调色量化等同于全部风格重绘完成。
 - 当前 Core 几何保持32e3版本/layout2，Bridge及原生底座与0b82883逐blob匹配。禁止布局4实现或 ground_areas 混入。
 - 本轮合 main、一次完整构建、导出候选已获用户授权；正式安装未改。不得重复构建或重新跑已通过的旧长链，只对新的变化或失败做必要验证。
 - 画面/代码/库/实际包/正式安装/真人体验分别报告。测试退出0不替代必要结果标记及错误日志检查。不得改钟、改存档坐标、改RNG或伪造焦点来冒充自然过程；程序驱动公开动作与真人输入区别说明。
-- 交候选与五图后才归档旧树。旧树整体同卷迁入 `/Users/jiangzhiwei/Developer/MidOfChaos-archive/20261119-worktrees`，保留全部缓存、未跟踪文件、staged/unstaged补丁、Git管理目录与分支，不强删。迁移路径见该目录 `index.json`；旧绝对路径用其映射查找。
+- 交候选与五图后才归档旧树。旧树整体同卷迁入 `~/Developer/MidOfChaos-archive/20261119-worktrees`，保留全部缓存、未跟踪文件、staged/unstaged补丁、Git管理目录与分支，不强删。迁移路径见该目录 `index.json`；旧绝对路径用其映射查找。
 
 ## 0.2 当前角色与所有权
 
@@ -38,7 +38,7 @@
 - 候选20261119.1：该目录 `candidate-20261119.1/潮间带·海岸风格验收候选.app` 与同名ZIP。ZIP SHA256 `31cc84d27196cafa2d1805af6674b4078d578a18278317a8d356d8b53018b10d`；PCK `efb16797fd915bdda9961220f683a735a2bd67c48a83a6aaf782a921473e6e57`。隔离候选profile，不替换正式版。
 - 严格签名、ZIP CRC/内容一致通过。固定实际PCK资源194、API/S12 110、Main52检查通过：28路逐点宽度、641点岸线、8统一纹理实际加载、私有S12往返字节一致。具体probe/log以该目录交付manifest为准，非旧Debug库结果。
 - 五图范围：港、街、田、同点低潮/涨水；合法公开动作生成私有存档，独立GUI正常Main读档/自然帧。精确结果记录在本文件尾部交付结论及QA对应结果中，不把静帧当全部门输入或真人游玩证明。
-- 正式安装仍 `/Users/jiangzhiwei/Applications/潮间带·海风新章.app` 20261112.8，真实玩家档不改。此前床睡检查421/0/5图只证明其既定范围，不能扩称全游戏验收。
+- 正式安装仍 `~/Applications/潮间带·海风新章.app` 20261112.8，真实玩家档不改。此前床睡检查421/0/5图只证明其既定范围，不能扩称全游戏验收。
 - 切片2归档 `.cache/coordinator-review-20261119/layout-v4-design-archive.json` SHA256 `eebf0bd5391cf16605dbdac1fc5175c1ea07662e49f29a66fc001a5f899cce63`。村馆/影院/广场/田门重排只保存设计，须用户看过切片1再决定。
 
 ## 后续范围与验收边界
@@ -56,9 +56,9 @@
 ## 构建与验证约定
 
 完整构建已执行；以下留作复现，当前不得无变化重复运行：
-`GODOT_CPP_DIR=/Users/jiangzhiwei/Developer/MidOfChaos-toolchain/godot-cpp MOC_BUILD_DIR=<fresh-cache>/build MOC_JOBS=4 bash godot-rebuild/tools/build_sample.sh`
+`GODOT_CPP_DIR=~/Developer/MidOfChaos-toolchain/godot-cpp MOC_BUILD_DIR=<fresh-cache>/build MOC_JOBS=4 bash godot-rebuild/tools/build_sample.sh`
 
-工具链Godot路径 `/Users/jiangzhiwei/Developer/MidOfChaos-toolchain/Godot.app/Contents/MacOS/Godot`；godot-cpp固定e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77。`verify_sample.sh`会再次触发构建，不用于当前只读验收。打包沿用hall-greenhouse-release树中已核 prepare_delivery.py/pack_macos.py，实际命令、源和包身份见本轮日志。旧native测试命令完整保留在归档§9，按变更选择必要检查。
+工具链Godot路径 `~/Developer/MidOfChaos-toolchain/Godot.app/Contents/MacOS/Godot`；godot-cpp固定e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77。`verify_sample.sh`会再次触发构建，不用于当前只读验收。打包沿用hall-greenhouse-release树中已核 prepare_delivery.py/pack_macos.py，实际命令、源和包身份见本轮日志。旧native测试命令完整保留在归档§9，按变更选择必要检查。
 
 ## 1. 产品身份（不可牺牲）
 
@@ -334,7 +334,7 @@ F 路若改日期：必须同步 `IsFestivalDay` / `FestivalName` / 所有写死
 - 原始总计划499199字节已完整存入上述归档，SHA256 `fff2616f6fbfd8b1c8c1a387cf210fa96b2c21ee81cb39d950fb940c6c093f14`。完整需求§1/2/6/7仍逐字保留在本文件。
 - 活动工作树由110降至5；105棵已同卷整体迁入持久归档，全部ignored缓存/独有证据/WIP保留，Git admin副本逐文件SHA核同，原子移动前后inode及顶层stat一致，分支保留。此操作不声称释放磁盘空间；卷与空间前后见归档disk-before/after.txt。
 - 保留五树：主库、coastal-style-unify-client、coastal-village-refine-core、hall-greenhouse-release、secret-notes-qa-v1。未重新构建、未安装候选。
-- QA实际PCK五图在 `/Users/jiangzhiwei/Documents/ChatGPT/mid of chaos/验收/2026-11-19-海岸风格候选/batch-01/`，result.json绑定23.56秒6进程、自然GUI帧、正式文件/私档保护；初版低潮与早涨潮的641线相同，不能当可见水位差证据，后段涨水已补在 `rising-supplement-01/tide-rising-1280x720.png`：同机位(160,154)/4×，玩家(104,164)，实际GUI在x104岸线较低潮推进6.48082世界单位；2进程exit0/6.94秒，正式保护同，原早涨潮零差异证据保留。
+- QA实际PCK五图在 `~/Documents/ChatGPT/mid of chaos/验收/2026-11-19-海岸风格候选/batch-01/`，result.json绑定23.56秒6进程、自然GUI帧、正式文件/私档保护；初版低潮与早涨潮的641线相同，不能当可见水位差证据，后段涨水已补在 `rising-supplement-01/tide-rising-1280x720.png`：同机位(160,154)/4×，玩家(104,164)，实际GUI在x104岸线较低潮推进6.48082世界单位；2进程exit0/6.94秒，正式保护同，原早涨潮零差异证据保留。
 - 架构已目检港/街/田/低潮：新配色压低旧屋顶饱和度，原村屋与旧西式建筑的轮廓/细节密度差异仍明显；港草心环路、田口小绿缝、分散村心仍可见。本包交付为可审候选，不宣告整体美术或布局获用户接受。
 
 最终五图为batch-01港/街/田/低潮加rising-supplement-01涨水。架构已逐张目检：岸线变化可见；美术整体统一仍未通过。完整源/包/图/侧车SHA及证据索引见唯一集成树 `.cache/slice1-unified-delivery-20261119/DELIVERY-20261119.1.json`，SHA256 `789d498f2e4ca1c9b073992a0bbe93fc7e5230f79f107c63b86499d70e8b4365`。不覆盖正式20261112.8，不宣告真人试玩或launcher启动完成。

@@ -24,20 +24,20 @@
     }
   ],
   "candidate_files_sha256": {
-    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/project/Main.gd": "c7019d7d23dfb66529b18c85bc001db5b5583873c58e7574a8eb111696d3ca1f",
-    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/project/SampleUI.gd": "7406dcc40af16d2814482019cd229ae1c1278ef386d1b0f3bcce7b28c92268f8",
-    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/bridge/tide_game_bridge.cpp": "23f42456c8364513d53f90940bcd2c1fbd04a312d0db0f6f0de17fe30a31f8f4",
-    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/project/bin/libtide_game.dylib": "296cd176c7d9ba01bead4555585425fb5bef8c85f6c968bdd6693a571523f7e9",
-    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/tests/test_progress_safety.gd": "6d371b11a9343b84ca44aabbed9c247e87def5be4eea8bde10ad6688ae97cc27",
-    "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Godot": "0faf964b268d64f9d492dd0c5bb435edbe18da52b730deb700dbecff6dc1a717",
-    "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/Resources/game.pck": "26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0",
-    "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/Resources/bin/libtide_game.dylib": "4d94b30032bea3506d693f7c62377c88c77e75c3e17b1e8a4a40944cc6bbc2ca"
+    "~/Developer/MidOfChaos-Godot/godot-rebuild/project/Main.gd": "c7019d7d23dfb66529b18c85bc001db5b5583873c58e7574a8eb111696d3ca1f",
+    "~/Developer/MidOfChaos-Godot/godot-rebuild/project/SampleUI.gd": "7406dcc40af16d2814482019cd229ae1c1278ef386d1b0f3bcce7b28c92268f8",
+    "~/Developer/MidOfChaos-Godot/godot-rebuild/bridge/tide_game_bridge.cpp": "23f42456c8364513d53f90940bcd2c1fbd04a312d0db0f6f0de17fe30a31f8f4",
+    "~/Developer/MidOfChaos-Godot/godot-rebuild/project/bin/libtide_game.dylib": "296cd176c7d9ba01bead4555585425fb5bef8c85f6c968bdd6693a571523f7e9",
+    "~/Developer/MidOfChaos-Godot/godot-rebuild/tests/test_progress_safety.gd": "6d371b11a9343b84ca44aabbed9c247e87def5be4eea8bde10ad6688ae97cc27",
+    "~/Applications/潮间带·海风新章.app/Contents/MacOS/Godot": "0faf964b268d64f9d492dd0c5bb435edbe18da52b730deb700dbecff6dc1a717",
+    "~/Applications/潮间带·海风新章.app/Contents/Resources/game.pck": "26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0",
+    "~/Applications/潮间带·海风新章.app/Contents/Resources/bin/libtide_game.dylib": "4d94b30032bea3506d693f7c62377c88c77e75c3e17b1e8a4a40944cc6bbc2ca"
   },
   "files_sha256": {
-    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/project/Main.gd": "c7019d7d23dfb66529b18c85bc001db5b5583873c58e7574a8eb111696d3ca1f",
-    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/project/SampleUI.gd": "7406dcc40af16d2814482019cd229ae1c1278ef386d1b0f3bcce7b28c92268f8",
-    "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/tests/test_progress_safety.gd": "6d371b11a9343b84ca44aabbed9c247e87def5be4eea8bde10ad6688ae97cc27",
-    "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/Resources/game.pck": "26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0"
+    "~/Developer/MidOfChaos-Godot/godot-rebuild/project/Main.gd": "c7019d7d23dfb66529b18c85bc001db5b5583873c58e7574a8eb111696d3ca1f",
+    "~/Developer/MidOfChaos-Godot/godot-rebuild/project/SampleUI.gd": "7406dcc40af16d2814482019cd229ae1c1278ef386d1b0f3bcce7b28c92268f8",
+    "~/Developer/MidOfChaos-Godot/godot-rebuild/tests/test_progress_safety.gd": "6d371b11a9343b84ca44aabbed9c247e87def5be4eea8bde10ad6688ae97cc27",
+    "~/Applications/潮间带·海风新章.app/Contents/Resources/game.pck": "26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0"
   },
-  "output": "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/progress-safety-20261108-005511-584279"
+  "output": "~/Developer/MidOfChaos-Godot/docs/player-experience/20261107/progress-safety-20261108-005511-584279"
 }

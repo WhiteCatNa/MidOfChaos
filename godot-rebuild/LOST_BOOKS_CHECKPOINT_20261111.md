@@ -6,7 +6,7 @@
 
 ## 本检查点保存的源码
 
-开发分支 `codex/lost-books-release-v1-20261111`，独立工作树 `/Users/jiangzhiwei/Developer/MidOfChaos-worktrees/lost-books-release-v1-20261111`。源码主体精确为 client `5ba1e478feeabed8cde5d46490e13cc878c60113`，在 e8 基线上15个路径变化。发布者逐文件核对 Core、Backend、UI 各自冻结磁盘及提交内容均一致，正式后端与客户端验证入口均包含，本检查点后继只增加文档与架构提供的唯一计划快照。
+开发分支 `codex/lost-books-release-v1-20261111`，独立工作树 `~/Developer/MidOfChaos-worktrees/lost-books-release-v1-20261111`。源码主体精确为 client `5ba1e478feeabed8cde5d46490e13cc878c60113`，在 e8 基线上15个路径变化。发布者逐文件核对 Core、Backend、UI 各自冻结磁盘及提交内容均一致，正式后端与客户端验证入口均包含，本检查点后继只增加文档与架构提供的唯一计划快照。
 
 - Core `e6ec5f0d6eba8b85bbe1418f72e910a761bc7e95`：21篇收藏阅读标题和正文、访问器、AllContentStrings 与专项 Native 测试。
 - Backend `3bf9676a71633a7a25430a6cd7d43a98cce2511e`：在 journal_data 追加稳定 key 的21页，未发现不泄真实正文；第五件捐赠发现反馈 new_books，保旧剧情页与计数语义。

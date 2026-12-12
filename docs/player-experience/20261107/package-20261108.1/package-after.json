@@ -1,9 +1,9 @@
 {
   "sha256": {
-    "/Users/jiangzhiwei/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/MacOS/Intertidal": "ce0ec0730fa28c2a2d9fb888f6c96330c6fd74f13cfae74a276a9c492e80b061",
-    "/Users/jiangzhiwei/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/MacOS/Godot": "0faf964b268d64f9d492dd0c5bb435edbe18da52b730deb700dbecff6dc1a717",
-    "/Users/jiangzhiwei/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/Resources/game.pck": "26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0",
-    "/Users/jiangzhiwei/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/Resources/bin/libtide_game.dylib": "4d94b30032bea3506d693f7c62377c88c77e75c3e17b1e8a4a40944cc6bbc2ca"
+    "~/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/MacOS/Intertidal": "ce0ec0730fa28c2a2d9fb888f6c96330c6fd74f13cfae74a276a9c492e80b061",
+    "~/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/MacOS/Godot": "0faf964b268d64f9d492dd0c5bb435edbe18da52b730deb700dbecff6dc1a717",
+    "~/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/Resources/game.pck": "26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0",
+    "~/Applications/\u6f6e\u95f4\u5e26\u00b7\u6d77\u98ce\u65b0\u7ae0.app/Contents/Resources/bin/libtide_game.dylib": "4d94b30032bea3506d693f7c62377c88c77e75c3e17b1e8a4a40944cc6bbc2ca"
   },
   "unchanged": true
 }

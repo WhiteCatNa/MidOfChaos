@@ -4,8 +4,8 @@
   "pck_sha256": "26c411576f085347ceaebb9d275f43bbe74ae158004229f3d9b554f9769c1de0",
   "package_unchanged": true,
   "actual_executables": [
-    "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
-    "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Godot"
+    "~/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+    "~/Applications/潮间带·海风新章.app/Contents/MacOS/Godot"
   ],
   "actual_headless_suite": 92,
   "actual_visual_suite": 179,

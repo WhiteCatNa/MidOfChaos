@@ -29,11 +29,11 @@
 - 正式/已安装PCK：`c051fa9346d1332982c87d915d418de3d7a5c801839041b631f68f2b351495ee`
 - 正式/已安装ZIP：`1a15f4711d0db8ce6a78004eb3961c863bc0fc0f309da91c137b784655097e9e`
 
-App和ZIP完整清单、CRC、严格签名及Native全部非签名字节均核对。旧正式20261111.2在 `/Users/jiangzhiwei/Applications/潮间带备份/20261112-收藏阅读升级前-094607/` 保存完整副本、verified-backup清单及移动原件，使用staging完整核对和rename回滚结构安装新App/ZIP。实际已安装Intertidal启动bundled Main，明确私有槽/audio override smoke4/0、exit0，512.85ms音频drain与streams cleared通过。真实sample槽和音频设置安装及smoke前后均不存在，没有创建或写入真实玩家文件。安装后的测试为headless/Dummy，不冒设备声音或真人窗口。
+App和ZIP完整清单、CRC、严格签名及Native全部非签名字节均核对。旧正式20261111.2在 `~/Applications/潮间带备份/20261112-收藏阅读升级前-094607/` 保存完整副本、verified-backup清单及移动原件，使用staging完整核对和rename回滚结构安装新App/ZIP。实际已安装Intertidal启动bundled Main，明确私有槽/audio override smoke4/0、exit0，512.85ms音频drain与streams cleared通过。真实sample槽和音频设置安装及smoke前后均不存在，没有创建或写入真实玩家文件。安装后的测试为headless/Dummy，不冒设备声音或真人窗口。
 
 ## 固定证据与接续
 
-本机交付目录 `/Users/jiangzhiwei/Developer/MidOfChaos-Godot/.cache/lost-books-delivery-prep-20261112/` 保存各候选/正式identity、所有actual-pck阶段、不可变旧包元数据提取、精确差分、安装与launcher回执，原红和旧候选均保留。主source清单位于发布树 `.cache/lost-books-release-prep-20261112/source-manifest-f865f7e.json`。
+本机交付目录 `~/Developer/MidOfChaos-Godot/.cache/lost-books-delivery-prep-20261112/` 保存各候选/正式identity、所有actual-pck阶段、不可变旧包元数据提取、精确差分、安装与launcher回执，原红和旧候选均保留。主source清单位于发布树 `.cache/lost-books-release-prep-20261112/source-manifest-f865f7e.json`。
 
 QA原自然报告SHA `90433a03393ce3d8ba2ae073cf008bb3672f54224b476956a2f6ba72b7dff8d5`，全书夹具报告SHA `fa3b35d3e33cf35f1de3931adc090ed89c64c8995d614102ffec8c287a6753d9`；修后报告SHA `fe867183cdda59a9e517c83b9c67d4e453df29a562d3ff6943aec4e8a572e306`，其manifest SHA `91106448af4bb5f3e8e3ae55c5f09e0a0e747809bdacf88b7414208eab43c3b5`。接收副本及原路径分别在交付目录received-qa-original和received-qa-status-fix，完整清单定位原图与逐图侧写。
 

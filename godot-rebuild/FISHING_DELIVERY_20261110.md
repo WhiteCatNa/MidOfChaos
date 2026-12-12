@@ -2,10 +2,10 @@
 
 ## 实际交付
 
-- 安装应用：`/Users/jiangzhiwei/Applications/潮间带·海风新章.app`；ZIP在同目录；CFBundleVersion **20261110.3**，bundle ID `local.midofchaos.rebuild`。
+- 安装应用：`~/Applications/潮间带·海风新章.app`；ZIP在同目录；CFBundleVersion **20261110.3**，bundle ID `local.midofchaos.rebuild`。
 - 正式 profile 为 `MidOfChaos-Godot-sample`。候选使用独立的 `MidOfChaos-Godot-candidate-fishing-20261110-1/2`，没有将候选改名当作正式版。
 - 正式 PCK SHA-256：`8fa1e928ad57f67059aa76336fa8376c01308b2285236b8eca5fc7de9a3878fc`；ZIP：`6023dd26ed57ae326e666c5ec96f63b6ca3e320b99743f5ef123d277ae751361`。
-- 旧20261108.2应用/ZIP已实际校验备份，路径：`/Users/jiangzhiwei/Applications/潮间带备份/20261110-钓鱼版升级前-145106`。含verified-backup.json及原件移动副本。本机正式slot/audio文件原本不存在，安装和隔离启动后仍不存在；没有迁移、生成或覆盖真实玩家进度。
+- 旧20261108.2应用/ZIP已实际校验备份，路径：`~/Applications/潮间带备份/20261110-钓鱼版升级前-145106`。含verified-backup.json及原件移动副本。本机正式slot/audio文件原本不存在，安装和隔离启动后仍不存在；没有迁移、生成或覆盖真实玩家进度。
 - 装后实际运行安装目标的 `Contents/MacOS/Intertidal`，再进入其捆绑Main，私有save/audio覆盖下启动并正常退出：4/0，exit0，无错警，音频真实释放516.044ms。App关键文件起止相同，codesign深度严格校验0。此项是headless/Dummy受控启动，不是OS原生输入或真人游玩/试听。
 
 ## 来源与行为

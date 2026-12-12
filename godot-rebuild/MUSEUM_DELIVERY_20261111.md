@@ -29,11 +29,11 @@ App、ZIP 的完整文件清单、CRC、签名和 Native 全部非签名字节�
 
 ## 证据与恢复
 
-本机固定交付目录：`/Users/jiangzhiwei/Developer/MidOfChaos-Godot/.cache/museum-delivery-prep-20261111/`，包含 candidate verified index、两份 package identity、两轮 actual-pck、精确比较、安装回执和 installed-launcher-smoke。
+本机固定交付目录：`~/Developer/MidOfChaos-Godot/.cache/museum-delivery-prep-20261111/`，包含 candidate verified index、两份 package identity、两轮 actual-pck、精确比较、安装回执和 installed-launcher-smoke。
 
 QA 报告：`received-qa/review.md` SHA256 `5c71cc23fde01e6ce8c63cdcf7fdb9a0b4eac357e12f06334929789dadf34757`；完整证据清单 SHA256 `26fb1dcd72d4cbde555fc45e6d8254d6d55e89d73da2130ee8eeb2b489717815`。原图、侧写和双进程日志由体验树固定清单定位。
 
-旧版回滚目录：`/Users/jiangzhiwei/Applications/潮间带备份/20261111-标本屋升级前-20261111-155624/`，包含 verified-backup.json、完整副本及原始移动文件。恢复前应把新目标移开，按清单恢复旧 App/ZIP并核摘要，不能合并 App 目录或覆盖后来变化的玩家资料。
+旧版回滚目录：`~/Applications/潮间带备份/20261111-标本屋升级前-20261111-155624/`，包含 verified-backup.json、完整副本及原始移动文件。恢复前应把新目标移开，按清单恢复旧 App/ZIP并核摘要，不能合并 App 目录或覆盖后来变化的玩家资料。
 
 ## 明确保留的边界
 

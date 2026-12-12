@@ -1,9 +1,9 @@
 {
   "actual_user_args": [
-    "--save-path=/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/launcher-args/isolated-slot.txt"
+    "--save-path=~/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/launcher-args/isolated-slot.txt"
   ],
-  "configured_save_path": "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/launcher-args/isolated-slot.txt",
-  "expected": "/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/launcher-args/isolated-slot.txt",
+  "configured_save_path": "~/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/launcher-args/isolated-slot.txt",
+  "expected": "~/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/launcher-args/isolated-slot.txt",
   "export_override": "",
   "guard": "startup",
   "pid": 70521,

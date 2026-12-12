@@ -4,7 +4,7 @@
 
 ## 审查方法与版本
 
-主工程 `/Users/jiangzhiwei/Developer/MidOfChaos-Godot`，分支 `codex/mine-story-20261107`，HEAD `7feb1d63ded79fa3ba0be00b057c7dd05761791b` 加矿洞工作树。Godot 4.7.2；核心源码、Main、UI、桥接及已加载扩展的 SHA256 见 baseline.json。相关五个文件在本轮基线采集至检查结束之间哈希相同。没有修改生产代码、共享测试、agent.md、用户游玩存档或现有分工。
+主工程 `~/Developer/MidOfChaos-Godot`，分支 `codex/mine-story-20261107`，HEAD `7feb1d63ded79fa3ba0be00b057c7dd05761791b` 加矿洞工作树。Godot 4.7.2；核心源码、Main、UI、桥接及已加载扩展的 SHA256 见 baseline.json。相关五个文件在本轮基线采集至检查结束之间哈希相同。没有修改生产代码、共享测试、agent.md、用户游玩存档或现有分工。
 
 `probe.gd` 在无窗口模式实例化真实 Main。移动调用真实 path_to/move_towards/tick，门、床、礁石、出货箱经过真实 interact；睡眠、背包选格、交易和暂停存档通过 Input.parse_input_event 的实际键盘路径。交易面板的打开使用 show_trade，退出使用 Main._command；重进用重新实例化 Main 模拟场景启动并指向同一独立测试存档，未作OS进程重启。没有瞬移、写入物品或修改时间/金钱/存档内容；所有写档只在独立输出目录。此方法可证状态与提示内容，不能证视觉清晰度、真实操作耗时、初学者独立完成率或乐趣。
 
@@ -12,9 +12,9 @@
 
 ```bash
 MOC_UX_OUTPUT=/absolute/path/to/output \
-/Users/jiangzhiwei/Developer/MidOfChaos-toolchain/Godot.app/Contents/MacOS/Godot \
-  --headless --path /Users/jiangzhiwei/Developer/MidOfChaos-Godot/godot-rebuild/project \
-  --script /Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/probe.gd
+~/Developer/MidOfChaos-toolchain/Godot.app/Contents/MacOS/Godot \
+  --headless --path ~/Developer/MidOfChaos-Godot/godot-rebuild/project \
+  --script ~/Developer/MidOfChaos-Godot/docs/player-experience/20261107/probe.gd
 ```
 
 脚本30秒有界退出，异常需检查完整日志，不能只看退出码；当前 probe.log 无 SCRIPT ERROR / ERROR / WARNING。观测结果见 observations.json。

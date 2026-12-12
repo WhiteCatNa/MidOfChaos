@@ -3,9 +3,9 @@
   "first": {
     "pid": 73263,
     "command": [
-      "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+      "~/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
       "--",
-      "--save-path=/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/normal-launcher/isolated-slot.txt"
+      "--save-path=~/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/normal-launcher/isolated-slot.txt"
     ],
     "scope": "Normal launcher and actual default Main; no external test script",
     "phase": "first"
@@ -13,9 +13,9 @@
   "second": {
     "pid": 75214,
     "command": [
-      "/Users/jiangzhiwei/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
+      "~/Applications/潮间带·海风新章.app/Contents/MacOS/Intertidal",
       "--",
-      "--save-path=/Users/jiangzhiwei/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/normal-launcher/isolated-slot.txt"
+      "--save-path=~/Developer/MidOfChaos-Godot/docs/player-experience/20261107/package-20261108.1/normal-launcher/isolated-slot.txt"
     ],
     "scope": "Normal launcher second OS process; same isolated slot; no test script",
     "phase": "second"

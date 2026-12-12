@@ -2,7 +2,7 @@
 
 ## 已安装版本与行为
 
-本机 `/Users/jiangzhiwei/Applications/潮间带·海风新章.app` 与同名ZIP已实际更新为 **20261110.9**，正式profile为 `MidOfChaos-Godot-sample`，存档仍为11。
+本机 `~/Applications/潮间带·海风新章.app` 与同名ZIP已实际更新为 **20261110.9**，正式profile为 `MidOfChaos-Godot-sample`，存档仍为11。
 
 - 正式PCK：`6c1ac73f6935b3a5ed2c6c0861338da0c59defb96fc474ac4b7a2a01760bb9f0`
 - ZIP：`10d7d6f0a4e0517b7627e2def9da1453884625cd0ba9bc918e814e51837a8b10`
@@ -31,7 +31,7 @@
 
 原UI真实16但未移位置的长文三红保留；动态resize实验导致过度扩展后已移除，不进入最终源码。初打包UI检查遗漏MOC_PRECAST_FONT，原117/0伴empty-path ERROR被严格诊断拦下，原日志保留；修实际PCK字体适配后新stage通过，未滤诊断/改游戏。准备脚本最初误读source_hashes引用与files封装，在任何引擎运行前拒绝，按显式path/SHA/commit解析纠正；不是产品运行失败。
 
-旧正式.6 App与ZIP已独立复制、逐文件/哈希验证，位于 `/Users/jiangzhiwei/Applications/潮间带备份/20261110-起钓提示版升级前-172748`，`verified-backup.json`有完整清单；原件也移入该目录。正式slot与audio原不存在，备份/安装/隔离启动后仍不存在，不冒原本存在的存档备份。未来回退应用须保届时最新玩家进度，不能自动回滚玩家文件。
+旧正式.6 App与ZIP已独立复制、逐文件/哈希验证，位于 `~/Applications/潮间带备份/20261110-起钓提示版升级前-172748`，`verified-backup.json`有完整清单；原件也移入该目录。正式slot与audio原不存在，备份/安装/隔离启动后仍不存在，不冒原本存在的存档备份。未来回退应用须保届时最新玩家进度，不能自动回滚玩家文件。
 
 根 `.cache/fishing-precast-delivery-prep-20261110/` 的source-review、两candidate targeted handoff、font8-vs-candidate7-exact、formal9-vs-candidate8-exact、install-result及installed-launcher-smoke/verified为主证据。install-result的startup_pending是安装阶段历史，以smoke最终状态为准。QA原图/对应状态/最终报告在QA树 `.cache/fishing-precast-window-20261110/` 与 `fishing-precast-font-window-20261110/`；自动pending_image_review早于最终逐图报告。
 

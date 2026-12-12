@@ -2,7 +2,7 @@
 
 ## 已安装版本
 
-本机 `/Users/jiangzhiwei/Applications/潮间带·海风新章.app` 和同名ZIP已实际更新为 **20261110.6**，正式profile为 `MidOfChaos-Godot-sample`，保存格式仍为11。
+本机 `~/Applications/潮间带·海风新章.app` 和同名ZIP已实际更新为 **20261110.6**，正式profile为 `MidOfChaos-Godot-sample`，保存格式仍为11。
 
 - 正式PCK：`1a544db2d9b95c54f76edbc74c3a5ea019c6a7422be7a06f53ae11016986f64c`
 - ZIP：`d5f8761476be70313ea83c60784bb067bd59158ae2c897ed3d2e6e5bee94397e`
@@ -32,7 +32,7 @@ Main终态消息严格门槛、P1存档保护、交易排版、客户端Bash兼�
 
 ## 备份与证据
 
-旧正式.3 App与ZIP已实际复制并逐文件/哈希验证，保存在 `/Users/jiangzhiwei/Applications/潮间带备份/20261110-选饵版升级前-161351`，`verified-backup.json`含完整清单；原件另移入该目录，未覆盖此前11月10日备份。正式slot与audio-settings原不存在，备份、安装和隔离启动后仍不存在；不能称已备份一份原本不存在的存档。将来回退应用时须保护届时最新玩家进度，不能自动回滚玩家文件。
+旧正式.3 App与ZIP已实际复制并逐文件/哈希验证，保存在 `~/Applications/潮间带备份/20261110-选饵版升级前-161351`，`verified-backup.json`含完整清单；原件另移入该目录，未覆盖此前11月10日备份。正式slot与audio-settings原不存在，备份、安装和隔离启动后仍不存在；不能称已备份一份原本不存在的存档。将来回退应用时须保护届时最新玩家进度，不能自动回滚玩家文件。
 
 主要本地证据入口为根 `.cache/fishing-v2-delivery-prep-20261110/`：.4 `targeted-headless-handoff.json`，.5 `targeted-hook-handoff.json`，`candidate4-vs5-exact-metadata.json`、`formal6-vs-candidate5-exact.json`、`install-result.json`、`installed-launcher-smoke/verified.json`。安装阶段result的startup_pending是当时状态，最终启动状态以后者为准。独立QA正式报告在其工作树 `docs/player-experience/20261110/fishing-v2-pck-review.md` 与 `fishing-v2-hook-icon-review.md`，包含原图/DTO/正常取得与未测边界。
 
