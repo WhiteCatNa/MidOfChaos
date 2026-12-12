@@ -780,6 +780,7 @@ func _process(delta: float) -> void:
 			_celebration_age += delta
 		_celebration_panel.visible = _celebration_age < 3.6 and not modal_open and _progress_guard_kind.is_empty()
 		if _celebration_panel.visible:
+			_celebration_panel.position.y = _celebration_safe_y()
 			_celebration_panel.modulate.a = minf(1.0, (3.6 - _celebration_age) / 0.5)
 	if is_instance_valid(_day_summary_panel):
 		if not modal_open:
@@ -821,7 +822,7 @@ func _process(delta: float) -> void:
 		if _money_delta_age < MONEY_DELTA_DURATION and not modal_open and _progress_guard_kind.is_empty():
 			_money_delta_age += delta
 			var t := clampf(_money_delta_age / MONEY_DELTA_DURATION, 0.0, 1.0)
-			_money_delta_label.position.y = 54.0 - t * 12.0
+			_money_delta_label.position.y = 30.0 - t * 12.0
 			_money_delta_label.modulate.a = clampf((1.0 - t) / 0.35, 0.0, 1.0)
 			_money_delta_label.visible = _money_delta_age < MONEY_DELTA_DURATION
 		elif _money_delta_label.visible:
@@ -1291,6 +1292,7 @@ func _build_hud() -> void:
 	calendar.add_child(rows)
 	_date = _label("", 21)
 	_date.custom_minimum_size.x = 226.0
+	_date.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_date.clip_text = true
 	_date.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	rows.add_child(_date)
@@ -1309,7 +1311,7 @@ func _build_hud() -> void:
 	_money_delta_label.add_theme_constant_override("shadow_offset_x", 1)
 	_money_delta_label.add_theme_constant_override("shadow_offset_y", 1)
 	_money_delta_label.visible = false
-	_place(_money_delta_label, _hud, Vector2(818, 54), Vector2(146, 28))
+	_place(_money_delta_label, _hud, Vector2(818, 30), Vector2(146, 26))
 	var money_row := HBoxContainer.new()
 	rows.add_child(money_row)
 	_money = _label("", 22)
@@ -1403,7 +1405,7 @@ func _build_hud() -> void:
 		obj_rows.add_child(line)
 		_objective_lines.append(line)
 	_objective_panel.visible = false
-	_celebration_panel = _paper(Vector2(360, 104), Vector2(560, 70), PAPER_LIGHT)
+	_celebration_panel = _paper(Vector2(360, 108), Vector2(560, 70), PAPER_LIGHT)
 	_celebration_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_celebration_panel.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 3))
 	_hud.add_child(_celebration_panel)
@@ -2019,6 +2021,7 @@ func refresh(state: Dictionary) -> void:
 						var c: Dictionary = chips[ci]
 						chip.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, c["stroke"] as Color, 2))
 						_set_label_text(chip_lbl, str(c["text"]))
+						chip.reset_size()
 						var est_w := maxf(chip.get_combined_minimum_size().x, 96.0)
 						if cur_x + est_w <= max_chip_x:
 							chip.visible = true
@@ -2029,6 +2032,8 @@ func refresh(state: Dictionary) -> void:
 						_set_label_text(chip_lbl, "")
 						chip.visible = false
 			_status_chips_row.visible = bx < 900.0
+			if _status_chips_row.visible:
+				_status_chips_row.reset_size()
 	var prompt: Dictionary = _as_dict(state.get("prompt"))
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not modal_open
@@ -2118,7 +2123,6 @@ func refresh(state: Dictionary) -> void:
 			_autosave_button.text = _morning_autosave_label()
 		if is_instance_valid(_pause_snap_label):
 			var clock_str := str(state.get("clock", ""))
-			var money_val: int = _as_int(state.get("money"), 0)
 			var used_val := _used_slots()
 			_pause_snap_label.text = "%s  ·  %d 金  ·  竹筐 %d/24" % [clock_str, money_val, used_val] if not clock_str.is_empty() else "零钱 %d 金  ·  竹筐 %d/24" % [money_val, used_val]
 
@@ -2271,6 +2275,16 @@ func _icon(id: int) -> Texture2D:
 		return _icons.call(id) as Texture2D
 	return null
 
+func _celebration_safe_y() -> float:
+	var cel_y := 108.0
+	if is_instance_valid(_buff_pill) and _buff_pill.visible:
+		var bh := maxf(_buff_pill.size.y, _buff_pill.get_combined_minimum_size().y)
+		cel_y = maxf(cel_y, _buff_pill.position.y + bh + 6.0)
+	if is_instance_valid(_status_chips_row) and _status_chips_row.visible:
+		var sh := maxf(_status_chips_row.size.y, _status_chips_row.get_combined_minimum_size().y)
+		cel_y = maxf(cel_y, _status_chips_row.position.y + sh + 6.0)
+	return cel_y
+
 func show_celebration(title: String, detail: String = "") -> void:
 	if title.is_empty() or not is_instance_valid(_celebration_panel):
 		return
@@ -2278,6 +2292,7 @@ func show_celebration(title: String, detail: String = "") -> void:
 	_celebration_detail.text = detail
 	_celebration_detail.visible = not detail.is_empty()
 	_celebration_age = 0.0
+	_celebration_panel.position.y = _celebration_safe_y()
 	_celebration_panel.visible = _progress_guard_kind.is_empty()
 	_celebration_panel.modulate.a = 1.0
 
@@ -2554,7 +2569,7 @@ func _trigger_money_delta(delta_amount: int) -> void:
 	var is_gain: bool = _money_delta_amount > 0
 	_set_label_text(_money_delta_label, "+%d 金" % _money_delta_amount if is_gain else "%d 金" % _money_delta_amount)
 	_money_delta_label.add_theme_color_override("font_color", GOLD.lightened(0.18) if is_gain else Color("e06a4a"))
-	_money_delta_label.position.y = 54.0
+	_money_delta_label.position.y = 30.0
 	_money_delta_label.modulate.a = 1.0
 	_money_delta_label.visible = not is_modal_open() and _progress_guard_kind.is_empty()
 	if is_gain:

@@ -85,11 +85,11 @@ var _cache_sample_s1: float = NAN
 var _cache_fallback_wl: float = NAN
 var _cache_tide_dike: float = -1.0
 var _cache_tide_size := Vector2.ZERO
-var _t_sea_poly_100 := PackedVector2Array()
-var _t_sea_poly_080 := PackedVector2Array()
-var _t_sea_poly_045 := PackedVector2Array()
-var _t_wet_sand_poly := PackedVector2Array()
-var _t_flats_zone_poly := PackedVector2Array()
+var _t_sea_polys_100: Array[PackedVector2Array] = []
+var _t_sea_polys_080: Array[PackedVector2Array] = []
+var _t_sea_polys_045: Array[PackedVector2Array] = []
+var _t_wet_sand_polys: Array[PackedVector2Array] = []
+var _t_flats_zone_polys: Array[PackedVector2Array] = []
 var _t_hazard_stripes := PackedVector2Array()
 var _t_contour_092 := PackedVector2Array()
 var _t_contour_080 := PackedVector2Array()
@@ -172,6 +172,40 @@ const CIVIC_ROOF_KINDS: Array[String] = ["hall", "museum", "saloon", "movie", "s
 
 func _ready() -> void:
 	set_process(is_visible_in_tree())
+
+func _exit_tree() -> void:
+	set_process(false)
+	_font = null
+	_state = {}
+	_cache_geom_ref = null
+	_cache_samples_ref = null
+	_targets.clear()
+	_c_places.clear()
+	_c_icon_draws.clear()
+	_c_pill_draws.clear()
+	_c_forecast_chips.clear()
+	_c_leg_items.clear()
+	_c_hud_rects.clear()
+	_s_neatline_dark.clear()
+	_s_neatline_light.clear()
+	_s_water_polys.clear()
+	_s_water_strokes.clear()
+	_s_plazas.clear()
+	_s_roads.clear()
+	_s_walk_polys.clear()
+	_s_walk_strokes.clear()
+	_s_compass_polys.clear()
+	_s_compass_shade_polys.clear()
+	_s_compass_minor_polys.clear()
+	_s_scale_bar_segs.clear()
+	_t_sea_polys_100.clear()
+	_t_sea_polys_080.clear()
+	_t_sea_polys_045.clear()
+	_t_wet_sand_polys.clear()
+	_t_flats_zone_polys.clear()
+	_hover_cache_valid = false
+	_hover_index = -1
+	_hover_target_id = ""
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not is_finite(delta) or delta <= 0.0:
@@ -276,6 +310,85 @@ func _as_dict(v: Variant) -> Dictionary:
 
 func _is_finite_vec2(v: Variant) -> bool:
 	return v is Vector2 and is_finite((v as Vector2).x) and is_finite((v as Vector2).y)
+
+func _is_valid_polygon(pts: PackedVector2Array) -> bool:
+	var n: int = pts.size()
+	if n < 3:
+		return false
+	var area2: float = 0.0
+	for i: int in range(n):
+		var p0: Vector2 = pts[i]
+		var p1: Vector2 = pts[(i + 1) % n]
+		if not is_finite(p0.x) or not is_finite(p0.y) or not is_finite(p1.x) or not is_finite(p1.y):
+			return false
+		if p0.distance_squared_to(p1) < 0.0625:
+			return false
+		area2 += p0.x * p1.y - p1.x * p0.y
+	return is_finite(area2) and absf(area2) > 2.0
+
+func _build_ribbon_polys(xs: PackedFloat32Array, top_ys: PackedFloat32Array, bot_ys: PackedFloat32Array) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	var count: int = mini(xs.size(), mini(top_ys.size(), bot_ys.size()))
+	if count < 2:
+		return out
+	var min_gap: float = 0.6
+	var min_dx: float = 0.5
+	var run_start: int = -1
+	var run_end: int = -1
+	for i: int in range(count):
+		var gap: float = bot_ys[i] - top_ys[i]
+		var ok: bool = is_finite(xs[i]) and is_finite(top_ys[i]) and is_finite(bot_ys[i]) and gap >= min_gap
+		if ok:
+			if run_start < 0:
+				run_start = i
+			run_end = i
+		else:
+			if run_start >= 0:
+				_flush_ribbon_run(out, xs, top_ys, bot_ys, count, run_start, run_end, min_dx)
+				run_start = -1
+				run_end = -1
+	if run_start >= 0:
+		_flush_ribbon_run(out, xs, top_ys, bot_ys, count, run_start, run_end, min_dx)
+	return out
+
+func _flush_ribbon_run(out: Array[PackedVector2Array], xs: PackedFloat32Array, top_ys: PackedFloat32Array, bot_ys: PackedFloat32Array, count: int, a: int, b: int, min_dx: float) -> void:
+	if b > a:
+		var kept: PackedInt32Array = PackedInt32Array()
+		kept.append(a)
+		var last_x: float = xs[a]
+		for k: int in range(a + 1, b):
+			if xs[k] - last_x >= min_dx:
+				kept.append(k)
+				last_x = xs[k]
+		if xs[b] - last_x >= min_dx:
+			kept.append(b)
+		elif kept.size() >= 2:
+			kept[kept.size() - 1] = b
+		if kept.size() >= 2 and xs[kept[kept.size() - 1]] - xs[kept[0]] >= min_dx:
+			var strip := PackedVector2Array()
+			for f_idx: int in kept:
+				strip.append(Vector2(xs[f_idx], top_ys[f_idx]))
+			for r_i: int in range(kept.size() - 1, -1, -1):
+				var r_idx: int = kept[r_i]
+				strip.append(Vector2(xs[r_idx], bot_ys[r_idx]))
+			if _is_valid_polygon(strip):
+				out.append(strip)
+	if a > 0 and is_finite(xs[a - 1]) and is_finite(top_ys[a - 1]) and xs[a] - xs[a - 1] >= min_dx:
+		var left_tri := PackedVector2Array([
+			Vector2(xs[a - 1], top_ys[a - 1]),
+			Vector2(xs[a], top_ys[a]),
+			Vector2(xs[a], bot_ys[a])
+		])
+		if _is_valid_polygon(left_tri):
+			out.append(left_tri)
+	if b + 1 < count and is_finite(xs[b + 1]) and is_finite(top_ys[b + 1]) and xs[b + 1] - xs[b] >= min_dx:
+		var right_tri := PackedVector2Array([
+			Vector2(xs[b], top_ys[b]),
+			Vector2(xs[b + 1], top_ys[b + 1]),
+			Vector2(xs[b], bot_ys[b])
+		])
+		if _is_valid_polygon(right_tri):
+			out.append(right_tri)
 
 func _to_map(wpos: Vector2) -> Vector2:
 	return Vector2(_map_rect.position.x + wpos.x * _map_scale.x, _map_rect.position.y + wpos.y * _map_scale.y)
@@ -554,7 +667,7 @@ func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_o
 		for pt: Variant in _as_array(bdict.get("polygon")):
 			if _is_finite_vec2(pt):
 				pts.append(_to_map(pt as Vector2))
-		if pts.size() >= 3:
+		if _is_valid_polygon(pts):
 			_s_water_polys.append(pts)
 			var closed: PackedVector2Array = pts.duplicate()
 			closed.append(pts[0])
@@ -625,7 +738,7 @@ func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_o
 				max_x = maxf(max_x, mpt.x)
 				min_y = minf(min_y, mpt.y)
 				max_y = maxf(max_y, mpt.y)
-		if pts.size() >= 3:
+		if _is_valid_polygon(pts):
 			_s_walk_polys.append(pts)
 			var closed: PackedVector2Array = pts.duplicate()
 			closed.append(pts[0])
@@ -775,28 +888,44 @@ func _rebuild_tide_cache(samples: Array, fallback_wl: float, dike_top: float, s0
 	_t_contour_092 = PackedVector2Array()
 	_t_contour_080 = PackedVector2Array()
 	_t_contour_045 = PackedVector2Array()
+	var px_xs := PackedFloat32Array()
+	var surf_ys := PackedFloat32Array()
+	var wet_ys := PackedFloat32Array()
+	var dike_ys := PackedFloat32Array()
+	var top_sea_ys := PackedFloat32Array()
+	var sea100_ys := PackedFloat32Array()
+	var sea080_ys := PackedFloat32Array()
+	var sea045_ys := PackedFloat32Array()
+	var dike_px: float = oy + safe_dike * sy
 	var count: int = sampled_wx.size()
 	for idx: int in range(count):
 		var wx_px: float = ox + sampled_wx[idx] * sx
 		var wy_raw: float = sampled_wy[idx]
-		_t_surf_pts.append(Vector2(wx_px, oy + wy_raw * sy))
+		var sy_surf: float = oy + wy_raw * sy
+		var sy_wet: float = oy + minf(safe_dike, wy_raw + 6.0) * sy
+		var sy_080: float = oy + clampf(wy_raw * 0.80, 0.0, safe_dike) * sy
+		var sy_045: float = oy + clampf(wy_raw * 0.45, 0.0, safe_dike) * sy
+		px_xs.append(wx_px)
+		surf_ys.append(sy_surf)
+		wet_ys.append(sy_wet)
+		dike_ys.append(dike_px)
+		top_sea_ys.append(oy)
+		sea100_ys.append(sy_surf)
+		sea080_ys.append(sy_080)
+		sea045_ys.append(sy_045)
+		_t_surf_pts.append(Vector2(wx_px, sy_surf))
 		_t_contour_092.append(Vector2(wx_px, oy + clampf(wy_raw * 0.92, 0.0, safe_dike) * sy))
-		_t_contour_080.append(Vector2(wx_px, oy + clampf(wy_raw * 0.80, 0.0, safe_dike) * sy))
-		_t_contour_045.append(Vector2(wx_px, oy + clampf(wy_raw * 0.45, 0.0, safe_dike) * sy))
+		_t_contour_080.append(Vector2(wx_px, sy_080))
+		_t_contour_045.append(Vector2(wx_px, sy_045))
 
-	_t_wet_sand_poly = PackedVector2Array()
-	_t_flats_zone_poly = PackedVector2Array()
+	_t_wet_sand_polys = _build_ribbon_polys(px_xs, surf_ys, wet_ys)
+	_t_flats_zone_polys = _build_ribbon_polys(px_xs, surf_ys, dike_ys)
+	_t_sea_polys_100 = _build_ribbon_polys(px_xs, top_sea_ys, sea100_ys)
+	_t_sea_polys_080 = _build_ribbon_polys(px_xs, top_sea_ys, sea080_ys)
+	_t_sea_polys_045 = _build_ribbon_polys(px_xs, top_sea_ys, sea045_ys)
+
 	_t_hazard_stripes = PackedVector2Array()
-	var dike_px: float = oy + safe_dike * sy
 	if count >= 2:
-		for idx: int in range(count):
-			_t_wet_sand_poly.append(_t_surf_pts[idx])
-			_t_flats_zone_poly.append(_t_surf_pts[idx])
-		for idx: int in range(count - 1, -1, -1):
-			var wet_y: float = minf(safe_dike, sampled_wy[idx] + 6.0)
-			_t_wet_sand_poly.append(Vector2(ox + sampled_wx[idx] * sx, oy + wet_y * sy))
-		_t_flats_zone_poly.append(Vector2(ox + map_w, dike_px))
-		_t_flats_zone_poly.append(Vector2(ox, dike_px))
 		# Diagonal hazard stripes across exposed beach/flats zone (used during typhoon surge).
 		var stripe_step: float = clampf(16.0 * sx, 12.0, 22.0)
 		var sx_cur: float = ox + 6.0
@@ -830,19 +959,6 @@ func _rebuild_tide_cache(samples: Array, fallback_wl: float, dike_top: float, s0
 				_t_shore_hachures.append(Vector2(seg_mid.x - half_w, seg_mid.y - h_off_b))
 				_t_shore_hachures.append(Vector2(seg_mid.x + half_w, seg_mid.y - h_off_b))
 			h_idx += 2
-
-	_t_sea_poly_100 = _build_sea_poly(sampled_wx, sampled_wy, 1.0, dike_top, ox, oy, map_w, sx, sy)
-	_t_sea_poly_080 = _build_sea_poly(sampled_wx, sampled_wy, 0.80, dike_top, ox, oy, map_w, sx, sy)
-	_t_sea_poly_045 = _build_sea_poly(sampled_wx, sampled_wy, 0.45, dike_top, ox, oy, map_w, sx, sy)
-
-func _build_sea_poly(sampled_wx: PackedFloat32Array, sampled_wy: PackedFloat32Array, depth_ratio: float, dike_top: float, ox: float, oy: float, map_w: float, sx: float, sy: float) -> PackedVector2Array:
-	var poly := PackedVector2Array()
-	poly.append(Vector2(ox, oy))
-	poly.append(Vector2(ox + map_w, oy))
-	for i: int in range(sampled_wx.size() - 1, -1, -1):
-		var wy: float = clampf(sampled_wy[i] * depth_ratio, 0.0, dike_top)
-		poly.append(Vector2(ox + sampled_wx[i] * sx, oy + wy * sy))
-	return poly
 
 func _rebuild_state_cache(geom: Dictionary) -> void:
 	_state_dirty = false
@@ -1430,9 +1546,11 @@ func _draw() -> void:
 
 	# 2. Beach strip, wet-sand apron, tide-zone risk/walkability cues, inland streams & bathymetric ocean.
 	draw_rect(_s_sand_rect, _s_sand_col)
-	if _t_flats_zone_poly.size() >= 3:
+	if not _t_flats_zone_polys.is_empty():
 		if _c_typhoon_surge:
-			draw_colored_polygon(_t_flats_zone_poly, Color(0.78, 0.24, 0.16, 0.22))
+			var surge_col := Color(0.78, 0.24, 0.16, 0.22)
+			for fpoly: PackedVector2Array in _t_flats_zone_polys:
+				draw_colored_polygon(fpoly, surge_col)
 			if _t_hazard_stripes.size() >= 2:
 				var haz_col := Color(0.68, 0.20, 0.12, 0.42)
 				var hzi: int = 0
@@ -1440,21 +1558,25 @@ func _draw() -> void:
 					draw_line(_t_hazard_stripes[hzi], _t_hazard_stripes[hzi + 1], haz_col, 1.2)
 					hzi += 2
 		elif _c_deep_exposed:
-			draw_colored_polygon(_t_flats_zone_poly, Color(0.28, 0.68, 0.66, 0.15))
+			var deep_col := Color(0.28, 0.68, 0.66, 0.15)
+			for fpoly: PackedVector2Array in _t_flats_zone_polys:
+				draw_colored_polygon(fpoly, deep_col)
 		elif _c_flats_walkable:
-			draw_colored_polygon(_t_flats_zone_poly, Color(0.86, 0.74, 0.34, 0.12))
-	if _t_wet_sand_poly.size() >= 3:
-		draw_colored_polygon(_t_wet_sand_poly, Color(0.68, 0.55, 0.34, 0.22))
+			var flat_col := Color(0.86, 0.74, 0.34, 0.12)
+			for fpoly: PackedVector2Array in _t_flats_zone_polys:
+				draw_colored_polygon(fpoly, flat_col)
+	for wpoly: PackedVector2Array in _t_wet_sand_polys:
+		draw_colored_polygon(wpoly, Color(0.68, 0.55, 0.34, 0.22))
 	for wi: int in range(_s_water_polys.size()):
 		draw_colored_polygon(_s_water_polys[wi], Color("3c7c93"))
 		draw_polyline(_s_water_strokes[wi], Color("86c6c4"), 1.5, true)
 
-	if _t_sea_poly_100.size() >= 3:
-		draw_colored_polygon(_t_sea_poly_100, Color("62a9b5"))
-	if _t_sea_poly_080.size() >= 3:
-		draw_colored_polygon(_t_sea_poly_080, Color("448ba3"))
-	if _t_sea_poly_045.size() >= 3:
-		draw_colored_polygon(_t_sea_poly_045, Color("2f6e88"))
+	for sp100: PackedVector2Array in _t_sea_polys_100:
+		draw_colored_polygon(sp100, Color("62a9b5"))
+	for sp080: PackedVector2Array in _t_sea_polys_080:
+		draw_colored_polygon(sp080, Color("448ba3"))
+	for sp045: PackedVector2Array in _t_sea_polys_045:
+		draw_colored_polygon(sp045, Color("2f6e88"))
 	# Soft bathymetric depth contour lines baked in Tier-2 cache.
 	if _t_contour_092.size() >= 2:
 		draw_polyline(_t_contour_092, Color(0.84, 0.96, 0.95, 0.30), 1.0)
