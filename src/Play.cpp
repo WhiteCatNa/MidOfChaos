@@ -263,14 +263,8 @@ struct ExtraRecipeTable {
                      ? 3
                      : (r.need[0] == ItemId::Clam || r.need[0] == ItemId::Egg ? 2 : 1);
       if (r.need[0] == ItemId::Seaweed) {
-        if (i % 3 == 0) {
-          r.qty[0] = 6;
-          r.need[1] = ItemId::None;
-          r.qty[1] = 0;
-        } else {
-          r.need[1] = ItemId::Clam;
-          r.qty[1] = 1;
-        }
+        r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::Clam;
+        r.qty[1] = (i % 3 == 0) ? 3 : 1;
       } else {
         r.need[1] = (i % 3 == 0) ? ItemId::Seaweed : ItemId::None;
         r.qty[1] = (i % 3 == 0) ? 1 : 0;
