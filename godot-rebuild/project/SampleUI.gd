@@ -123,6 +123,7 @@ var _trade_result: Dictionary = {}
 var _trade_context_kind := -1
 var _trade_fish_button: Button
 var _trade_goods_button: Button
+var _trade_back_button: Button
 var _bag_sell_fish: Button
 var _bag_sell_goods: Button
 var _museum_list: ItemList
@@ -334,6 +335,7 @@ var _art_polish_script: GDScript = null
 var _art_polish_tex_cache: Dictionary = {}
 var _flat_box_cache: Dictionary = {}
 var _dock_style_cache: StyleBoxFlat = null
+var _precast_style_cache: StyleBoxFlat = null
 var _quality_pill_styles: Dictionary = {}
 var _title_dawn_grad_cache: GradientTexture2D = null
 var _title_veil_grad_cache: GradientTexture2D = null
@@ -341,8 +343,16 @@ var _season_crest: TextureRect = null
 var _weather_crest: TextureRect = null
 var _last_season_crest_key := ""
 var _last_weather_crest_key := ""
+var _controls_pill: PanelContainer = null
 var _tide_accent_stripe: ColorRect = null
 var _tide_bar_sheen: ColorRect = null
+var _tide_walkable_tick: ColorRect = null
+var _money_delta_label: Label = null
+var _last_money: int = 0
+var _money_initialized: bool = false
+var _money_delta_amount: int = 0
+var _money_delta_age: float = 99.0
+const MONEY_DELTA_DURATION := 1.45
 var _stamina_lerp_overlay: ColorRect = null
 var _hp_lerp_overlay: ColorRect = null
 var _hud_anim_time := 0.0
@@ -397,10 +407,22 @@ func _exit_tree() -> void:
 	_art_polish_tex_cache.clear()
 	_hud_pill_style_cache = null
 	_dock_style_cache = null
+	_precast_style_cache = null
 	_title_dawn_grad_cache = null
 	_title_veil_grad_cache = null
 	_art_polish_script = null
 	_art_polish_checked = false
+	_last_inv_ref = []
+	_world_scan_farm_ref = null
+	_world_scan_machines_ref = null
+	_world_scan_hus_ref = null
+	_world_scan_plots_ref = null
+	_world_scan_trees_ref = null
+	_world_scan_rewards_ref = null
+	_note_feedback_previous_focus = null
+	_progress_guard_previous_focus = null
+	_theme = null
+	_font = null
 
 func _polish_tex(key: String, target_h: int = 0) -> Texture2D:
 	if key.is_empty():
@@ -467,6 +489,10 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_money_pulse_age = 99.0
 	_money_pulsing = false
 	_money_pulse_gold = false
+	_last_money = 0
+	_money_initialized = false
+	_money_delta_amount = 0
+	_money_delta_age = 99.0
 	_hud_anim_time = 0.0
 	_display_stamina = -1.0
 	_target_stamina = 100.0
@@ -480,8 +506,11 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_last_weather_crest_key = ""
 	_season_crest = null
 	_weather_crest = null
+	_controls_pill = null
 	_tide_accent_stripe = null
 	_tide_bar_sheen = null
+	_tide_walkable_tick = null
+	_money_delta_label = null
 	_stamina_lerp_overlay = null
 	_hp_lerp_overlay = null
 	_day_summary_callout = null
@@ -540,6 +569,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_notice_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_notice_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice_text.clip_text = true
+	_notice_text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	notice_content.add_child(_notice_text)
 	_notice_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_notice.visible = false
@@ -574,7 +604,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 func _build_note_feedback() -> void:
 	_note_feedback_button = _button("近期纸条记录  F8", _toggle_note_feedback)
 	_note_feedback_button.focus_mode = Control.FOCUS_NONE
-	_place(_note_feedback_button, _root, Vector2(1010, 668), Vector2(246, 44))
+	_place(_note_feedback_button, _root, Vector2(1010, 650), Vector2(246, 44))
 	_note_feedback_button.visible = false
 	_note_feedback_shade = ColorRect.new()
 	_note_feedback_shade.name = "NoteFeedbackShade"
@@ -627,6 +657,8 @@ func show_note_feedback(new_notes: Array, note_observations: Array) -> void:
 	_note_feedback_button.text = "近期纸条记录 (%d)  F8" % entries.size()
 	_note_feedback_scroll.scroll_vertical = 0
 	_note_feedback_button.visible = true
+	if is_instance_valid(_controls_pill):
+		_controls_pill.visible = false
 
 func _valid_note_feedback(value: Variant, observation: bool) -> bool:
 	if not value is Dictionary: return false
@@ -666,13 +698,18 @@ func clear_note_feedback() -> void:
 	if is_instance_valid(_note_feedback_rows): _clear_children(_note_feedback_rows)
 	if is_instance_valid(_note_feedback_scroll): _note_feedback_scroll.scroll_vertical = 0
 	if is_instance_valid(_note_feedback_button): _note_feedback_button.visible = false
+	if is_instance_valid(_controls_pill): _controls_pill.visible = true
 	_note_feedback_previous_focus = null
 
 func _resize() -> void:
 	if not is_instance_valid(_root):
 		return
 	var viewport_size := get_viewport().get_visible_rect().size
+	if not is_finite(viewport_size.x) or not is_finite(viewport_size.y) or viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return
 	var factor := minf(viewport_size.x / DESIGN.x, viewport_size.y / DESIGN.y)
+	if not is_finite(factor) or factor <= 0.0:
+		return
 	_root.scale = Vector2(factor, factor)
 	_root.position = (viewport_size - DESIGN * factor) * 0.5
 	_position_world_prompt(_state)
@@ -714,7 +751,7 @@ func _position_world_prompt(state: Dictionary) -> void:
 	_prompt.position = _prompt_safe_position(points)
 
 func _process(delta: float) -> void:
-	if not is_instance_valid(_notice):
+	if not is_instance_valid(_notice) or not is_finite(delta) or delta <= 0.0:
 		return
 	var modal_open := is_modal_open()
 	if not modal_open:
@@ -725,6 +762,19 @@ func _process(delta: float) -> void:
 			_battle_text.text = str(story.get("body",""))
 			_battle_age = 0.0
 	_battle_panel.visible = _battle_age < 10.0 and not modal_open
+	if _battle_panel.visible:
+		var battle_y := 320.0
+		if is_instance_valid(_farm_panel) and _farm_panel.visible:
+			battle_y = maxf(battle_y, _farm_panel.position.y + _farm_panel.size.y + 8.0)
+		if is_instance_valid(_husbandry_panel) and _husbandry_panel.visible:
+			battle_y = maxf(battle_y, _husbandry_panel.position.y + _husbandry_panel.size.y + 8.0)
+		var bottom_limit := 496.0
+		if is_instance_valid(_pasture_entry) and _pasture_entry.visible:
+			bottom_limit = minf(bottom_limit, _pasture_entry.position.y - 8.0)
+		elif is_instance_valid(_skills_badge) and _skills_badge.visible:
+			bottom_limit = minf(bottom_limit, _skills_badge.position.y - 8.0)
+		var max_battle_y := maxf(116.0, bottom_limit - maxf(120.0, _battle_panel.size.y))
+		_battle_panel.position.y = minf(battle_y, max_battle_y)
 	if is_instance_valid(_celebration_panel):
 		if not modal_open:
 			_celebration_age += delta
@@ -767,6 +817,15 @@ func _process(delta: float) -> void:
 			_money_pulsing = false
 			_money_pulse_gold = false
 			_money.add_theme_color_override("font_color", INK)
+	if is_instance_valid(_money_delta_label):
+		if _money_delta_age < MONEY_DELTA_DURATION and not modal_open and _progress_guard_kind.is_empty():
+			_money_delta_age += delta
+			var t := clampf(_money_delta_age / MONEY_DELTA_DURATION, 0.0, 1.0)
+			_money_delta_label.position.y = 54.0 - t * 12.0
+			_money_delta_label.modulate.a = clampf((1.0 - t) / 0.35, 0.0, 1.0)
+			_money_delta_label.visible = _money_delta_age < MONEY_DELTA_DURATION
+		elif _money_delta_label.visible:
+			_money_delta_label.visible = false
 	# Subtle non-blocking modal & progress guard open fade-in (0.85 -> 1.0 over 0.12s).
 	if _modal_fade_age < MODAL_FADE_DURATION and is_instance_valid(_modal_layer):
 		_modal_fade_age += delta
@@ -1021,6 +1080,28 @@ func _dock_style() -> StyleBoxFlat:
 	_dock_style_cache = dock_sb
 	return dock_sb
 
+func _precast_style() -> StyleBoxFlat:
+	if _precast_style_cache != null:
+		return _precast_style_cache
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = PAPER_LIGHT
+	sb.border_color = NAUTICAL_SLATE
+	sb.border_width_left = 2
+	sb.border_width_top = 4
+	sb.border_width_right = 3
+	sb.border_width_bottom = 3
+	sb.border_blend = true
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	sb.shadow_size = 5
+	sb.shadow_offset = Vector2(2, 3)
+	sb.shadow_color = SEPIA_SHADOW
+	_precast_style_cache = sb
+	return sb
+
 func _quality_pill_style(tier: int) -> StyleBoxFlat:
 	if _quality_pill_styles.has(tier):
 		return _quality_pill_styles[tier] as StyleBoxFlat
@@ -1193,6 +1274,10 @@ func _build_hud() -> void:
 	_tide_bar_sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tide_bar_sheen.visible = false
 	_tide_bar.add_child(_tide_bar_sheen)
+	_tide_walkable_tick = ColorRect.new()
+	_tide_walkable_tick.color = Color(1.0, 0.95, 0.78, 0.72)
+	_tide_walkable_tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_tide_walkable_tick, _tide_bar, Vector2(80, 0), Vector2(2, 10))
 	_tide_meta = _label("", 12, MUTED)
 	_tide_meta.custom_minimum_size = Vector2(212, 16)
 	_tide_meta.clip_text = true
@@ -1205,6 +1290,9 @@ func _build_hud() -> void:
 	rows.add_theme_constant_override("separation", 5)
 	calendar.add_child(rows)
 	_date = _label("", 21)
+	_date.custom_minimum_size.x = 226.0
+	_date.clip_text = true
+	_date.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	rows.add_child(_date)
 	# Season pixel crest sits cleanly on top-right of the calendar plaque without
 	# changing _date.get_parent().get_parent() (required by precast layout test).
@@ -1215,6 +1303,13 @@ func _build_hud() -> void:
 	_season_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_season_crest.visible = false
 	_place(_season_crest, _hud, Vector2(1218, 30), Vector2(24, 24))
+	_money_delta_label = _label("", 18, GOLD)
+	_money_delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_money_delta_label.add_theme_color_override("font_shadow_color", Color("2c170b"))
+	_money_delta_label.add_theme_constant_override("shadow_offset_x", 1)
+	_money_delta_label.add_theme_constant_override("shadow_offset_y", 1)
+	_money_delta_label.visible = false
+	_place(_money_delta_label, _hud, Vector2(818, 54), Vector2(146, 28))
 	var money_row := HBoxContainer.new()
 	rows.add_child(money_row)
 	_money = _label("", 22)
@@ -1284,6 +1379,7 @@ func _build_hud() -> void:
 	controls_pill.add_theme_stylebox_override("panel", _hud_pill_style())
 	controls_pill.custom_minimum_size = Vector2(336, 0)
 	_place(controls_pill, _hud, Vector2(920, 646), Vector2(336, 0))
+	_controls_pill = controls_pill
 	var controls := _label(RETRY_CONTROLS_TEXT, 12, PAPER_LIGHT)
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1307,7 +1403,7 @@ func _build_hud() -> void:
 		obj_rows.add_child(line)
 		_objective_lines.append(line)
 	_objective_panel.visible = false
-	_celebration_panel = _paper(Vector2(360, 74), Vector2(560, 70), PAPER_LIGHT)
+	_celebration_panel = _paper(Vector2(360, 104), Vector2(560, 70), PAPER_LIGHT)
 	_celebration_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_celebration_panel.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 3))
 	_hud.add_child(_celebration_panel)
@@ -1442,9 +1538,7 @@ func _build_hud() -> void:
 	_precast_panel = _paper(Vector2(830, 350), Vector2(426, 190), PAPER_LIGHT)
 	_precast_panel.name = "FishingPrecast"
 	_precast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var precast_sb := _flat_box(PAPER_LIGHT, NAUTICAL_SLATE, 2, 3, 6, 5, Vector2(2, 3), SEPIA_SHADOW, 12, 8, 12, 8).duplicate() as StyleBoxFlat
-	precast_sb.border_width_top = 4
-	_precast_panel.add_theme_stylebox_override("panel", precast_sb)
+	_precast_panel.add_theme_stylebox_override("panel", _precast_style())
 	_hud.add_child(_precast_panel)
 	var precast_rows := VBoxContainer.new()
 	precast_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1862,10 +1956,17 @@ func refresh(state: Dictionary) -> void:
 		tide_name = str(state.get("tide_name", ""))
 	var flats_ok := _as_bool(state.get("flats_walkable"))
 	_set_label_text(_tide, tide_name + (" · 可赶海" if flats_ok else ""))
-	_tide_bar.value = _as_float(state.get("tide_height"), 0.0)
+	_tide_bar.value = clampf(_as_float(state.get("tide_height"), 0.0), 0.0, 1.0)
 	_refresh_tide_meta(state, flats_ok)
-	_set_label_text(_money, "零钱  %d 金" % _as_int(state.get("money"), 0))
-	var stamina: float = _as_float(state.get("stamina"), 0.0)
+	var money_val: int = _as_int(state.get("money"), 0)
+	if state.has("money"):
+		if _money_initialized and money_val != _last_money:
+			var diff_m: int = money_val - _last_money
+			_trigger_money_delta(diff_m)
+		_last_money = money_val
+		_money_initialized = true
+	_set_label_text(_money, "零钱  %d 金" % money_val)
+	var stamina: float = clampf(_as_float(state.get("stamina"), 0.0), 0.0, 100.0)
 	_set_label_text(_energy, "力气  %d" % roundi(stamina))
 	_energy_bar.value = stamina
 	if _display_stamina < 0.0:
@@ -1906,9 +2007,11 @@ func refresh(state: Dictionary) -> void:
 			var sig_parts := PackedStringArray()
 			for c: Dictionary in chips:
 				sig_parts.append(str(c["text"]))
-			var sig := "|".join(sig_parts)
+			var sig := "%d|%s" % [int(roundf(bx)), "|".join(sig_parts)]
 			if sig != _status_chips_sig:
 				_status_chips_sig = sig
+				var cur_x := bx
+				var max_chip_x := 960.0
 				for ci: int in range(_status_chip_panels.size()):
 					var chip: PanelContainer = _status_chip_panels[ci]
 					var chip_lbl: Label = _status_chip_labels[ci]
@@ -1916,11 +2019,16 @@ func refresh(state: Dictionary) -> void:
 						var c: Dictionary = chips[ci]
 						chip.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, c["stroke"] as Color, 2))
 						_set_label_text(chip_lbl, str(c["text"]))
-						chip.visible = true
+						var est_w := maxf(chip.get_combined_minimum_size().x, 96.0)
+						if cur_x + est_w <= max_chip_x:
+							chip.visible = true
+							cur_x += est_w + 6.0
+						else:
+							chip.visible = false
 					else:
 						_set_label_text(chip_lbl, "")
 						chip.visible = false
-			_status_chips_row.visible = true
+			_status_chips_row.visible = bx < 900.0
 	var prompt: Dictionary = _as_dict(state.get("prompt"))
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not modal_open
@@ -2377,6 +2485,15 @@ func reset_session_ui() -> void:
 	_money_pulse_age = 99.0
 	_money_pulsing = false
 	_money_pulse_gold = false
+	_last_money = 0
+	_money_initialized = false
+	_money_delta_amount = 0
+	_money_delta_age = 99.0
+	if is_instance_valid(_money_delta_label):
+		_money_delta_label.visible = false
+		_money_delta_label.text = ""
+	if is_instance_valid(_controls_pill):
+		_controls_pill.visible = not (is_instance_valid(_note_feedback_button) and _note_feedback_button.visible)
 	_display_stamina = -1.0
 	_display_hp = -1.0
 	_mine_hp_active = false
@@ -2425,6 +2542,23 @@ func pulse_money() -> void:
 	_money_pulse_age = 0.0
 	_money_pulsing = true
 	_money_pulse_gold = false
+
+func _trigger_money_delta(delta_amount: int) -> void:
+	if delta_amount == 0 or not is_instance_valid(_money_delta_label):
+		return
+	if _money_delta_age < MONEY_DELTA_DURATION and ((_money_delta_amount > 0 and delta_amount > 0) or (_money_delta_amount < 0 and delta_amount < 0)):
+		_money_delta_amount += delta_amount
+	else:
+		_money_delta_amount = delta_amount
+	_money_delta_age = 0.0
+	var is_gain: bool = _money_delta_amount > 0
+	_set_label_text(_money_delta_label, "+%d 金" % _money_delta_amount if is_gain else "%d 金" % _money_delta_amount)
+	_money_delta_label.add_theme_color_override("font_color", GOLD.lightened(0.18) if is_gain else Color("e06a4a"))
+	_money_delta_label.position.y = 54.0
+	_money_delta_label.modulate.a = 1.0
+	_money_delta_label.visible = not is_modal_open() and _progress_guard_kind.is_empty()
+	if is_gain:
+		pulse_money()
 
 func set_quests_summary(quests: Array) -> void:
 	_objective_quests = quests.duplicate(true)
@@ -2865,6 +2999,7 @@ func close_modal() -> void:
 	_trade_scroll_hint = null
 	_trade_fish_button = null
 	_trade_goods_button = null
+	_trade_back_button = null
 	_seed_buy_button = null
 	_seed_gold_pill = null
 	_seed_price_label = null
@@ -3492,13 +3627,14 @@ func show_trade() -> void:
 	frame.add_child(trade_card)
 	_trade_scroll = ScrollContainer.new()
 	_trade_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_trade_scroll.focus_mode = Control.FOCUS_ALL
 	_place(_trade_scroll, frame, Vector2(24, 116), Vector2(760, 252))
 	_trade_summary = _label("", 21)
 	_trade_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_trade_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_trade_summary.custom_minimum_size.x = 720
 	_trade_scroll.add_child(_trade_summary)
-	_trade_scroll_hint = _label("↑↓ / PageUp、PageDown  查看收购说明", 12, MUTED)
+	_trade_scroll_hint = _label("Tab 选择  ·  ↑↓ / PageUp、PageDown  查看收购说明", 12, MUTED)
 	_place(_trade_scroll_hint, frame, Vector2(24, 375), Vector2(760, 18))
 	_trade_fish_button = _button("1  售卖全部新鲜渔获", func() -> void: command.emit("sell", {"kind": 0}), true)
 	_trade_fish_button.disabled = _as_int(_state.get("trade_kind"), -1) != 0
@@ -3506,9 +3642,15 @@ func show_trade() -> void:
 	_trade_goods_button = _button("2  售卖可交易物资", func() -> void: command.emit("sell", {"kind": 1}))
 	_trade_goods_button.disabled = _as_int(_state.get("trade_kind"), -1) != 1
 	_place(_trade_goods_button, frame, Vector2(410, 402), Vector2(370, 48))
-	var back := _button("Esc  返回", close_modal)
-	_place(back, frame, Vector2(24, 472), Vector2(756, 42))
+	_trade_back_button = _button("Esc  返回", close_modal)
+	_place(_trade_back_button, frame, Vector2(24, 472), Vector2(756, 42))
 	refresh(_state)
+	if not _trade_fish_button.disabled:
+		_trade_fish_button.grab_focus()
+	elif not _trade_goods_button.disabled:
+		_trade_goods_button.grab_focus()
+	else:
+		_trade_back_button.grab_focus()
 
 func _morning_autosave_label() -> String:
 	return "清晨自动存档：开启" if _morning_autosave_enabled else "清晨自动存档：关闭"
@@ -5388,6 +5530,20 @@ func handle_key(event: InputEvent) -> bool:
 			if is_instance_valid(_map_view) and _map_view.has_method("activate_hovered"):
 				_map_view.call("activate_hovered")
 		return true
+	if _modal == "trade":
+		if key == KEY_ESCAPE:
+			close_modal()
+		elif key == KEY_TAB:
+			_cycle_focus([_trade_scroll, _trade_fish_button, _trade_goods_button, _trade_back_button], key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			_activate_focused_button([_trade_fish_button, _trade_goods_button, _trade_back_button])
+		elif key == KEY_1 and _as_int(_state.get("trade_kind"), -1) == 0 and is_instance_valid(_trade_fish_button) and not _trade_fish_button.disabled:
+			command.emit("sell", {"kind": 0})
+		elif key == KEY_2 and _as_int(_state.get("trade_kind"), -1) == 1 and is_instance_valid(_trade_goods_button) and not _trade_goods_button.disabled:
+			command.emit("sell", {"kind": 1})
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			_scroll_by_key(_trade_scroll, key, 48)
+		return true
 	if key == KEY_TAB:
 		if _modal == "bag":
 			close_modal()
@@ -5450,14 +5606,6 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_F:
 			command.emit("eat",{"slot":_selected})
 		return true
-	if _modal == "trade":
-		if key == KEY_1 and _as_int(_state.get("trade_kind"), -1) == 0 and is_instance_valid(_trade_fish_button) and not _trade_fish_button.disabled:
-			command.emit("sell", {"kind": 0})
-		elif key == KEY_2 and _as_int(_state.get("trade_kind"), -1) == 1 and is_instance_valid(_trade_goods_button) and not _trade_goods_button.disabled:
-			command.emit("sell", {"kind": 1})
-		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
-			_scroll_by_key(_trade_scroll, key, 48)
-		return true
 	if _modal == "machine_plan" and key in [KEY_E,KEY_SPACE,KEY_ENTER]:
 		close_modal()
 		return true
@@ -5509,6 +5657,12 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 	rows.add_theme_constant_override("separation", 10)
 	_recipe_scroll.add_child(rows)
 	var first_enabled: Button = null
+	if ordered.is_empty():
+		var empty_card := PanelContainer.new()
+		empty_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		empty_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+		rows.add_child(empty_card)
+		_book_text(empty_card, "暂时还没有可制作的%s，提升技能或与乡邻交流即可学会新图谱。" % ("机具图谱" if craft_mode else "料理食谱"), 18, MUTED)
 	for recipe: Dictionary in ordered:
 		var available: bool = recipe.get("available") is bool and recipe.get("available") == true
 		var card := PanelContainer.new()
@@ -5587,6 +5741,7 @@ func show_machine_plan(data: Dictionary) -> void:
 	_book_text(details,"斜杠前是竹筐里已有的数量，后面是需要的数量。",12,MUTED)
 	var close := _button("E  合上图纸",close_modal,true)
 	_place(close,frame,Vector2(24,350),Vector2(668,48))
+	close.grab_focus()
 
 func show_seed_cart(data: Dictionary) -> void:
 	_start_modal("seeds")
@@ -5636,9 +5791,7 @@ func show_seed_cart(data: Dictionary) -> void:
 		rows.add_child(vcard)
 		vcard.add_child(row)
 		var vframe := PanelContainer.new()
-		var vstyle := _box(PAPER_DARK, WOOD, 1).duplicate() as StyleBox
-		vstyle.set_content_margin_all(2)
-		vframe.add_theme_stylebox_override("panel", vstyle)
+		vframe.add_theme_stylebox_override("panel", _flat_box(PAPER_DARK, WOOD, 1, 2, 4, 1, Vector2(0, 1), Color(0.20, 0.11, 0.05, 0.14), 2, 2, 2, 2))
 		vframe.custom_minimum_size = Vector2(44, 44)
 		vframe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(vframe)
@@ -5680,17 +5833,25 @@ func show_seed_cart(data: Dictionary) -> void:
 	_supply_tab = _button("2  渔具", func() -> void: _select_supply_tab(true))
 	_place(_seed_tab, frame, Vector2(24, 542), Vector2(300, 48))
 	_place(_supply_tab, frame, Vector2(340, 542), Vector2(300, 48))
+	_sync_seed_tab_styles()
 	_supply_content.visible = false
 	if not _seed_buy_button.disabled:
 		_seed_buy_button.grab_focus()
 	else:
 		_seed_tab.grab_focus()
 
+func _sync_seed_tab_styles() -> void:
+	if is_instance_valid(_seed_tab):
+		_seed_tab.add_theme_stylebox_override("normal", _box(PAPER, WOOD, 1) if _supply_tab_active else _box(SELECTED_FILL, GOLD, 2))
+	if is_instance_valid(_supply_tab):
+		_supply_tab.add_theme_stylebox_override("normal", _box(SELECTED_FILL, GOLD, 2) if _supply_tab_active else _box(PAPER, WOOD, 1))
+
 func _select_supply_tab(active: bool) -> void:
 	if _modal != "seeds" or not _progress_guard_kind.is_empty(): return
 	_supply_tab_active = active
 	_seed_content.visible = not active
 	_supply_content.visible = active
+	_sync_seed_tab_styles()
 	(_supply_tab if active else _seed_tab).grab_focus()
 
 func update_fishing_supplies(data: Dictionary) -> void:
@@ -6096,6 +6257,12 @@ func show_quests(quests: Array) -> void:
 	_header_pill(frame, Vector2(604, 22), summary, 13, ACCENT if active_count > 0 else Color("3f7a38") if open_count > 0 else MUTED, GOLD if active_count > 0 else Color("5b9c54") if open_count > 0 else WOOD)
 	ordered.append_array(open_quests)
 	ordered.append_array(completed)
+	if ordered.is_empty():
+		var empty_q := PanelContainer.new()
+		empty_q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		empty_q.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+		rows.add_child(empty_q)
+		_book_text(empty_q, "今日告示板空空如也，明天再来瞧瞧乡邻的新委托吧。", 18, MUTED)
 	for quest: Dictionary in ordered:
 		var done: bool = quest.get("completed") is bool and quest.get("completed") == true
 		var accepted: bool = quest.get("accepted") is bool and quest.get("accepted") == true

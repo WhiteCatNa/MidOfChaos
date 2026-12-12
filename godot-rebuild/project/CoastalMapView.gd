@@ -71,6 +71,10 @@ var _s_compass_shade_polys: Array[PackedVector2Array] = []
 var _s_compass_minor_polys: Array[PackedVector2Array] = []
 var _s_compass_ticks := PackedVector2Array()
 var _s_compass_rect := Rect2()
+var _s_scale_bar_rect := Rect2()
+var _s_scale_bar_segs: Array[Rect2] = []
+var _s_scale_bar_label_pos := Vector2.ZERO
+var _s_inner_bevel := Rect2()
 
 # Tier 2 cache keys & bathymetry
 var _cache_samples_ref: Variant = null
@@ -85,6 +89,8 @@ var _t_sea_poly_100 := PackedVector2Array()
 var _t_sea_poly_080 := PackedVector2Array()
 var _t_sea_poly_045 := PackedVector2Array()
 var _t_wet_sand_poly := PackedVector2Array()
+var _t_flats_zone_poly := PackedVector2Array()
+var _t_hazard_stripes := PackedVector2Array()
 var _t_contour_092 := PackedVector2Array()
 var _t_contour_080 := PackedVector2Array()
 var _t_contour_045 := PackedVector2Array()
@@ -109,6 +115,12 @@ var _c_forecast_spring_tag: String = ""
 var _c_forecast_spring_pos := Vector2.ZERO
 var _c_leg_box := Rect2()
 var _c_leg_items: Array[Dictionary] = []
+var _c_zone_badge_text: String = ""
+var _c_zone_badge_rect := Rect2()
+var _c_zone_badge_fill := Color(0.98, 0.93, 0.79, 0.92)
+var _c_zone_badge_border := Color("512e1c")
+var _c_zone_badge_ink := Color("512e1c")
+var _c_hud_rects: Array[Rect2] = []
 var _c_icon_draws: Array[Dictionary] = []
 var _c_pill_draws: Array[Dictionary] = []
 var _c_has_home: bool = false
@@ -121,6 +133,24 @@ var _c_player_tag: String = ""
 var _c_player_tag_rect := Rect2()
 var _c_is_spring_tide: bool = false
 var _c_typhoon_surge: bool = false
+var _c_flats_walkable: bool = false
+var _c_deep_exposed: bool = false
+
+# Hover tooltip & route preview cache (zero per-frame string/layout allocations while animating)
+var _hover_cache_idx: int = -2
+var _hover_cache_valid: bool = false
+var _hover_tt_text: String = ""
+var _hover_tt_badge := Rect2()
+var _hover_tt_text_pos := Vector2.ZERO
+var _hover_tt_fill := Color("fff0bb")
+var _hover_tt_border := Color("59351e")
+var _hover_tt_ink := Color("59351e")
+var _hover_tt_accent := Color("c48a34")
+var _hover_route_valid: bool = false
+var _hover_route_risk: bool = false
+var _hover_route_dist: float = 0.0
+var _hover_route_dir := Vector2.ZERO
+var _hover_route_steps: int = 0
 
 const SEASON_MEADOW: Array[Color] = [Color("88b764"), Color("78aa55"), Color("cca357"), Color("d7e5ee")]
 const SEASON_MEADOW_HI: Array[Color] = [Color("99c774"), Color("88ba64"), Color("dab569"), Color("e7f1f7")]
@@ -251,7 +281,7 @@ func _to_map(wpos: Vector2) -> Vector2:
 	return Vector2(_map_rect.position.x + wpos.x * _map_scale.x, _map_rect.position.y + wpos.y * _map_scale.y)
 
 func _compute_map_metrics() -> bool:
-	if size.x <= 8.0 or size.y <= 8.0:
+	if not is_finite(size.x) or not is_finite(size.y) or size.x <= 8.0 or size.y <= 8.0:
 		_map_rect = Rect2()
 		_map_scale = Vector2.ONE
 		return false
@@ -259,7 +289,7 @@ func _compute_map_metrics() -> bool:
 	var map_h: float = size.y - 8.0
 	var map_w: float = minf(size.x - 8.0, map_h * aspect)
 	map_h = map_w / aspect
-	if map_w <= 0.0 or map_h <= 0.0:
+	if not is_finite(map_w) or not is_finite(map_h) or map_w <= 0.0 or map_h <= 0.0:
 		_map_rect = Rect2()
 		_map_scale = Vector2.ONE
 		return false
@@ -338,16 +368,6 @@ func _draw_roof_icon(mp: Vector2, kind: String) -> void:
 		draw_circle(mp + Vector2(2.0, -1.0), 1.5, Color("ffd466"))
 		return
 	if kind == "quarry":
-		var q_outer := PackedVector2Array([
-			mp + Vector2(-5.5, 3.5), mp + Vector2(-3.0, -4.0),
-			mp + Vector2(2.5, -4.5), mp + Vector2(5.5, 3.5)
-		])
-		var q_inner := PackedVector2Array([
-			mp + Vector2(-3.8, 2.5), mp + Vector2(-2.0, -2.5),
-			mp + Vector2(1.8, -3.0), mp + Vector2(3.8, 2.5)
-		])
-		draw_colored_polygon(q_outer, Color("544e46"))
-		draw_colored_polygon(q_inner, Color("9c9385"))
 		draw_circle(mp + Vector2(1.0, -0.5), 1.2, Color("e6d8ad"))
 		return
 	if kind == "cart":
@@ -471,6 +491,7 @@ func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_o
 
 	_s_outer_frame = Rect2(ox - 4.0, oy - 4.0, map_w + 8.0, map_h + 8.0)
 	_s_inner_frame = Rect2(ox - 2.5, oy - 2.5, map_w + 5.0, map_h + 5.0)
+	_s_inner_bevel = Rect2(ox + 1.5, oy + 1.5, maxf(2.0, map_w - 3.0), maxf(2.0, map_h - 3.0))
 	_s_neatline_dark.clear()
 	_s_neatline_light.clear()
 	var h_segs: int = 16
@@ -628,8 +649,8 @@ func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_o
 		_s_grid_lines.append(Vector2(ox, ly))
 		_s_grid_lines.append(Vector2(ox + map_w, ly))
 
-	_s_compass_center = Vector2(ox + map_w - 28.0, oy + 34.0)
-	_s_compass_rect = Rect2(_s_compass_center - Vector2(22.0, 34.0), Vector2(44.0, 56.0))
+	_s_compass_center = Vector2(ox + map_w - 34.0, oy + 34.0)
+	_s_compass_rect = Rect2(_s_compass_center - Vector2(32.0, 32.0), Vector2(64.0, 64.0))
 	_s_compass_ticks = PackedVector2Array()
 	for ti: int in range(24):
 		var ta: float = float(ti) * (TAU / 24.0)
@@ -666,6 +687,19 @@ func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_o
 			_s_compass_center + side,
 			_s_compass_center
 		]))
+
+	# Miniature nautical scale bar in bottom-right chart margin (reserved in placed_rects).
+	var sb_w: float = clampf(68.0 * sx, 56.0, 86.0)
+	var sb_h: float = 22.0
+	_s_scale_bar_rect = Rect2(floorf(ox + map_w - sb_w - 10.0), floorf(oy + map_h - sb_h - 8.0), ceilf(sb_w), sb_h)
+	_s_scale_bar_segs.clear()
+	var bar_x: float = _s_scale_bar_rect.position.x + 6.0
+	var bar_y: float = _s_scale_bar_rect.end.y - 6.5
+	var bar_w: float = maxf(24.0, _s_scale_bar_rect.size.x - 12.0)
+	var seg_w: float = bar_w / 4.0
+	for sbi: int in range(4):
+		_s_scale_bar_segs.append(Rect2(bar_x + float(sbi) * seg_w, bar_y, seg_w, 3.0))
+	_s_scale_bar_label_pos = Vector2(bar_x, bar_y - 2.0)
 
 func _append_corner_ticks(cp: Vector2, dx: Vector2, dy: Vector2, c_len: float, rivet: Vector2) -> void:
 	_s_corner_ticks.append(cp)
@@ -714,6 +748,7 @@ func _rebuild_tide_cache(samples: Array, fallback_wl: float, dike_top: float, s0
 	var sx: float = _map_scale.x
 	var sy: float = _map_scale.y
 
+	var safe_dike: float = maxf(1.0, dike_top)
 	var sampled_wx := PackedFloat32Array()
 	var sampled_wy := PackedFloat32Array()
 	var slen: int = samples.size()
@@ -723,14 +758,14 @@ func _rebuild_tide_cache(samples: Array, fallback_wl: float, dike_top: float, s0
 		var i: int = 0
 		while i < slen:
 			sampled_wx.append(640.0 * float(i) / denom)
-			sampled_wy.append(clampf(_as_float(samples[i], fallback_wl), 0.0, dike_top))
+			sampled_wy.append(clampf(_as_float(samples[i], fallback_wl), 0.0, safe_dike))
 			last_idx = i
 			i += 4
 		if last_idx != slen - 1:
 			sampled_wx.append(640.0)
-			sampled_wy.append(clampf(_as_float(samples[slen - 1], fallback_wl), 0.0, dike_top))
+			sampled_wy.append(clampf(_as_float(samples[slen - 1], fallback_wl), 0.0, safe_dike))
 	else:
-		var wy_fb: float = clampf(fallback_wl, 0.0, dike_top)
+		var wy_fb: float = clampf(fallback_wl, 0.0, safe_dike)
 		sampled_wx.append(0.0)
 		sampled_wy.append(wy_fb)
 		sampled_wx.append(640.0)
@@ -745,17 +780,38 @@ func _rebuild_tide_cache(samples: Array, fallback_wl: float, dike_top: float, s0
 		var wx_px: float = ox + sampled_wx[idx] * sx
 		var wy_raw: float = sampled_wy[idx]
 		_t_surf_pts.append(Vector2(wx_px, oy + wy_raw * sy))
-		_t_contour_092.append(Vector2(wx_px, oy + clampf(wy_raw * 0.92, 0.0, dike_top) * sy))
-		_t_contour_080.append(Vector2(wx_px, oy + clampf(wy_raw * 0.80, 0.0, dike_top) * sy))
-		_t_contour_045.append(Vector2(wx_px, oy + clampf(wy_raw * 0.45, 0.0, dike_top) * sy))
+		_t_contour_092.append(Vector2(wx_px, oy + clampf(wy_raw * 0.92, 0.0, safe_dike) * sy))
+		_t_contour_080.append(Vector2(wx_px, oy + clampf(wy_raw * 0.80, 0.0, safe_dike) * sy))
+		_t_contour_045.append(Vector2(wx_px, oy + clampf(wy_raw * 0.45, 0.0, safe_dike) * sy))
 
 	_t_wet_sand_poly = PackedVector2Array()
+	_t_flats_zone_poly = PackedVector2Array()
+	_t_hazard_stripes = PackedVector2Array()
+	var dike_px: float = oy + safe_dike * sy
 	if count >= 2:
 		for idx: int in range(count):
 			_t_wet_sand_poly.append(_t_surf_pts[idx])
+			_t_flats_zone_poly.append(_t_surf_pts[idx])
 		for idx: int in range(count - 1, -1, -1):
-			var wet_y: float = minf(dike_top, sampled_wy[idx] + 6.0)
+			var wet_y: float = minf(safe_dike, sampled_wy[idx] + 6.0)
 			_t_wet_sand_poly.append(Vector2(ox + sampled_wx[idx] * sx, oy + wet_y * sy))
+		_t_flats_zone_poly.append(Vector2(ox + map_w, dike_px))
+		_t_flats_zone_poly.append(Vector2(ox, dike_px))
+		# Diagonal hazard stripes across exposed beach/flats zone (used during typhoon surge).
+		var stripe_step: float = clampf(16.0 * sx, 12.0, 22.0)
+		var sx_cur: float = ox + 6.0
+		while sx_cur < ox + map_w - 6.0:
+			var frac: float = clampf((sx_cur - ox) / maxf(1.0, map_w), 0.0, 1.0)
+			var sample_pos: float = frac * float(count - 1)
+			var si0: int = clampi(int(floorf(sample_pos)), 0, count - 1)
+			var si1: int = clampi(si0 + 1, 0, count - 1)
+			var s_y: float = lerpf(_t_surf_pts[si0].y, _t_surf_pts[si1].y, sample_pos - float(si0))
+			if dike_px - s_y > 4.0:
+				var dx_h: float = minf(12.0 * sx, dike_px - s_y)
+				var x_end: float = minf(ox + map_w - 2.0, sx_cur + dx_h)
+				_t_hazard_stripes.append(Vector2(sx_cur, s_y + 1.5))
+				_t_hazard_stripes.append(Vector2(x_end, minf(dike_px - 1.5, s_y + (x_end - sx_cur) + 1.5)))
+			sx_cur += stripe_step
 
 	_t_shore_hachures = PackedVector2Array()
 	if count >= 3:
@@ -807,8 +863,12 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 	_c_typhoon_surge = _as_bool(_state.get("tide_typhoon_surge"))
 	var deep_exposed: bool = _as_bool(_state.get("tide_deep_exposed"))
 	var flats: bool = _as_bool(_state.get("flats_walkable"))
+	_c_deep_exposed = deep_exposed
+	_c_flats_walkable = flats
+	_hover_cache_idx = -2
+	_hover_cache_valid = false
 
-	var placed_rects: Array[Rect2] = [_s_compass_rect]
+	var placed_rects: Array[Rect2] = [_s_compass_rect, _s_scale_bar_rect]
 	var hud_max_w: float = maxf(80.0, _s_compass_rect.position.x - (ox + 12.0) - 8.0)
 
 	# Brief HUD strip (top-left)
@@ -833,7 +893,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 		{"dot": Color("c84539"), "shape": "player", "text": "自己"},
 		{"dot": Color("47b8c9"), "shape": "npc", "text": "乡邻"},
 		{"dot": Color("6fd0e8"), "shape": "fish", "text": "渔点"},
-		{"dot": Color("2d628c"), "shape": "roof", "text": "地标 · " + ("点击自动寻路" if _c_scene == "overworld" else "仅室外可寻路")}
+		{"dot": Color("2d628c"), "shape": "roof", "text": "地标 · " + ("点击/Enter前往 · Tab切换" if _c_scene == "overworld" else "仅室外可寻路")}
 	]
 
 	if _font != null:
@@ -985,12 +1045,53 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			leg_w += 13.0 + lw
 			if li < leg_defs.size() - 1:
 				leg_w += 10.0
-		var max_leg_w: float = maxf(60.0, _map_rect.size.x - 16.0)
+		var max_leg_w: float = maxf(60.0, _s_scale_bar_rect.position.x - (ox + 8.0) - 8.0)
 		_c_leg_box = Rect2(
 			Vector2(ox + 8.0, oy + map_h - leg_h - 10.0).floor(),
 			Vector2(minf(ceilf(leg_w) + 6.0, max_leg_w), ceilf(leg_h) + 6.0)
 		)
 		placed_rects.append(_c_leg_box)
+
+		# Tide-zone risk/walkability badge anchored near the exposed northern beach/seawall edge.
+		_c_zone_badge_text = ""
+		_c_zone_badge_rect = Rect2()
+		if _c_typhoon_surge:
+			_c_zone_badge_text = "⚠ 滩涂禁行"
+			_c_zone_badge_fill = Color(0.99, 0.89, 0.84, 0.94)
+			_c_zone_badge_border = Color("a63c24")
+			_c_zone_badge_ink = Color("7d2816")
+		elif deep_exposed:
+			_c_zone_badge_text = "★ 深滩露底"
+			_c_zone_badge_fill = Color(0.88, 0.96, 0.94, 0.92)
+			_c_zone_badge_border = Color("2a6f78")
+			_c_zone_badge_ink = Color("1f4f58")
+		elif flats:
+			_c_zone_badge_text = "浅滩可赶海"
+			_c_zone_badge_fill = Color(0.97, 0.94, 0.82, 0.92)
+			_c_zone_badge_border = Color("8c6228")
+			_c_zone_badge_ink = Color("512e1c")
+		if not _c_zone_badge_text.is_empty():
+			var zb_ext: Vector2 = _font.get_string_size(_c_zone_badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(10.0, 4.0)
+			var zb_y: float = maxf(oy + 12.0, _s_dike_y - zb_ext.y - 6.0)
+			var zb_anchor := Vector2(ox + _map_rect.size.x * 0.56, zb_y)
+			var zb_cands: Array[Vector2] = [
+				Vector2(-zb_ext.x * 0.5, 0.0),
+				Vector2(-zb_ext.x - 16.0, 0.0),
+				Vector2(16.0, 0.0),
+				Vector2(-zb_ext.x * 0.5, -zb_ext.y - 6.0)
+			]
+			_c_zone_badge_rect = _pick_badge_rect(zb_ext, zb_anchor, zb_cands, placed_rects)
+			placed_rects.append(_c_zone_badge_rect)
+
+	_c_hud_rects = [_s_compass_rect, _s_scale_bar_rect]
+	if _c_brief_rect.size.x > 0.0:
+		_c_hud_rects.append(_c_brief_rect)
+	if _c_forecast_box.size.x > 0.0:
+		_c_hud_rects.append(_c_forecast_box)
+	if _c_leg_box.size.x > 0.0:
+		_c_hud_rects.append(_c_leg_box)
+	if _c_zone_badge_rect.size.x > 0.0:
+		_c_hud_rects.append(_c_zone_badge_rect)
 
 	# Farm & machine ready status (scanned once per set_state, never on hover)
 	_c_any_crop_ready = false
@@ -1072,12 +1173,22 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			"pill_rect": Rect2(),
 			"hint": hint
 		})
-		_c_icon_draws.append({
+		var icon_entry: Dictionary = {
 			"type": "roof",
 			"pos": mp,
 			"kind": k,
 			"pond_ready": (k == "pond" and pond_ready)
-		})
+		}
+		if k == "quarry":
+			icon_entry["q_outer"] = PackedVector2Array([
+				mp + Vector2(-5.5, 3.5), mp + Vector2(-3.0, -4.0),
+				mp + Vector2(2.5, -4.5), mp + Vector2(5.5, 3.5)
+			])
+			icon_entry["q_inner"] = PackedVector2Array([
+				mp + Vector2(-3.8, 2.5), mp + Vector2(-2.0, -2.5),
+				mp + Vector2(1.8, -3.0), mp + Vector2(3.8, 2.5)
+			])
+		_c_icon_draws.append(icon_entry)
 		placed_rects.append(Rect2(mp - Vector2(7.0, 5.5), Vector2(14.0, 11.0)))
 		pending_pills.append({
 			"target_idx": target_idx,
@@ -1311,13 +1422,27 @@ func _draw() -> void:
 		draw_circle(rivet, 0.9, Color("e6b86a"))
 	draw_rect(_map_rect, _s_meadow_col)
 	draw_rect(_map_rect, Color("5a3420"), false, 1.0)
+	draw_rect(_s_inner_bevel, Color(1.0, 0.96, 0.84, 0.24), false, 1.0)
 	for gi: int in range(_s_groves.size()):
 		var crown: Vector2 = _s_groves[gi]
 		draw_circle(crown, _s_grove_r_outer, Color("486c46"))
 		draw_circle(crown - _map_scale, _s_grove_r_inner, _s_meadow_hi_col)
 
-	# 2. Beach strip, wet-sand apron, inland streams & multi-band bathymetric ocean.
+	# 2. Beach strip, wet-sand apron, tide-zone risk/walkability cues, inland streams & bathymetric ocean.
 	draw_rect(_s_sand_rect, _s_sand_col)
+	if _t_flats_zone_poly.size() >= 3:
+		if _c_typhoon_surge:
+			draw_colored_polygon(_t_flats_zone_poly, Color(0.78, 0.24, 0.16, 0.22))
+			if _t_hazard_stripes.size() >= 2:
+				var haz_col := Color(0.68, 0.20, 0.12, 0.42)
+				var hzi: int = 0
+				while hzi + 1 < _t_hazard_stripes.size():
+					draw_line(_t_hazard_stripes[hzi], _t_hazard_stripes[hzi + 1], haz_col, 1.2)
+					hzi += 2
+		elif _c_deep_exposed:
+			draw_colored_polygon(_t_flats_zone_poly, Color(0.28, 0.68, 0.66, 0.15))
+		elif _c_flats_walkable:
+			draw_colored_polygon(_t_flats_zone_poly, Color(0.86, 0.74, 0.34, 0.12))
 	if _t_wet_sand_poly.size() >= 3:
 		draw_colored_polygon(_t_wet_sand_poly, Color(0.68, 0.55, 0.34, 0.22))
 	for wi: int in range(_s_water_polys.size()):
@@ -1377,8 +1502,8 @@ func _draw() -> void:
 		wave_idx += 1
 
 	# 3. Seawall dike line, Harbor Quay & Saloon Square plazas, farm paddock & flowers.
-	draw_line(Vector2(ox, _s_dike_y), Vector2(ox + map_w, _s_dike_y), Color("6d7d74"), 3.5)
-	draw_line(Vector2(ox, _s_dike_y - 1.0), Vector2(ox + map_w, _s_dike_y - 1.0), Color("d5d3b5"), 1.0)
+	draw_line(Vector2(ox, _s_dike_y), Vector2(ox + map_w, _s_dike_y), Color("8d3927") if _c_typhoon_surge else Color("6d7d74"), 3.5)
+	draw_line(Vector2(ox, _s_dike_y - 1.0), Vector2(ox + map_w, _s_dike_y - 1.0), Color("f0a07a") if _c_typhoon_surge else Color("d5d3b5"), 1.0)
 	for pm: Rect2 in _s_plazas:
 		draw_rect(pm, _s_plaza_col)
 		draw_rect(pm, Color("8d7a58"), false, 1.5)
@@ -1423,7 +1548,14 @@ func _draw() -> void:
 		var itype: String = str(icon["type"])
 		var mp: Vector2 = icon["pos"] as Vector2
 		if itype == "roof":
-			_draw_roof_icon(mp, str(icon["kind"]))
+			var rkind: String = str(icon["kind"])
+			if rkind == "quarry":
+				var q_out_v: Variant = icon.get("q_outer")
+				var q_in_v: Variant = icon.get("q_inner")
+				if q_out_v is PackedVector2Array and q_in_v is PackedVector2Array:
+					draw_colored_polygon(q_out_v as PackedVector2Array, Color("544e46"))
+					draw_colored_polygon(q_in_v as PackedVector2Array, Color("9c9385"))
+			_draw_roof_icon(mp, rkind)
 			if _as_bool(icon.get("pond_ready")):
 				draw_circle(mp + Vector2(4.0, -4.0), 2.8, Color("512e1c"))
 				draw_circle(mp + Vector2(4.0, -4.0), 1.8, Color("ffd95e"))
@@ -1476,8 +1608,24 @@ func _draw() -> void:
 	draw_circle(_s_compass_center, 0.9, Color("fff6d6"))
 	if _font != null:
 		draw_string(_font, _s_compass_center + Vector2(-6.0, -20.0), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
+		draw_string(_font, _s_compass_center + Vector2(19.5, 4.5), "东", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.32, 0.18, 0.11, 0.72))
+		draw_string(_font, _s_compass_center + Vector2(-6.0, 29.0), "南", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.32, 0.18, 0.11, 0.72))
+		draw_string(_font, _s_compass_center + Vector2(-31.0, 4.5), "西", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.32, 0.18, 0.11, 0.72))
 
 		var ascent: float = _font.get_ascent(12)
+		if not _c_zone_badge_text.is_empty() and _c_zone_badge_rect.size.x > 0.0:
+			draw_rect(_c_zone_badge_rect, _c_zone_badge_fill)
+			draw_rect(_c_zone_badge_rect, _c_zone_badge_border, false, 1.2 if _c_typhoon_surge else 1.0)
+			draw_string(_font, _c_zone_badge_rect.position + Vector2(5.0, 2.0 + ascent), _c_zone_badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, _c_zone_badge_ink)
+
+		if _s_scale_bar_rect.size.x > 0.0:
+			draw_rect(_s_scale_bar_rect, Color(0.98, 0.93, 0.79, 0.88))
+			draw_rect(_s_scale_bar_rect, Color(0.51, 0.28, 0.17, 0.50), false, 1.0)
+			for sbi: int in range(_s_scale_bar_segs.size()):
+				var srect: Rect2 = _s_scale_bar_segs[sbi]
+				draw_rect(srect, Color("512e1c") if (sbi % 2) == 0 else Color("f6e4bc"))
+				draw_rect(srect, Color("512e1c"), false, 0.8)
+			draw_string(_font, _s_scale_bar_label_pos, "海里尺", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
 		if not _c_brief_text.is_empty():
 			draw_rect(_c_brief_rect, _c_brief_fill)
 			draw_rect(_c_brief_rect, _c_brief_border, false, 1.2 if (_c_typhoon_surge or _c_is_spring_tide) else 1.0)
@@ -1556,42 +1704,54 @@ func _draw() -> void:
 		draw_rect(_c_player_tag_rect, Color("c84539"))
 		draw_string(_font, _c_player_tag_rect.position + Vector2(4.0, 1.0 + _font.get_ascent(12)), _c_player_tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("fff6c7"))
 
-	# 8. Hover/keyboard selection overlay: animated sea/land dotted route preview & pulsing target ring.
+	# 8. Hover/keyboard selection overlay: cached tooltip/route math + animated preview & target ring.
 	if _hover_index >= 0 and _hover_index < _targets.size():
+		_ensure_hover_cache()
 		var target: Dictionary = _targets[_hover_index]
 		var mp: Vector2 = target["map_pos"] as Vector2
+		if not is_finite(mp.x) or not is_finite(mp.y):
+			return
 		var pulse: float = 0.5 + 0.5 * sin(_anim_time * 5.2)
-		if _c_scene == "overworld" and is_finite(_c_player_map.x) and is_finite(_c_player_map.y):
-			var dist: float = _c_player_map.distance_to(mp)
-			if dist >= 16.0:
-				var dir_n: Vector2 = (mp - _c_player_map) / dist
-				var steps: int = clampi(int(dist / 9.5), 3, 24)
-				var march: float = fposmod(_anim_time * 1.6, 1.0)
-				for si: int in range(steps):
-					var t_dot: float = (float(si) + march) / float(steps)
-					if t_dot <= 0.06 or t_dot >= 0.94:
-						continue
-					var dot_p: Vector2 = _c_player_map.lerp(mp, t_dot)
-					var over_sea: bool = dot_p.y < _s_dike_y
-					var rim_col: Color = Color(0.11, 0.30, 0.42, 0.70) if over_sea else Color(0.32, 0.18, 0.11, 0.65)
-					var core_col: Color = Color(0.84, 0.97, 1.0, 0.92) if over_sea else Color(1.0, 0.94, 0.73, 0.92)
-					draw_circle(dot_p, 2.3, rim_col)
-					draw_circle(dot_p, 1.3, core_col)
-				var tip_p: Vector2 = mp - dir_n * 10.5
-				var perp: Vector2 = Vector2(-dir_n.y, dir_n.x)
-				draw_line(tip_p, tip_p - dir_n * 4.2 + perp * 3.0, Color("59351e"), 2.0)
-				draw_line(tip_p, tip_p - dir_n * 4.2 - perp * 3.0, Color("59351e"), 2.0)
-				draw_line(tip_p, tip_p - dir_n * 4.0 + perp * 2.8, Color("fff0bb"), 1.1)
-				draw_line(tip_p, tip_p - dir_n * 4.0 - perp * 2.8, Color("fff0bb"), 1.1)
+		if _hover_route_valid:
+			draw_circle(_c_player_map, 9.2 + pulse * 1.4, Color(0.95, 0.74, 0.30, 0.45), false, 1.2, true)
+			var march: float = fposmod(_anim_time * 1.6, 1.0)
+			for si: int in range(_hover_route_steps):
+				var t_dot: float = (float(si) + march) / float(_hover_route_steps)
+				if t_dot <= 0.06 or t_dot >= 0.94:
+					continue
+				var dot_p: Vector2 = _c_player_map.lerp(mp, t_dot)
+				var over_sea: bool = dot_p.y < _s_dike_y
+				var rim_col: Color
+				var core_col: Color
+				if _hover_route_risk:
+					rim_col = Color(0.54, 0.16, 0.10, 0.82)
+					core_col = Color(1.0, 0.82, 0.74, 0.94)
+				elif over_sea:
+					rim_col = Color(0.11, 0.30, 0.42, 0.70)
+					core_col = Color(0.84, 0.97, 1.0, 0.92)
+				else:
+					rim_col = Color(0.32, 0.18, 0.11, 0.65)
+					core_col = Color(1.0, 0.94, 0.73, 0.92)
+				draw_circle(dot_p, 2.3, rim_col)
+				draw_circle(dot_p, 1.3, core_col)
+			var tip_p: Vector2 = mp - _hover_route_dir * 10.5
+			var perp: Vector2 = Vector2(-_hover_route_dir.y, _hover_route_dir.x)
+			var tip_rim := Color("7d2816") if _hover_route_risk else Color("59351e")
+			var tip_core := Color("ffd4c2") if _hover_route_risk else Color("fff0bb")
+			draw_line(tip_p, tip_p - _hover_route_dir * 4.2 + perp * 3.0, tip_rim, 2.0)
+			draw_line(tip_p, tip_p - _hover_route_dir * 4.2 - perp * 3.0, tip_rim, 2.0)
+			draw_line(tip_p, tip_p - _hover_route_dir * 4.0 + perp * 2.8, tip_core, 1.1)
+			draw_line(tip_p, tip_p - _hover_route_dir * 4.0 - perp * 2.8, tip_core, 1.1)
 		var pill_v: Variant = target.get("pill_rect")
 		if pill_v is Rect2:
 			var pill_r: Rect2 = pill_v as Rect2
 			if pill_r.size.x > 0.0 and pill_r.size.y > 0.0:
-				draw_rect(pill_r.grow(1.0), Color("d89b3c"), false, 1.8)
+				draw_rect(pill_r.grow(1.0), Color("c4472c") if _hover_route_risk else Color("d89b3c"), false, 1.8)
+		var ring_col := Color("c4472c") if _hover_route_risk else Color("d89b3c")
 		var halo_r: float = 9.0 + pulse * 4.2
 		var halo_a: float = 0.62 - pulse * 0.44
-		draw_circle(mp, halo_r, Color(0.95, 0.72, 0.28, halo_a), false, 1.6, true)
-		draw_circle(mp, 8.6 + pulse * 0.7, Color("d89b3c"), false, 2.0, true)
+		draw_circle(mp, halo_r, Color(ring_col.r, ring_col.g, ring_col.b, halo_a), false, 1.6, true)
+		draw_circle(mp, 8.6 + pulse * 0.7, ring_col, false, 2.0, true)
 		draw_circle(mp, 7.2 + pulse * 0.4, Color("fff0bb"), false, 1.0, true)
 		var tick_in: float = 10.2 + pulse * 0.8
 		var tick_out: float = tick_in + 2.6
@@ -1599,20 +1759,85 @@ func _draw() -> void:
 		draw_line(mp + Vector2(0.0, tick_in), mp + Vector2(0.0, tick_out), Color("fff0bb"), 1.2)
 		draw_line(mp + Vector2(-tick_in, 0.0), mp + Vector2(-tick_out, 0.0), Color("fff0bb"), 1.2)
 		draw_line(mp + Vector2(tick_in, 0.0), mp + Vector2(tick_out, 0.0), Color("fff0bb"), 1.2)
-		if _font != null:
-			var tlabel: String = str(target["label"])
-			var thint: String = str(target.get("hint", ""))
-			var suffix: String = " · 仅室外可寻路"
-			if _c_scene == "overworld":
-				var wpos_t: Variant = target.get("world_pos")
-				var eta_part: String = ""
-				if _is_finite_vec2(wpos_t):
-					var wdist: float = _c_player_world.distance_to(wpos_t as Vector2)
-					if wdist >= 24.0:
-						eta_part = " · 约%d秒" % maxi(1, roundi(wdist / 65.0))
-				suffix = eta_part + " · 点击前往"
-			var tooltip: String = tlabel + ((" (" + thint + ")") if not thint.is_empty() else "") + suffix
-			_draw_tooltip(tooltip, mp, 12, Color("fff0bb"), Color("59351e"))
+		if _font != null and not _hover_tt_text.is_empty() and _hover_tt_badge.size.x > 0.0:
+			var sh_rect := Rect2(_hover_tt_badge.position + Vector2(2.0, 2.0), _hover_tt_badge.size)
+			draw_rect(sh_rect, Color(0.18, 0.10, 0.04, 0.30))
+			draw_rect(_hover_tt_badge, _hover_tt_fill)
+			draw_rect(Rect2(_hover_tt_badge.position, Vector2(3.0, _hover_tt_badge.size.y)), _hover_tt_accent)
+			draw_rect(_hover_tt_badge, _hover_tt_border, false, 1.2)
+			draw_string(_font, _hover_tt_text_pos, _hover_tt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, _hover_tt_ink)
+
+func _ensure_hover_cache() -> void:
+	if _hover_cache_valid and _hover_cache_idx == _hover_index:
+		return
+	_hover_cache_idx = _hover_index
+	_hover_cache_valid = true
+	_hover_tt_text = ""
+	_hover_tt_badge = Rect2()
+	_hover_route_valid = false
+	_hover_route_risk = false
+	_hover_route_dist = 0.0
+	_hover_route_dir = Vector2.ZERO
+	_hover_route_steps = 0
+	if _hover_index < 0 or _hover_index >= _targets.size():
+		return
+	var target: Dictionary = _targets[_hover_index]
+	var mp: Vector2 = target["map_pos"] as Vector2
+	if not is_finite(mp.x) or not is_finite(mp.y):
+		return
+	var thint: String = str(target.get("hint", ""))
+	var tkind: String = str(target.get("kind", "landmark"))
+	var is_risk: bool = thint.contains("禁滩")
+	_hover_route_risk = is_risk
+	if _c_scene == "overworld" and is_finite(_c_player_map.x) and is_finite(_c_player_map.y):
+		var dist: float = _c_player_map.distance_to(mp)
+		if is_finite(dist) and dist >= 16.0:
+			_hover_route_valid = true
+			_hover_route_dist = dist
+			_hover_route_dir = (mp - _c_player_map) / dist
+			_hover_route_steps = clampi(int(dist / 9.5), 3, 24)
+	if _font == null:
+		return
+	var tlabel: String = str(target["label"])
+	var suffix: String = " · 仅室外可寻路"
+	if _c_scene == "overworld":
+		var wpos_t: Variant = target.get("world_pos")
+		var eta_part: String = ""
+		if _is_finite_vec2(wpos_t):
+			var wdist: float = _c_player_world.distance_to(wpos_t as Vector2)
+			if is_finite(wdist) and wdist >= 24.0:
+				eta_part = " · 约%d秒" % maxi(1, roundi(wdist / 65.0))
+		suffix = eta_part + (" · 注意风浪" if is_risk else " · 点击/Enter前往")
+	_hover_tt_text = tlabel + ((" (" + thint + ")") if not thint.is_empty() else "") + suffix
+	if is_risk:
+		_hover_tt_fill = Color("fde8dc")
+		_hover_tt_border = Color("a63c24")
+		_hover_tt_ink = Color("7d2816")
+		_hover_tt_accent = Color("c4472c")
+	elif not thint.is_empty():
+		_hover_tt_fill = Color("fff3c8")
+		_hover_tt_border = Color("a65329")
+		_hover_tt_ink = Color("512e1c")
+		_hover_tt_accent = Color("d89228")
+	elif tkind == "fish" or tkind == "npc":
+		_hover_tt_fill = Color("eef7f4")
+		_hover_tt_border = Color("2a6470")
+		_hover_tt_ink = Color("1e444c")
+		_hover_tt_accent = Color("3b8ea5")
+	else:
+		_hover_tt_fill = Color("fff0bb")
+		_hover_tt_border = Color("59351e")
+		_hover_tt_ink = Color("59351e")
+		_hover_tt_accent = Color("b47a32")
+	var extent: Vector2 = _font.get_string_size(_hover_tt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(12.0, 5.0)
+	var tt_offsets: Array[Vector2] = [
+		Vector2(12.0, 10.0),
+		Vector2(-extent.x - 12.0, 10.0),
+		Vector2(12.0, -extent.y - 10.0),
+		Vector2(-extent.x - 12.0, -extent.y - 10.0)
+	]
+	_hover_tt_badge = _pick_badge_rect(extent, mp, tt_offsets, _c_hud_rects)
+	_hover_tt_text_pos = _hover_tt_badge.position + Vector2(7.0, 2.5 + _font.get_ascent(12))
 
 func _draw_tooltip(text: String, anchor: Vector2, font_size: int, fill: Color, ink: Color) -> void:
 	var extent: Vector2 = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).ceil() + Vector2(8.0, 4.0)
@@ -1656,6 +1881,7 @@ func _notification(what: int) -> void:
 		_static_dirty = true
 		_tide_dirty = true
 		_state_dirty = true
+		_hover_cache_valid = false
 		queue_redraw()
 	elif what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
 		var active_vis: bool = is_inside_tree() and is_visible_in_tree()
