@@ -137,6 +137,7 @@ var _c_is_spring_tide: bool = false
 var _c_typhoon_surge: bool = false
 var _c_flats_walkable: bool = false
 var _c_deep_exposed: bool = false
+var _cache_orchard_sig: int = -1
 
 # Hover tooltip & route preview cache (zero per-frame string/layout allocations while animating)
 var _hover_cache_idx: int = -2
@@ -212,6 +213,7 @@ func _exit_tree() -> void:
 	_hover_cache_valid = false
 	_hover_index = -1
 	_hover_target_id = ""
+	_cache_orchard_sig = -1
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not is_finite(delta) or delta <= 0.0:
@@ -592,6 +594,34 @@ func _pill_candidates(extent: Vector2, style: String, pref: Vector2) -> Array[Ve
 			Vector2(36.0, -half_h),
 			Vector2(-ew - 36.0, -half_h)
 		]
+	elif style == "orchard":
+		out = [
+			pref - Vector2(half_w, half_h),
+			Vector2(6.0, -eh - 3.0),
+			Vector2(6.0, 6.0),
+			Vector2(-ew - 6.0, -eh - 3.0),
+			Vector2(-ew - 6.0, 6.0),
+			Vector2(-half_w, -eh - 8.0),
+			Vector2(-half_w, 8.0),
+			Vector2(10.0, -half_h),
+			Vector2(-ew - 10.0, -half_h),
+			Vector2(-half_w, -eh - 20.0),
+			Vector2(-half_w, 20.0),
+			Vector2(14.0, -eh - 12.0),
+			Vector2(-ew - 14.0, -eh - 12.0),
+			Vector2(14.0, 14.0),
+			Vector2(-ew - 14.0, 14.0),
+			Vector2(22.0, -half_h),
+			Vector2(-ew - 22.0, -half_h),
+			Vector2(-half_w, -eh - 34.0),
+			Vector2(-half_w, 34.0),
+			Vector2(26.0, -eh - 24.0),
+			Vector2(-ew - 26.0, -eh - 24.0),
+			Vector2(26.0, 26.0),
+			Vector2(-ew - 26.0, 26.0),
+			Vector2(36.0, -half_h),
+			Vector2(-ew - 36.0, -half_h)
+		]
 	elif style == "cart":
 		out = [
 			Vector2(-half_w, -eh - 8.0),
@@ -678,10 +708,52 @@ func _ensure_caches() -> bool:
 	if need_tide:
 		_rebuild_tide_cache(samples, fallback_wl, dike_top, s0, sm, s1)
 
+	var orchard_sig: int = _compute_orchard_sig()
+	if orchard_sig != _cache_orchard_sig:
+		_state_dirty = true
+
 	if _state_dirty:
 		_rebuild_state_cache(geom)
 
 	return true
+
+func _compute_orchard_sig() -> int:
+	var trees_v: Variant = _state.get("fruit_trees")
+	if not (trees_v is Array):
+		return 0
+	var trees: Array = trees_v as Array
+	var wpos_raw: Variant = _state.get("player")
+	var has_p: bool = _is_finite_vec2(wpos_raw)
+	var ppos: Vector2 = (wpos_raw as Vector2) if has_p else Vector2(60.0, 235.0)
+	var mask: int = 0
+	var ready_cnt: int = 0
+	var nearest_idx: int = -1
+	var nearest_d2: float = INF
+	var nearest_bx: int = 0
+	var nearest_by: int = 0
+	var lim: int = mini(trees.size(), 20)
+	for ti: int in range(lim):
+		var item: Variant = trees[ti]
+		if not (item is Dictionary):
+			continue
+		var td: Dictionary = item as Dictionary
+		var fr: bool = _as_bool(td.get("fruit_ready"))
+		var sr: bool = _as_bool(td.get("sap_ready"))
+		var bits: int = (1 if fr else 0) | (2 if sr else 0)
+		mask = (mask << 2) | bits
+		if bits == 0:
+			continue
+		ready_cnt += 1
+		var tp_raw: Variant = td.get("pos")
+		if _is_finite_vec2(tp_raw):
+			var tp: Vector2 = tp_raw as Vector2
+			var d2: float = tp.distance_squared_to(ppos)
+			if is_finite(d2) and (nearest_idx < 0 or d2 < nearest_d2):
+				nearest_idx = ti
+				nearest_d2 = d2
+				nearest_bx = clampi(floori(tp.x / 32.0), 0, 31)
+				nearest_by = clampi(floori(tp.y / 32.0), 0, 15)
+	return (((((mask << 4) | mini(ready_cnt, 15)) << 4) | mini(nearest_idx + 1, 15)) << 9) | (nearest_bx << 4) | nearest_by
 
 func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_origin: Vector2, bus_pos: Vector2) -> void:
 	_static_dirty = false
@@ -1509,7 +1581,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 					"style": "npc"
 				})
 
-	# Player position (reserve pin rect before pills so pills avoid player pin)
+	# Player position (computed before orchard scan so nearest ready fruit tree is relative to player)
 	var wpos_raw: Variant = _state.get("player")
 	_c_player_world = (wpos_raw as Vector2) if _is_finite_vec2(wpos_raw) else Vector2(60.0, 235.0)
 	if _c_scene != "overworld":
@@ -1518,6 +1590,73 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			_c_player_world = _c_places[mapped_key] as Vector2
 	_c_player_map = _to_map(_c_player_world)
 	icon_rects.append(Rect2(_c_player_map - Vector2(7.5, 7.5), Vector2(15.0, 15.0)))
+
+	# Ready fruit trees: draw warm orchard markers for every ready tree + ONE navigable pill for nearest ready tree
+	var orchard_ready_trees: int = 0
+	var orchard_ready_items: int = 0
+	var has_nearest_tree: bool = false
+	var nearest_tree_pos := Vector2.ZERO
+	var nearest_tree_mp := Vector2.ZERO
+	var nearest_tree_d2: float = INF
+	var nearest_tree_fruit: bool = false
+	var nearest_tree_sap: bool = false
+	for raw_tree: Variant in _as_array(_state.get("fruit_trees")):
+		if not (raw_tree is Dictionary):
+			continue
+		var td: Dictionary = raw_tree as Dictionary
+		var fruit_r: bool = _as_bool(td.get("fruit_ready"))
+		var sap_r: bool = _as_bool(td.get("sap_ready"))
+		if not fruit_r and not sap_r:
+			continue
+		var tpos_raw: Variant = td.get("pos")
+		if not _is_finite_vec2(tpos_raw):
+			continue
+		var tpos: Vector2 = tpos_raw as Vector2
+		if tpos.x < 0.0 or tpos.x > 640.0 or tpos.y < 0.0 or tpos.y > 360.0:
+			continue
+		orchard_ready_trees += 1
+		if fruit_r:
+			orchard_ready_items += 1
+		if sap_r:
+			orchard_ready_items += 1
+		var tmp: Vector2 = _to_map(tpos)
+		_c_icon_draws.append({
+			"type": "orchard_tree",
+			"pos": tmp,
+			"fruit_ready": fruit_r,
+			"sap_ready": sap_r
+		})
+		icon_rects.append(Rect2(tmp - Vector2(5.5, 5.5), Vector2(11.0, 11.0)))
+		var td2: float = tpos.distance_squared_to(_c_player_world)
+		if is_finite(td2) and (not has_nearest_tree or td2 < nearest_tree_d2):
+			has_nearest_tree = true
+			nearest_tree_d2 = td2
+			nearest_tree_pos = tpos
+			nearest_tree_mp = tmp
+			nearest_tree_fruit = fruit_r
+			nearest_tree_sap = sap_r
+	if orchard_ready_items > 0 and has_nearest_tree:
+		var ready_kind_txt: String = "果实与树液" if (nearest_tree_fruit and nearest_tree_sap) else ("果实" if nearest_tree_fruit else "树液")
+		var orchard_hint: String = "%s可收（共%d棵%d处）· 点击前往，靠近按E" % [ready_kind_txt, orchard_ready_trees, orchard_ready_items]
+		var orchard_tidx: int = _targets.size()
+		_targets.append({
+			"id": "orchard:ready",
+			"key": "orchard_ready",
+			"map_pos": nearest_tree_mp,
+			"world_pos": nearest_tree_pos,
+			"label": "可收果树",
+			"kind": "orchard",
+			"pill_rect": Rect2(),
+			"hint": orchard_hint
+		})
+		pending_pills.append({
+			"target_idx": orchard_tidx,
+			"pos": nearest_tree_mp,
+			"label": "可收果树",
+			"pref": Vector2(-12.0, 14.0),
+			"style": "orchard"
+		})
+	_cache_orchard_sig = _compute_orchard_sig()
 
 	# Pass 2 of state-layout: place all pill badges cleanly without overlapping other pills, HUD, or icons
 	_c_player_tag = ""
@@ -1530,7 +1669,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			var style: String = str(pspec["style"])
 			var target_idx: int = _as_int(pspec.get("target_idx"), -1)
 			var sz: Vector2 = _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-			var pad_x: float = 8.0 if style == "npc" else 6.0
+			var pad_x: float = 8.0 if (style == "npc" or style == "orchard") else 6.0
 			var extent: Vector2 = sz.ceil() + Vector2(pad_x, 2.0)
 			var pref: Vector2 = pspec["pref"] as Vector2
 			var candidates: Array[Vector2] = _pill_candidates(extent, style, pref)
@@ -1545,6 +1684,11 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			if style == "cart":
 				fill_col = Color(0.99, 0.91, 0.72, 0.94)
 				border_col = Color("b8442a")
+			elif style == "orchard":
+				fill_col = Color("fdebc6")
+				border_col = Color("b85d1e")
+				ink_col = Color("6e2f10")
+				tx_off = 4.0
 			elif style == "npc":
 				fill_col = Color("dcefe0")
 				border_col = Color("285356")
@@ -1577,7 +1721,11 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			Vector2(10.0, -textent.y * 0.5),
 			Vector2(-textent.x - 10.0, -textent.y * 0.5),
 			Vector2(-textent.x * 0.5, -textent.y - 22.0),
-			Vector2(-textent.x * 0.5, 22.0)
+			Vector2(-textent.x * 0.5, 22.0),
+			Vector2(12.0, -textent.y - 12.0),
+			Vector2(-textent.x - 12.0, -textent.y - 12.0),
+			Vector2(12.0, 14.0),
+			Vector2(-textent.x - 12.0, 14.0)
 		]
 		_c_player_tag_rect = _pick_pill_rect(textent, _c_player_map, tag_candidates, placed_rects, icon_rects)
 
@@ -1777,6 +1925,15 @@ func _draw() -> void:
 		elif itype == "npc":
 			draw_circle(mp, 4.0, Color("1a3147"))
 			draw_circle(mp, 2.8, Color("47b8c9"))
+		elif itype == "orchard_tree":
+			draw_circle(mp, 4.6, Color("3c2614"))
+			draw_circle(mp, 3.5, Color("4c8f40"))
+			draw_circle(mp + Vector2(-1.0, -1.0), 1.8, Color("7ac25c"))
+			if _as_bool(icon.get("fruit_ready")):
+				draw_circle(mp + Vector2(1.4, -0.8), 1.5, Color("f06c3e"))
+				draw_circle(mp + Vector2(1.0, -1.2), 0.7, Color("fff3c4"))
+			if _as_bool(icon.get("sap_ready")):
+				draw_circle(mp + Vector2(-1.2, 1.4), 1.3, Color("ffd24c"))
 
 	if _c_has_home:
 		var dot_dx: float = clampf(10.0 * _map_scale.x, 8.0, 14.0)

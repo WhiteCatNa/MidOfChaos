@@ -17,6 +17,18 @@ const SELECTED_FILL := Color("ffd08a")
 const WOOD := Color("a96432")
 const GOLD := Color("e6a438")
 const RUST := Color("bd492a")
+const ORCHARD_LANDMARK_NAMES: Dictionary = {
+	"home": "外婆小屋",
+	"coop": "鸡舍",
+	"barn": "牲口棚",
+	"pond": "鱼塘",
+	"shop": "渔具铺",
+	"saloon": "阿珍餐厅",
+	"hall": "公所",
+	"smith": "铁匠铺",
+	"museum": "标本屋",
+	"dock": "码头"
+}
 
 var _root: Control
 var _hud: Control
@@ -255,6 +267,9 @@ var _world_scan_plots_ref: Variant = null
 var _world_scan_trees_ref: Variant = null
 var _world_scan_rewards_ref: Variant = null
 var _world_scan_msec := -1
+var _world_scan_player_bx := -9999
+var _world_scan_player_by := -9999
+var _world_scan_trees_sig := -1
 var _battle_panel: PanelContainer
 var _battle_title: Label
 var _battle_text: Label
@@ -542,6 +557,9 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_fish_detail_sig = ""
 	_world_scan_valid = false
 	_world_scan_summary = {}
+	_world_scan_player_bx = -9999
+	_world_scan_player_by = -9999
+	_world_scan_trees_sig = -1
 	_farm_panel_dirty = true
 	_hotbar.clear()
 	_status_chip_panels.clear()
@@ -1721,17 +1739,118 @@ func _inventory_sig(inventory: Array, hotbar: int, day: int) -> String:
 		])
 	return "|".join(parts)
 
-func _count_ready_orchard_trees(state: Dictionary) -> int:
-	var orchard_ready := 0
+func _fruit_trees_ready_sig(trees_val: Variant) -> int:
+	if not trees_val is Array:
+		return 0
+	var arr: Array = trees_val as Array
+	var sig: int = 0
+	var lim: int = mini(arr.size(), 24)
+	for ti: int in range(lim):
+		var item: Variant = arr[ti]
+		if not item is Dictionary:
+			continue
+		var td: Dictionary = item as Dictionary
+		var bits: int = (1 if _as_bool(td.get("fruit_ready")) else 0) | (2 if _as_bool(td.get("sap_ready")) else 0)
+		sig = (sig << 2) | bits
+	return (sig << 5) | mini(arr.size(), 31)
+
+func _scan_orchard_summary(state: Dictionary) -> Dictionary:
+	var ready_trees := 0
+	var ready_fruit := 0
+	var ready_sap := 0
+	var has_nearest := false
+	var nearest_pos := Vector2.ZERO
+	var nearest_d2 := INF
+	var raw_player: Variant = state.get("player")
+	var has_player: bool = raw_player is Vector2 and is_finite((raw_player as Vector2).x) and is_finite((raw_player as Vector2).y)
+	var player_pos: Vector2 = (raw_player as Vector2) if has_player else Vector2.ZERO
 	var trees: Variant = state.get("fruit_trees", [])
 	if trees is Array:
-		for tree: Variant in trees:
-			if not tree is Dictionary: continue
-			var fruit_ready: bool = _as_bool((tree as Dictionary).get("fruit_ready"))
-			var sap_ready: bool = _as_bool((tree as Dictionary).get("sap_ready"))
-			if fruit_ready or sap_ready:
-				orchard_ready += 1
-	return orchard_ready
+		for tree: Variant in trees as Array:
+			if not tree is Dictionary:
+				continue
+			var td: Dictionary = tree as Dictionary
+			var fruit_ready: bool = _as_bool(td.get("fruit_ready"))
+			var sap_ready: bool = _as_bool(td.get("sap_ready"))
+			if not fruit_ready and not sap_ready:
+				continue
+			ready_trees += 1
+			if fruit_ready:
+				ready_fruit += 1
+			if sap_ready:
+				ready_sap += 1
+			var raw_pos: Variant = td.get("pos")
+			if raw_pos is Vector2:
+				var tp: Vector2 = raw_pos as Vector2
+				if is_finite(tp.x) and is_finite(tp.y):
+					if has_player:
+						var d2: float = tp.distance_squared_to(player_pos)
+						if is_finite(d2) and (not has_nearest or d2 < nearest_d2):
+							has_nearest = true
+							nearest_d2 = d2
+							nearest_pos = tp
+					elif not has_nearest:
+						has_nearest = true
+						nearest_pos = tp
+	var ready_items: int = ready_fruit + ready_sap
+	var hint := ""
+	if has_nearest:
+		var best_name := ""
+		var best_pos := Vector2.ZERO
+		var best_d2 := INF
+		for p: Variant in _as_array(state.get("places")):
+			if not p is Dictionary:
+				continue
+			var pd: Dictionary = p as Dictionary
+			var pkey := str(pd.get("key", ""))
+			if not ORCHARD_LANDMARK_NAMES.has(pkey):
+				continue
+			var ppos_raw: Variant = pd.get("pos")
+			if ppos_raw is Vector2:
+				var ppos: Vector2 = ppos_raw as Vector2
+				if is_finite(ppos.x) and is_finite(ppos.y):
+					var ld2: float = nearest_pos.distance_squared_to(ppos)
+					if is_finite(ld2) and ld2 < best_d2:
+						best_d2 = ld2
+						best_pos = ppos
+						best_name = str(ORCHARD_LANDMARK_NAMES[pkey])
+		if best_name.is_empty():
+			var geom: Dictionary = _as_dict(state.get("layout_geometry"))
+			for lm: Variant in _as_array(geom.get("landmarks")):
+				if not lm is Dictionary:
+					continue
+				var lmd: Dictionary = lm as Dictionary
+				var lkey := str(lmd.get("id", ""))
+				if not ORCHARD_LANDMARK_NAMES.has(lkey):
+					continue
+				var lpos_raw: Variant = lmd.get("pos")
+				if lpos_raw is Vector2:
+					var lpos: Vector2 = lpos_raw as Vector2
+					if is_finite(lpos.x) and is_finite(lpos.y):
+						var gd2: float = nearest_pos.distance_squared_to(lpos)
+						if is_finite(gd2) and gd2 < best_d2:
+							best_d2 = gd2
+							best_pos = lpos
+							best_name = str(ORCHARD_LANDMARK_NAMES[lkey])
+		if not best_name.is_empty():
+			var delta: Vector2 = nearest_pos - best_pos
+			var dir_label := "旁"
+			if delta.length_squared() >= 144.0:
+				if absf(delta.x) >= absf(delta.y):
+					dir_label = "东侧" if delta.x > 0.0 else "西侧"
+				else:
+					dir_label = "南侧" if delta.y > 0.0 else "北侧"
+			hint = best_name + dir_label
+	return {
+		"ready_trees": ready_trees,
+		"ready_fruit": ready_fruit,
+		"ready_sap": ready_sap,
+		"ready_items": ready_items,
+		"hint": hint,
+	}
+
+func _count_ready_orchard_trees(state: Dictionary) -> int:
+	return _as_int(_scan_orchard_summary(state).get("ready_trees"), 0)
 
 func _is_pond_ready(state: Dictionary) -> bool:
 	var rewards: Variant = state.get("community_rewards")
@@ -1751,6 +1870,15 @@ func _scan_world_hud_summary(state: Dictionary) -> Dictionary:
 	var plots_val: Variant = state.get("plots")
 	var trees_val: Variant = state.get("fruit_trees")
 	var rewards_val: Variant = state.get("community_rewards")
+	var trees_sig: int = _fruit_trees_ready_sig(trees_val)
+	var raw_player: Variant = state.get("player")
+	var player_bx: int = -9999
+	var player_by: int = -9999
+	if raw_player is Vector2:
+		var pv: Vector2 = raw_player as Vector2
+		if is_finite(pv.x) and is_finite(pv.y):
+			player_bx = floori(pv.x / 32.0)
+			player_by = floori(pv.y / 32.0)
 	var now_msec: int = Time.get_ticks_msec()
 	if _world_scan_valid \
 			and scene_key == _world_scan_scene \
@@ -1758,6 +1886,9 @@ func _scan_world_hud_summary(state: Dictionary) -> Dictionary:
 			and ship_cnt == _world_scan_ship_cnt \
 			and cart_today == _world_scan_cart \
 			and minute_bucket == _world_scan_minute_bucket \
+			and trees_sig == _world_scan_trees_sig \
+			and player_bx == _world_scan_player_bx \
+			and player_by == _world_scan_player_by \
 			and is_same(farm_val, _world_scan_farm_ref) \
 			and is_same(machines_val, _world_scan_machines_ref) \
 			and is_same(hus_val, _world_scan_hus_ref) \
@@ -1798,7 +1929,10 @@ func _scan_world_hud_summary(state: Dictionary) -> Dictionary:
 			var raw_growth: Variant = (pl as Dictionary).get("growth")
 			if (raw_growth is float or raw_growth is int) and is_finite(float(raw_growth)) and float(raw_growth) >= 0.99:
 				plot_ready += 1
-	var orchard_ready := _count_ready_orchard_trees(state)
+	var orchard: Dictionary = _scan_orchard_summary(state)
+	var orchard_ready_trees: int = _as_int(orchard.get("ready_trees"), 0)
+	var orchard_ready_items: int = _as_int(orchard.get("ready_items"), 0)
+	var orchard_hint: String = str(orchard.get("hint", ""))
 	var pond_ready := _is_pond_ready(state)
 	_world_scan_summary = {
 		"mature": mature,
@@ -1806,7 +1940,10 @@ func _scan_world_hud_summary(state: Dictionary) -> Dictionary:
 		"m_ready": m_ready,
 		"hus_ready": hus_ready,
 		"plot_ready": plot_ready,
-		"orchard_ready": orchard_ready,
+		"orchard_ready": orchard_ready_trees,
+		"orchard_ready_trees": orchard_ready_trees,
+		"orchard_ready_items": orchard_ready_items,
+		"orchard_hint": orchard_hint,
 		"pond_ready": pond_ready,
 	}
 	_world_scan_valid = true
@@ -1822,6 +1959,9 @@ func _scan_world_hud_summary(state: Dictionary) -> Dictionary:
 	_world_scan_trees_ref = trees_val
 	_world_scan_rewards_ref = rewards_val
 	_world_scan_msec = now_msec
+	_world_scan_player_bx = player_bx
+	_world_scan_player_by = player_by
+	_world_scan_trees_sig = trees_sig
 	return _world_scan_summary
 
 func _collect_status_chips(state: Dictionary, summary: Dictionary = {}) -> Array[Dictionary]:
@@ -1837,9 +1977,9 @@ func _collect_status_chips(state: Dictionary, summary: Dictionary = {}) -> Array
 	var m_ready := _as_int(scan.get("m_ready"), 0)
 	if m_ready > 0 and chips.size() < 2:
 		chips.append({"text": "成品 %d 件" % m_ready, "stroke": Color("4a8a44")})
-	var orchard_ready := _as_int(scan.get("orchard_ready"), 0)
-	if orchard_ready > 0 and chips.size() < 2:
-		chips.append({"text": "果树 %d 处可收" % orchard_ready, "stroke": Color("d67a32")})
+	var orchard_ready_items := _as_int(scan.get("orchard_ready_items"), _as_int(scan.get("orchard_ready"), 0))
+	if orchard_ready_items > 0 and chips.size() < 2:
+		chips.append({"text": "果树 %d 处可收" % orchard_ready_items, "stroke": Color("d67a32")})
 	if _as_bool(scan.get("pond_ready")) and chips.size() < 2:
 		chips.append({"text": "鱼塘可收", "stroke": Color("3b8ea5")})
 	return chips
@@ -2633,6 +2773,9 @@ func reset_session_ui() -> void:
 	_fish_detail_sig = ""
 	_world_scan_valid = false
 	_world_scan_summary = {}
+	_world_scan_player_bx = -9999
+	_world_scan_player_by = -9999
+	_world_scan_trees_sig = -1
 	_farm_panel_dirty = true
 	for button: Button in _hotbar:
 		if is_instance_valid(button) and button.has_meta("slot_widgets"):
@@ -2721,9 +2864,14 @@ func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
 	var plot_ready := _as_int(scan.get("plot_ready"), 0)
 	if plot_ready > 0:
 		tips.append("潮间养殖架 %d 处已成熟" % plot_ready)
-	var orchard_ready := _as_int(scan.get("orchard_ready"), 0)
-	if orchard_ready > 0:
-		tips.append("果园 %d 棵树有果实或树液可收" % orchard_ready)
+	var orchard_trees := _as_int(scan.get("orchard_ready_trees"), _as_int(scan.get("orchard_ready"), 0))
+	var orchard_items := _as_int(scan.get("orchard_ready_items"), orchard_trees)
+	var orchard_hint := str(scan.get("orchard_hint", ""))
+	if orchard_items > 0:
+		if not orchard_hint.is_empty():
+			tips.append("果树 %d 棵(%d处)可收 · %s，靠近按E / M海图导航" % [orchard_trees, orchard_items, orchard_hint])
+		else:
+			tips.append("果树 %d 棵(%d处)可收 · 靠近按E / M海图导航" % [orchard_trees, orchard_items])
 	if _as_bool(scan.get("pond_ready")):
 		tips.append("鱼塘已有鱼籽产物可收取")
 	if tips.is_empty():
