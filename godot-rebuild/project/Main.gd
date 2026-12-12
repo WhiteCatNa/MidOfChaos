@@ -27,6 +27,24 @@ const MAX_FRAME_BURSTS := 4
 const TRANSITION_NAVY: Color = Color(0.05, 0.08, 0.16, 1.0)
 const TRANSITION_MINE: Color = Color(0.04, 0.05, 0.09, 1.0)
 const TRANSITION_DAWN: Color = Color(0.98, 0.84, 0.58, 1.0)
+enum TransitionState { IDLE, HOLD, FADE_OUT }
+const TRANSITION_HOLD_SEC: float = 0.028
+const TRANSITION_PRIORITY_SCENE: int = 0
+const TRANSITION_PRIORITY_WARP: int = 1
+const TRANSITION_PRIORITY_DAWN: int = 2
+const CAM_LOOKAHEAD_MAX: Vector2 = Vector2(5.5, 3.5)
+const CAM_LOOKAHEAD_DASH_MULT: float = 1.35
+const CAM_LOOKAHEAD_IN_RATE: float = 5.2
+const CAM_LOOKAHEAD_OUT_RATE: float = 6.8
+const CAM_TRAUMA_DECAY: float = 2.6
+const CAM_TRAUMA_MAX_OFFSET: float = 3.2
+const CAM_TOTAL_SHAKE_MAX: float = 4.5
+const CAM_TELEPORT_DIST_SQ: float = 784.0
+const HITSTOP_MAX_SEC: float = 0.055
+const INPUT_BUFFER_WINDOW: float = 0.14
+const DASH_BUFFER_MAX_REMAIN: float = 0.15
+const TOAST_GAP_SEC: float = 0.18
+const CELEBRATION_GAP_SEC: float = 0.35
 ## Tests and alternate profiles set this absolute path before add_child/ready.
 ## The normal application uses its own user directory when it is empty.
 @export var save_path_override: String = ""
@@ -81,6 +99,8 @@ var _fx_farm_ref: Variant = null
 var _fx_mobs: Dictionary = {}
 var _fx_rocks_broken := 0
 var _fx_broken_rocks: Dictionary = {}
+var _fx_mine_rocks_ref: Variant = null
+var _fx_mine_mobs_ref: Variant = null
 var _fx_pending_prof := -1
 var _fx_knockout_count := 0
 var _fx_rescue_count := 0
@@ -89,14 +109,27 @@ var _fx_frame_popup_slot := 0
 var _fx_frame_bursts := 0
 var _fx_frame_sfx: Dictionary = {}
 var _toast_queue: Array[String] = []
+var _toast_cooldown: float = 0.0
+var _toast_was_busy: bool = false
 var _celebration_queue: Array[Dictionary] = []
+var _celebration_cooldown: float = 0.0
+var _celebration_was_busy: bool = false
 var _cam_synced := false
 var _cam_last_pos := Vector2.INF
 var _cam_last_zoom := Vector2.ZERO
+var _cam_world_bounds: Vector2 = Vector2(640.0, 360.0)
+var _cam_lookahead: Vector2 = Vector2.ZERO
+var _cam_trauma: float = 0.0
+var _cam_shake_phase: float = 0.0
+var _cam_last_player_pos: Vector2 = Vector2.INF
+var _hitstop_timer: float = 0.0
 var _suppress_next_pickup_fx := false
 var _pending_click_interact := false
 var _pending_click_target: Dictionary = {}
 var _hold_interact_timer := 0.0
+var _dash_buffer_timer: float = 0.0
+var _interact_buffer_timer: float = 0.0
+var _eat_buffer_timer: float = 0.0
 var _quest_sync_day := -1
 var _quest_sync_scene := ""
 var _dash_timer := 0.0
@@ -110,10 +143,14 @@ var _action_combo := 0
 var _action_combo_timer := 0.0
 var _transition_layer: CanvasLayer = null
 var _transition_rect: ColorRect = null
+var _transition_state: int = TransitionState.IDLE
+var _transition_hold_time: float = 0.0
 var _transition_time: float = 0.0
 var _transition_duration: float = 0.16
 var _transition_peak_alpha: float = 0.65
 var _transition_color: Color = TRANSITION_NAVY
+var _transition_priority: int = TRANSITION_PRIORITY_SCENE
+var _transition_frame_id: int = -1
 var _suppress_next_transition: bool = false
 var _cam_impulse_dir: Vector2 = Vector2.ZERO
 var _cam_impulse_strength: float = 0.0
@@ -121,8 +158,16 @@ var _cam_impulse_time: float = 0.0
 var _cam_impulse_duration: float = 0.12
 var _atmo_time: float = 0.0
 var _atmo_sync_accum: float = 0.0
+var _atmo_last_key: String = ""
 var _fallback_atmo_layer: Node = null
 var _atmo_fallback_checked: bool = false
+var _audio_mix_profile: Dictionary = {
+	"music_db_offset": 0.0,
+	"ambience_db_offset": 0.0,
+	"music_pitch": 1.0,
+	"ambience_pitch": 1.0,
+}
+var _audio_mix_sync_accum: float = 0.0
 
 static func _as_bool(value: Variant, fallback: bool = false) -> bool:
 	return value if value is bool else fallback
@@ -371,6 +416,72 @@ func _setup_audio() -> void:
 	for channel: String in _audio_levels:
 		_audio_director.set_volume(channel, float(_audio_levels[channel]))
 
+func _sync_audio_mix_profile() -> void:
+	if not is_instance_valid(_audio_director) or not _audio_director.has_method("set_mix_profile") or state.is_empty():
+		return
+	var scene: String = str(state.get("scene_key", ""))
+	var minute: float = _float_or(state.get("minute"), 720.0)
+	var season: int = clampi(_int_or(state.get("season"), 0), 0, 3)
+	var weather: String = str(state.get("weather", "晴"))
+	var typhoon: bool = _as_bool(state.get("tide_typhoon_surge", false))
+	var storm: bool = typhoon or weather.contains("风") or weather.contains("雷")
+	var rainy: bool = storm or weather.contains("雨")
+	var tide_h: float = clampf(_float_or(state.get("tide_height"), 0.5), 0.0, 1.0)
+	var spring_tide: bool = _as_bool(state.get("is_spring_tide", false))
+	var in_boat: bool = _as_bool(state.get("in_boat", false))
+	var modal_open: bool = ui != null and ui.is_modal_open()
+	var is_night: bool = minute < 300.0 or minute >= 1200.0
+	var music_db: float = 0.0
+	var amb_db: float = 0.0
+	var music_pitch: float = 1.0
+	var amb_pitch: float = 1.0
+	if scene == "overworld":
+		# Tide height swells surf loudness and cadence; storms/boats bring waves closer.
+		amb_db = lerpf(-3.0, 1.8, tide_h)
+		if spring_tide:
+			amb_db += 0.8
+		if storm:
+			amb_db += 2.2
+		elif rainy:
+			amb_db += 1.2
+		if in_boat:
+			amb_db += 1.5
+		if is_night:
+			amb_db -= 1.0
+			music_db -= 0.7
+			music_pitch = 0.992
+		elif season == 1 and not rainy:
+			music_pitch = 1.006
+		elif season == 3:
+			music_pitch = 0.994
+		if storm:
+			music_db -= 1.6
+		elif rainy:
+			music_db -= 0.8
+		amb_pitch = 0.94 + tide_h * 0.09 + (0.045 if storm else (0.02 if rainy else 0.0)) + (0.015 if spring_tide else 0.0)
+		if _fish_active or modal_open:
+			music_db -= 1.5
+	elif INDOOR_MUSIC_SCENES.has(scene):
+		if scene == "saloon":
+			music_db = -1.2
+			music_pitch = 1.01
+		elif scene == "greenhouse":
+			music_db = -1.8
+			music_pitch = 1.0
+		elif scene == "museum":
+			music_db = -2.8
+			music_pitch = 0.985
+		else:
+			music_db = -2.2
+			music_pitch = 0.992
+		if modal_open:
+			music_db -= 1.0
+	_audio_mix_profile["music_db_offset"] = clampf(music_db, -8.0, 2.5)
+	_audio_mix_profile["ambience_db_offset"] = clampf(amb_db, -10.0, 4.0)
+	_audio_mix_profile["music_pitch"] = clampf(music_pitch, 0.97, 1.03)
+	_audio_mix_profile["ambience_pitch"] = clampf(amb_pitch, 0.90, 1.12)
+	_audio_director.call("set_mix_profile", _audio_mix_profile)
+
 func _refresh_audio_context() -> void:
 	if not is_instance_valid(_audio_director): return
 	var scene := str(state.get("scene_key", ""))
@@ -386,14 +497,16 @@ func _refresh_audio_context() -> void:
 		# These scenes have no accepted music or ambience yet.
 		music = ""
 		ambience = ""
-	if _audio_context_initialized and music == _audio_last_music and ambience == _audio_last_ambience:
-		return
-	var context := {"music": music, "ambience": ambience}
-	if _audio_director.update_context(context):
-		_audio_last_music = music
-		_audio_last_ambience = ambience
-		_audio_last_context = context
-		_audio_context_initialized = true
+	var context_changed: bool = not _audio_context_initialized or music != _audio_last_music or ambience != _audio_last_ambience
+	if context_changed:
+		var context := {"music": music, "ambience": ambience}
+		if _audio_director.update_context(context):
+			_audio_last_music = music
+			_audio_last_ambience = ambience
+			_audio_last_context = context
+			_audio_context_initialized = true
+	if context_changed:
+		_sync_audio_mix_profile()
 
 func _interact_with_audio() -> Dictionary:
 	var before := str(bridge.call("current_scene_key")) if bridge.has_method("current_scene_key") else str(bridge.snapshot().get("scene_key", ""))
@@ -482,40 +595,85 @@ func _setup_transition_curtain() -> void:
 	_transition_rect.visible = false
 	_transition_layer.add_child(_transition_rect)
 
-func _trigger_transition_curtain(color: Color, duration: float = 0.16, peak_alpha: float = 0.65) -> void:
+func _trigger_transition_curtain(color: Color, duration: float = 0.16, peak_alpha: float = 0.65, priority: int = TRANSITION_PRIORITY_SCENE) -> void:
 	if not is_instance_valid(_transition_rect):
 		return
 	if not is_finite(duration) or duration <= 0.0 or not is_finite(peak_alpha) or peak_alpha <= 0.0:
 		_clear_transition_curtain()
 		return
+	var fid: int = Engine.get_process_frames()
+	if _transition_state != TransitionState.IDLE and _transition_frame_id == fid and priority < _transition_priority:
+		return
+	_transition_frame_id = fid
+	_transition_priority = priority
 	_transition_color = Color(color.r, color.g, color.b, 1.0)
-	_transition_duration = clampf(duration, 0.05, 0.35)
+	_transition_duration = clampf(duration, 0.05, 0.45)
+	_transition_hold_time = TRANSITION_HOLD_SEC
 	_transition_time = _transition_duration
 	_transition_peak_alpha = clampf(peak_alpha, 0.05, 0.85)
+	_transition_state = TransitionState.HOLD
 	_transition_rect.color = Color(_transition_color.r, _transition_color.g, _transition_color.b, _transition_peak_alpha)
 	_transition_rect.visible = true
 
 func _clear_transition_curtain() -> void:
+	_transition_state = TransitionState.IDLE
+	_transition_hold_time = 0.0
 	_transition_time = 0.0
+	_transition_priority = TRANSITION_PRIORITY_SCENE
+	_transition_frame_id = -1
 	if is_instance_valid(_transition_rect):
 		_transition_rect.visible = false
 		_transition_rect.color = Color(_transition_color.r, _transition_color.g, _transition_color.b, 0.0)
 
 func _advance_transition_curtain(delta: float) -> void:
-	if _transition_time <= 0.0:
+	if _transition_state == TransitionState.IDLE:
 		return
 	if not is_instance_valid(_transition_rect):
-		_transition_time = 0.0
+		_clear_transition_curtain()
 		return
-	var dt: float = maxf(delta, 0.0) if is_finite(delta) else 0.0
+	var dt: float = minf(maxf(delta, 0.0), 0.05) if is_finite(delta) else 0.0
+	if _transition_state == TransitionState.HOLD:
+		_transition_hold_time = maxf(0.0, _transition_hold_time - dt)
+		_transition_rect.color = Color(_transition_color.r, _transition_color.g, _transition_color.b, _transition_peak_alpha)
+		_transition_rect.visible = true
+		if _transition_hold_time <= 0.0:
+			_transition_state = TransitionState.FADE_OUT
+		return
 	_transition_time = maxf(0.0, _transition_time - dt)
 	if _transition_time <= 0.0 or _transition_duration <= 0.0:
 		_clear_transition_curtain()
 		return
-	var t: float = clampf(_transition_time / _transition_duration, 0.0, 1.0)
-	var a: float = _transition_peak_alpha * t * t
+	var u: float = clampf(_transition_time / _transition_duration, 0.0, 1.0)
+	var ease_u: float = u * u * (3.0 - 2.0 * u)
+	var a: float = _transition_peak_alpha * ease_u
+	if not is_finite(a) or a <= 0.002:
+		_clear_transition_curtain()
+		return
 	_transition_rect.color = Color(_transition_color.r, _transition_color.g, _transition_color.b, a)
-	_transition_rect.visible = a > 0.002
+	_transition_rect.visible = true
+
+func _add_camera_trauma(amount: float) -> void:
+	if not is_finite(amount) or amount <= 0.0:
+		return
+	_cam_trauma = clampf(_cam_trauma + amount, 0.0, 1.0)
+
+func _trigger_hitstop(duration: float) -> void:
+	if not is_finite(duration) or duration <= 0.0:
+		return
+	if not _progress_kind.is_empty() or (ui != null and ui.is_modal_open()):
+		return
+	_hitstop_timer = maxf(_hitstop_timer, clampf(duration, 0.0, HITSTOP_MAX_SEC))
+
+func _clear_input_buffers() -> void:
+	_dash_buffer_timer = 0.0
+	_interact_buffer_timer = 0.0
+	_eat_buffer_timer = 0.0
+
+func _reset_camera_choreography() -> void:
+	_cam_lookahead = Vector2.ZERO
+	_cam_trauma = 0.0
+	_hitstop_timer = 0.0
+	_clear_camera_impulse()
 
 func _trigger_camera_impulse(dir: Vector2, strength: float, duration: float = 0.12) -> void:
 	if not is_finite(strength) or strength <= 0.0 or not is_finite(duration) or duration <= 0.0:
@@ -549,6 +707,67 @@ func _advance_camera_impulse(delta: float) -> Vector2:
 	var decay: float = (1.0 - progress) * (1.0 - progress)
 	var wave: float = sin(progress * PI * 2.5) * 0.65 + (1.0 - progress) * 0.55
 	return _cam_impulse_dir * (_cam_impulse_strength * decay * wave)
+
+func _advance_camera_choreography(dt: float) -> void:
+	if not is_instance_valid(camera):
+		return
+	var scene: String = str(state.get("scene_key", ""))
+	var modal_open: bool = ui != null and ui.is_modal_open()
+	var can_lead: bool = (scene == "overworld" or scene == "desert") and _window_focused and _session_started and _progress_kind.is_empty() and not _fish_active and not modal_open
+	var desired_lead: Vector2 = Vector2.ZERO
+	if can_lead and (_dash_timer > 0.0 or _as_bool(state.get("moving", false))):
+		var lead_dir: Vector2 = Vector2.ZERO
+		if _dash_timer > 0.0 and is_finite(_dash_dir.x) and is_finite(_dash_dir.y) and _dash_dir.length_squared() > 0.0001:
+			lead_dir = _dash_dir.normalized()
+		else:
+			var move_in: Vector2 = Input.get_vector("left", "right", "up", "down")
+			if move_in.length_squared() > 0.01:
+				lead_dir = move_in.normalized()
+			else:
+				var facing_rad: float = _float_or(state.get("facing"), PI * 0.5)
+				lead_dir = Vector2(cos(facing_rad), sin(facing_rad))
+		var mult: float = CAM_LOOKAHEAD_DASH_MULT if _dash_timer > 0.0 else 1.0
+		desired_lead = Vector2(lead_dir.x * CAM_LOOKAHEAD_MAX.x, lead_dir.y * CAM_LOOKAHEAD_MAX.y) * mult
+	var lead_rate: float = CAM_LOOKAHEAD_IN_RATE if desired_lead.length_squared() > 0.001 else CAM_LOOKAHEAD_OUT_RATE
+	var lead_alpha: float = 1.0 - exp(-lead_rate * dt) if dt > 0.0 else 0.0
+	_cam_lookahead = _cam_lookahead.lerp(desired_lead, lead_alpha)
+	if _cam_lookahead.length_squared() < 0.0004 and desired_lead == Vector2.ZERO:
+		_cam_lookahead = Vector2.ZERO
+	# Keep look-ahead strictly inside valid outdoor world bounds so map edges never expose void.
+	if scene == "overworld":
+		var min_dx: float = 160.0 - camera.position.x
+		var max_dx: float = (_cam_world_bounds.x - 160.0) - camera.position.x
+		var min_dy: float = 90.0 - camera.position.y
+		var max_dy: float = (_cam_world_bounds.y - 90.0) - camera.position.y
+		if min_dx <= max_dx and min_dy <= max_dy:
+			_cam_lookahead.x = clampf(_cam_lookahead.x, min_dx, max_dx)
+			_cam_lookahead.y = clampf(_cam_lookahead.y, min_dy, max_dy)
+		else:
+			_cam_lookahead = Vector2.ZERO
+	elif scene != "desert":
+		_cam_lookahead = Vector2.ZERO
+	var trauma_off: Vector2 = Vector2.ZERO
+	if _cam_trauma > 0.0:
+		_cam_trauma = maxf(0.0, _cam_trauma - CAM_TRAUMA_DECAY * dt)
+		_cam_shake_phase = fposmod(_cam_shake_phase + dt * 58.0, TAU * 64.0)
+		var mag: float = _cam_trauma * _cam_trauma * CAM_TRAUMA_MAX_OFFSET
+		trauma_off = Vector2(
+			sin(_cam_shake_phase * 1.13 + 0.4) * mag,
+			cos(_cam_shake_phase * 1.47 + 1.1) * mag * 0.8
+		)
+	var impulse_off: Vector2 = _advance_camera_impulse(dt)
+	var wv_shake: Vector2 = world_view.get_shake_offset() if world_view != null else Vector2.ZERO
+	var shake_sum: Vector2 = wv_shake + impulse_off + trauma_off
+	if not (is_finite(shake_sum.x) and is_finite(shake_sum.y)):
+		shake_sum = Vector2.ZERO
+	elif shake_sum.length_squared() > CAM_TOTAL_SHAKE_MAX * CAM_TOTAL_SHAKE_MAX:
+		shake_sum = shake_sum.normalized() * CAM_TOTAL_SHAKE_MAX
+	var total_off: Vector2 = _cam_lookahead + shake_sum
+	if not (is_finite(total_off.x) and is_finite(total_off.y)) or total_off.length_squared() <= 0.000001:
+		if camera.offset != Vector2.ZERO:
+			camera.offset = Vector2.ZERO
+	else:
+		camera.offset = total_off
 
 func _resolve_atmosphere_node() -> Node:
 	if is_instance_valid(world_view):
@@ -653,8 +872,24 @@ func _exit_tree() -> void:
 		ui.command.disconnect(_command)
 	_clear_transition_curtain()
 	_suppress_next_transition = true
-	_clear_camera_impulse()
+	_reset_camera_choreography()
+	_clear_input_buffers()
 	_clear_atmosphere_effects()
+	_fallback_atmo_layer = null
+	_toast_queue.clear()
+	_celebration_queue.clear()
+	_sleep_previews.clear()
+	_pending_click_target.clear()
+	_talked_npcs_today.clear()
+	_fx_inv.clear()
+	_fx_inv_ref = null
+	_fx_farm.clear()
+	_fx_farm_ref = null
+	_fx_mobs.clear()
+	_fx_broken_rocks.clear()
+	_fx_mine_rocks_ref = null
+	_fx_mine_mobs_ref = null
+	_fx_frame_sfx.clear()
 	_shutdown_audio()
 
 func _configured_save_path() -> String:
@@ -907,9 +1142,12 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 					if is_big_fish:
 						world_view.spawn_burst(ppos + Vector2(0, -12), "coin")
 						world_view.trigger_shake(1.9 if is_legend else 1.45, 0.16 if is_legend else 0.13)
+						_add_camera_trauma(0.65 if is_legend else 0.45)
+						_trigger_hitstop(0.048 if is_legend else 0.032)
 						_trigger_camera_impulse(Vector2(0.0, -1.0), 2.1 if is_legend else 1.65, 0.16)
 						world_view.spawn_popup(ppos + Vector2(0, -18), "传说大鱼！" if is_legend else "大鱼起网！", Color("ffe87c"), true)
 					else:
+						_add_camera_trauma(0.18)
 						_trigger_camera_impulse(Vector2(0.0, -1.0), 0.8, 0.10)
 						world_view.spawn_popup(ppos + Vector2(0, -18), "起网成功！", Color("ffe87c"), true)
 			"escaped": _fish_audio_transition(result, AudioSource.FishingSound.ESCAPED, false)
@@ -997,15 +1235,57 @@ func _show_seed_cart() -> void:
 	if bridge.has_method("fishing_supply_offers") and ui.has_method("update_fishing_supplies"):
 		ui.call("update_fishing_supplies", bridge.call("fishing_supply_offers"))
 
+func _try_start_dash() -> bool:
+	if _fish_active or ui == null or ui.is_modal_open() or not _session_started or not _progress_kind.is_empty():
+		return false
+	if _dash_cooldown > 0.0 or _dash_timer > 0.0:
+		return false
+	var dir: Vector2 = Input.get_vector("left", "right", "up", "down")
+	if dir.length_squared() <= 0.01:
+		var ang: float = _float_or(state.get("facing"), PI * 0.5)
+		dir = Vector2(cos(ang), sin(ang))
+	if not (is_finite(dir.x) and is_finite(dir.y)) or dir.length_squared() <= 0.0001:
+		dir = Vector2.DOWN
+	_dash_dir = dir.normalized()
+	_dash_timer = 0.16
+	_dash_cooldown = 1.15
+	_dash_buffer_timer = 0.0
+	if world_view != null and world_view.has_method("set_dash_ratio"):
+		world_view.call("set_dash_ratio", 0.0)
+	_dash_ghost_accum = 0.0
+	_clear_route()
+	_play_sfx("swing")
+	_trigger_camera_impulse(_dash_dir, 0.72, 0.09)
+	if world_view != null:
+		var dpos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
+		var dash_scene: String = str(state.get("scene_key", "overworld"))
+		var dash_style: String = "till"
+		if _as_bool(state.get("in_boat", false)):
+			dash_style = "ripple"
+		elif MINE_SCENES.has(dash_scene):
+			dash_style = "dust"
+		elif dash_scene != "overworld":
+			dash_style = "step"
+		elif world_view.has_method("is_hard_surface") and _as_bool(world_view.call("is_hard_surface", dpos)):
+			dash_style = "dust"
+		elif _int_or(state.get("season"), 0) == 3:
+			dash_style = "snow"
+		world_view.spawn_burst(dpos, dash_style)
+		world_view.spawn_dash_ghost(dpos, _float_or(state.get("facing"), PI * 0.5))
+	if ui.has_method("dismiss_day_summary"):
+		ui.call("dismiss_day_summary")
+	return true
+
 func _physics_process(delta: float) -> void:
 	if bridge == null or ui == null or not is_finite(delta):
 		return
 	if _fish_active:
+		_clear_input_buffers()
 		if not _window_focused or not _progress_kind.is_empty() or not _session_started:
 			_fish_suspend()
 			return
 		_fish_resume_if_unblocked()
-		if _fish_active and not _fish_paused and is_finite(delta) and delta > 0.0:
+		if _fish_active and not _fish_paused and delta > 0.0:
 			var fish_result: Dictionary = bridge.call("fishing_step", _fish_session, _fish_axis, minf(delta, 0.05))
 			_fish_publish(fish_result)
 			if not _fish_active:
@@ -1027,18 +1307,30 @@ func _physics_process(delta: float) -> void:
 		_hold_interact_timer = 0.0
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
+		_hitstop_timer = 0.0
+		_clear_input_buffers()
 	_was_modal = modal
 	if modal or not _window_focused or not _session_started:
 		_hold_interact_timer = 0.0
+		_clear_input_buffers()
 		bridge.move(Vector2.ZERO,delta)
 		if entered_modal or exited_modal:
 			_refresh_time = 0.0
 			_refresh()
 		return
+	var step_dt: float = clampf(delta, 0.0, 0.1)
+	if _dash_buffer_timer > 0.0:
+		_dash_buffer_timer = maxf(0.0, _dash_buffer_timer - step_dt)
+	if _interact_buffer_timer > 0.0:
+		_interact_buffer_timer = maxf(0.0, _interact_buffer_timer - step_dt)
+	if _eat_buffer_timer > 0.0:
+		_eat_buffer_timer = maxf(0.0, _eat_buffer_timer - step_dt)
 	if _dash_cooldown > 0.0:
 		_dash_cooldown = maxf(0.0, _dash_cooldown - delta)
 		if world_view != null and world_view.has_method("set_dash_ratio"):
 			world_view.call("set_dash_ratio", 1.0 - clampf(_dash_cooldown / 1.15, 0.0, 1.0))
+	if _dash_cooldown <= 0.0 and _dash_buffer_timer > 0.0:
+		_try_start_dash()
 	var direction: Vector2 = Input.get_vector("left","right","up","down")
 	if direction.length_squared() > 0.01 and ui.has_method("dismiss_day_summary"):
 		ui.call("dismiss_day_summary")
@@ -1073,6 +1365,17 @@ func _physics_process(delta: float) -> void:
 	if exited_modal or _refresh_time >= 0.035 or not direction.is_zero_approx() or (following_route and not route.is_empty()) or _as_bool(state.get("moving", false)):
 		_refresh_time = 0.0
 		_refresh(false)
+	if _dash_timer <= 0.0 and not _fish_active and not ui.is_modal_open() and _progress_kind.is_empty():
+		if _interact_buffer_timer > 0.0:
+			_interact_buffer_timer = 0.0
+			_apply_result(_interact_with_audio())
+			if _fish_active or ui.is_modal_open():
+				return
+		elif _eat_buffer_timer > 0.0:
+			_eat_buffer_timer = 0.0
+			_command("eat", {"slot": _int_or(state.get("hotbar"), 0)})
+			if _fish_active or ui.is_modal_open():
+				return
 	if following_route and not route.is_empty():
 		var player: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 		if player.distance_to(previous_player) < 0.001:
@@ -1098,8 +1401,8 @@ func _physics_process(delta: float) -> void:
 		else:
 			_route_blocked_time = 0.0
 	var hold_mod := Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META) or Input.is_key_pressed(KEY_ALT)
-	if not hold_mod and not _fish_active and not ui.is_modal_open() and _progress_kind.is_empty() and (Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE)):
-		_hold_interact_timer += delta
+	if not hold_mod and _dash_timer <= 0.0 and not _fish_active and not ui.is_modal_open() and _progress_kind.is_empty() and (Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE)):
+		_hold_interact_timer += step_dt
 		if _hold_interact_timer >= 0.24:
 			_hold_interact_timer = 0.0
 			var prompt_dict: Dictionary = _as_dict(state.get("prompt"))
@@ -1170,7 +1473,7 @@ func _play_sfx(event_key: String, pitch: float = 1.0) -> void:
 func _bump_combo(world_pos: Vector2, label: String = "") -> float:
 	_action_combo = mini(12, _action_combo + 1)
 	_action_combo_timer = 0.0
-	var valid_pos := world_pos is Vector2 and is_finite(world_pos.x) and is_finite(world_pos.y)
+	var valid_pos: bool = is_finite(world_pos.x) and is_finite(world_pos.y)
 	if _action_combo >= 3 and not label.is_empty() and world_view != null and valid_pos:
 		var tier_col := Color("fff3b0") if _action_combo >= 9 else (Color("ff9e44") if _action_combo >= 6 else Color("ffe27a"))
 		_spawn_player_popup(world_pos, "%dx %s!" % [_action_combo, label], tier_col, true, -21.0)
@@ -1184,13 +1487,14 @@ func _snapshot_inv_map(inv: Array) -> Dictionary:
 	var counts: Dictionary = {}
 	for row: Variant in inv:
 		if not row is Dictionary: continue
-		var cnt := int(row.get("count", 0))
-		var iid := int(row.get("id", 0))
+		var row_dict: Dictionary = row as Dictionary
+		var cnt := _int_or(row_dict.get("count"), 0)
+		var iid := _int_or(row_dict.get("id"), 0)
 		if cnt <= 0 or iid <= 0: continue
 		if counts.has(iid):
-			counts[iid]["count"] = int(counts[iid]["count"]) + cnt
+			counts[iid]["count"] = _int_or(counts[iid]["count"], 0) + cnt
 		else:
-			counts[iid] = {"count": cnt, "name": str(row.get("name", "")), "icon": int(row.get("icon", -1))}
+			counts[iid] = {"count": cnt, "name": str(row_dict.get("name", "")), "icon": _int_or(row_dict.get("icon"), -1)}
 	return counts
 
 func _snapshot_farm_map(s: Dictionary, scene: String) -> Dictionary:
@@ -1259,6 +1563,9 @@ func _reset_fx_baseline(s: Dictionary) -> void:
 	_fx_mobs = _as_dict(mine_info.get("mobs"))
 	_fx_rocks_broken = _int_or(mine_info.get("broken"), 0)
 	_fx_broken_rocks = _as_dict(mine_info.get("broken_rocks"))
+	var mine_raw: Variant = s.get("mine")
+	_fx_mine_rocks_ref = (mine_raw as Dictionary).get("rocks") if mine_raw is Dictionary else null
+	_fx_mine_mobs_ref = (mine_raw as Dictionary).get("mobs") if mine_raw is Dictionary else null
 	_fx_pending_prof = _int_or(s.get("pending_profession_skill"), -1)
 	_fx_knockout_count = _int_or(s.get("knockout_count"), 0)
 	_fx_rescue_count = _int_or(s.get("rescue_count"), 0)
@@ -1266,6 +1573,10 @@ func _reset_fx_baseline(s: Dictionary) -> void:
 	_fx_frame_bursts = 0
 	_fx_frame_sfx.clear()
 	_toast_queue.clear()
+	_toast_cooldown = 0.0
+	_toast_was_busy = false
+	_celebration_cooldown = 0.0
+	_celebration_was_busy = false
 	if bridge != null and bridge.has_method("pop_toasts"):
 		bridge.call("pop_toasts")
 	_suppress_next_pickup_fx = false
@@ -1301,12 +1612,15 @@ func _enqueue_toast(msg: String) -> void:
 	_toast_queue.append(clean)
 
 func _pump_toast_queue() -> void:
-	if ui == null or _toast_queue.is_empty() or not _is_notice_idle():
+	if ui == null or _toast_queue.is_empty() or not _progress_kind.is_empty():
+		return
+	if _toast_cooldown > 0.0 or not _is_notice_idle():
 		return
 	var next_msg: String = _toast_queue[0]
 	_toast_queue.remove_at(0)
 	if not next_msg.is_empty():
 		ui.show_message(next_msg)
+		_toast_was_busy = true
 
 func _drain_toasts(defer_display: bool = false) -> void:
 	if bridge == null or ui == null or not _session_started or not _fx_initialized:
@@ -1335,8 +1649,12 @@ func _is_celebration_idle() -> bool:
 func _queue_celebration(title: String, detail: String = "") -> void:
 	if title.is_empty() or ui == null or not ui.has_method("show_celebration"):
 		return
-	if _celebration_queue.is_empty() and _is_celebration_idle():
+	for existing: Dictionary in _celebration_queue:
+		if str(existing.get("title", "")) == title and str(existing.get("detail", "")) == detail:
+			return
+	if _celebration_queue.is_empty() and _celebration_cooldown <= 0.0 and _is_celebration_idle():
 		ui.call("show_celebration", title, detail)
+		_celebration_was_busy = true
 		return
 	if _celebration_queue.size() >= CELEBRATION_QUEUE_MAX:
 		_celebration_queue.remove_at(0)
@@ -1345,7 +1663,7 @@ func _queue_celebration(title: String, detail: String = "") -> void:
 func _pump_celebration_queue() -> void:
 	if ui == null or _celebration_queue.is_empty() or not ui.has_method("show_celebration"):
 		return
-	if not _is_celebration_idle():
+	if _celebration_cooldown > 0.0 or not _is_celebration_idle():
 		return
 	var entry: Dictionary = _celebration_queue[0]
 	_celebration_queue.remove_at(0)
@@ -1353,6 +1671,7 @@ func _pump_celebration_queue() -> void:
 	var detail: String = str(entry.get("detail", ""))
 	if not title.is_empty():
 		ui.call("show_celebration", title, detail)
+		_celebration_was_busy = true
 
 func _process_state_feedback(s: Dictionary) -> void:
 	if not _session_started or world_view == null:
@@ -1379,6 +1698,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_spawn_player_popup(player, "体力不支晕倒！", Color("ff6b6b"), true, -16.0)
 		_spawn_fx_burst(player + Vector2(0, -6), "hit", true)
 		world_view.trigger_shake(3.0, 0.28)
+		_add_camera_trauma(0.85)
+		_trigger_hitstop(0.055)
 		_trigger_camera_impulse(Vector2(0.0, 1.0), 2.4, 0.24)
 	_fx_knockout_count = knockout_count
 	var rescue_count := _int_or(s.get("rescue_count"), 0)
@@ -1387,6 +1708,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_spawn_player_popup(player, "潮汐救援上岸！", Color("7fe6dc"), true, -16.0)
 		_spawn_fx_burst(player + Vector2(0, -4), "ripple", true)
 		world_view.trigger_shake(1.8, 0.16)
+		_add_camera_trauma(0.35)
 		_trigger_camera_impulse(Vector2(0.0, -1.0), 1.3, 0.14)
 	_fx_rescue_count = rescue_count
 	var hp := _float_or(s.get("hp"), 100.0)
@@ -1395,6 +1717,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_play_sfx("hurt")
 		_spawn_player_popup(player, "-%d" % dmg, Color("ff6b6b"), true, -14.0)
 		world_view.trigger_shake(2.4, 0.16)
+		_add_camera_trauma(0.55)
+		_trigger_hitstop(0.030)
 		var hurt_facing: float = _float_or(s.get("facing"), PI * 0.5)
 		_trigger_camera_impulse(Vector2(-cos(hurt_facing), -sin(hurt_facing)), 1.55, 0.14)
 	_fx_hp = hp
@@ -1418,6 +1742,9 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_fx_mobs = _as_dict(ms.get("mobs"))
 		_fx_rocks_broken = _int_or(ms.get("broken"), 0)
 		_fx_broken_rocks = _as_dict(ms.get("broken_rocks"))
+		var mine_raw_reset: Variant = s.get("mine")
+		_fx_mine_rocks_ref = (mine_raw_reset as Dictionary).get("rocks") if mine_raw_reset is Dictionary else null
+		_fx_mine_mobs_ref = (mine_raw_reset as Dictionary).get("mobs") if mine_raw_reset is Dictionary else null
 	else:
 		var facing := _float_or(s.get("facing"), PI * 0.5)
 		if FARM_SCENES.has(scene):
@@ -1443,6 +1770,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 							_spawn_fx_burst(pos + Vector2(0.0, -6.0), "harvest", true)
 							_spawn_player_popup(pos, "巨型丰收！", Color("ffe87c"), true, -20.0)
 							world_view.trigger_shake(1.6, 0.15)
+							_add_camera_trauma(0.50)
+							_trigger_hitstop(0.038)
 							_trigger_camera_impulse(Vector2(0.0, -1.0), 1.75, 0.16)
 						else:
 							_trigger_camera_impulse(Vector2(0.0, -1.0), 0.42, 0.07)
@@ -1463,52 +1792,64 @@ func _process_state_feedback(s: Dictionary) -> void:
 				_fx_farm = cur_farm
 				_fx_farm_ref = raw_farm if raw_farm is Array else null
 		if MINE_SCENES.has(scene):
-			var ms := _snapshot_mine_state(s)
-			var cur_broken := _int_or(ms.get("broken"), 0)
-			var cur_broken_rocks: Dictionary = _as_dict(ms.get("broken_rocks"))
-			if cur_broken > _fx_rocks_broken:
-				var broken_positions: Array[Vector2] = []
-				for ridx: Variant in cur_broken_rocks:
-					if not _fx_broken_rocks.has(ridx):
-						broken_positions.append(_finite_vec2(cur_broken_rocks[ridx], player))
-				if broken_positions.is_empty():
-					var fallback_pos := player
-					var mine_dict: Dictionary = _as_dict(s.get("mine"))
-					for rock: Variant in _as_array(mine_dict.get("rocks")):
-						if rock is Dictionary and _as_bool((rock as Dictionary).get("broken", false)):
-							fallback_pos = _finite_vec2((rock as Dictionary).get("pos"), fallback_pos)
-							if fallback_pos.distance_to(player) < 28.0:
-								break
-					broken_positions.append(fallback_pos)
-				var first_broken: Vector2 = broken_positions[0]
-				_play_sfx("hit", _bump_combo(first_broken, "连凿"))
-				world_view.trigger_action_lunge(facing)
-				for bpos: Vector2 in broken_positions:
-					_spawn_fx_burst(bpos, "rock")
-				world_view.trigger_shake(1.4, 0.11)
-				_trigger_camera_impulse(first_broken - player, 1.5 if broken_positions.size() >= 2 else 1.15, 0.11)
-			_fx_rocks_broken = cur_broken
-			_fx_broken_rocks = cur_broken_rocks
-			var cur_mobs: Dictionary = _as_dict(ms.get("mobs"))
-			for idx: Variant in cur_mobs:
-				if not _fx_mobs.has(idx): continue
-				var pm: Dictionary = _fx_mobs[idx]
-				var cm: Dictionary = cur_mobs[idx]
-				var mpos: Vector2 = _finite_vec2(cm.get("pos"), player)
-				var prev_hp := _float_or(pm.get("hp"), 0.0)
-				var cur_hp := _float_or(cm.get("hp"), 0.0)
-				var died := _as_bool(cm.get("dead", false)) and not _as_bool(pm.get("dead", false))
-				if died or cur_hp < prev_hp - 0.1:
-					var mdmg := maxi(1, roundi(prev_hp - maxf(0.0, cur_hp)))
-					_play_sfx("hit", _bump_combo(mpos, "连击"))
+			var mine_raw_cur: Variant = s.get("mine")
+			var raw_mrocks: Variant = (mine_raw_cur as Dictionary).get("rocks") if mine_raw_cur is Dictionary else null
+			var raw_mmobs: Variant = (mine_raw_cur as Dictionary).get("mobs") if mine_raw_cur is Dictionary else null
+			var mine_same: bool = raw_mrocks is Array and _fx_mine_rocks_ref is Array and is_same(raw_mrocks, _fx_mine_rocks_ref) and raw_mmobs is Array and _fx_mine_mobs_ref is Array and is_same(raw_mmobs, _fx_mine_mobs_ref)
+			if not mine_same:
+				var ms := _snapshot_mine_state(s)
+				var cur_broken := _int_or(ms.get("broken"), 0)
+				var cur_broken_rocks: Dictionary = _as_dict(ms.get("broken_rocks"))
+				if cur_broken > _fx_rocks_broken:
+					var broken_positions: Array[Vector2] = []
+					for ridx: Variant in cur_broken_rocks:
+						if not _fx_broken_rocks.has(ridx):
+							broken_positions.append(_finite_vec2(cur_broken_rocks[ridx], player))
+					if broken_positions.is_empty():
+						var fallback_pos := player
+						var mine_dict: Dictionary = _as_dict(s.get("mine"))
+						for rock: Variant in _as_array(mine_dict.get("rocks")):
+							if rock is Dictionary and _as_bool((rock as Dictionary).get("broken", false)):
+								fallback_pos = _finite_vec2((rock as Dictionary).get("pos"), fallback_pos)
+								if fallback_pos.distance_to(player) < 28.0:
+									break
+						broken_positions.append(fallback_pos)
+					var first_broken: Vector2 = broken_positions[0]
+					_play_sfx("hit", _bump_combo(first_broken, "连凿"))
 					world_view.trigger_action_lunge(facing)
-					if world_view.has_method("flash_mob"):
-						world_view.call("flash_mob", int(idx))
-					world_view.spawn_popup(mpos + Vector2(0, -12), "-%d" % mdmg, Color("ffbe6b"), died or mdmg >= 15)
-					_spawn_fx_burst(mpos + Vector2(0, -4), "ko" if died else "hit")
-					world_view.trigger_shake(1.9 if died else 1.3, 0.13)
-					_trigger_camera_impulse(mpos - player, 1.85 if died else 1.2, 0.14 if died else 0.10)
-			_fx_mobs = cur_mobs
+					for bpos: Vector2 in broken_positions:
+						_spawn_fx_burst(bpos, "rock")
+					world_view.trigger_shake(1.4, 0.11)
+					_add_camera_trauma(0.42 if broken_positions.size() >= 2 else 0.24)
+					if broken_positions.size() >= 2:
+						_trigger_hitstop(0.028)
+					_trigger_camera_impulse(first_broken - player, 1.5 if broken_positions.size() >= 2 else 1.15, 0.11)
+				_fx_rocks_broken = cur_broken
+				_fx_broken_rocks = cur_broken_rocks
+				var cur_mobs: Dictionary = _as_dict(ms.get("mobs"))
+				for idx: Variant in cur_mobs:
+					if not _fx_mobs.has(idx): continue
+					var pm: Dictionary = _fx_mobs[idx]
+					var cm: Dictionary = cur_mobs[idx]
+					var mpos: Vector2 = _finite_vec2(cm.get("pos"), player)
+					var prev_hp := _float_or(pm.get("hp"), 0.0)
+					var cur_hp := _float_or(cm.get("hp"), 0.0)
+					var died := _as_bool(cm.get("dead", false)) and not _as_bool(pm.get("dead", false))
+					if died or cur_hp < prev_hp - 0.1:
+						var mdmg := maxi(1, roundi(prev_hp - maxf(0.0, cur_hp)))
+						_play_sfx("hit", _bump_combo(mpos, "连击"))
+						world_view.trigger_action_lunge(facing)
+						if world_view.has_method("flash_mob"):
+							world_view.call("flash_mob", int(idx))
+						world_view.spawn_popup(mpos + Vector2(0, -12), "-%d" % mdmg, Color("ffbe6b"), died or mdmg >= 15)
+						_spawn_fx_burst(mpos + Vector2(0, -4), "ko" if died else "hit")
+						world_view.trigger_shake(1.9 if died else 1.3, 0.13)
+						_add_camera_trauma(0.62 if died else 0.34)
+						_trigger_hitstop(0.042 if died else 0.022)
+						_trigger_camera_impulse(mpos - player, 1.85 if died else 1.2, 0.14 if died else 0.10)
+				_fx_mobs = cur_mobs
+				_fx_mine_rocks_ref = raw_mrocks if raw_mrocks is Array else null
+				_fx_mine_mobs_ref = raw_mmobs if raw_mmobs is Array else null
 	var suppress_pickup := _suppress_next_pickup_fx
 	_suppress_next_pickup_fx = false
 	var raw_inv: Variant = s.get("inventory")
@@ -1518,8 +1859,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 		var gained_items: Array[String] = []
 		var first_gained_icon := -1
 		for iid: Variant in cur_inv:
-			var prev_cnt := int(_fx_inv[iid]["count"]) if _fx_inv.has(iid) else 0
-			var diff := int(cur_inv[iid]["count"]) - prev_cnt
+			var prev_cnt := _int_or((_fx_inv[iid] as Dictionary).get("count"), 0) if _fx_inv.has(iid) else 0
+			var diff := _int_or((cur_inv[iid] as Dictionary).get("count"), 0) - prev_cnt
 			if diff > 0:
 				var iname := str(cur_inv[iid].get("name", ""))
 				if first_gained_icon < 0:
@@ -1539,34 +1880,53 @@ func _process_state_feedback(s: Dictionary) -> void:
 				_spawn_fx_burst(player + Vector2(0, -6), "pickup")
 
 func _process(delta: float) -> void:
-	_advance_transition_curtain(delta)
+	var dt: float = clampf(delta, 0.0, 0.1) if is_finite(delta) else 0.0
+	_advance_transition_curtain(dt)
 	if _window_focused and _session_started and _progress_kind.is_empty() and ui != null:
 		var modal_open: bool = ui.is_modal_open()
 		if _action_combo > 0 and not modal_open:
-			_action_combo_timer += maxf(delta, 0.0)
+			_action_combo_timer += dt
 			if _action_combo_timer >= 1.8:
 				_action_combo = 0
 				_action_combo_timer = 0.0
-		if not _toast_queue.is_empty():
+		var notice_idle: bool = _is_notice_idle()
+		if notice_idle:
+			if _toast_was_busy:
+				_toast_was_busy = false
+				_toast_cooldown = TOAST_GAP_SEC
+			elif _toast_cooldown > 0.0:
+				_toast_cooldown = maxf(0.0, _toast_cooldown - dt)
+		else:
+			_toast_was_busy = true
+		if not _toast_queue.is_empty() and _toast_cooldown <= 0.0:
 			_pump_toast_queue()
-		if not modal_open and not _celebration_queue.is_empty():
+		var cel_idle: bool = _is_celebration_idle()
+		if cel_idle:
+			if _celebration_was_busy:
+				_celebration_was_busy = false
+				_celebration_cooldown = CELEBRATION_GAP_SEC
+			elif _celebration_cooldown > 0.0:
+				_celebration_cooldown = maxf(0.0, _celebration_cooldown - dt)
+		else:
+			_celebration_was_busy = true
+		if not modal_open and not _celebration_queue.is_empty() and _celebration_cooldown <= 0.0:
 			_pump_celebration_queue()
 	if world_view != null and not state.is_empty():
-		var dt: float = maxf(delta, 0.0) if is_finite(delta) else 0.0
 		_atmo_time = fposmod(_atmo_time + dt, 3600.0)
 		_atmo_sync_accum += dt
 		if _atmo_sync_accum >= 0.25:
 			_atmo_sync_accum = 0.0
 			_sync_atmosphere_mood()
-		world_view.advance_time(delta)
-		var impulse_off: Vector2 = _advance_camera_impulse(delta)
-		if camera != null:
-			var total_off: Vector2 = world_view.get_shake_offset() + impulse_off
-			if total_off.length_squared() <= 0.000001:
-				if camera.offset != Vector2.ZERO:
-					camera.offset = Vector2.ZERO
-			else:
-				camera.offset = total_off
+		_audio_mix_sync_accum += dt
+		if _audio_mix_sync_accum >= 0.25:
+			_audio_mix_sync_accum = 0.0
+			_sync_audio_mix_profile()
+		var visual_dt: float = dt
+		if _hitstop_timer > 0.0:
+			_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
+			visual_dt = 0.0
+		world_view.advance_time(visual_dt)
+		_advance_camera_choreography(dt)
 
 func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	# Some commands close a modal and refresh immediately (for example load).
@@ -1580,7 +1940,8 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	var scene: String = str(state.get("scene_key","overworld"))
 	var mine_state: Dictionary = _as_dict(state.get("mine"))
 	var location := scene + (":" + str(_int_or(mine_state.get("floor"), 0)) if MINE_SCENES.has(scene) else "")
-	if location != _previous_scene:
+	var scene_changed: bool = location != _previous_scene
+	if scene_changed:
 		var had_prev_scene: bool = not _previous_scene.is_empty()
 		var prev_was_mine: bool = _previous_scene.begins_with("mine:") or _previous_scene.begins_with("skull:")
 		if ui.modal_kind() == "hall":
@@ -1588,7 +1949,8 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 			ui.close_modal()
 		_end_journal()
 		_clear_route()
-		_clear_camera_impulse()
+		_reset_camera_choreography()
+		_clear_input_buffers()
 		_hold_interact_timer = 0.0
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
@@ -1597,7 +1959,7 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 		_suppress_next_transition = false
 		if not skip_curtain and had_prev_scene and _session_started and _progress_kind.is_empty():
 			var curtain_col: Color = TRANSITION_MINE if (MINE_SCENES.has(scene) or prev_was_mine) else TRANSITION_NAVY
-			_trigger_transition_curtain(curtain_col, 0.16, 0.65)
+			_trigger_transition_curtain(curtain_col, 0.16, 0.65, TRANSITION_PRIORITY_SCENE)
 	elif _suppress_next_transition:
 		_suppress_next_transition = false
 	_refresh_audio_context()
@@ -1608,6 +1970,9 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 		_queue_mine_story_pages(_as_array(jdata.get("pages")), fresh)
 	_mine_story_seen = seen
 	var player: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
+	if not scene_changed and is_finite(_cam_last_player_pos.x) and player.distance_squared_to(_cam_last_player_pos) > CAM_TELEPORT_DIST_SQ:
+		_reset_camera_choreography()
+	_cam_last_player_pos = player
 	var target_zoom := Vector2(6, 6)
 	var target_pos := Vector2(80, 52)
 	if scene == "overworld":
@@ -1622,6 +1987,7 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 		if not bounds is Vector2 or not is_finite((bounds as Vector2).x) or not is_finite((bounds as Vector2).y) or (bounds as Vector2).x < 320 or (bounds as Vector2).y < 180:
 			bounds = Vector2(640,360)
 		var bvec: Vector2 = bounds as Vector2
+		_cam_world_bounds = bvec
 		target_pos = Vector2(clampf(rendered_player.x,160,bvec.x-160),clampf(rendered_player.y-10,90,bvec.y-90))
 	if not _cam_synced or camera.zoom != target_zoom or camera.position != target_pos or _cam_last_zoom != target_zoom or _cam_last_pos != target_pos:
 		camera.zoom = target_zoom
@@ -1633,7 +1999,11 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 		_cam_synced = true
 	ui.refresh(state)
 	world_view.update_state(state,0)
-	_sync_atmosphere_mood()
+	var atmo_key: String = scene + "|" + str(state.get("weather", "")) + "|" + str(_int_or(state.get("season"), 0)) + "|" + ("1" if _as_bool(state.get("tide_typhoon_surge", false)) else "0")
+	if scene_changed or atmo_key != _atmo_last_key:
+		_atmo_last_key = atmo_key
+		_atmo_sync_accum = 0.0
+		_sync_atmosphere_mood()
 	_process_state_feedback(state)
 	_drain_toasts(defer_toasts)
 	var qday := _int_or(state.get("day"), -1)
@@ -1679,45 +2049,27 @@ func _input(event: InputEvent) -> void:
 	if not key_event.pressed or key_event.echo or _has_modifier(key_event):
 		return
 	var key: int = key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
-	if key == KEY_SHIFT and not _fish_active and not ui.is_modal_open() and _dash_cooldown <= 0.0:
-		var dir := Input.get_vector("left", "right", "up", "down")
-		if dir.length_squared() <= 0.01:
-			var ang := _float_or(state.get("facing"), PI * 0.5)
-			dir = Vector2(cos(ang), sin(ang))
-		_dash_dir = dir.normalized()
-		_dash_timer = 0.16
-		_dash_cooldown = 1.15
-		if world_view != null and world_view.has_method("set_dash_ratio"):
-			world_view.call("set_dash_ratio", 0.0)
-		_dash_ghost_accum = 0.0
-		_clear_route()
-		_play_sfx("swing")
-		if world_view != null:
-			var dpos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
-			var dash_scene := str(state.get("scene_key", "overworld"))
-			var dash_style := "till"
-			if _as_bool(state.get("in_boat", false)):
-				dash_style = "ripple"
-			elif MINE_SCENES.has(dash_scene):
-				dash_style = "dust"
-			elif dash_scene != "overworld":
-				dash_style = "step"
-			elif world_view.has_method("is_hard_surface") and _as_bool(world_view.call("is_hard_surface", dpos)):
-				dash_style = "dust"
-			elif _int_or(state.get("season"), 0) == 3:
-				dash_style = "snow"
-			world_view.spawn_burst(dpos, dash_style)
-			world_view.spawn_dash_ghost(dpos, _float_or(state.get("facing"), PI * 0.5))
-		if ui.has_method("dismiss_day_summary"):
-			ui.call("dismiss_day_summary")
-		get_viewport().set_input_as_handled()
-		return
+	if key == KEY_SHIFT and not _fish_active and not ui.is_modal_open():
+		if _dash_cooldown <= 0.0:
+			_try_start_dash()
+			get_viewport().set_input_as_handled()
+			return
+		elif _dash_cooldown <= DASH_BUFFER_MAX_REMAIN:
+			_dash_buffer_timer = INPUT_BUFFER_WINDOW
+			get_viewport().set_input_as_handled()
+			return
 	if key == KEY_F and not _fish_active and not ui.is_modal_open():
-		_command("eat", {"slot": _int_or(state.get("hotbar"), 0)})
+		if _dash_timer > 0.0:
+			_eat_buffer_timer = INPUT_BUFFER_WINDOW
+		else:
+			_command("eat", {"slot": _int_or(state.get("hotbar"), 0)})
 		get_viewport().set_input_as_handled()
 		return
 	if (key == KEY_E or key == KEY_SPACE) and not _fish_active and not ui.is_modal_open():
-		_apply_result(_interact_with_audio())
+		if _dash_timer > 0.0:
+			_interact_buffer_timer = INPUT_BUFFER_WINDOW
+		else:
+			_apply_result(_interact_with_audio())
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1868,10 +2220,12 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 	# cannot invalidate a route to the player's pre-travel destination.
 	if _is_successful_minecart(result):
 		_clear_route()
+		_reset_camera_choreography()
+		_clear_input_buffers()
 		_refresh_time = 0.0
 		_refresh()
 		if _session_started and _progress_kind.is_empty():
-			_trigger_transition_curtain(TRANSITION_NAVY, 0.14, 0.48)
+			_trigger_transition_curtain(TRANSITION_NAVY, 0.14, 0.48, TRANSITION_PRIORITY_WARP)
 	if str(result.get("kind", "")) != "fishing": _note_feedback(result)
 
 func _hall_page(value: Variant, message: String, opening: bool = false) -> void:
@@ -1962,14 +2316,21 @@ func _reset_transient_session_state() -> void:
 	_fx_mobs.clear()
 	_fx_rocks_broken = 0
 	_fx_broken_rocks.clear()
+	_fx_mine_rocks_ref = null
+	_fx_mine_mobs_ref = null
 	_fx_frame_popup_slot = 0
 	_fx_frame_bursts = 0
 	_fx_frame_sfx.clear()
 	_sleep_previews.clear()
 	_toast_queue.clear()
+	_toast_cooldown = 0.0
+	_toast_was_busy = false
 	_celebration_queue.clear()
+	_celebration_cooldown = 0.0
+	_celebration_was_busy = false
 	_suppress_next_pickup_fx = false
 	_hold_interact_timer = 0.0
+	_clear_input_buffers()
 	_dash_timer = 0.0
 	_dash_cooldown = 0.0
 	_dash_dir = Vector2.ZERO
@@ -1978,9 +2339,14 @@ func _reset_transient_session_state() -> void:
 	_action_combo_timer = 0.0
 	_clear_transition_curtain()
 	_suppress_next_transition = true
-	_clear_camera_impulse()
+	_reset_camera_choreography()
+	_cam_last_player_pos = Vector2.INF
 	_clear_atmosphere_effects()
 	_atmo_sync_accum = 0.0
+	_atmo_last_key = ""
+	_audio_mix_sync_accum = 0.0
+	if is_instance_valid(_audio_director) and _audio_director.has_method("reset_mix_profile"):
+		_audio_director.call("reset_mix_profile")
 	if world_view != null:
 		if world_view.has_method("set_dash_ratio"):
 			world_view.call("set_dash_ratio", 1.0)
@@ -2349,7 +2715,8 @@ func _command(action: String,payload: Dictionary) -> void:
 							"notes": notes
 						})
 					_play_sfx("levelup" if earned > 0 else "fest")
-					_trigger_transition_curtain(TRANSITION_DAWN, 0.18, 0.45)
+					_reset_camera_choreography()
+					_trigger_transition_curtain(TRANSITION_DAWN, 0.22, 0.48, TRANSITION_PRIORITY_DAWN)
 					_pump_toast_queue()
 				else:
 					var smsg := str(result.get("message", ""))
@@ -2600,6 +2967,8 @@ func _notification(what: int) -> void:
 			return
 		_window_focused = false
 		_hold_interact_timer = 0.0
+		_clear_input_buffers()
+		_hitstop_timer = 0.0
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
 		_end_journal()
@@ -2634,7 +3003,8 @@ func _quit_cleanly() -> void:
 	_quitting = true
 	_clear_transition_curtain()
 	_suppress_next_transition = true
-	_clear_camera_impulse()
+	_reset_camera_choreography()
+	_clear_input_buffers()
 	_clear_atmosphere_effects()
 	_end_journal()
 	if ui != null and ui.has_method("clear_note_feedback"): ui.call("clear_note_feedback")
