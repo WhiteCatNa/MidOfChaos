@@ -55,6 +55,59 @@ bool MachineForKit(ItemId id, MachineKind* kind) {
   }
 }
 
+bool MoveWithSlide(const World& w, Vec2& pos, Vec2 dir, float dt, bool allowBoatAndFatigue) {
+  const bool inBoat = allowBoatAndFatigue && w.inBoat;
+  float speed = inBoat ? 62.f : 48.f;
+  if (allowBoatAndFatigue && w.fatigue > 78.f) speed *= 0.7f;
+  if (HasFlag(w.flags, Flag::HasHorse) && w.scene == Scene::Overworld && !inBoat)
+    speed *= 1.35f;
+  speed *= w.MoveSpeedMultiplier();
+  const Vec2 np = pos + dir * speed * dt;
+  if (w.CanTraverse(pos, np)) {
+    pos = np;
+    return true;
+  }
+  bool moved = false;
+  if (w.CanTraverse(pos, {np.x, pos.y})) {
+    pos.x = np.x;
+    moved = true;
+  }
+  if (w.CanTraverse(pos, {pos.x, np.y})) {
+    pos.y = np.y;
+    moved = true;
+  }
+  return moved;
+}
+
+bool IsDoorInteract(InteractKind kind) {
+  switch (kind) {
+    case InteractKind::DoorHome:
+    case InteractKind::DoorShop:
+    case InteractKind::DoorOut:
+    case InteractKind::DoorMine:
+    case InteractKind::DoorCoop:
+    case InteractKind::DoorBarn:
+    case InteractKind::DoorSmith:
+    case InteractKind::DoorCarpenter:
+    case InteractKind::DoorSaloon:
+    case InteractKind::DoorHall:
+    case InteractKind::DoorMuseum:
+    case InteractKind::DoorGreenhouse:
+    case InteractKind::DoorHutch:
+    case InteractKind::DoorCellar:
+    case InteractKind::WizardDoor:
+    case InteractKind::MovieDoor:
+    case InteractKind::JojaDoor:
+    case InteractKind::SkullDoor:
+    case InteractKind::VolcanoDoor:
+    case InteractKind::IslandWarp:
+    case InteractKind::SewerStatue:
+      return true;
+    default:
+      return false;
+  }
+}
+
 Camera2D PlayCam(const World& w) {
   Camera2D cam{};
   cam.zoom = 2.f;
@@ -181,6 +234,13 @@ void Game::Note(const std::string& s) {
 
 void Game::OpenDialog(NpcId id) {
   dialogNpc_ = id;
+  dialogNpcIndex_ = -1;
+  for (int i = 0; i < (int)world_.npcs.size(); ++i) {
+    if (world_.npcs[i].id == id) {
+      dialogNpcIndex_ = i;
+      break;
+    }
+  }
   dialog_ = world_.Talk(id, false);
   dialogI_ = 0;
   panel_ = Panel::Dialog;
@@ -212,7 +272,6 @@ void Game::Update(float dt) {
   }
   noticeAge_ += dt;
   hintAge_ += dt;
-  attackCooldown_ = std::max(0.f, attackCooldown_ - dt);
   const Panel panelWas = panel_;
   if (screen_ == Screen::Play && autoOn_ &&
       panel_ != Panel::Bag && panel_ != Panel::Journal) AutoPanels(dt);
@@ -220,6 +279,7 @@ void Game::Update(float dt) {
   // Tab键全局可用，可以在任何时候打开/关闭背包
   if (screen_ == Screen::Play && panel_ != Panel::Dialog && KeyHit(KEY_TAB)) {
     panel_ = (panel_ == Panel::Bag) ? Panel::None : Panel::Bag;
+    return;
   }
 
   if (screen_ == Screen::Play && panel_ == Panel::None) HandlePlay(dt);
@@ -228,8 +288,8 @@ void Game::Update(float dt) {
     if (titleLock_ > 0.f) {
       // Swallow the Enter that launched the process.
     } else {
-    const Rectangle enter = {190, 196, 260, 24};
-    const Rectangle load = {190, 214, 260, 24};
+    const Rectangle enter = {190, 196, 260, 18};
+    const Rectangle load = {190, 216, 260, 18};
     if (KeyHit(KEY_ENTER) || KeyHit(KEY_SPACE) || Clicked(enter)) {
       screen_ = Screen::Intro;
     }
@@ -252,6 +312,11 @@ void Game::Update(float dt) {
     if (InteractPressed() || KeyHit(KEY_ENTER)) screen_ = Screen::Play;
   } else if (screen_ == Screen::Pause) {
     if (KeyHit(KEY_ESCAPE) || KeyHit(KEY_E)) screen_ = Screen::Play;
+    if (KeyHit(KEY_P)) {
+      screen_ = Screen::Play;
+      panel_ = Panel::Profession;
+      return;
+    }
     if (KeyHit(KEY_S)) {
       Note(world_.Save(SavePath()) ? "记下了。" : "没能写下来。");
     }
@@ -309,7 +374,7 @@ void Game::Update(float dt) {
     }
     if (KeyHit(KEY_B) || (!world_.coopOn && KeyHit(KEY_J)) || KeyHit(KEY_ESCAPE) || InteractPressed()) panel_ = Panel::None;
   } else if (panel_ == Panel::Bag) {
-    if (KeyHit(KEY_TAB) || KeyHit(KEY_ESCAPE) || Clicked({584, 30, 24, 24})) {
+    if (KeyHit(KEY_ESCAPE) || Clicked({584, 30, 24, 24})) {
       panel_ = Panel::None;
       return;
     }
@@ -337,39 +402,48 @@ void Game::Update(float dt) {
   } else if (panel_ == Panel::Cook) {
     int n = 0;
     Recipes(&n);
-    if (KeyHit(KEY_UP) || KeyHit(KEY_W)) cookSel_ = std::max(0, cookSel_ - 1);
-    if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) cookSel_ = std::min(n - 1, cookSel_ + 1);
-    if (KeyHit(KEY_ENTER) || InteractPressed()) {
-      std::string m;
-      world_.TryCook(cookSel_, &m);
-      Note(m);
+    if (n > 0) {
+      if (KeyHit(KEY_UP) || KeyHit(KEY_W)) cookSel_ = std::max(0, cookSel_ - 1);
+      if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) cookSel_ = std::min(n - 1, cookSel_ + 1);
+      cookSel_ = ClampInt(cookSel_, 0, n - 1);
+      if (KeyHit(KEY_ENTER) || InteractPressed()) {
+        std::string m;
+        world_.TryCook(cookSel_, &m);
+        Note(m);
+      }
     }
     if (KeyHit(KEY_C) || KeyHit(KEY_ESCAPE)) panel_ = Panel::None;
   } else if (panel_ == Panel::Craft) {
     int n = 0;
     CraftRecipes(&n);
-    if (KeyHit(KEY_UP) || KeyHit(KEY_W)) craftSel_ = std::max(0, craftSel_ - 1);
-    if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) craftSel_ = std::min(n - 1, craftSel_ + 1);
-    if (KeyHit(KEY_ENTER) || InteractPressed()) {
-      std::string m;
-      world_.TryCraftIndex(craftSel_, &m);
-      Note(m);
+    if (n > 0) {
+      if (KeyHit(KEY_UP) || KeyHit(KEY_W)) craftSel_ = std::max(0, craftSel_ - 1);
+      if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) craftSel_ = std::min(n - 1, craftSel_ + 1);
+      craftSel_ = ClampInt(craftSel_, 0, n - 1);
+      if (KeyHit(KEY_ENTER) || InteractPressed()) {
+        std::string m;
+        world_.TryCraftIndex(craftSel_, &m);
+        Note(m);
+      }
     }
     if (KeyHit(KEY_ESCAPE)) panel_ = Panel::None;
   } else if (panel_ == Panel::Quest) {
-    if (KeyHit(KEY_UP) || KeyHit(KEY_W)) questSel_ = std::max(0, questSel_ - 1);
-    if (KeyHit(KEY_DOWN) || KeyHit(KEY_S))
-      questSel_ = std::min((int)world_.quests.size() - 1, questSel_ + 1);
-    if (KeyHit(KEY_ENTER) || InteractPressed()) {
-      std::string m;
-      auto& q = world_.quests[questSel_];
-      if (!q.accepted) world_.TryAcceptQuest(questSel_, &m);
-      else world_.TryTurnInQuest(questSel_, &m);
-      Note(m);
+    if (!world_.quests.empty()) {
+      const int maxQ = (int)world_.quests.size() - 1;
+      if (KeyHit(KEY_UP) || KeyHit(KEY_W)) questSel_ = std::max(0, questSel_ - 1);
+      if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) questSel_ = std::min(maxQ, questSel_ + 1);
+      questSel_ = ClampInt(questSel_, 0, maxQ);
+      if (KeyHit(KEY_ENTER) || InteractPressed()) {
+        std::string m;
+        auto& q = world_.quests[questSel_];
+        if (!q.accepted) world_.TryAcceptQuest(questSel_, &m);
+        else world_.TryTurnInQuest(questSel_, &m);
+        Note(m);
+      }
     }
     if (KeyHit(KEY_ESCAPE) || KeyHit(KEY_Q)) panel_ = Panel::None;
   } else if (panel_ == Panel::Sleep) {
-    if (KeyHit(KEY_ONE) || InteractPressed()) SleepToDawn();
+    if (KeyHit(KEY_ONE) || KeyHit(KEY_ENTER) || InteractPressed()) SleepToDawn();
     if (KeyHit(KEY_TWO)) SleepToLow();
     if (KeyHit(KEY_ESCAPE)) panel_ = Panel::None;
   } else if (panel_ == Panel::Profession) {
@@ -386,10 +460,14 @@ void Game::Update(float dt) {
     }
     if (KeyHit(KEY_P) || KeyHit(KEY_ESCAPE)) panel_ = Panel::None;
   } else if (panel_ == Panel::Elevator) {
-    const int maxFloor = (world_.mineElevator / 5) * 5;
+    const int unlockedElev = HasFlag(world_.flags, Flag::HasElevator)
+                                 ? std::max(world_.mineElevator, 10)
+                                 : world_.mineElevator;
+    const int maxFloor = (unlockedElev / 5) * 5;
     if (KeyHit(KEY_UP) || KeyHit(KEY_W)) elevatorSel_ = std::max(0, elevatorSel_ - 1);
     if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) elevatorSel_ = std::min(maxFloor / 5, elevatorSel_ + 1);
-    if (InteractPressed()) {
+    elevatorSel_ = ClampInt(elevatorSel_, 0, maxFloor / 5);
+    if (KeyHit(KEY_ENTER) || InteractPressed()) {
       std::string message;
       if (world_.TryTakeMineElevator(elevatorSel_ * 5, &message)) panel_ = Panel::None;
       Note(message);
@@ -511,17 +589,7 @@ void Game::HandlePlay(float dt) {
   else if (v.Len() > 0.01f) {
     world_.moving = true;
     world_.sitting = false;
-    float speed = world_.inBoat ? 62.f : 48.f;
-    if (world_.fatigue > 78.f) speed *= 0.7f;
-    if (HasFlag(world_.flags, Flag::HasHorse) && world_.scene == Scene::Overworld && !world_.inBoat)
-      speed *= 1.35f;
-    speed *= world_.MoveSpeedMultiplier();
-    Vec2 np = world_.player + v.Norm() * speed * dt;
-    if (world_.CanTraverse(world_.player,np)) world_.player = np;
-    else {
-      if (world_.CanTraverse(world_.player,{np.x, world_.player.y})) world_.player.x = np.x;
-      if (world_.CanTraverse(world_.player,{world_.player.x, np.y})) world_.player.y = np.y;
-    }
+    MoveWithSlide(world_, world_.player, v.Norm(), dt, true);
     world_.facing = std::atan2(v.y, v.x);
   } else if (route_.empty()) {
     world_.moving = false;
@@ -544,15 +612,7 @@ void Game::HandlePlay(float dt) {
     if (IsKeyDown(KEY_L)) v2.x += 1;
     world_.coopMoving = v2.Len() > 0.01f;
     if (world_.coopMoving) {
-      float speed = 48.f;
-      if (HasFlag(world_.flags, Flag::HasHorse) && world_.scene == Scene::Overworld) speed *= 1.35f;
-      speed *= world_.MoveSpeedMultiplier();
-      Vec2 np = world_.coopPos + v2.Norm() * speed * dt;
-      if (world_.CanTraverse(world_.coopPos,np)) world_.coopPos = np;
-      else {
-        if (world_.CanTraverse(world_.coopPos,{np.x, world_.coopPos.y})) world_.coopPos.x = np.x;
-        if (world_.CanTraverse(world_.coopPos,{world_.coopPos.x, np.y})) world_.coopPos.y = np.y;
-      }
+      MoveWithSlide(world_, world_.coopPos, v2.Norm(), dt, false);
       world_.coopFacing = std::atan2(v2.y, v2.x);
     }
     if (KeyHit(KEY_U)) {
@@ -561,7 +621,8 @@ void Game::HandlePlay(float dt) {
       const std::string r = it.kind == InteractKind::Animal
           ? world_.ActAnimalAt({it.animalArea,it.index}, world_.coopPos, &speaker)
           : world_.Act(it, &speaker);
-      if (!r.empty() && r != "talk" && r != "sleep" && r != "cook" && r != "journal" && r != "quests")
+      if (!r.empty() && r != "talk" && r != "sleep" && r != "cook" && r != "journal" &&
+          r != "quests" && r != "craft" && r != "elevator")
         Note(r);
       else if (it.kind == InteractKind::None)
         Note("四下无人。");
@@ -658,8 +719,15 @@ void Game::DrawNotice() {
 void Game::DrawHud() {
   const bool forecastOn = world_.TideForecastUnlocked();
   rend_.PaperCard(8, 8, 206, 48, 0.94f);
-  const std::string clock = FormatClockShort(world_.clock);
-  rend_.Text(16, 14, clock.c_str(), 12, Ink());
+  const int clockMin = int(world_.clock.minute);
+  if (hudClockYear_ != world_.clock.year || hudClockDay_ != world_.clock.day ||
+      hudClockMin_ != clockMin) {
+    hudClockYear_ = world_.clock.year;
+    hudClockDay_ = world_.clock.day;
+    hudClockMin_ = clockMin;
+    hudClock_ = FormatClockShort(world_.clock);
+  }
+  rend_.Text(16, 14, hudClock_.c_str(), 12, Ink());
   rend_.Text(162, 15, WeatherName(world_.forecast.weather), 10, Mute());
   rend_.Text(16, 32, TidePhaseName(world_.tide.phase), 10, Ink());
   DrawRectangle(54, 35, 82, 5, Color{178, 176, 151, 255});
@@ -711,9 +779,10 @@ void Game::DrawHud() {
   }
   if (autoOn_ || !route_.empty()) {
     const char* tag = autoOn_ ? (autoWhy_[0] ? autoWhy_ : "自动") : "寻路";
-    const float tw = rend_.Measure(tag, 12) + 16;
+    const float tagW = rend_.Measure(tag, 12);
+    const float tw = tagW + 16;
     rend_.PaperCard(kPixelW * 0.5f - tw * 0.5f, 8, tw, 16, 0.9f);
-    rend_.Text(kPixelW * 0.5f - rend_.Measure(tag, 12) * 0.5f, 10, tag, 12, Ink());
+    rend_.Text(kPixelW * 0.5f - tagW * 0.5f, 10, tag, 12, Ink());
   }
 
   ++hudFrameCounter_;
@@ -733,19 +802,7 @@ void Game::DrawHud() {
   if (hudCanReuse) {
     it = hudIt_;
   } else {
-    it = world_.Query(world_.player);
-    hudIt_ = it;
-    hudItPos_ = world_.player;
-    hudItScene_ = world_.scene;
-    hudItPanel_ = panel_;
-    hudItFrame_ = hudFrameCounter_;
-    hudFlatsWalkable_ = world_.tide.flatsWalkable;
-    hudTideDay_ = world_.clock.day;
-    hudFlags_ = world_.flags;
-    hudDriftN_ = (int)world_.drift.size();
-    hudBubbleN_ = (int)world_.bubbles.size();
-    hudHasBoat_ = world_.hasBoat;
-    hudInBoat_ = world_.inBoat;
+    it = RefreshHudQuery();
   }
   if (it.kind != InteractKind::None && panel_ == Panel::None) {
     bool needRebuild = true;
@@ -841,13 +898,15 @@ void Game::DrawHud() {
     rend_.Text(14, kPixelH - 74, keys, 10, Color{52, 44, 36, (unsigned char)(230 * fade)});
   }
 
-  // A-UI2: 洒水器预览 - 显示将要浇灌的格子
   if (world_.scene == Scene::Overworld && it.kind == InteractKind::Farm) {
+    const FarmTile* t = world_.FarmAt(it.index, false);
     const ItemId hand = world_.HotbarItem();
-    const int tier = (hand == ItemId::SprinklerBest) ? 3 : (hand == ItemId::SprinklerFine ? 2 : (hand == ItemId::SprinklerKit ? 1 : 0));
-    if (tier > 0 && world_.farmLayout != FarmLayout::Beach) {
-      const FarmTile* t = world_.FarmAt(it.index, false);
-      if (t && t->tilled && !t->sprinkler) {
+    if (t && t->tilled) {
+      // A-UI2: 洒水器预览 - 显示将要浇灌的格子
+      const int tier = (hand == ItemId::SprinklerBest) ? 3
+                     : (hand == ItemId::SprinklerFine ? 2
+                     : (hand == ItemId::SprinklerKit ? 1 : 0));
+      if (tier > 0 && world_.farmLayout != FarmLayout::Beach && !t->sprinkler) {
         const int col = it.index % kFarmCols;
         const int row = it.index / kFarmCols;
         const Camera2D cam = PlayCam(world_);
@@ -877,24 +936,19 @@ void Game::DrawHud() {
         const char* desc = tier == 3 ? "砗磲级 5×5" : (tier == 2 ? "优质 周围8格" : "基础 邻4格");
         rend_.Text(kPixelW * 0.5f - 70, kPixelH - 75, desc, 12, Ink());
       }
-    }
-  }
 
-  // A-UI3: 肥料/激素提示 - 显示本格已有什么
-  if (world_.scene == Scene::Overworld && it.kind == InteractKind::Farm) {
-    const FarmTile* t = world_.FarmAt(it.index, false);
-    const ItemId hand = world_.HotbarItem();
-    const bool holdingFert = (hand == ItemId::Fertilizer || hand == ItemId::FertilizerFine ||
-                              hand == ItemId::FertilizerBest || hand == ItemId::SpeedGro);
-    if (t && t->tilled && holdingFert) {
-      if (t->fertilized) {
+      // A-UI3: 肥料/激素提示 - 显示本格已有什么
+      const bool holdingFert = (hand == ItemId::Fertilizer || hand == ItemId::FertilizerFine ||
+                                hand == ItemId::FertilizerBest || hand == ItemId::SpeedGro);
+      if (holdingFert && t->fertilized) {
         const char* existing = t->speedGro ? "生长激素" :
                               (t->fertTier == 3 ? "高级肥" : (t->fertTier == 2 ? "优质肥" : "基础肥"));
         char msg[64];
         std::snprintf(msg, sizeof(msg), "已有：%s", existing);
-        const float w = rend_.Measure(msg, 12) + 16;
+        const float msgW = rend_.Measure(msg, 12);
+        const float w = msgW + 16;
         rend_.PaperCard(kPixelW * 0.5f - w * 0.5f, kPixelH - 100, w, 18, 0.85f);
-        rend_.Text(kPixelW * 0.5f - rend_.Measure(msg, 12) * 0.5f, kPixelH - 96, msg, 12, Color{140, 80, 60, 255});
+        rend_.Text(kPixelW * 0.5f - msgW * 0.5f, kPixelH - 96, msg, 12, Color{140, 80, 60, 255});
       }
     }
   }
@@ -915,8 +969,17 @@ void Game::DrawPanels() {
 
     // D-UI: 显示本周已送礼次数和生日提示
     const Npc* npc = nullptr;
-    for (const auto& n : world_.npcs) {
-      if (n.id == dialogNpc_) { npc = &n; break; }
+    if (dialogNpcIndex_ >= 0 && dialogNpcIndex_ < (int)world_.npcs.size() &&
+        world_.npcs[dialogNpcIndex_].id == dialogNpc_) {
+      npc = &world_.npcs[dialogNpcIndex_];
+    } else {
+      for (int i = 0; i < (int)world_.npcs.size(); ++i) {
+        if (world_.npcs[i].id == dialogNpc_) {
+          dialogNpcIndex_ = i;
+          npc = &world_.npcs[i];
+          break;
+        }
+      }
     }
     if (npc) {
       const int birthday = NpcBirthdayDay(dialogNpc_);
@@ -1147,7 +1210,10 @@ void Game::DrawPanels() {
     }
   }
   if (panel_ == Panel::Elevator) {
-    const int maxFloor = (world_.mineElevator / 5) * 5;
+    const int unlockedElev = HasFlag(world_.flags, Flag::HasElevator)
+                                 ? std::max(world_.mineElevator, 10)
+                                 : world_.mineElevator;
+    const int maxFloor = (unlockedElev / 5) * 5;
     const int rows = maxFloor / 5 + 1;
     const float h = std::min(280.f, 80.f + rows * 20.f);
     rend_.PaperCard(180, 100, 280, h, 0.96f);
@@ -1722,37 +1788,21 @@ Vec2 Game::PixelToWorld(Vector2 px) const {
 }
 
 void Game::SleepToDawn() {
-  const int m = int(world_.clock.minute);
-  int add = 0;
-  float target = 5 * 60 + 30;
-  if (m >= target) add = 1;
-  world_.AdvanceTo(target, add);
-  world_.fatigue = 0;
-  world_.sitting = false;
+  AutoSleepDawn(world_);
   panel_ = Panel::None;
   route_.clear();
   Note("天亮了。");
 }
 
 void Game::SleepToLow() {
-  const auto next = ComputeTide(world_.clock, world_.forecast.weather);
-  float wait = next.minutesToNextLow + 8.f;
-  int add = 0;
-  float m = world_.clock.minute + wait;
-  while (m >= kMinutesPerDay) {
-    m -= kMinutesPerDay;
-    add++;
-  }
-  world_.AdvanceTo(m, add);
-  world_.fatigue = std::max(0.f, world_.fatigue * 0.3f);
-  world_.sitting = false;
+  AutoSleepLow(world_);
   panel_ = Panel::None;
   route_.clear();
   Note("醒来时，潮水正在往外走。");
 }
 
-void Game::DoInteract() {
-  const auto it = world_.Query(world_.player);
+Interactable Game::RefreshHudQuery() {
+  const Interactable it = world_.Query(world_.player);
   hudIt_ = it;
   hudItPos_ = world_.player;
   hudItScene_ = world_.scene;
@@ -1765,6 +1815,11 @@ void Game::DoInteract() {
   hudBubbleN_ = (int)world_.bubbles.size();
   hudHasBoat_ = world_.hasBoat;
   hudInBoat_ = world_.inBoat;
+  return it;
+}
+
+void Game::DoInteract() {
+  const auto it = RefreshHudQuery();
   if (it.kind == InteractKind::None) {
     if (!autoOn_) Note(world_.tide.flatsWalkable ? "四下无人。" : TideHint(world_.tide));
     return;
@@ -1781,22 +1836,16 @@ void Game::DoInteract() {
   if (it.kind == InteractKind::FishSpot) {
     const auto result = world_.TryBeginFishing(it.index);
     Note(result.message);
+    hudItFrame_ = -10000;
     return;
   }
-  if (it.kind == InteractKind::MineMob && attackCooldown_ > 0.f) {
+  if (it.kind == InteractKind::MineMob && world_.mineAttackCooldown > 0.f) {
     Note("还在收势。像潮退一样，急不得。");
     return;
   }
   std::string speaker;
   const std::string r = world_.Act(it, &speaker);
-  if (it.kind == InteractKind::MineMob) attackCooldown_ = world_.AttackCooldownSeconds();
-  if (it.kind == InteractKind::DoorHome || it.kind == InteractKind::DoorShop ||
-      it.kind == InteractKind::DoorOut || it.kind == InteractKind::DoorMine ||
-      it.kind == InteractKind::DoorCoop || it.kind == InteractKind::DoorBarn ||
-      it.kind == InteractKind::DoorSmith || it.kind == InteractKind::DoorCarpenter ||
-      it.kind == InteractKind::DoorSaloon || it.kind == InteractKind::DoorHall ||
-      it.kind == InteractKind::DoorMuseum || it.kind == InteractKind::DoorGreenhouse ||
-      it.kind == InteractKind::DoorHutch || it.kind == InteractKind::DoorCellar)
+  if (IsDoorInteract(it.kind))
     rend_.PlayDoor();
   else if (it.kind == InteractKind::Farm || it.kind == InteractKind::MineRock)
     rend_.PlayTill();
@@ -1816,6 +1865,7 @@ void Game::DoInteract() {
   else if (r == "quests") panel_ = Panel::Quest;
   else if (r == "elevator") { panel_ = Panel::Elevator; elevatorSel_ = 0; }
   else if (!r.empty()) Note(r);
+  hudItFrame_ = -10000;
 }
 
 bool Game::GoTo(Vec2 goal, bool act, const char* why) {
@@ -1858,21 +1908,10 @@ void Game::FollowRoute(float dt) {
     routeI_++;
     return;
   }
-  float speed = world_.inBoat ? 62.f : 48.f;
-  if (world_.fatigue > 78.f) speed *= 0.7f;
-  if (HasFlag(world_.flags, Flag::HasHorse) && world_.scene == Scene::Overworld && !world_.inBoat)
-    speed *= 1.35f;
-  speed *= world_.MoveSpeedMultiplier();
   const Vec2 dir = (t - world_.player).Norm();
-  Vec2 np = world_.player + dir * speed * dt;
-  if (world_.CanTraverse(world_.player,np)) world_.player = np;
-  else {
-    if (world_.CanTraverse(world_.player,{np.x, world_.player.y})) world_.player.x = np.x;
-    else if (world_.CanTraverse(world_.player,{world_.player.x, np.y})) world_.player.y = np.y;
-    else {
-      routeI_++;
-      return;
-    }
+  if (!MoveWithSlide(world_, world_.player, dir, dt, true)) {
+    routeI_++;
+    return;
   }
   world_.facing = std::atan2(dir.y, dir.x);
   world_.moving = true;
@@ -1973,8 +2012,18 @@ void Game::AutoPanels(float dt) {
   if (panel_ == Panel::Sleep) {
     if (autoPanelT_ < 0.28f) return;
     autoPanelT_ = 0;
-    if (autoMem_.sleepLow) SleepToLow();
-    else SleepToDawn();
+    if (autoMem_.sleepFest && world_.clock.minute < 16 * 60) {
+      world_.AdvanceTo(16 * 60 + 5.f, 0);
+      world_.sitting = false;
+      panel_ = Panel::None;
+      route_.clear();
+    } else if (autoMem_.sleepLow) {
+      SleepToLow();
+    } else {
+      SleepToDawn();
+    }
+    autoMem_.sleepLow = false;
+    autoMem_.sleepFest = false;
     return;
   }
   if (panel_ == Panel::Profession) {

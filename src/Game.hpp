@@ -25,6 +25,7 @@ class Game {
   std::vector<Line> dialog_;
   int dialogI_ = 0;
   NpcId dialogNpc_ = NpcId::Chen;
+  int dialogNpcIndex_ = -1;
   std::string notice_;
   float noticeAge_ = 0;
   double discardArmAt_ = -10.0;  // Z must be pressed twice within 2 s
@@ -40,9 +41,12 @@ class Game {
   bool running_ = true;
   float hintAge_ = 0;
   float titleLock_ = 0.8f;
-  float attackCooldown_ = 0.f;
 
   // HUD Query / prompt cache: avoids Query + heap string every draw.
+  int hudClockYear_{-1};
+  int hudClockDay_{-1};
+  int hudClockMin_{-1};
+  std::string hudClock_;
   Interactable hudIt_{};
   Vec2 hudItPos_{1e9f, 1e9f};
   Scene hudItScene_ = Scene::Overworld;
@@ -90,6 +94,7 @@ class Game {
   void OpenDialog(NpcId id);
   void Note(const std::string& s);
   std::string SavePath() const;
+  Interactable RefreshHudQuery();
   void DoInteract();
   void SleepToDawn();
   void SleepToLow();

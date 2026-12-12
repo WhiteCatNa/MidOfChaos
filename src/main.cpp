@@ -16,14 +16,14 @@ int main(int argc, char** argv) {
 
   tide::Game game;
   if (!game.Init()) {
-    if (!offline) CloseAudioDevice();
+    if (!offline && IsAudioDeviceReady()) CloseAudioDevice();
     CloseWindow();
     return 1;
   }
   const int rc = shots ? game.DumpShots() : benchmark ? game.BenchmarkRender() : 0;
   if (!offline) game.Run();
   game.Shutdown();
-  if (!offline) CloseAudioDevice();
+  if (!offline && IsAudioDeviceReady()) CloseAudioDevice();
   CloseWindow();
   return rc;
 }

@@ -332,6 +332,16 @@ const char* FindFont() {
   if (ok("../assets/fonts/NotoSansSC-Regular.otf")) return held.c_str();
   if (ok("/System/Library/Fonts/Hiragino Sans GB.ttc")) return held.c_str();
   if (ok("/System/Library/Fonts/Supplemental/Songti.ttc")) return held.c_str();
+  const char* linuxFonts[] = {
+      "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+      "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+      "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+      "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+      "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  };
+  for (const char* f : linuxFonts)
+    if (ok(f)) return held.c_str();
   return nullptr;
 }
 
@@ -353,38 +363,61 @@ const char* FindAsset(const char* folder, const char* name) {
 const char* FindArt(const char* name) { return FindAsset("art", name); }
 const char* FindAudio(const char* name) { return FindAsset("audio", name); }
 
-void LoadCoastalPiece(CoastalSprite& out, const char* name, int columns = 1, int rows = 1,
-                      int column = 0, int row = 0) {
-  const char* path = FindArt(name);
-  if (!path) return;
-  Image image = LoadImage(path);
-  if (!image.data) return;
-  ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-  auto* pixels = static_cast<Color*>(image.data);
-  for (int i = 0; i < image.width * image.height; ++i) {
-    auto& p = pixels[i];
-    // Match the .1 alpha crop threshold; discard barely visible generator halos.
-    if (p.a < 26) p = {0,0,0,0};
-    // Decode the source sheet's key at import, including near-magenta edge pixels.
-    if (p.r > 175 && p.b > 150 && p.g < 110 && p.r > p.g + 70 && p.b > p.g + 70)
-      p = {0, 0, 0, 0};
+struct CoastalSheetCache {
+  std::vector<std::pair<std::string, Image>> sheets;
+
+  const Image* Get(const char* name) {
+    for (const auto& entry : sheets)
+      if (entry.first == name) return entry.second.data ? &entry.second : nullptr;
+    Image image{};
+    if (const char* path = FindArt(name)) {
+      image = LoadImage(path);
+      if (image.data) {
+        ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        auto* pixels = static_cast<Color*>(image.data);
+        for (int i = 0; i < image.width * image.height; ++i) {
+          auto& p = pixels[i];
+          // Match the .1 alpha crop threshold; discard barely visible generator halos.
+          if (p.a < 26) p = {0, 0, 0, 0};
+          // Decode the source sheet's key at import, including near-magenta edge pixels.
+          if (p.r > 175 && p.b > 150 && p.g < 110 && p.r > p.g + 70 && p.b > p.g + 70)
+            p = {0, 0, 0, 0};
+        }
+      }
+    }
+    sheets.emplace_back(name, image);
+    return sheets.back().second.data ? &sheets.back().second : nullptr;
   }
+
+  ~CoastalSheetCache() {
+    for (auto& entry : sheets)
+      if (entry.second.data) UnloadImage(entry.second);
+  }
+};
+
+void LoadCoastalPiece(CoastalSheetCache& cache, CoastalSprite& out, const char* name,
+                      int columns = 1, int rows = 1, int column = 0, int row = 0) {
+  const Image* sheet = cache.Get(name);
+  if (!sheet) return;
+  Rectangle src{0.f, 0.f, float(sheet->width), float(sheet->height)};
   if (columns > 1 || rows > 1) {
-    int x = column * image.width / columns;
-    int y = row * image.height / rows;
-    int right = (column + 1) * image.width / columns;
-    int bottom = (row + 1) * image.height / rows;
+    int x = column * sheet->width / columns;
+    int y = row * sheet->height / rows;
+    int right = (column + 1) * sheet->width / columns;
+    int bottom = (row + 1) * sheet->height / rows;
     // Generated sheets are not always uniform grids. Keep reviewed exceptions
     // in one manifest shared with tools/check_art.py, not in two crop tables.
 #define COASTAL_REGION(file, c, r, l, t, rr, bb) \
     if (std::strcmp(name, file) == 0 && column == c && row == r) { \
-      x = l * image.width / 1536; y = t * image.height / 1024; \
-      right = rr * image.width / 1536; bottom = bb * image.height / 1024; \
+      x = l * sheet->width / 1536; y = t * sheet->height / 1024; \
+      right = rr * sheet->width / 1536; bottom = bb * sheet->height / 1024; \
     }
 #include "../assets/art/coastal-v2/regions.inc"
 #undef COASTAL_REGION
-    ImageCrop(&image, {float(x), float(y), float(right - x), float(bottom - y)});
+    src = {float(x), float(y), float(right - x), float(bottom - y)};
   }
+  Image image = ImageFromImage(*sheet, src);
+  if (!image.data) return;
   const auto bounds = GetImageAlphaBorder(image, .1f);
   if (bounds.width > 0 && bounds.height > 0) {
     ImageCrop(&image, bounds);
@@ -395,51 +428,52 @@ void LoadCoastalPiece(CoastalSprite& out, const char* name, int columns = 1, int
 }
 
 void LoadCoastalArt() {
+  CoastalSheetCache cache;
   const char* buildings[] = {"bld_fishmonger", "bld_cottage", "bld_restaurant",
                              "bld_boatyard", "bld_scholar", "bld_thatch", "bld_lighthouse"};
   for (int i = 0; i < 7; ++i) {
     const std::string name = std::string("coastal-v2/") + buildings[i] + ".png";
-    LoadCoastalPiece(s_coastalBuildings[i], name.c_str());
+    LoadCoastalPiece(cache, s_coastalBuildings[i], name.c_str());
   }
   // Reviewed furniture cells retain their source aspect ratio and transparent silhouette.
   for (int i = 0; i < 3; ++i)
-    LoadCoastalPiece(s_furniture[i], "coastal-v2/props_c.png", 4, 2, i + 1, 1);
-  LoadCoastalPiece(s_furniture[3], "coastal-v2/props_d.png", 4, 2, 0, 0);
-  LoadCoastalPiece(s_furniture[4], "coastal-v2/props_e.png", 4, 2, 2, 0);
-  LoadCoastalPiece(s_furniture[5], "coastal-v2/props_e.png", 4, 2, 3, 0);
-  LoadCoastalPiece(s_furniture[6], "coastal-v2/props_e.png", 4, 2, 1, 0);
-  LoadCoastalPiece(s_furniture[7], "coastal-v2/props_e.png", 4, 2, 0, 0);
-  LoadCoastalPiece(s_furniture[8], "coastal-v2/props_f.png", 4, 2, 0, 1);
-  LoadCoastalPiece(s_furniture[9], "coastal-v2/props_f.png", 4, 2, 3, 0);
-  LoadCoastalPiece(s_furniture[10], "coastal-v2/props_d.png", 4, 2, 3, 1);
-  LoadCoastalPiece(s_furniture[11], "coastal-v2/props_d.png", 4, 2, 1, 0);
-  LoadCoastalPiece(s_furniture[12], "coastal-v2/props_f.png", 4, 2, 2, 1);
-  LoadCoastalPiece(s_furniture[13], "coastal-v2/props_f.png", 4, 2, 3, 1);
-  LoadCoastalPiece(s_furniture[14], "coastal-v2/props_d.png", 4, 2, 2, 0);
-  for (int i=0;i<8;++i) LoadCoastalPiece(s_landmarks[i], "coastal-v2/landmarks-v3.png",4,2,i%4,i/4);
+    LoadCoastalPiece(cache, s_furniture[i], "coastal-v2/props_c.png", 4, 2, i + 1, 1);
+  LoadCoastalPiece(cache, s_furniture[3], "coastal-v2/props_d.png", 4, 2, 0, 0);
+  LoadCoastalPiece(cache, s_furniture[4], "coastal-v2/props_e.png", 4, 2, 2, 0);
+  LoadCoastalPiece(cache, s_furniture[5], "coastal-v2/props_e.png", 4, 2, 3, 0);
+  LoadCoastalPiece(cache, s_furniture[6], "coastal-v2/props_e.png", 4, 2, 1, 0);
+  LoadCoastalPiece(cache, s_furniture[7], "coastal-v2/props_e.png", 4, 2, 0, 0);
+  LoadCoastalPiece(cache, s_furniture[8], "coastal-v2/props_f.png", 4, 2, 0, 1);
+  LoadCoastalPiece(cache, s_furniture[9], "coastal-v2/props_f.png", 4, 2, 3, 0);
+  LoadCoastalPiece(cache, s_furniture[10], "coastal-v2/props_d.png", 4, 2, 3, 1);
+  LoadCoastalPiece(cache, s_furniture[11], "coastal-v2/props_d.png", 4, 2, 1, 0);
+  LoadCoastalPiece(cache, s_furniture[12], "coastal-v2/props_f.png", 4, 2, 2, 1);
+  LoadCoastalPiece(cache, s_furniture[13], "coastal-v2/props_f.png", 4, 2, 3, 1);
+  LoadCoastalPiece(cache, s_furniture[14], "coastal-v2/props_d.png", 4, 2, 2, 0);
+  for (int i=0;i<8;++i) LoadCoastalPiece(cache, s_landmarks[i], "coastal-v2/landmarks-v3.png",4,2,i%4,i/4);
   const char* casts[] = {"npc_a", "npc_b", "npc_c", "npc_d"};
   for (int i = 0; i < 28; ++i) {
     const std::string name = std::string("coastal-v2/") + casts[i / 7] + ".png";
-    LoadCoastalPiece(s_coastalNpcs[i], name.c_str(), 4, 2, (i % 7) % 4, (i % 7) / 4);
+    LoadCoastalPiece(cache, s_coastalNpcs[i], name.c_str(), 4, 2, (i % 7) % 4, (i % 7) / 4);
   }
   const char* walks[] = {"walk_down", "walk_left", "walk_up"};
   for (int direction = 0; direction < 3; ++direction)
     for (int i = 0; i < (direction == 1 ? 4 : 8); ++i) {
       const std::string name = std::string("coastal-v2/") + walks[direction] + ".png";
-      LoadCoastalPiece(s_coastalWalk[direction][i], name.c_str(), 4, 2, i % 4, i / 4);
+      LoadCoastalPiece(cache, s_coastalWalk[direction][i], name.c_str(), 4, 2, i % 4, i / 4);
     }
   for (int i = 0; i < 8; ++i)
-    LoadCoastalPiece(s_coastalStructures[i], i < 4 ? "coastal-v2/wo_struct_a.png" :
+    LoadCoastalPiece(cache, s_coastalStructures[i], i < 4 ? "coastal-v2/wo_struct_a.png" :
                      "coastal-v2/wo_struct_b.png", 4, 1, i % 4, 0);
 
   for (int i = 0; i < 8; ++i)
-    LoadCoastalPiece(s_coastalSmall[i], "coastal-v2/wo_small.png", 4, 2, i % 4, i / 4);
+    LoadCoastalPiece(cache, s_coastalSmall[i], "coastal-v2/wo_small.png", 4, 2, i % 4, i / 4);
   for (int i : {0, 1, 2, 4})
-    LoadCoastalPiece(s_coastalPlants[i], "coastal-v2/plants.png", 5, 2, i, 0);
+    LoadCoastalPiece(cache, s_coastalPlants[i], "coastal-v2/plants.png", 5, 2, i, 0);
   for (int i : {0, 1, 3, 4, 5, 6, 7})
-    LoadCoastalPiece(s_coastalProps[i], "coastal-v2/props_a.png", 4, 2, i % 4, i / 4);
+    LoadCoastalPiece(cache, s_coastalProps[i], "coastal-v2/props_a.png", 4, 2, i % 4, i / 4);
   for (int i : {1, 3, 4, 5, 6, 7})
-    LoadCoastalPiece(s_coastalProps[i + 8], "coastal-v2/props_b.png", 4, 2, i % 4, i / 4);
+    LoadCoastalPiece(cache, s_coastalProps[i + 8], "coastal-v2/props_b.png", 4, 2, i % 4, i / 4);
 }
 
 Sound LoadSfxOr(const char* name, Sound fallback) {
@@ -711,12 +745,9 @@ bool Render::Init() {
   s_worldObjectsOk = load("world_objects.png", 256, &s_worldObjects);
   LoadCoastalArt();
 
-  if (!IsAudioDeviceReady()) InitAudioDevice();
   audioReady = IsAudioDeviceReady();
   musicOk = false;
   if (audioReady) {
-    Sound synthHum = MakeHum();
-    Sound synthGull = MakeGull();
     sfxPickup = LoadSfxOr("pickup.ogg", Sound{});
     sfxDoor = LoadSfxOr("door.ogg", Sound{});
     sfxTill = LoadSfxOr("till.ogg", Sound{});
@@ -732,12 +763,9 @@ bool Render::Init() {
       }
     }
     if (!musicOk) {
-      tideHum = synthHum;
-      gull = synthGull;
+      tideHum = MakeHum();
+      gull = MakeGull();
       PlaySound(tideHum);
-    } else {
-      UnloadSound(synthHum);
-      UnloadSound(synthGull);
     }
   }
 
@@ -833,12 +861,16 @@ void Render::TextEllipsized(float x, float y, float width, const char* s, float 
   const float suffixWidth = Measure("…", size);
   if (suffixWidth > width) return;
   std::string line;
+  line.reserve(std::strlen(s) + 4);
   for (const char* p = s; *p;) {
     int cp = 0;
     const char* next = Utf8Next(p, &cp);
-    const std::string trial = line + std::string(p, next);
-    if (Measure(trial.c_str(), size) + suffixWidth > width) break;
-    line = trial;
+    const size_t prevLen = line.size();
+    line.append(p, size_t(next - p));
+    if (Measure(line.c_str(), size) + suffixWidth > width) {
+      line.resize(prevLen);
+      break;
+    }
     p = next;
   }
   line += "…";
@@ -848,6 +880,7 @@ void Render::TextEllipsized(float x, float y, float width, const char* s, float 
 void Render::TextWrap(float x, float y, float w, const char* s, float size, Color c) const {
   if (!s) return;
   std::string line;
+  line.reserve(64);
   float yy = y;
   const char* p = s;
   while (*p) {
@@ -860,14 +893,13 @@ void Render::TextWrap(float x, float y, float w, const char* s, float size, Colo
     }
     int cp = 0;
     const char* n = Utf8Next(p, &cp);
-    std::string ch(p, n);
-    std::string trial = line + ch;
-    if (Measure(trial.c_str(), size) > w && !line.empty()) {
+    const size_t prevLen = line.size();
+    line.append(p, size_t(n - p));
+    if (prevLen > 0 && Measure(line.c_str(), size) > w) {
+      line.resize(prevLen);
       Text(x, yy, line.c_str(), size, c);
-      line = ch;
+      line.assign(p, size_t(n - p));
       yy += size + 2;
-    } else {
-      line = trial;
     }
     p = n;
   }
@@ -1222,11 +1254,19 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
         worldObjectAt(s_worldObjects, WOLadder, InteriorLadder().pos.x, InteriorLadder().pos.y + 8,
                         16, 16, WHITE);
     } else if (w.scene == Scene::Coop || w.scene == Scene::Barn) {
-      const auto& list = (w.scene == Scene::Coop) ? w.coopAnimals : w.barnAnimals;
-      for (const auto& a : list)
-        if (s_worldObjectsOk)
-          worldObjectAt(s_worldObjects, WOAnimalFirst + int(a.kind), a.pos.x, a.pos.y + 4, 12, 12,
-                          WHITE);
+      if (s_worldObjectsOk && (!w.coopAnimals.empty() || !w.barnAnimals.empty())) {
+        constexpr int kMaxDrawnAnimals = 128;
+        int drawn = 0;
+        for (const auto& p : w.AnimalPresences()) {
+          if (p.scene != w.scene) continue;
+          const auto& herd = p.ref.area == 0 ? w.coopAnimals : w.barnAnimals;
+          if (p.ref.index < 0 || p.ref.index >= (int)herd.size()) continue;
+          const auto& a = herd[size_t(p.ref.index)];
+          worldObjectAt(s_worldObjects, WOAnimalFirst + int(a.kind), p.pos.x, p.pos.y + 4, 12, 12,
+                        WHITE);
+          if (++drawn >= kMaxDrawnAnimals) break;
+        }
+      }
     } else if (w.scene == Scene::Hall) {
       rugAt(55,39,50,24);
       furnitureAt(11,InteriorBundle().pos,26,28);
@@ -1364,7 +1404,9 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
     col1 = std::clamp(col1, 0, kCacheCols - 1);
     row0 = std::clamp(row0, 0, kCacheRows - 1);
     row1 = std::clamp(row1, 0, kCacheRows - 1);
-    for (int row = row0; row <= row1; ++row) {
+    const int terrainRow1 =
+        s_villageGround.id ? std::min(row1, int(kFlatsTop) / kTile - 1) : row1;
+    for (int row = row0; row <= terrainRow1; ++row) {
       const int ty = row * kTile;
       for (int col = col0; col <= col1; ++col) {
         const int tx = col * kTile;
@@ -1421,18 +1463,34 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
     }
     // Clip water texels to the same per-column waterline used by CanWalk.
     // A whole foam tile used to paint stairs far inland of the actual shore.
+    Color waterDetail = tint;
+    waterDetail.a = 22;
+    const int waterId = TWaterD0 + wave;
+    const float waterSrcX = float((waterId % kAtlasCols) * 16);
+    const float waterSrcY = float((waterId / kAtlasCols) * 16);
     for (int row = row0; row <= row1; ++row) {
       const int ty = row * kTile;
       for (int col = col0; col <= col1; ++col) {
         const int tx = col * kTile;
+        float minWl = waterline[tx];
+        float maxWl = minWl;
+        for (int dx = 1; dx < kTile; ++dx) {
+          const float wlx = waterline[tx + dx];
+          if (wlx < minWl) minWl = wlx;
+          if (wlx > maxWl) maxWl = wlx;
+        }
+        if (maxWl <= float(ty)) continue;
+        if (minWl >= float(ty + kTile)) {
+          Blit(tiles, {waterSrcX, waterSrcY, 16.f, 16.f},
+               float(tx), float(ty), float(kTile), float(kTile), waterDetail);
+          continue;
+        }
         for (int dx = 0; dx < kTile; ++dx) {
           const float localWl = waterline[tx + dx];
-          const float height = std::clamp(localWl - ty, 0.f, float(kTile));
-          if (height <= 0) continue;
-          Color detail=tint; detail.a=22;
-          const int id=TWaterD0+wave;
-          Blit(tiles,{float(id%kAtlasCols*16+dx*2),float(id/kAtlasCols*16),2,height*2},
-               float(tx+dx),float(ty),1,height,detail);
+          const float height = std::clamp(localWl - float(ty), 0.f, float(kTile));
+          if (height <= 0.f) continue;
+          Blit(tiles, {waterSrcX + float(dx * 2), waterSrcY, 2.f, height * 2.f},
+               float(tx + dx), float(ty), 1.f, height, waterDetail);
         }
       }
     }
@@ -1615,6 +1673,29 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
                         C(240, 208, 84, 230));
           DrawRectangle(int(machine.pos.x) - 1, int(machine.pos.y) - 16, 2, 2,
                         C(248, 236, 200, 230));
+        }
+      }
+      bool hasOutdoorAnimal = false;
+      for (const auto& a : w.coopAnimals)
+        if (a.CanCare() && a.outside) { hasOutdoorAnimal = true; break; }
+      if (!hasOutdoorAnimal) {
+        for (const auto& a : w.barnAnimals)
+          if (a.CanCare() && a.outside) { hasOutdoorAnimal = true; break; }
+      }
+      if (hasOutdoorAnimal) {
+        constexpr int kMaxDrawnAnimals = 128;
+        int drawn = 0;
+        for (const auto& p : w.AnimalPresences()) {
+          if (p.scene != Scene::Overworld) continue;
+          if (p.pos.x < left - 16.f || p.pos.x > right + 16.f ||
+              p.pos.y < top - 16.f || p.pos.y > bottom + 16.f)
+            continue;
+          const auto& herd = p.ref.area == 0 ? w.coopAnimals : w.barnAnimals;
+          if (p.ref.index < 0 || p.ref.index >= (int)herd.size()) continue;
+          const auto& a = herd[size_t(p.ref.index)];
+          worldObjectAt(s_worldObjects, WOAnimalFirst + int(a.kind), p.pos.x, p.pos.y + 4, 12, 12,
+                        tint);
+          if (++drawn >= kMaxDrawnAnimals) break;
         }
       }
     }
