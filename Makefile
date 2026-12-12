@@ -1,9 +1,9 @@
-CXX      ?= clang++
+CXX      ?= c++
 PYTHON   ?= python3
 UNAME_S  ?= $(shell uname -s)
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -I src
-RAYLIB_CFLAGS := $(shell pkg-config --cflags raylib)
-RAYLIB_LIBS   := $(shell pkg-config --libs raylib)
+RAYLIB_CFLAGS = $(shell pkg-config --cflags raylib)
+RAYLIB_LIBS   = $(shell pkg-config --libs raylib)
 
 ifeq ($(UNAME_S),Darwin)
   SDKROOT ?= $(shell xcrun --sdk macosx --show-sdk-path)
@@ -30,7 +30,7 @@ src/%.o: src/%.cpp
 	$(CXX) $(CXXFLAGS) $(RAYLIB_CFLAGS) -c -o $@ $<
 
 $(TEST_BINS): %: tests/%.cpp $(SIM_SRC)
-	$(CXX) $(CXXFLAGS) -o $@ $< $(SIM_SRC)
+	$(CXX) $(CXXFLAGS) -I tests -o $@ $< $(SIM_SRC)
 
 test: $(TEST_BINS)
 	@set -e; for t in $(TEST_BINS); do echo "== $$t =="; ./$$t; done

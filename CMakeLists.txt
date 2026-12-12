@@ -63,15 +63,22 @@ set(SIM_SOURCES
   src/Auto.cpp
 )
 
+add_library(intertidal_sim STATIC ${SIM_SOURCES})
+target_include_directories(intertidal_sim PUBLIC src)
+if(MSVC)
+  target_compile_options(intertidal_sim PRIVATE /W4)
+else()
+  target_compile_options(intertidal_sim PRIVATE -Wall -Wextra)
+endif()
+
 if(INTERTIDAL_BUILD_APP)
   add_executable(intertidal
     src/main.cpp
     src/Game.cpp
     src/Render.cpp
-    ${SIM_SOURCES}
   )
   target_include_directories(intertidal PRIVATE src)
-  target_link_libraries(intertidal PRIVATE raylib)
+  target_link_libraries(intertidal PRIVATE intertidal_sim raylib)
   if(MSVC)
     target_compile_options(intertidal PRIVATE /W4)
   else()
@@ -106,10 +113,30 @@ if(NOT MSVC)
 endif()
 add_test(NAME geometry COMMAND test_geometry)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(INTERTIDAL_ART_PYTHON "${Python3_EXECUTABLE}")
+execute_process(
+  COMMAND "${Python3_EXECUTABLE}" -c "import PIL"
+  RESULT_VARIABLE _intertidal_pil_rc
+  OUTPUT_QUIET ERROR_QUIET)
+if(NOT _intertidal_pil_rc EQUAL 0)
+  foreach(_py_cand IN ITEMS /usr/local/bin/python3 /opt/homebrew/bin/python3 /usr/bin/python3)
+    if(EXISTS "${_py_cand}")
+      execute_process(
+        COMMAND "${_py_cand}" -c "import PIL"
+        RESULT_VARIABLE _cand_pil_rc
+        OUTPUT_QUIET ERROR_QUIET)
+      if(_cand_pil_rc EQUAL 0)
+        set(INTERTIDAL_ART_PYTHON "${_py_cand}")
+        break()
+      endif()
+    endif()
+  endforeach()
+endif()
 
 function(add_sim_test target test_name source)
-  add_executable(${target} ${source} ${SIM_SOURCES})
+  add_executable(${target} ${source})
   target_include_directories(${target} PRIVATE src tests)
+  target_link_libraries(${target} PRIVATE intertidal_sim)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4)
   else()
@@ -145,7 +172,7 @@ add_test(NAME assets
           --root ${CMAKE_SOURCE_DIR})
 set_tests_properties(assets PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME art
-  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_art.py)
+  COMMAND ${INTERTIDAL_ART_PYTHON} ${CMAKE_SOURCE_DIR}/tools/check_art.py)
 set_tests_properties(art PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 # Every character in a string literal must be baked into the font atlas.
 add_test(NAME glyphs
@@ -171,18 +198,19 @@ add_sim_test(test_save11 save11 tests/test_save11.cpp)
 add_sim_test(test_sap_timing sap_timing tests/test_sap_timing.cpp)
 add_sim_test(test_heart_delivery heart_delivery tests/test_heart_delivery.cpp)
 # A fixture emitter is not an additional test or a player-facing debug API.
-add_executable(gen_save11_fixtures tests/tools/gen_save11_fixtures.cpp ${SIM_SOURCES})
-target_include_directories(gen_save11_fixtures PRIVATE src)
+add_executable(gen_save11_fixtures tests/tools/gen_save11_fixtures.cpp)
+target_link_libraries(gen_save11_fixtures PRIVATE intertidal_sim)
 
 add_sim_test(test_sleep_farm sleep_farm tests/test_sleep_farm.cpp)
 
-add_executable(gen_social_player tests/native_social_player_fixtures.cpp ${SIM_SOURCES})
-target_include_directories(gen_social_player PRIVATE src)
-add_executable(gen_social_route tests/native_social_route_fixtures.cpp ${SIM_SOURCES})
-target_include_directories(gen_social_route PRIVATE src)
+add_executable(gen_social_player tests/native_social_player_fixtures.cpp)
+target_link_libraries(gen_social_player PRIVATE intertidal_sim)
+add_executable(gen_social_route tests/native_social_route_fixtures.cpp)
+target_link_libraries(gen_social_route PRIVATE intertidal_sim)
 add_sim_test(test_pasture pasture tests/test_pasture.cpp)
 add_sim_test(test_fishing_session fishing_session tests/test_fishing_session.cpp)
 add_sim_test(test_fishing_bait fishing_bait tests/test_fishing_bait.cpp)
+add_sim_test(test_bait_craft bait_craft tests/test_bait_craft.cpp)
 add_sim_test(test_fishing_prepared fishing_prepared tests/test_fishing_prepared.cpp)
 add_sim_test(test_museum_save museum_save tests/test_museum_save.cpp)
 add_sim_test(test_museum_donation museum_donation tests/test_museum_donation.cpp)
