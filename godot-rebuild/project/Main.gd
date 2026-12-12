@@ -602,11 +602,13 @@ func _trigger_transition_curtain(color: Color, duration: float = 0.16, peak_alph
 		_clear_transition_curtain()
 		return
 	var fid: int = Engine.get_process_frames()
-	if _transition_state != TransitionState.IDLE and _transition_frame_id == fid and priority < _transition_priority:
-		return
+	if _transition_state != TransitionState.IDLE and priority < _transition_priority:
+		if _transition_frame_id == fid or _transition_state == TransitionState.HOLD:
+			return
 	_transition_frame_id = fid
 	_transition_priority = priority
-	_transition_color = Color(color.r, color.g, color.b, 1.0)
+	var safe_col: Color = color if (is_finite(color.r) and is_finite(color.g) and is_finite(color.b)) else TRANSITION_NAVY
+	_transition_color = Color(clampf(safe_col.r, 0.0, 1.0), clampf(safe_col.g, 0.0, 1.0), clampf(safe_col.b, 0.0, 1.0), 1.0)
 	_transition_duration = clampf(duration, 0.05, 0.45)
 	_transition_hold_time = TRANSITION_HOLD_SEC
 	_transition_time = _transition_duration
@@ -730,11 +732,13 @@ func _advance_camera_choreography(dt: float) -> void:
 		desired_lead = Vector2(lead_dir.x * CAM_LOOKAHEAD_MAX.x, lead_dir.y * CAM_LOOKAHEAD_MAX.y) * mult
 	var lead_rate: float = CAM_LOOKAHEAD_IN_RATE if desired_lead.length_squared() > 0.001 else CAM_LOOKAHEAD_OUT_RATE
 	var lead_alpha: float = 1.0 - exp(-lead_rate * dt) if dt > 0.0 else 0.0
+	if not (is_finite(_cam_lookahead.x) and is_finite(_cam_lookahead.y)):
+		_cam_lookahead = Vector2.ZERO
 	_cam_lookahead = _cam_lookahead.lerp(desired_lead, lead_alpha)
 	if _cam_lookahead.length_squared() < 0.0004 and desired_lead == Vector2.ZERO:
 		_cam_lookahead = Vector2.ZERO
 	# Keep look-ahead strictly inside valid outdoor world bounds so map edges never expose void.
-	if scene == "overworld":
+	if scene == "overworld" and is_finite(camera.position.x) and is_finite(camera.position.y):
 		var min_dx: float = 160.0 - camera.position.x
 		var max_dx: float = (_cam_world_bounds.x - 160.0) - camera.position.x
 		var min_dy: float = 90.0 - camera.position.y
@@ -747,7 +751,10 @@ func _advance_camera_choreography(dt: float) -> void:
 	elif scene != "desert":
 		_cam_lookahead = Vector2.ZERO
 	var trauma_off: Vector2 = Vector2.ZERO
-	if _cam_trauma > 0.0:
+	if not is_finite(_cam_trauma) or _cam_trauma <= 0.0:
+		_cam_trauma = 0.0
+	else:
+		_cam_trauma = clampf(_cam_trauma, 0.0, 1.0)
 		_cam_trauma = maxf(0.0, _cam_trauma - CAM_TRAUMA_DECAY * dt)
 		_cam_shake_phase = fposmod(_cam_shake_phase + dt * 58.0, TAU * 64.0)
 		var mag: float = _cam_trauma * _cam_trauma * CAM_TRAUMA_MAX_OFFSET
@@ -2061,6 +2068,7 @@ func _input(event: InputEvent) -> void:
 	if key == KEY_F and not _fish_active and not ui.is_modal_open():
 		if _dash_timer > 0.0:
 			_eat_buffer_timer = INPUT_BUFFER_WINDOW
+			_interact_buffer_timer = 0.0
 		else:
 			_command("eat", {"slot": _int_or(state.get("hotbar"), 0)})
 		get_viewport().set_input_as_handled()
@@ -2068,6 +2076,7 @@ func _input(event: InputEvent) -> void:
 	if (key == KEY_E or key == KEY_SPACE) and not _fish_active and not ui.is_modal_open():
 		if _dash_timer > 0.0:
 			_interact_buffer_timer = INPUT_BUFFER_WINDOW
+			_eat_buffer_timer = 0.0
 		else:
 			_apply_result(_interact_with_audio())
 		get_viewport().set_input_as_handled()
@@ -2968,6 +2977,7 @@ func _notification(what: int) -> void:
 		_window_focused = false
 		_hold_interact_timer = 0.0
 		_clear_input_buffers()
+		_clear_transition_curtain()
 		_hitstop_timer = 0.0
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0

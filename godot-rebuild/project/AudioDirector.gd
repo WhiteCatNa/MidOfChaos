@@ -60,7 +60,7 @@ const DUCK_ATTACK_RATE := 16.0
 const DUCK_RELEASE_RATE := 4.0
 const POLYPHONY_DUCK_PER_VOICE_DB := -1.25
 const MAX_POLYPHONY_DUCK_DB := -4.5
-const PITCH_JITTER_PATTERN: PackedFloat32Array = PackedFloat32Array([0.0, 0.62, -0.48, 0.94, -0.82, 0.28, -0.22, 0.76, -0.66])
+const PITCH_JITTER_PATTERN: Array[float] = [0.0, 0.62, -0.48, 0.94, -0.82, 0.28, -0.22, 0.76, -0.66]
 var _streams: Dictionary = {}
 var _loop_streams: Dictionary = {}
 var _channels: Dictionary = {}
@@ -98,9 +98,10 @@ func configure(streams: Dictionary) -> bool:
 		if existing_idx < 0:
 			AudioServer.add_bus()
 			existing_idx = AudioServer.bus_count - 1
-			AudioServer.set_bus_name(existing_idx, bus)
-			AudioServer.set_bus_send(existing_idx, "Master")
-			_bus_restore[bus] = {"db": 0.0, "mute": false}
+			if existing_idx >= 0:
+				AudioServer.set_bus_name(existing_idx, bus)
+				AudioServer.set_bus_send(existing_idx, "Master")
+				_bus_restore[bus] = {"db": 0.0, "mute": false}
 		else:
 			_bus_restore[bus] = {
 				"db": AudioServer.get_bus_volume_db(existing_idx),
@@ -380,7 +381,7 @@ func _advance_channel(kind: String, delta: float) -> void:
 			if level <= 0.0:
 				return
 		elif level >= 1.0:
-			var settled_db: float = clampf(float(CHANNEL_TRIM_DB[kind]) + db_offset, SILENCE_DB, 0.0)
+			var settled_db: float = clampf(float(CHANNEL_TRIM_DB.get(kind, -10.0)) + db_offset, SILENCE_DB, 0.0)
 			if absf(settled_db - float(ch["last_applied_db"])) <= 0.02 and absf(pitch - float(ch["last_applied_pitch"])) <= 0.001:
 				return
 	if mix_dirty and delta > 0.0:
@@ -403,13 +404,20 @@ func _advance_channel(kind: String, delta: float) -> void:
 			ch.finished_during_change = false
 			current = target
 			if not target.is_empty():
-				p.stream = _background_stream(target, _streams[target])
-				p.volume_db = SILENCE_DB
-				p.pitch_scale = clampf(pitch, 0.90, 1.12)
-				ch["last_applied_db"] = SILENCE_DB
-				ch["last_applied_pitch"] = p.pitch_scale
-				p.play()
-				ch.starts += 1
+				var target_stream: Variant = _streams.get(target)
+				if target_stream is AudioStream:
+					p.stream = _background_stream(target, target_stream as AudioStream)
+					p.volume_db = SILENCE_DB
+					p.pitch_scale = clampf(pitch, 0.90, 1.12) if is_finite(pitch) else 1.0
+					ch["last_applied_db"] = SILENCE_DB
+					ch["last_applied_pitch"] = p.pitch_scale
+					p.play()
+					ch.starts += 1
+				else:
+					ch.current = ""
+					ch.target = ""
+					current = ""
+					target = ""
 	elif not current.is_empty():
 		if ch.finished_during_change:
 			p.play()
@@ -418,7 +426,7 @@ func _advance_channel(kind: String, delta: float) -> void:
 		level = minf(1.0, level + step)
 	ch.level = level
 	var shaped: float = level * level * (3.0 - 2.0 * level)
-	var base_db: float = float(CHANNEL_TRIM_DB[kind]) + db_offset + duck_offset
+	var base_db: float = float(CHANNEL_TRIM_DB.get(kind, -10.0)) + db_offset + duck_offset
 	var out_db: float = clampf(base_db + linear_to_db(shaped), SILENCE_DB, 0.0) if shaped > 0.0001 else SILENCE_DB
 	if not is_finite(out_db):
 		out_db = SILENCE_DB
