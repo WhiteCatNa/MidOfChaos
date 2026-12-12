@@ -15,8 +15,11 @@ func key(ui: CanvasLayer, code: Key) -> bool:
 func state(name: String, count: int, effect: String) -> Dictionary:
  return {"prompt":{"title":"钓点", "verb":"钓鱼", "is_fishing_precast_target":true}, "fishing":{"active":false,"paused":false,"prepared_bait_name":name,"prepared_bait_count":count,"prepared_bait_effect_text":effect,"bait_name":"上一杆旧饵","bait_effect_text":"上一杆旧效果"}}
 func run() -> void:
+ var font_path := OS.get_environment("MOC_PRECAST_FONT")
+ if font_path.is_empty():
+  font_path = ProjectSettings.globalize_path("res://assets/fonts/FusionPixel-12px-Proportional-zh-Hans.otf")
  var font := FontFile.new()
- if font.load_dynamic_font(OS.get_environment("MOC_PRECAST_FONT")) != OK: printerr("PRECAST_UI_FAIL: font"); quit(2); return
+ if font.load_dynamic_font(font_path) != OK: printerr("PRECAST_UI_FAIL: font"); quit(2); return
  var viewport := SubViewport.new(); viewport.size = Vector2i(1280,720); root.add_child(viewport)
  var ui = UI.new(); viewport.add_child(ui); ui.build_ui(font, Callable())
  var commands: Array = []

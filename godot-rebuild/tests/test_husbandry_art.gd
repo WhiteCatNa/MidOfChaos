@@ -245,13 +245,15 @@ func walk(goal: Vector2) -> bool:
 func bridge_contract() -> void:
 	bridge.new_game(20261106)
 	for key in ["coop","barn"]:
-		var row := entry("buildings",key)
-		var door := pair(row.core_door_world)
+		var door := Vector2.ZERO
 		var found := false
 		for place in bridge.snapshot().places:
 			if place.key==key:
 				found = true
-				check(place.pos==door, key + " visual and actual landmark share door")
+				door = place.pos
+				break
+		var expected_coastal := Vector2(112,286) if key == "coop" else Vector2(140,310)
+		check(found and door == expected_coastal, key + " live Coastal landmark exposes expected doorway")
 		check(found and bridge.can_walk(door), key + " actual doorway remains walkable")
 		if not walk(door):
 			return

@@ -257,6 +257,150 @@ func test_save11_staged_hygiene() -> void:
 	check(FileAccess.file_exists(staged_copy + ".pre-layout-s12.bak"), "migration backup written only inside staged temp dir")
 	b = null
 
+func mutate_save_text(base_text: String, year_override: int, day_override: int, ecology_text: String, bin_items: Array) -> String:
+	var out: PackedStringArray = PackedStringArray()
+	for line: String in base_text.split("\n"):
+		if year_override > 0 and day_override > 0 and line.begins_with("year "):
+			var fields: PackedStringArray = line.split(" ")
+			if fields.size() >= 6:
+				fields[1] = str(year_override)
+				fields[3] = str(day_override)
+				fields[5] = "360"
+				line = " ".join(fields)
+		elif not ecology_text.is_empty() and line.begins_with("money "):
+			var fields: PackedStringArray = line.split(" ")
+			if fields.size() >= 8:
+				fields[5] = ecology_text
+				line = " ".join(fields)
+		elif not bin_items.is_empty() and line.begins_with("binx9 "):
+			var fields: PackedStringArray = line.split(" ")
+			if fields.size() >= 6:
+				var slot_idx: int = int(fields[1])
+				if slot_idx >= 0 and slot_idx < bin_items.size():
+					var item_id: int = int(bin_items[slot_idx])
+					fields[2] = str(item_id)
+					fields[3] = "1"
+					fields[4] = "0"
+					fields[5] = "0"
+					line = " ".join(fields)
+		out.append(line)
+	return "\n".join(out)
+
+func write_text_file(path: String, text: String) -> bool:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if not check(f != null, "open edge fixture for write " + path.get_file()):
+		return false
+	f.store_string(text)
+	f.close()
+	return true
+
+func test_v72_edge_cases() -> void:
+	var slot := directory.path_join("v72-edges.txt")
+	await create_main(slot, "", 0)
+	check(bool(game.bridge.save_game().get("ok", false)), "edge baseline v12 save succeeds")
+	var base_text: String = FileAccess.get_file_as_string(slot)
+	check(base_text.begins_with("CHAOjian 12\nlayout_id 2\n"), "edge baseline uses CHAOjian 12 coastal format")
+
+	# 1. Non-spring-tide day (Year 1 Day 4): both is_spring_tide and spring_tide_soon must be false.
+	var non_spring_path := directory.path_join("non-spring-d4.txt")
+	if write_text_file(non_spring_path, mutate_save_text(base_text, 1, 4, "", [])):
+		game.bridge.set_save_path(non_spring_path)
+		check(bool(game.bridge.load_game().get("ok", false)), "non-spring day 4 save loads")
+		game._refresh()
+		var s4: Dictionary = state()
+		check(not bool(s4.get("is_spring_tide", true)), "Year 1 Day 4 is not a spring tide")
+		check(not bool(s4.get("spring_tide_soon", true)), "Year 1 Day 4 has spring_tide_soon=false")
+		check(not game.ui._tide_meta.text.contains("大潮"), "HUD tide meta omits spring tide badge on non-spring day")
+
+	# 2. Year-boundary 3-day tide forecast rollover (day=111 -> 111,112,Y2D1; day=112 -> 112,Y2D1,Y2D2).
+	var rollover_cases: Array = [
+		{"day": 111, "expected": [[1, 111, "冬", 27], [1, 112, "冬", 28], [2, 1, "春", 1]]},
+		{"day": 112, "expected": [[1, 112, "冬", 28], [2, 1, "春", 1], [2, 2, "春", 2]]},
+	]
+	for rc_raw: Variant in rollover_cases:
+		var rc: Dictionary = rc_raw as Dictionary
+		var d_num: int = int(rc.get("day", 111))
+		var r_path := directory.path_join("rollover-d%d.txt" % d_num)
+		if write_text_file(r_path, mutate_save_text(base_text, 1, d_num, "", [])):
+			game.bridge.set_save_path(r_path)
+			check(bool(game.bridge.load_game().get("ok", false)), "year-boundary day %d save loads" % d_num)
+			var sr: Dictionary = state()
+			var fc: Array = sr.get("tide_forecast", [])
+			check(fc.size() == 3, "year-boundary day %d forecast has 3 entries" % d_num)
+			var expected_rows: Array = rc.get("expected", [])
+			for i in range(mini(fc.size(), expected_rows.size())):
+				var entry: Dictionary = fc[i] as Dictionary
+				var exp_row: Array = expected_rows[i] as Array
+				check(int(entry.get("day_offset", -1)) == i, "rollover d%d offset %d" % [d_num, i])
+				check(int(entry.get("year", -1)) == int(exp_row[0]) and int(entry.get("day", -1)) == int(exp_row[1]), "rollover d%d[%d] year/day matches" % [d_num, i])
+				check(str(entry.get("season_name", "")) == str(exp_row[2]) and int(entry.get("season_day", -1)) == int(exp_row[3]), "rollover d%d[%d] season/day matches" % [d_num, i])
+				var lh: float = float(entry.get("low_height", -1.0))
+				check(is_finite(lh) and lh > 0.0 and lh < 1.0, "rollover d%d[%d] low_height valid" % [d_num, i])
+
+	# 3. Ecology grade thresholds, exact bounds [0.0, 1.0], and out-of-range rejection.
+	var eco_cases: Array = [
+		["0.0", 0.0, 0, "偏弱"],
+		["0.45", 0.45, 45, "平稳"],
+		["0.65", 0.65, 65, "清润"],
+		["0.85", 0.85, 85, "丰茂"],
+		["1.0", 1.0, 100, "丰茂"],
+	]
+	for ec_raw: Variant in eco_cases:
+		var ec: Array = ec_raw as Array
+		var eco_str: String = str(ec[0])
+		var eco_val: float = float(ec[1])
+		var eco_pct: int = int(ec[2])
+		var eco_grade: String = str(ec[3])
+		var e_path := directory.path_join("eco-%s.txt" % eco_str)
+		if write_text_file(e_path, mutate_save_text(base_text, -1, -1, eco_str, [])):
+			game.bridge.set_save_path(e_path)
+			check(bool(game.bridge.load_game().get("ok", false)), "valid ecology %s save loads" % eco_str)
+			game._refresh()
+			var se: Dictionary = state()
+			check(is_equal_approx(float(se.get("ecology", -1.0)), eco_val), "ecology value matches %s" % eco_str)
+			check(int(se.get("ecology_percent", -1)) == eco_pct, "ecology_percent matches %d" % eco_pct)
+			check(str(se.get("ecology_grade", "")) == eco_grade, "ecology_grade matches %s" % eco_grade)
+			check(game.ui._tide_meta.text.contains("%d%%" % eco_pct), "HUD tide meta updates to %d%%" % eco_pct)
+
+	for bad_eco: String in ["-0.25", "1.25"]:
+		var bad_path := directory.path_join("eco-bad-%s.txt" % bad_eco)
+		if write_text_file(bad_path, mutate_save_text(base_text, -1, -1, bad_eco, [])):
+			var before_eco: float = float(state().get("ecology", -1.0))
+			game.bridge.set_save_path(bad_path)
+			check(not bool(game.bridge.load_game().get("ok", true)), "out-of-range ecology %s rejected" % bad_eco)
+			check(is_equal_approx(float(state().get("ecology", -2.0)), before_eco), "rejected ecology %s preserves prior world" % bad_eco)
+
+	# 4. >8 shipped items ledger overflow check (10 distinct items in shipping bin).
+	var overflow_ids: Array = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+	var overflow_path := directory.path_join("bin-overflow-10.txt")
+	if write_text_file(overflow_path, mutate_save_text(base_text, 1, 1, "", overflow_ids)):
+		game.bridge.set_save_path(overflow_path)
+		check(bool(game.bridge.load_game().get("ok", false)), "10-item shipping bin fixture loads")
+		game._refresh()
+		check(int(state().get("shipping_count", 0)) == 10, "shipping bin contains 10 distinct items")
+		var money_before: int = int(state().get("money", 0))
+		if walk(place("home")):
+			await tap(KEY_E)
+			if walk(place("bed")):
+				await tap(KEY_E)
+				await tap(KEY_1)
+				var report: Dictionary = state().get("last_bin_settlement", {})
+				var entries: Array = report.get("entries", [])
+				var earned: int = int(report.get("total_earned", 0))
+				check(int(report.get("settle_day", -1)) == 1, "overflow settlement settle_day matches")
+				check(int(report.get("total_items", -1)) == 10, "overflow settlement total_items == 10")
+				check(entries.size() == 10, "overflow settlement retains all 10 distinct item rows")
+				var sum_sub := 0
+				for raw_entry: Variant in entries:
+					var e: Dictionary = raw_entry as Dictionary
+					sum_sub += int(e.get("subtotal", 0))
+				check(earned > 0 and sum_sub == earned and earned == int(state().get("money", 0)) - money_before, "overflow settlement totals match exact money credit")
+				check(game.ui._day_summary_panel.visible, "overflow morning summary panel visible")
+				var body: String = game.ui._day_summary_body.text
+				check(body.contains("昨日出货账单") and body.contains("蛤蜊") and body.contains("牡蛎"), "overflow morning summary lists first through tenth shipped item")
+				check(is_instance_valid(game.ui._day_summary_scroll) and is_equal_approx(game.ui._day_summary_scroll.custom_minimum_size.y, 210.0), "overflow morning summary clamps scroll container height cleanly")
+	destroy_main()
+
 func run() -> void:
 	create_timer(60).timeout.connect(func() -> void:
 		printerr("V72_FEATURES_FAIL: bounded timeout")
@@ -266,6 +410,7 @@ func run() -> void:
 	await test_feature_a_tide_and_ecology()
 	await test_feature_b_shipping_ledger_and_autosave()
 	test_save11_staged_hygiene()
+	await test_v72_edge_cases()
 	var deadline := Time.get_ticks_usec() + 500_000
 	while Time.get_ticks_usec() < deadline:
 		await process_frame

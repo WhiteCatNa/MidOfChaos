@@ -121,7 +121,7 @@ func marriage(id: int, deliver_before: bool = false) -> void:
  var slot:=out.path_join("wedding-%d-%s.txt" % [id,"prepared" if deliver_before else "legacy"])
  if not check(FileAccess.file_exists(src),"legal 12-heart fixture exists"):return
  var header:=FileAccess.get_file_as_string(src).get_slice("\n",0)
- if not check(header==("CHAOjian 11" if deliver_before else "CHAOjian 10"),"fixture version matches explicit S11 or legacy v10 scope"):return
+ if not check(header==("CHAOjian 12" if deliver_before else "CHAOjian 10"),"fixture version matches explicit S12 or legacy v10 scope"):return
  if not deliver_before:
   var manifest: Variant=JSON.parse_string(FileAccess.get_file_as_string(folder.path_join("manifest.json")))
   if not check(manifest is Dictionary and FileAccess.get_sha256(src)==manifest.get("sha256",{}).get(src.get_file(),""),"legacy v10 source bytes match provenance manifest"):return
@@ -146,7 +146,7 @@ func marriage(id: int, deliver_before: bool = false) -> void:
   check(not memory12(id),"unmarried player has not received 12-heart event")
   await tap(KEY_ESCAPE)
   game._command("save",{})
-  check(FileAccess.file_exists(slot) and FileAccess.get_file_as_string(slot).begins_with("CHAOjian 11"),"actual delivered history saved as S11")
+  check(FileAccess.file_exists(slot) and FileAccess.get_file_as_string(slot).begins_with("CHAOjian 12\nlayout_id 2\n"),"actual delivered history saved as S12")
   game._command("load",{})
   var keys:=memory_by_heart(id).keys();keys.sort()
   check(keys==prepared_keys,"S11 load retains actually delivered history")

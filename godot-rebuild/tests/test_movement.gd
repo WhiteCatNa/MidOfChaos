@@ -177,16 +177,17 @@ func run() -> void:
 	check(follow() == 0,"A clear click route has no intermediate stopped frames")
 	check(position().distance_to(Vector2(240,252))<0.001,"Click arrives at the requested point")
 	reset()
-	game.route = [Vector2(168,236),Vector2(176,236),Vector2(184,236),Vector2(192,236)]
+	game.route = [Vector2(68,248),Vector2(76,248),Vector2(84,248),Vector2(92,248)]
 	check(follow() == 0,"Retained waypoint transitions spend the same frame's remaining time")
-	check(position().distance_to(Vector2(192,236))<0.001,"Retained waypoint chain reaches endpoint")
+	check(position().distance_to(Vector2(92,248))<0.001,"Retained waypoint chain reaches endpoint")
 
 	# Near clicks must move, with no overshoot or oscillation at 20/60/120 Hz.
 	# Fatigue, boat and speed-food modes share native speed and arrival logic.
 	for mode in [{"fatigue":0.0,"boat":false,"buff":false},{"fatigue":90.0,"boat":false,"buff":false},{"fatigue":0.0,"boat":true,"buff":true}]:
 		for delta in [0.05,STEP,1.0/120.0]:
-			fixture(Vector2(160,236),mode.fatigue,mode.boat,mode.buff)
-			var goal := Vector2(160.35,236.15)
+			var origin := Vector2(160,72) if mode.boat else Vector2(160,236)
+			fixture(origin,mode.fatigue,mode.boat,mode.buff)
+			var goal := origin + Vector2(0.35,0.15)
 			game.route = game.bridge.path_to(goal)
 			var previous_distance := position().distance_to(goal)
 			for _i in range(20):
@@ -199,12 +200,13 @@ func run() -> void:
 
 	# A single diagonal must not cross an open building corner even when both
 	# endpoints are walkable. Continuous collision should preserve wall sliding.
-	fixture(Vector2(144.5,221))
-	var corner_goal := Vector2(146,219.5)
+	# Coastal shop base: x in (195,225), y in (228,237).
+	fixture(Vector2(194.5,229))
+	var corner_goal := Vector2(196,227.5)
 	check(game.bridge.can_walk(position()) and game.bridge.can_walk(corner_goal),"Corner fixture endpoints are legal")
 	game.bridge.move(corner_goal-position(),0.05)
-	check(position().x <= 145.0 and position().y < 221,"Corner crossing is blocked while vertical sliding works")
-	fixture(Vector2(144.5,221))
+	check(position().x <= 195.0 and position().y < 229,"Corner crossing is blocked while vertical sliding works")
+	fixture(Vector2(194.5,229))
 	game.route = game.bridge.path_to(corner_goal)
 	check(not game.route.is_empty(),"Planner finds a route around a close blocked corner")
 	for point: Vector2 in game.route:
@@ -218,13 +220,13 @@ func run() -> void:
 			steps += 1
 		check(position().distance_to(point)<0.001,"Corner waypoint is reached within bounded steps")
 	check(position().distance_to(corner_goal)<0.001,"Close corner route reaches the intended side")
-	fixture(Vector2(144.5,225))
+	fixture(Vector2(194.5,233))
 	key(KEY_D,true)
 	key(KEY_W,true)
 	for _i in range(8): step()
 	key(KEY_D,false)
 	key(KEY_W,false)
-	check(position().x <= 145 and position().y < 225,"Real diagonal keys slide along the building wall")
+	check(position().x <= 195 and position().y < 233,"Real diagonal keys slide along the building wall")
 	# Old saves can legally stand deep inside a newly solid building footprint.
 	# Restore to its nearest half-grid safe edge, preserving all item metadata;
 	# ordinary valid positions, including an exact boundary, must stay untouched.
@@ -240,12 +242,12 @@ func run() -> void:
 	var expected_inventory: Array = game.bridge.snapshot().get("inventory",[]).duplicate(true)
 	check(position().distance_to(Vector2(160.8,236.3))<0.0001,"Normal legal old position is not snapped or relocated")
 	check(int(expected_inventory[9].get("count")) == 31 and int(expected_inventory[9].get("day")) == 3 and int(expected_inventory[9].get("quality")) == 3,"Recovery fixture contains distinctive quantity/date/quality")
-	for blocked_position in [Vector2(160,224.5),Vector2(160,228.5)]:
+	for blocked_position in [Vector2(210,232.5),Vector2(210,236.5)]:
 		fixture(blocked_position)
 		var restored := position()
 		check(game.bridge.can_walk(restored) and restored.distance_to(blocked_position)<=24,"Old building position recovers to nearby legal ground")
-		var expected_safe := Vector2(160,219.5) if blocked_position.y < 228 else Vector2(160,229.5)
-		check(restored.is_equal_approx(expected_safe),"Recovery chooses the nearest edge with half-unit clearance")
+		var expected_safe := Vector2(212,228) if blocked_position.y < 236 else Vector2(212,244)
+		check(restored.is_equal_approx(expected_safe),"Recovery chooses the nearest safe coastal grid point")
 		check(is_equal_approx(fmod(restored.x*2,1.0),0.0) and is_equal_approx(fmod(restored.y*2,1.0),0.0),"Recovered position is on the conservative half-unit grid")
 		check("安全空地" in str(last_load_result.get("message","")),"Successful recovery explains the position adjustment")
 		check(game.bridge.snapshot().get("inventory",[]) == expected_inventory,"Building recovery preserves full inventory metadata")
@@ -253,8 +255,8 @@ func run() -> void:
 		check(position().is_equal_approx(restored),"Equidistant safe-edge choice is deterministic")
 		game.bridge.move((restored-Vector2(blocked_position)).normalized(),0.05)
 		check(position().distance_to(restored)>0.001,"Restored player can walk normally")
-	fixture(Vector2(160,229))
-	check(position().is_equal_approx(Vector2(160,229)),"An already legal building boundary remains unchanged")
+	fixture(Vector2(210,237))
+	check(position().is_equal_approx(Vector2(210,237)),"An already legal building boundary remains unchanged")
 	check(game.bridge.snapshot().get("inventory",[]) == expected_inventory,"Normal-position load also preserves full metadata")
 	base = ordinary_base
 	fixture(Vector2(280,236))
@@ -300,6 +302,7 @@ func run() -> void:
 	# Scene changes clear a pending outdoors path through the normal interaction
 	# route. Subsequent actual keys should move in room bounds, with no jump back.
 	reset()
+	fixture(Vector2(210,240))
 	game.route = game.bridge.path_to(Vector2(240,252))
 	key(KEY_E,true)
 	key(KEY_E,false)
@@ -320,10 +323,10 @@ func run() -> void:
 	var follow_cases := [
 		{"at":Vector2(200.25,245.25),"keys":[KEY_D],"frames":90,"label":"right"},
 		{"at":Vector2(330.25,245.25),"keys":[KEY_A],"frames":90,"label":"left"},
-		{"at":Vector2(300.25,210.25),"keys":[KEY_S],"frames":60,"label":"down"},
+		{"at":Vector2(290.25,210.25),"keys":[KEY_S],"frames":60,"label":"down"},
 		{"at":Vector2(300.25,270.25),"keys":[KEY_W],"frames":60,"label":"up"},
-		{"at":Vector2(300.25,220.25),"keys":[KEY_D,KEY_S],"frames":80,"label":"diagonal down"},
-		{"at":Vector2(350.25,270.25),"keys":[KEY_A,KEY_W],"frames":80,"label":"diagonal up"}
+		{"at":Vector2(290.25,220.25),"keys":[KEY_D,KEY_S],"frames":80,"label":"diagonal down"},
+		{"at":Vector2(335.25,265.25),"keys":[KEY_A,KEY_W],"frames":80,"label":"diagonal up"}
 	]
 	for movement: Dictionary in follow_cases:
 		fixture(movement.at)
@@ -379,8 +382,8 @@ func run() -> void:
 
 	# A blocked stale segment (e.g. a changed shoreline between grid cells) also
 	# has a bounded recovery and must never retain a permanently blocked route.
-	fixture(Vector2(144.5,225))
-	game.route = [Vector2(170,225)]
+	fixture(Vector2(194.5,233))
+	game.route = [Vector2(220,233)]
 	for _i in range(80):
 		if game.route.is_empty(): break
 		step(0.05)

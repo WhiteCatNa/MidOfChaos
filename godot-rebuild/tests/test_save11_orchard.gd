@@ -44,11 +44,11 @@ func edit_tree(text: String, field: int, value: int) -> String:
 func legacy_version(text: String, version: int) -> String:
 	var lines: Array[String] = []
 	for line in text.split("\n"):
-		if line.begins_with("tree_sap11 ") or line.begins_with("heart_content11 ") or line.begins_with("pending_heart11 ") or line.begins_with("legacy_heart_archive11 "):
+		if line.begins_with("layout_id ") or line.begins_with("tree_sap11 ") or line.begins_with("heart_content11 ") or line.begins_with("pending_heart11 ") or line.begins_with("legacy_heart_archive11 "):
 			continue
 		if version == 9 and (line.begins_with("mineai10 ") or line.begins_with("minestory10 ")):
 			continue
-		lines.append("CHAOjian %d" % version if line == "CHAOjian 11" else line)
+		lines.append("CHAOjian %d" % version if line == "CHAOjian 12" else line)
 	return "\n".join(lines)
 
 func prepare_cases() -> Array[Dictionary]:
@@ -58,7 +58,7 @@ func prepare_cases() -> Array[Dictionary]:
 	if not check(b.save_game().ok, "real Bridge generates legal complete base save"):
 		return []
 	var base := FileAccess.get_file_as_string(base_path)
-	check(base.begins_with("CHAOjian 11\n"), "explicit version11 writer baseline")
+	check(base.begins_with("CHAOjian 12\nlayout_id 2\n"), "explicit version12 coastal writer baseline")
 	var cases: Array[Dictionary] = []
 	var names := {5:"tapped",6:"harvested",7:"blocked"}
 	for version in [9,10]:

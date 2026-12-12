@@ -201,7 +201,8 @@ func run() -> void:
  check(count_item(egg.product_id)==n+1 and not animal(-1,egg_index).produce_ready,"actual newborn product collected once")
  await roundtrip("final coop")
  if not await leave() or not await enter("barn"):finish();return
- check(not animal(2).produce_ready,"uncared subsequent day does not falsely promise milk")
+ var cow_day3: Dictionary = animal(2)
+ check(cow_day3.produce_ready and int(cow_day3.mood) >= 50 and not cow_day3.fed and not cow_day3.petted,"v7.1.0 retains ready milk on high-mood animal without falsely marking today fed/petted")
  await roundtrip("final barn")
  complete=true
  normal_checks=checks

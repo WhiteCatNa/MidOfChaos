@@ -132,7 +132,8 @@ func run() -> void:
  game._refresh()
  var initial: Dictionary = game.bridge.journal_data()
  check(initial.get("total",0) >= 21,"All distinct authored and generated journal chapters exposed")
- check(initial.get("pages",[]).size() == int(initial.get("total",0))+1,"Intro letter is separate from journal chapters")
+ var expected_pages: int = int(initial.get("total",0)) + 1 + int(initial.get("collection_total",0)) + int(initial.get("notes_total",0))
+ check(initial.get("pages",[]).size() == expected_pages,"Intro letter, journal chapters, lost books and secret notes match page count")
  check(initial.get("pages",[])[0].get("title","") == "外婆的信","Intro title uses correct UTF-8")
  check(initial.get("pages",[])[0].get("body","").contains("外婆"),"Intro letter comes from actual story text")
  check(initial.get("people",[]).is_empty(),"Unknown villagers are not falsely marked as met")
@@ -140,7 +141,13 @@ func run() -> void:
   check(str(quest.get("name","")).contains(" · ") and not str(quest.get("name","")).contains("Â"),"Quest separators preserve UTF-8")
  for page: Dictionary in initial.get("pages",[]):
   if not bool(page.get("unlocked",false)):
-   check(page.get("title") == "尚未翻到的一页","Locked chapter titles do not leak discoveries")
+   var page_kind := str(page.get("kind",""))
+   if page_kind == "lost_book":
+    check(str(page.get("title","")).begins_with("尚未发现的书页 "),"Locked lost book titles do not leak discoveries")
+   elif page_kind == "secret_note":
+    check(str(page.get("title","")).begins_with("尚未发现的纸条 "),"Locked secret note titles do not leak discoveries")
+   else:
+    check(page.get("title") == "尚未翻到的一页","Locked chapter titles do not leak discoveries")
  var before := fingerprint()
  for _read in range(5): game.bridge.journal_data()
  check(fingerprint() == before,"Reading journal cannot grant progress or consume gifts")

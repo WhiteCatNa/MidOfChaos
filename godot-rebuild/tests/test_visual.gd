@@ -49,7 +49,7 @@ func capture(name: String, expected_rain: bool, expected_night: bool) -> void:
 func run() -> void:
 	directory = OS.get_environment("MOC_CAPTURE_DIR")
 	if directory.is_empty():
-		directory = "/tmp/moc-godot-conditions"
+		directory = OS.get_cache_dir().path_join("moc-godot-conditions")
 	if not check(DirAccess.make_dir_recursive_absolute(directory) == OK, "Could not create capture directory"):
 		quit(1)
 		return

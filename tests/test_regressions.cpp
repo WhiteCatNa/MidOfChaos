@@ -1019,15 +1019,23 @@ int main() {
     CHECK(old.seed == 8802 && old.clock.year == 2 && old.clock.day == 30 && old.money == 777 &&
           old.CountItem(ItemId::CropGreens) == 2);
 
+    std::string validText;
+    CHECK(ReadText(path, &validText));
+    CHECK(validText.rfind("CHAOjian 12\n", 0) == 0);
+
     const std::string futurePath = tide_test::SavePath("future_save");
     {
+      std::string futureText = validText;
+      futureText.replace(0, std::string("CHAOjian 12\n").size(), "CHAOjian 13\n");
       std::ofstream future(futurePath);
-      future << "CHAOjian 12\n";
+      future << futureText;
     }
     World guard;
     guard.Init(8810);
     guard.money = 4321;
-    CHECK(!guard.Load(futurePath));
+    LayoutLoadReport futureReport;
+    CHECK(!guard.Load(futurePath, &futureReport));
+    CHECK(futureReport.code == LayoutLoadCode::UnsupportedVersion);
     CHECK(guard.seed == 8810 && guard.money == 4321);  // failed loads are transactional
 
     const std::string truncatedPath = tide_test::SavePath("truncated_v9");
@@ -1037,9 +1045,6 @@ int main() {
     }
     CHECK(!guard.Load(truncatedPath));
     CHECK(guard.seed == 8810 && guard.money == 4321);
-
-    std::string validText;
-    CHECK(ReadText(path, &validText));
 
     const std::string badCountPath = tide_test::SavePath("bad_collection_count");
     std::string badCount = validText;
@@ -2149,7 +2154,7 @@ int main() {
     CHECK(sawMergedClam && sawGoldClam && sawRadish);
 
     // Save/load preserves CHAOjian 12 compatibility and leaves transient ledger clear on load.
-    const std::string tmpSave = "/tmp/moc_w3_1_bin_ledger_test.txt";
+    const std::string tmpSave = tide_test::SavePath("w3_1_bin_ledger");
     CHECK(w.Save(tmpSave));
     World loaded;
     CHECK(loaded.Load(tmpSave));

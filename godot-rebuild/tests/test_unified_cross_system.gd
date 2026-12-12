@@ -82,7 +82,7 @@ func run() -> void:
  check(relation_of(6)==gifted_relation,"journal preserves gifted relation through subsequent gameplay")
  game._command("save",{})
  check(FileAccess.file_exists(slot),"production save writes isolated slot")
- check(FileAccess.get_file_as_string(slot).begins_with("CHAOjian 11\n"),"production save writes S11 header")
+ check(FileAccess.get_file_as_string(slot).begins_with("CHAOjian 12\nlayout_id 2\n"),"production save writes S12 header")
  game._command("load",{})
  var loaded: Dictionary=game.bridge.snapshot()
  check(relation_of(6)==gifted_relation,"actual gifted NPC relation survives S11 save and load")

@@ -88,7 +88,7 @@ func run() -> void:
 	check(int(game.bridge.snapshot().money) == money_before and item_count("鱼饵") == bait_before and not game.ui._supply_result_message.is_empty(), "stale v1 revision rejected without transaction")
 	await tap(KEY_ESCAPE)
 	game._command("save", {})
-	check(FileAccess.file_exists(slot) and FileAccess.get_file_as_string(slot).begins_with("CHAOjian 11\n"), "normal S11 save contains supplies")
+	check(FileAccess.file_exists(slot) and FileAccess.get_file_as_string(slot).begins_with("CHAOjian 12\nlayout_id 2\n"), "normal S12 save contains supplies")
 	game._command("load", {})
 	check(item_count("鱼饵") == bait_before, "crafted and purchased bait survives S11 reload")
 	var bait_slot := -1

@@ -162,7 +162,7 @@ func run() -> void:
 	game.bridge.set_save_path(slot)
 	game._command("save", {})
 	check(FileAccess.file_exists(slot), "Main saves active cast to isolated slot")
-	check(FileAccess.get_file_as_string(slot).begins_with("CHAOjian 11\n"), "actual active cast is saved in S11 format")
+	check(FileAccess.get_file_as_string(slot).begins_with("CHAOjian 12\nlayout_id 2\n"), "actual active cast is saved in S12 format")
 	var saved_world: Dictionary = game.bridge.snapshot()
 	var saved: Dictionary = game.bridge.call("fishing_data")
 	var bad := directory.path_join("invalid.txt")
