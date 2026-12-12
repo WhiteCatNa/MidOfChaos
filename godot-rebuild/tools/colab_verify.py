@@ -532,7 +532,7 @@ def get_local_head(repo: Path) -> str:
         return "unknown"
 
 
-def should_exclude_rel(rel: Path, exclude_assets: bool) -> bool:
+def should_exclude_rel(rel: Path, exclude_assets: bool, is_dir: bool = False) -> bool:
     parts = rel.parts
     if not parts:
         return False
@@ -541,15 +541,17 @@ def should_exclude_rel(rel: Path, exclude_assets: bool) -> bool:
             return True
         if len(parts) >= 3 and parts[:3] == ("godot-rebuild", "project", "assets"):
             return True
-    for part in parts:
+    dir_parts = parts if is_dir else parts[:-1]
+    for part in dir_parts:
         if part in EXCLUDED_DIR_NAMES:
             return True
         if any(part.startswith(prefix) for prefix in EXCLUDED_DIR_PREFIXES):
             return True
-    if rel.name in EXCLUDED_FILE_NAMES or rel.name.startswith("._"):
-        return True
-    if rel.suffix in EXCLUDED_SUFFIXES:
-        return True
+    if not is_dir:
+        if rel.name in EXCLUDED_FILE_NAMES or rel.name.startswith("._"):
+            return True
+        if rel.suffix in EXCLUDED_SUFFIXES:
+            return True
     return False
 
 
@@ -561,11 +563,11 @@ def build_code_tar(repo: Path, dest: Path, exclude_assets: bool) -> tuple[int, i
             dirnames[:] = [
                 d
                 for d in sorted(dirnames)
-                if not should_exclude_rel(rel_dir / d, exclude_assets=exclude_assets)
+                if not should_exclude_rel(rel_dir / d, exclude_assets=exclude_assets, is_dir=True)
             ]
             for fname in sorted(filenames):
                 rel_file = rel_dir / fname
-                if should_exclude_rel(rel_file, exclude_assets=exclude_assets):
+                if should_exclude_rel(rel_file, exclude_assets=exclude_assets, is_dir=False):
                     continue
                 full = Path(dirpath) / fname
                 if full.is_symlink() or full.is_file():
