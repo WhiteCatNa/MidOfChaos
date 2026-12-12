@@ -2,6 +2,7 @@
 #include "World.hpp"
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
@@ -76,6 +77,72 @@ class TideGameBridge : public godot::RefCounted {
   void move_step(godot::Vector2 step, godot::Vector2 facing);
   godot::Dictionary commit_save();
 
+  struct SnapshotKeys {
+    SnapshotKeys();
+    godot::String seed, clock, season, season_name, season_day, year, day, minute, weather;
+    godot::String tide_phase, tide_name, tide_height, waterline, flats_walkable;
+    godot::String tide_deep_exposed, tide_typhoon_surge, tide_hint, tide_forecast_unlocked;
+    godot::String minutes_to_next_low, minutes_to_next_high, next_low_tide_minute;
+    godot::String is_spring_tide, spring_tide_soon, tide_forecast;
+    godot::String ecology, ecology_percent, ecology_grade, last_bin_settlement, waterline_samples;
+    godot::String has_boat, in_boat, has_bus, has_greenhouse, money, stamina, hp, hp_max;
+    godot::String knockout_count, rescue_count, food_buff, food_buff_name, food_buff_days;
+    godot::String farm_layout, farm_layout_name, farm_allows_sprinkler;
+    godot::String pending_profession_skill, pending_profession_tier, scene_key, scene_name;
+    godot::String museum, husbandry, fishing, community_rewards;
+    godot::String player, facing, moving, sitting, trade_kind, hotbar;
+    godot::String has_save, save_status, save_access_error, inventory, prompt;
+    godot::String npcs, rocks, bubbles, drift, farm, greenhouse_farm, farm_focus, scarecrow;
+    godot::String machines, machine_sites, machine_focus, mine, mine_story_seen;
+    godot::String cart_today, shipping_count, plots, fruit_trees, places, layout_geometry;
+    godot::String title, verb, pos, kind, index, is_fishing_precast_target;
+    godot::String artifact_count, artifact_total, mineral_count, mineral_total, total_count;
+    godot::String minecart_unlocked, quarry_unlocked, pond_fish_id, pond_fish_name, pond_ready, pond_upgraded;
+    godot::String settle_day, total_earned, total_items, entries;
+    godot::String id, name, quality, quality_name, count, unit_price, subtotal;
+    godot::String tilled, watered, crop, stage, need, ready, fertilized, fert_tier;
+    godot::String speed_gro, sprinkler_tier, giant, plant_name, plant_allowed, domain;
+    godot::String floor, max_floor, elevator, lift, elevator_available;
+    godot::String light_radius, attack_cooldown, weapon_name, weapon_icon, door, ladder, mobs;
+    godot::String max_hp, dead, fled, fleeing, windup, attack_target, phase;
+    godot::String v_present, v_missing, v_unavailable, v_outdoor, v_greenhouse;
+  };
+  static constexpr size_t kSceneCacheCount = static_cast<size_t>(tide::Scene::Quarry) + 1;
+  struct EnumStrings {
+    EnumStrings();
+    std::array<godot::String, 4> seasons;
+    std::array<godot::String, 5> weathers;
+    std::array<godot::String, 4> tide_phases;
+    std::array<godot::String, static_cast<size_t>(tide::BuffId::COUNT)> buffs;
+    std::array<godot::String, static_cast<size_t>(tide::FarmLayout::Beach) + 1> farm_layouts;
+    std::array<godot::String, kSceneCacheCount> scene_keys;
+    std::array<godot::String, kSceneCacheCount> scene_names;
+  };
+  SnapshotKeys k_;
+  EnumStrings str_cache_;
+
+  mutable bool cached_clock_valid_ = false;
+  mutable int cached_clock_day_ = -1;
+  mutable int cached_clock_min_ = -1;
+  mutable godot::String cached_clock_str_;
+  mutable const char* cached_tide_hint_ptr_ = nullptr;
+  mutable godot::String cached_tide_hint_str_;
+  mutable const char* cached_eco_grade_ptr_ = nullptr;
+  mutable godot::String cached_eco_grade_str_;
+  mutable bool cached_bin_valid_ = false;
+  mutable int cached_bin_day_ = -1;
+  mutable int cached_bin_earned_ = 0;
+  mutable int cached_bin_items_ = 0;
+  mutable std::vector<tide::BinLedgerEntry> cached_bin_entries_;
+  mutable godot::Dictionary cached_bin_dict_;
+  mutable bool cached_museum_valid_ = false;
+  mutable int cached_museum_n_ = -1;
+  mutable tide::ItemId cached_museum_last_ = tide::ItemId::None;
+  mutable godot::Dictionary cached_museum_dict_;
+  mutable bool cached_community_valid_ = false;
+  mutable uint8_t cached_community_bits_ = 0;
+  mutable tide::ItemId cached_community_pond_fish_ = tide::ItemId::None;
+  mutable godot::Dictionary cached_community_dict_;
   mutable bool cached_places_valid_ = false;
   mutable tide::LayoutId cached_places_layout_ = tide::LayoutId::Legacy;
   mutable tide::Scene cached_places_scene_ = tide::Scene::Overworld;
@@ -83,10 +150,16 @@ class TideGameBridge : public godot::RefCounted {
   mutable bool cached_layout_valid_ = false;
   mutable tide::LayoutId cached_layout_id_ = tide::LayoutId::Legacy;
   mutable godot::Dictionary cached_layout_dict_;
+  mutable bool cached_shore_jog_valid_ = false;
+  mutable uint64_t cached_shore_jog_seed_ = 0;
+  mutable std::array<float, 641> cached_shore_jog_{};
+  mutable float cached_shore_jog_min_ = 0.f;
   mutable bool cached_waterline_valid_ = false;
   mutable tide::LayoutId cached_waterline_layout_ = tide::LayoutId::Legacy;
   mutable uint64_t cached_waterline_seed_ = 0;
+  mutable float cached_waterline_dike_top_ = 0.f;
   mutable float cached_waterline_y_ = 0.f;
+  mutable bool cached_waterline_clamped_flat_ = false;
   mutable godot::Array cached_waterline_samples_;
   mutable bool cached_forecast_valid_ = false;
   mutable int cached_forecast_year_ = -1;
@@ -103,7 +176,15 @@ class TideGameBridge : public godot::RefCounted {
   mutable tide::ItemId cached_inv_ring1_ = tide::ItemId::None;
   mutable std::array<uint8_t, int(tide::SkillId::COUNT)> cached_inv_prof5_{};
   mutable std::array<uint8_t, int(tide::SkillId::COUNT)> cached_inv_prof10_{};
+  mutable uint8_t cached_inv_kit_mask_ = 0;
+  mutable int cached_inv_hook_q_ = 0;
+  mutable int cached_inv_hook_b_ = 0;
   mutable godot::Array cached_inv_array_;
+  mutable bool cached_planting_valid_ = false;
+  mutable int cached_planting_hotbar_ = -1;
+  mutable tide::Season cached_planting_season_ = tide::Season::Spring;
+  mutable tide::CropId cached_planting_outdoor_ = tide::CropId::None;
+  mutable tide::CropId cached_planting_gh_ = tide::CropId::None;
   mutable bool cached_farm_valid_ = false;
   mutable tide::LayoutId cached_farm_layout_ = tide::LayoutId::Legacy;
   mutable std::array<tide::FarmTile, tide::kFarmCols * tide::kFarmRows> cached_farm_tiles_{};
@@ -118,6 +199,10 @@ class TideGameBridge : public godot::RefCounted {
   mutable tide::ItemId cached_gh_farm_hand_ = tide::ItemId::None;
   mutable bool cached_gh_farm_fast_grow_ = false;
   mutable godot::Array cached_gh_farm_array_;
+  mutable bool cached_farm_focus_valid_ = false;
+  mutable tide::Scene cached_farm_focus_scene_ = tide::Scene::Overworld;
+  mutable int cached_farm_focus_index_ = -1;
+  mutable godot::Dictionary cached_farm_focus_dict_;
   mutable bool cached_trees_valid_ = false;
   mutable int cached_trees_day_ = -1;
   mutable tide::Season cached_trees_season_ = tide::Season::Spring;
@@ -161,6 +246,11 @@ class TideGameBridge : public godot::RefCounted {
   mutable int cached_mine_rocks_floor_ = -1;
   mutable std::vector<tide::MineRock> cached_mine_rocks_;
   mutable godot::Array cached_mine_rocks_array_;
+  mutable bool cached_mine_mobs_valid_ = false;
+  mutable tide::Scene cached_mine_mobs_scene_ = tide::Scene::Mine;
+  mutable int cached_mine_mobs_floor_ = -1;
+  mutable std::vector<tide::MineMob> cached_mine_mobs_;
+  mutable godot::Array cached_mine_mobs_array_;
   mutable bool cached_fishing_valid_ = false;
   mutable tide::Scene cached_fishing_scene_ = tide::Scene::Overworld;
   mutable int cached_fishing_spot_ = -2;
@@ -185,6 +275,10 @@ class TideGameBridge : public godot::RefCounted {
   mutable int64_t cached_husbandry_epoch_ = -1;
   mutable int cached_husbandry_focus_area_ = -2;
   mutable int cached_husbandry_focus_index_ = -2;
+  mutable int cached_husbandry_sel_area_ = -1;
+  mutable int cached_husbandry_sel_index_ = -1;
+  mutable bool cached_husbandry_has_sel_ = false;
+  mutable tide::Vec2 cached_husbandry_player_{};
   mutable int cached_husbandry_coop_mask_ = -1;
   mutable bool cached_husbandry_near_door_ = false;
   mutable bool cached_husbandry_auto_feed_ = false;
@@ -196,8 +290,12 @@ class TideGameBridge : public godot::RefCounted {
   mutable std::vector<tide::Vec2> cached_husbandry_obstacles_;
   mutable godot::Dictionary cached_husbandry_dict_;
   void invalidate_snapshot_caches() const;
-  godot::Dictionary fishing_data_for(const tide::Interactable& target) const;
+  godot::Dictionary build_farm_row(int index, tide::Vec2 pos, const tide::FarmTile& tile,
+                                   const godot::String& plant_name, bool plant_allowed) const;
+  godot::Dictionary fishing_data_for(const tide::Interactable& target, int hook_q, int hook_b) const;
   godot::Dictionary husbandry_data_for(const tide::Interactable& focus) const;
+  bool geode_context_error(godot::Dictionary* err) const;
+  bool journal_page_unlocked(const godot::String& content_key) const;
   godot::Dictionary build_snapshot(bool check_save_disk) const;
  protected:
   static void _bind_methods();
