@@ -1,3 +1,24 @@
+# 2026-12-12 全链路性能优化、画质全面升级与 Google Colab 云端无头验收（v8.0.0）
+
+- **基线与变更范围（`62c76e2..7c05fdf` + 本文档）**:
+  - 完整承接 Track 5B / v7.2.0 改动（`62c76e2`）并合入 12 路核心/引擎/工具/测试优化（`7c90899..6ca6e52`）及 5 路画面升级与 Codex CLI 像素美术资产（`6d8a8ac..7c05fdf`），全部测试在隔离 Google Colab 云端环境执行完毕并已释放云端 VM（零本地办公干扰）。
+  - **C++ 核心、寻路、桥接与构建提速 (`src/*`, `godot-rebuild/bridge/*`, `CMakeLists.txt`, `Makefile`, `godot-rebuild/tools/*`)**:
+    - `Sim`/`Geometry`/`Path` (`7c90899`): 相量步进器取代 `ComputeNextPair`/`NextExtremum` 每扫描 1,116 次 `sin` 调用、去漂移 `thread_local` 潮汐缓存、补齐 24h 全天候大潮预报、预编译 `CompiledGeometry` AABB/二分地标索引、`Path.cpp` 升级为八方向 A* + 直线快路径；
+    - `Types`/`Content`/`Catalog`/`Play`/`LayoutMigration` (`296c85f`, `631ca04`): `LegendIndex` 越界修复与 O(1) 作物/地标查表、事务化 `MigrateWorldLayout` + 环扩寻位、去死代码与线程安全静态表；
+    - `World`/`WorldPlay`/`Auto`/`Game`/`Render` (`92b3d9c`, `f134e09`, `1af3596`): `FarmPlantingCrop` 24 槽单遍扫描与全季作物修复、O(1) `queryFarmGrid`、每格独立收获品质盐值、事务化武器升级同步与梯度平衡、NPC 坐标缓存与零分配 `VisitAnimalPresences`、单缓冲 `LoadInPlace`、消除 `CommitFishCatch` 整世界深拷贝、O(1) `PlayPlace` 缓存、修复 `Auto` 外岛/台风/温室停滞与 `Render::Init` 无头音频泄漏；
+    - `Bridge` 与 Linux/Colab 移植 (`6a0f1c2`, `8be077b`, `6ca6e52`): 新增 `tide_game.gdextension` Linux `.so` 条目与跨平台 `build_sample.sh`/`verify_sample.sh`/`colab_verify.py`，提取 `intertidal_sim` 静态库（编译步骤 `464 -> 100`），缓存 `last_bin_settlement`/`ShoreJog`/枚举与键名并优化 `path_to()`；
+    - 漂移测试对齐与覆盖扩展 (`c1f443b`): 修复 `test_save11.gd` 与 5 项同类脚本至 `CHAOjian 12`/`future13`，对齐 `test_seasons_journal.gd`、`test_movement.gd`、`test_husbandry_gameplay.gd`、`test_husbandry_art.gd`，扩展 `test_v72_features.gd`（`91 -> 178` 断言）与 `tests/test_stress.cpp`。
+  - **客户端性能与 5 路画面质感全面升级 (`godot-rebuild/project/*`, `shaders/*`, `assets/art/coastal-unified-v1/v8-polish/*`)**:
+    - 性能与交互 (`2e51d9c`, `046e7c7`, `cfe65d2`, `c4de900`): 消除垂钓 60Hz 磁盘 stat 与每帧字典/数组分配风暴、FIFO Toast 队列防覆盖、AudioDirector 空闲声道优先、消除 `Art.gd` 每帧 150+ VFS 探针与百兆单图常驻内存、分离 `WorldView` 动静排除区止住缓存抖动、`SampleUI` 槽位与详情控件池化并修复 Track 5B 空提示幽灵框、`CoastalMapView` 3 层脏标记缓存与可点击铭牌；
+    - 画面与美术 (`6d8a8ac..7c05fdf`): 经由本地 Codex CLI 生成 17 张暖石灰 40 色像素资产（`v8-polish/*.png`，含标题页海港背景、荒滩/洞穴/火山/外岛/港口/矿洞地标道具及四季/天气徽章，零改动既有冻结图）并新增 `ArtPolish.gd`；新增 `AtmosphereLayer.gd` 与 3 个 canvas_item 着色器（`water_shimmer`/`caustics_overlay`/`vignette_grade`）实现 `BLEND_MODE_ADD` 真实夜景/火把/炉火/萤火辉光与水波焦散；升级 `WorldView` 多层岸浪碎光/烟囱炊烟/风吹草叶/晨露/室内浮尘与窗外雨雪、`SampleUI` 手绘羊皮纸木框与缓动血体条、`CoastalMapView` 航海图等深线/动态虚线航路预览/迷你潮汐曲线及 `Main` 非阻塞切场淡幕与微振手感。
+- **Google Colab 远端全量无头验收结果（Ubuntu 24.04 2-vCPU，零本地编译/测试干扰，VM 已释放）**:
+  - **C++ CTest 全套（`intertidal_sim` + Ninja + ccache）**: **`44/44 passed`**（总耗时由 `49.18s` 降至 **`16.88s`** 提速 `2.9×`，其中 `auto` 由 `48.29s` 降至 **`3.89s`** 提速 `12.4×`；含新增注册 `bait_craft` 及视觉后复测 `assets`/`art`/`glyphs` `3/3 passed`）。
+  - **Linux GDExtension (`libtide_game.so`) + 视觉专项冒烟**: 17 张 `ArtPolish` 像素图原尺寸/缩放加载 + 3 个 `.gdshader` + `AtmosphereLayer` 均通过（`41/41 passed`，零泄漏）。
+  - **Godot 4.7.2 `--headless --audio-driver Dummy` 全部 27 项套件（30 进程，零 `SCRIPT ERROR`、零 `ERROR:`、零 `ObjectDB` 泄漏）**:
+    - 18 项常驻套件全绿：`test_sale_layout_hotfix` (`75/0`)、`test_museum_status_layout` (`27/0`)、`test_unified_ui` (`19/0`)、`test_art_contract` (`1061/0`)、`test_village` (`6/0`)、`test_chicken_motion_reader` (`62/0`)、`test_farm_layout_and_skills` (`33/0`, `ground_ms=8.7`)、`test_audio_ui` (`69/0`)、`test_audio_main` (`98/0`)、`test_fishing_audio` (`30/0`)、`test_fishing_ui` (`204/0`)、`test_fishing_precast_ui` (`117/0`)、`test_progress_safety` (`suite` `92/0` + 3 独立进程 `16/0`/`14/0`/`8/0`)、`test_husbandry_ui` (`67/0`)、`test_lost_books_ui` (`60/0`)、`test_mining` (`738/0`)、`test_mine_ui` (`46/0`)、`test_farming` (`2383/0`, 28 作物完整跑通)。
+    - 9 项 Track 5B / v7.2 / 桥接 / 兼容与对齐套件全绿：`test_track5b_audit_fixes` (`82/0`)、`test_v72_features` (`178/0`, `42.28s`)、`test_fishing_bridge` (`58/0`)、`test_save11` (`174/0`)、`test_compat` (`3045/0`)、`test_seasons_journal` (`507/0`)、`test_movement` (`1819/0`)、`test_husbandry_gameplay` (`267/0`)、`test_husbandry_art` (`635/0`)。
+- **本地交付提示**: 因本次要求不干扰本地办公且全部测试在 Google Colab 完成，本地 macOS `godot-rebuild/project/bin/libtide_game.dylib` 与 `~/Applications/潮间带·海风新章.app` 尚未在本地 Mac 重编译打包，待空闲时执行 `build_sample.sh` + `pack_macos.py` 即可同步至 `v8.0.0`。
+
 # 2026-12-12 Track 5B 深度审计修复与 v7.2.0 玩法回归、构建与门禁补全（未提交工作区验收）
 
 - **基线与原生库**: `main @ 827215c` + 未提交 Track 5B / v7.2.0 改动，工程原生扩展库 [libtide_game.dylib](project/bin/libtide_game.dylib)（`LC_UUID=C0E839BE-5A8E-3398-AA49-ECDA645EA137`）。
