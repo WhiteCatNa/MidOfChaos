@@ -83,6 +83,7 @@ const AMBIENCE_BREEZE_DEPTH_DB := 0.24
 const AMBIENCE_SWELL_PITCH_DEPTH := 0.0045
 const COMBO_PITCH_GAIN_START := 1.05
 const COMBO_PITCH_GAIN_MAX_DB := 0.75
+const EXPLICIT_PITCH_JITTER_SCALE := 0.20
 const POLYPHONY_DUCK_PER_VOICE_DB := -1.25
 const MAX_POLYPHONY_DUCK_DB := -4.5
 const PITCH_JITTER_PATTERN: Array[float] = [0.0, 0.62, -0.48, 0.94, -0.82, 0.28, -0.22, 0.76, -0.66]
@@ -249,6 +250,7 @@ func reset_mix_profile() -> void:
 			ch["target_db_offset"] = 0.0
 			ch["target_pitch"] = 1.0
 	_ambience_swell_override = -1.0
+	_music_duck_db = 0.0
 	_music_duck_target_db = 0.0
 	_music_duck_timer = 0.0
 
@@ -353,7 +355,8 @@ func _compute_event_pitch(event: String, pitch: float) -> float:
 		var pat_len: int = PITCH_JITTER_PATTERN.size()
 		if pat_len > 0 and is_finite(span) and span > 0.0:
 			var step: int = int(_event_pitch_steps.get(event, 0))
-			var jitter: float = PITCH_JITTER_PATTERN[step % pat_len] * span
+			var scale: float = EXPLICIT_PITCH_JITTER_SCALE if absf(base_pitch - 1.0) > 0.01 else 1.0
+			var jitter: float = PITCH_JITTER_PATTERN[step % pat_len] * span * scale
 			_event_pitch_steps[event] = (step + 1) % pat_len
 			_pitch_jitter_step = (_pitch_jitter_step + 1) % pat_len
 			return clampf(base_pitch * (1.0 + jitter), 0.75, 1.55)
