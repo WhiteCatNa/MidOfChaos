@@ -112,6 +112,8 @@ var _dialog_next: Button
 var _dialog_gift: Button
 var _dialog_trade: Button
 var _dialog_social_panel: PanelContainer
+var _dialog_social_content: Control
+var _dialog_social_hint: Label
 var _dialog_social_status: Label
 var _dialog_social_materials: Label
 var _dialog_social_scroll: ScrollContainer
@@ -452,6 +454,8 @@ func _exit_tree() -> void:
 	_note_feedback_previous_focus = null
 	_progress_guard_previous_focus = null
 	_machine_plan_scroll = null
+	_dialog_social_content = null
+	_dialog_social_hint = null
 	_theme = null
 	_font = null
 
@@ -3358,6 +3362,9 @@ func close_modal() -> void:
 	_modal = ""
 	if is_instance_valid(_note_feedback_button): _note_feedback_button.disabled = false
 	_dialog = {}
+	_dialog_social_panel = null
+	_dialog_social_content = null
+	_dialog_social_hint = null
 	_bag_cells.clear()
 	_bag_detail_widgets.clear()
 	_detail = null
@@ -3869,6 +3876,8 @@ func show_dialog(data: Dictionary) -> void:
 	_dialog_hearts_label = null
 	_dialog_hearts_card = null
 	_dialog_social_panel = null
+	_dialog_social_content = null
+	_dialog_social_hint = null
 	_dialog_trade = null
 	_dialog_social_date = null
 	_dialog_social_propose = null
@@ -3983,24 +3992,24 @@ func show_dialog(data: Dictionary) -> void:
 func _build_dialog_social() -> void:
 	_dialog_social_panel = _paper(Vector2(180, 216), Vector2(920, 154), PAPER_LIGHT)
 	_modal_layer.add_child(_dialog_social_panel)
-	var content := Control.new()
-	content.custom_minimum_size = Vector2(896, 138)
-	_dialog_social_panel.add_child(content)
+	_dialog_social_content = Control.new()
+	_dialog_social_content.custom_minimum_size = Vector2(896, 138)
+	_dialog_social_panel.add_child(_dialog_social_content)
 	_dialog_social_status = _label("", 24)
-	_place(_dialog_social_status, content, Vector2(4, 0), Vector2(500, 32))
+	_place(_dialog_social_status, _dialog_social_content, Vector2(4, 0), Vector2(500, 32))
 	_dialog_social_materials = _label("", 24)
-	_place(_dialog_social_materials, content, Vector2(510, 0), Vector2(378, 32))
+	_place(_dialog_social_materials, _dialog_social_content, Vector2(510, 0), Vector2(378, 32))
 	_dialog_social_scroll = ScrollContainer.new()
 	_dialog_social_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_dialog_social_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_dialog_social_scroll, content, Vector2(4, 36), Vector2(880, 76))
+	_place(_dialog_social_scroll, _dialog_social_content, Vector2(4, 36), Vector2(880, 76))
 	_dialog_social_message = _label("", 24)
 	_dialog_social_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_dialog_social_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_dialog_social_message.custom_minimum_size.x = 840
 	_dialog_social_scroll.add_child(_dialog_social_message)
-	var hint := _label("Tab 选择 · ↑↓ 阅读提示", 12, MUTED)
-	_place(hint, content, Vector2(4, 118), Vector2(500, 18))
+	_dialog_social_hint = _label("Tab 选择 · ↑↓ 阅读提示", 12, MUTED)
+	_place(_dialog_social_hint, _dialog_social_content, Vector2(4, 118), Vector2(500, 18))
 	_refresh_dialog_social()
 
 func _dialog_social_action(action: String) -> void:
@@ -4057,7 +4066,19 @@ func _refresh_dialog_social() -> void:
 		if lbl_font != null and lbl_font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x > label.size.x:
 			label.add_theme_font_size_override("font_size", 12)
 	var focused := get_viewport().gui_get_focus_owner()
-	_dialog_social_scroll.visible = not _dialog_social_message.text.is_empty() or focused == _dialog_social_scroll
+	var show_msg: bool = not _dialog_social_message.text.is_empty() or focused == _dialog_social_scroll
+	_dialog_social_scroll.visible = show_msg
+	if is_instance_valid(_dialog_social_panel) and is_instance_valid(_dialog_social_content):
+		var panel_h: float = 154.0 if show_msg else 74.0
+		var panel_y: float = 216.0 if show_msg else 294.0
+		_dialog_social_content.custom_minimum_size = Vector2(896.0, panel_h - 16.0)
+		_dialog_social_panel.position = Vector2(180.0, panel_y)
+		_dialog_social_panel.size = Vector2(920.0, panel_h)
+		_dialog_social_panel.reset_size()
+		if is_instance_valid(_dialog_social_hint):
+			_dialog_social_hint.position = Vector2(4.0, 118.0 if show_msg else 36.0)
+		if is_instance_valid(_notice) and _notice.visible:
+			_apply_notice_layout(true)
 
 func _dialog_social_focusables() -> Array[Control]:
 	var controls: Array[Control] = []
@@ -5100,7 +5121,7 @@ func show_animal_targets(data: Dictionary) -> void:
 	var animal_list_card := _paper(Vector2(18, 96), Vector2(572, 336), PAPER_LIGHT)
 	animal_list_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(animal_list_card)
-	var animal_msg_card := _paper(Vector2(18, 504), Vector2(858, 70), PAPER_LIGHT)
+	var animal_msg_card := _paper(Vector2(18, 502), Vector2(862, 62), PAPER_LIGHT)
 	animal_msg_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(animal_msg_card)
 	_animal_rows = VBoxContainer.new()
@@ -5127,14 +5148,15 @@ func show_animal_targets(data: Dictionary) -> void:
 	_animal_scroll = ScrollContainer.new()
 	_animal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_animal_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_animal_scroll, frame, Vector2(24, 510), Vector2(846, 58))
+	_place(_animal_scroll, frame, Vector2(24, 508), Vector2(850, 50))
 	var herd: Dictionary = _as_dict(_state.get("husbandry"))
 	_animal_message = _label(str(herd.get("pasture_reason", "")), 18, RUST)
 	_animal_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_animal_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_animal_scroll.add_child(_animal_message)
 	var back := _button("Esc  返回", close_modal)
-	_place(back, frame, Vector2(360, 575), Vector2(250, 42))
+	back.custom_minimum_size = Vector2(250, 44)
+	_place(back, frame, Vector2(345, 582), Vector2(250, 44))
 	_animal_controls = [_animal_prev, _animal_next, _animal_care, _animal_pet, _animal_release, _animal_recall, _animal_scroll, back]
 	_update_animal_buttons()
 	back.grab_focus()
