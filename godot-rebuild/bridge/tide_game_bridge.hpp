@@ -61,7 +61,11 @@ class TideGameBridge : public godot::RefCounted {
   int64_t animal_epoch_ = 0;
   int selected_animal_area_ = -1;
   int selected_animal_index_ = -1;
-  std::vector<std::string> seen_toasts_;
+  struct SeenToast {
+    std::string text;
+    float age = 0.f;
+  };
+  std::vector<SeenToast> seen_toasts_;
   bool supported_scene(tide::Scene scene) const;
   bool npc_near(int index) const;
   bool npc_visible(int index) const;
@@ -124,7 +128,7 @@ class TideGameBridge : public godot::RefCounted {
     godot::String v_paused, v_active, v_terminal, v_idle, v_unsupported;
     godot::String accepted, action, actual_pos, actual_scene, added, allows_sprinkler;
     godot::String animal_area, animals, area, area_id, artifact_count_after, at;
-    godot::String auto_feed, available, awards, bait_cost, balance, beach_top;
+    godot::String auto_collect, auto_feed, available, awards, bait_cost, balance, beach_top;
     godot::String birthday, body, book_id, bottom, bounds, branch;
     godot::String branch10_names, branch5_names, branches, buff_applied, buff_name, building_bases;
     godot::String bundle_id, bundles, cabinet, cabinet_name, can_bring_in_animals, can_buy;
@@ -155,7 +159,7 @@ class TideGameBridge : public godot::RefCounted {
     godot::String relationship_state, replayed, required, reset_cost, reset_count, resource_regions;
     godot::String revision, reward, reward_count, reward_item_id, reward_name, reward_text;
     godot::String right, roads, sale_status, selected, skill_id, skill_name;
-    godot::String skills, sleep_kind, slot_id, smelt_label, smith, sold_count;
+    godot::String skills, sleep_kind, slot_id, smelt_label, smelt_reason, smith, sold_count;
     godot::String spent, stamina_gain, standing, state, story, story_id;
     godot::String story_stage, ten, text, threshold, tide_flower_count, tide_times_known;
     godot::String tier, time_text, token, tool, tool_upgrades, top;
@@ -327,8 +331,8 @@ class TideGameBridge : public godot::RefCounted {
   mutable tide::InteractKind cached_prompt_kind_ = tide::InteractKind::None;
   mutable int cached_prompt_index_ = -1;
   mutable tide::Vec2 cached_prompt_pos_{};
-  mutable const char* cached_prompt_title_ptr_ = nullptr;
-  mutable const char* cached_prompt_verb_ptr_ = nullptr;
+  mutable std::string cached_prompt_title_;
+  mutable std::string cached_prompt_verb_;
   mutable bool cached_prompt_precast_ = false;
   mutable godot::Dictionary cached_prompt_dict_;
   struct CachedNpcEntry {
@@ -360,6 +364,7 @@ class TideGameBridge : public godot::RefCounted {
   mutable std::vector<tide::MineMob> cached_mine_mobs_;
   mutable godot::Array cached_mine_mobs_array_;
   mutable bool cached_fishing_valid_ = false;
+  mutable tide::LayoutId cached_fishing_layout_ = tide::LayoutId::Legacy;
   mutable tide::Scene cached_fishing_scene_ = tide::Scene::Overworld;
   mutable int cached_fishing_spot_ = -2;
   mutable int cached_fishing_rod_ = -1;
@@ -371,6 +376,10 @@ class TideGameBridge : public godot::RefCounted {
   mutable int cached_fishing_prepared_count_ = -1;
   mutable int cached_fishing_hook_q_ = -1;
   mutable int cached_fishing_hook_b_ = -1;
+  mutable float cached_fishing_bar_hw_ = -1.f;
+  mutable float cached_fishing_bar_ = -1.f;
+  mutable float cached_fishing_fish_ = -1.f;
+  mutable float cached_fishing_prog_ = -1.f;
   mutable tide::FishingPhase cached_fishing_phase_ = tide::FishingPhase::Idle;
   mutable tide::FishingCode cached_fishing_code_ = tide::FishingCode::Idle;
   mutable std::string cached_fishing_message_;
@@ -390,6 +399,7 @@ class TideGameBridge : public godot::RefCounted {
   mutable int cached_husbandry_coop_mask_ = -1;
   mutable bool cached_husbandry_near_door_ = false;
   mutable bool cached_husbandry_auto_feed_ = false;
+  mutable bool cached_husbandry_auto_collect_ = false;
   mutable bool cached_husbandry_weather_ok_ = false;
   mutable bool cached_husbandry_daytime_ = false;
   mutable bool cached_husbandry_any_outdoor_ = false;
