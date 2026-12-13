@@ -10,8 +10,8 @@ extends Node2D
 const PIXEL: float = 0.5
 const GLOW_TEX_SIZE: int = 64
 const GLOW_Z_INDEX: int = 20
-const WATER_Z_INDEX: int = 1
-const CAUSTICS_Z_INDEX: int = 2
+const WATER_Z_INDEX: int = -2
+const CAUSTICS_Z_INDEX: int = -1
 const VIGNETTE_CANVAS_LAYER: int = 0
 
 const WATER_SHIMMER_SHADER_PATH: String = "res://shaders/water_shimmer.gdshader"
@@ -19,10 +19,10 @@ const CAUSTICS_SHADER_PATH: String = "res://shaders/caustics_overlay.gdshader"
 const VIGNETTE_SHADER_PATH: String = "res://shaders/vignette_grade.gdshader"
 
 const SEASON_CAUSTIC_COLORS: Array[Color] = [
-	Color(0.56, 0.94, 0.90, 0.24), # 0: Spring
-	Color(0.64, 0.98, 0.88, 0.28), # 1: Summer
-	Color(0.86, 0.88, 0.72, 0.22), # 2: Autumn
-	Color(0.72, 0.90, 1.00, 0.20), # 3: Winter
+	Color(0.56, 0.94, 0.90, 0.20), # 0: Spring
+	Color(0.64, 0.98, 0.88, 0.24), # 1: Summer
+	Color(0.86, 0.88, 0.72, 0.19), # 2: Autumn
+	Color(0.72, 0.90, 1.00, 0.17), # 3: Winter
 ]
 
 const SEASON_FALLBACK_GLINT_COLORS: Array[Color] = [
@@ -72,6 +72,8 @@ class _AdditiveGlowCanvas extends Node2D:
 class _WaterShimmerCanvas extends Node2D:
 	var white_tex: Texture2D = null
 	var water_rect: Rect2 = Rect2()
+	var profile_xs: PackedFloat32Array = PackedFloat32Array()
+	var profile_ys: PackedFloat32Array = PackedFloat32Array()
 	var use_shader: bool = false
 	var time_sec: float = 0.0
 	var season: int = 0
@@ -80,12 +82,65 @@ class _WaterShimmerCanvas extends Node2D:
 	var glint_tint: Color = Color.WHITE
 	var light_level: float = 1.0
 	var has_drawn: bool = false
+	var _quad_pts: PackedVector2Array = PackedVector2Array()
+	var _quad_uvs: PackedVector2Array = PackedVector2Array()
+	var _quad_cols: PackedColorArray = PackedColorArray()
+
+	func _init() -> void:
+		_quad_pts.resize(4)
+		_quad_uvs.resize(4)
+		_quad_cols.resize(4)
+		_quad_cols.fill(Color.WHITE)
+
+	func _sample_profile_y(x: float, fallback_y: float) -> float:
+		var n: int = profile_xs.size()
+		if n < 2 or n != profile_ys.size():
+			return fallback_y
+		if x <= profile_xs[0]:
+			return profile_ys[0]
+		if x >= profile_xs[n - 1]:
+			return profile_ys[n - 1]
+		for i: int in range(n - 1):
+			var x0: float = profile_xs[i]
+			var x1: float = profile_xs[i + 1]
+			if x <= x1:
+				var span: float = maxf(0.001, x1 - x0)
+				return lerpf(profile_ys[i], profile_ys[i + 1], clampf((x - x0) / span, 0.0, 1.0))
+		return fallback_y
 
 	func _draw() -> void:
 		if not water_rect.has_area():
 			return
 		has_drawn = true
 		if use_shader and white_tex != null:
+			var pn: int = profile_xs.size()
+			if pn >= 2 and pn == profile_ys.size():
+				var top_y: float = water_rect.position.y
+				var x_min: float = water_rect.position.x
+				var inv_w: float = 1.0 / maxf(1.0, water_rect.size.x)
+				for i: int in range(pn - 1):
+					var x0: float = profile_xs[i]
+					var x1: float = profile_xs[i + 1]
+					if x1 <= x0 + 0.01:
+						continue
+					var y0: float = profile_ys[i] - PIXEL
+					var y1: float = profile_ys[i + 1] - PIXEL
+					if y0 <= top_y + 0.5 and y1 <= top_y + 0.5:
+						continue
+					var b0: float = maxf(top_y + 0.25, y0)
+					var b1: float = maxf(top_y + 0.25, y1)
+					var u0: float = clampf((x0 - x_min) * inv_w, 0.0, 1.0)
+					var u1: float = clampf((x1 - x_min) * inv_w, 0.0, 1.0)
+					_quad_pts[0] = Vector2(x0, top_y)
+					_quad_pts[1] = Vector2(x1, top_y)
+					_quad_pts[2] = Vector2(x1, b1)
+					_quad_pts[3] = Vector2(x0, b0)
+					_quad_uvs[0] = Vector2(u0, 0.0)
+					_quad_uvs[1] = Vector2(u1, 0.0)
+					_quad_uvs[2] = Vector2(u1, 1.0)
+					_quad_uvs[3] = Vector2(u0, 1.0)
+					draw_polygon(_quad_pts, _quad_cols, _quad_uvs, white_tex)
+				return
 			draw_texture_rect(white_tex, water_rect, false, Color.WHITE)
 			return
 		# Clean procedural pixel-snapped shimmer fallback when shader is unavailable.
@@ -108,6 +163,8 @@ class _WaterShimmerCanvas extends Node2D:
 				var u: float = fposmod(0.12 + float(k) * 0.24 + sin(t * 0.45 + phase + float(k) * 2.1) * 0.06, 1.0)
 				var w: float = roundf((2.0 + (1.0 + sin(t * 2.2 + phase + float(k))) * 1.5) / PIXEL) * PIXEL
 				var x: float = roundf((water_rect.position.x + u * maxf(0.0, water_rect.size.x - w)) / PIXEL) * PIXEL
+				if y >= _sample_profile_y(x + w * 0.5, water_rect.end.y) - PIXEL:
+					continue
 				var a: float = (0.12 + 0.14 * sun_scale) * (0.65 + 0.35 * sin(t * 1.9 + phase + float(k) * 1.3))
 				draw_rect(Rect2(x, y, w, PIXEL), Color(base_col.r, base_col.g, base_col.b, clampf(a, 0.0, 0.35)))
 
@@ -115,29 +172,80 @@ class _WaterShimmerCanvas extends Node2D:
 class _CausticsCanvas extends Node2D:
 	var white_tex: Texture2D = null
 	var caustics_rect: Rect2 = Rect2()
+	var profile_xs: PackedFloat32Array = PackedFloat32Array()
+	var profile_ys: PackedFloat32Array = PackedFloat32Array()
+	var band_height: float = 18.0
 	var use_shader: bool = false
 	var time_sec: float = 0.0
-	var tint: Color = Color(0.56, 0.94, 0.90, 0.24)
+	var tint: Color = Color(0.56, 0.94, 0.90, 0.20)
 	var intensity: float = 1.0
 	var has_drawn: bool = false
+	var _quad_pts: PackedVector2Array = PackedVector2Array()
+	var _quad_uvs: PackedVector2Array = PackedVector2Array()
+	var _quad_cols: PackedColorArray = PackedColorArray()
+
+	func _init() -> void:
+		_quad_pts.resize(4)
+		_quad_uvs.resize(4)
+		_quad_cols.resize(4)
+		_quad_cols.fill(Color.WHITE)
 
 	func _draw() -> void:
 		if not caustics_rect.has_area() or intensity <= 0.001:
 			return
 		has_drawn = true
 		if use_shader and white_tex != null:
+			var pn: int = profile_xs.size()
+			if pn >= 2 and pn == profile_ys.size() and band_height > 1.0:
+				var x_min: float = caustics_rect.position.x
+				var inv_w: float = 1.0 / maxf(1.0, caustics_rect.size.x)
+				for i: int in range(pn - 1):
+					var x0: float = profile_xs[i]
+					var x1: float = profile_xs[i + 1]
+					if x1 <= x0 + 0.01:
+						continue
+					var y0: float = maxf(0.0, profile_ys[i] - PIXEL)
+					var y1: float = maxf(0.0, profile_ys[i + 1] - PIXEL)
+					if y0 <= 1.0 and y1 <= 1.0:
+						continue
+					var t0: float = maxf(0.0, y0 - band_height)
+					var t1: float = maxf(0.0, y1 - band_height)
+					var b0: float = maxf(t0 + 0.25, y0)
+					var b1: float = maxf(t1 + 0.25, y1)
+					var u0: float = clampf((x0 - x_min) * inv_w, 0.0, 1.0)
+					var u1: float = clampf((x1 - x_min) * inv_w, 0.0, 1.0)
+					_quad_pts[0] = Vector2(x0, t0)
+					_quad_pts[1] = Vector2(x1, t1)
+					_quad_pts[2] = Vector2(x1, b1)
+					_quad_pts[3] = Vector2(x0, b0)
+					_quad_uvs[0] = Vector2(u0, 0.0)
+					_quad_uvs[1] = Vector2(u1, 0.0)
+					_quad_uvs[2] = Vector2(u1, 1.0)
+					_quad_uvs[3] = Vector2(u0, 1.0)
+					draw_polygon(_quad_pts, _quad_cols, _quad_uvs, white_tex)
+				return
 			draw_texture_rect(white_tex, caustics_rect, false, Color.WHITE)
 			return
 		# Lightweight shallow-shoreline glint fallback when shader is unavailable.
-		var alpha_base: float = clampf(tint.a * intensity * 0.45, 0.0, 0.24)
+		var alpha_base: float = clampf(tint.a * intensity * 0.45, 0.0, 0.22)
 		if alpha_base <= 0.002:
 			return
 		var cols: int = clampi(int(caustics_rect.size.x / 22.0), 1, 32)
+		var pn_fb: int = profile_xs.size()
+		var has_prof: bool = pn_fb >= 2 and pn_fb == profile_ys.size()
 		for i: int in range(cols):
 			var u: float = (float(i) + 0.5) / float(cols)
 			var wave: float = 0.5 + 0.5 * sin(time_sec * 1.7 + float(i) * 1.9)
 			var x: float = roundf((caustics_rect.position.x + u * caustics_rect.size.x) / PIXEL) * PIXEL
-			var y: float = roundf((caustics_rect.position.y + caustics_rect.size.y * (0.35 + 0.35 * wave)) / PIXEL) * PIXEL
+			var bot_y: float = caustics_rect.end.y
+			var top_y: float = caustics_rect.position.y
+			if has_prof:
+				var idx_p: int = clampi(int(u * float(pn_fb - 1)), 0, pn_fb - 1)
+				bot_y = maxf(0.0, profile_ys[idx_p] - PIXEL)
+				top_y = maxf(0.0, bot_y - maxf(4.0, band_height))
+			if bot_y <= top_y + 1.0:
+				continue
+			var y: float = roundf((top_y + (bot_y - top_y) * (0.35 + 0.35 * wave)) / PIXEL) * PIXEL
 			draw_rect(Rect2(x - 1.0, y, 2.5, PIXEL), Color(tint.r, tint.g, tint.b, alpha_base * (0.4 + 0.6 * wave)))
 
 
@@ -161,6 +269,7 @@ var _water_glint_tint: Color = Color.WHITE
 var _water_sun_x: float = 0.5
 var _water_light_level: float = 1.0
 var _water_shimmer_strength: float = 1.0
+var _water_profile_dirty: bool = false
 var _sun_glow_strength: float = 0.0
 var _sun_glow_uv: Vector2 = Vector2(0.5, 0.08)
 
@@ -218,10 +327,14 @@ func _exit_tree() -> void:
 	if is_instance_valid(_water_node):
 		_water_node.white_tex = null
 		_water_node.material = null
+		_water_node.profile_xs.clear()
+		_water_node.profile_ys.clear()
 		_water_node.has_drawn = false
 	if is_instance_valid(_caustics_node):
 		_caustics_node.white_tex = null
 		_caustics_node.material = null
+		_caustics_node.profile_xs.clear()
+		_caustics_node.profile_ys.clear()
 		_caustics_node.has_drawn = false
 	if is_instance_valid(_vignette_rect):
 		_vignette_rect.material = null
@@ -464,6 +577,50 @@ func configure_sun_bloom(sun_glow: float, sun_uv: Vector2) -> void:
 		_vignette_material.set_shader_parameter("sun_uv", _sun_glow_uv)
 
 
+func configure_water_profile(xs: PackedFloat32Array, ys: PackedFloat32Array) -> void:
+	_ensure_nodes()
+	var n: int = mini(xs.size(), ys.size())
+	if n < 2:
+		if not _water_node.profile_xs.is_empty() or not _caustics_node.profile_xs.is_empty():
+			_water_node.profile_xs.clear()
+			_water_node.profile_ys.clear()
+			_caustics_node.profile_xs.clear()
+			_caustics_node.profile_ys.clear()
+			_water_profile_dirty = true
+		return
+	var valid: bool = true
+	var prev_x: float = -INF
+	for i: int in range(n):
+		var xi: float = xs[i]
+		var yi: float = ys[i]
+		if not is_finite(xi) or not is_finite(yi) or xi <= prev_x:
+			valid = false
+			break
+		prev_x = xi
+	if not valid:
+		return
+	var changed: bool = _water_node.profile_xs.size() != n or _water_node.profile_ys.size() != n
+	if not changed:
+		for i: int in range(n):
+			if absf(_water_node.profile_xs[i] - xs[i]) > 0.25 or absf(_water_node.profile_ys[i] - ys[i]) > 0.25:
+				changed = true
+				break
+	if not changed:
+		return
+	_water_node.profile_xs.resize(n)
+	_water_node.profile_ys.resize(n)
+	_caustics_node.profile_xs.resize(n)
+	_caustics_node.profile_ys.resize(n)
+	for i: int in range(n):
+		var xi: float = xs[i]
+		var yi: float = maxf(0.0, ys[i])
+		_water_node.profile_xs[i] = xi
+		_water_node.profile_ys[i] = yi
+		_caustics_node.profile_xs[i] = xi
+		_caustics_node.profile_ys[i] = yi
+	_water_profile_dirty = true
+
+
 func configure_water_shimmer(
 	water_rect: Rect2,
 	time_sec: float,
@@ -489,6 +646,8 @@ func configure_water_shimmer(
 	var mode_changed: bool = _water_node.use_shader != use_water_shader
 	var tex: ImageTexture = _ensure_white_tex()
 	var tex_changed: bool = _water_node.white_tex != tex
+	var profile_changed: bool = _water_profile_dirty
+	_water_profile_dirty = false
 
 	_water_node.white_tex = tex
 	_water_node.water_rect = water_rect
@@ -518,13 +677,13 @@ func configure_water_shimmer(
 			_water_node.material = null
 
 	_water_node.visible = true
-	if rect_changed or mode_changed or tex_changed or not _water_node.has_drawn or not use_water_shader:
+	if rect_changed or mode_changed or tex_changed or profile_changed or not _water_node.has_drawn or not use_water_shader:
 		_water_node.queue_redraw()
 
-	# Shallow-coast caustics strip along the lower shoreline edge of water_rect.
-	var max_shallow_h: float = minf(26.0, water_rect.size.y)
+	# Shallow-coast caustics strip along the curving shoreline edge (strictly attenuated at night).
+	var max_shallow_h: float = minf(22.0, water_rect.size.y)
 	var min_shallow_h: float = minf(6.0, max_shallow_h)
-	var shallow_h: float = clampf(water_rect.size.y * (0.20 + 0.12 * safe_tide), min_shallow_h, max_shallow_h)
+	var shallow_h: float = clampf(water_rect.size.y * (0.18 + 0.10 * safe_tide), min_shallow_h, max_shallow_h)
 	var caustics_rect := Rect2(water_rect.position.x, water_rect.end.y - shallow_h, water_rect.size.x, shallow_h)
 	var caustics_intensity: float = 1.0
 	var caustics_speed: float = 1.0
@@ -540,8 +699,18 @@ func configure_water_shimmer(
 	elif safe_weather >= 4:
 		caustics_intensity = 0.18
 		caustics_speed = 2.00
-	var caustic_col: Color = SEASON_CAUSTIC_COLORS[safe_season]
-	_apply_caustics(caustics_rect, safe_time, safe_tide, caustics_intensity, caustics_speed, caustic_col, true)
+	var light_gate: float = smoothstep(0.45, 0.95, _water_light_level)
+	caustics_intensity *= light_gate
+	var base_caustic: Color = SEASON_CAUSTIC_COLORS[safe_season]
+	var caustic_col := Color(
+		clampf(base_caustic.r * lerpf(1.0, _water_glint_tint.r, 0.45), 0.0, 1.0),
+		clampf(base_caustic.g * lerpf(1.0, _water_glint_tint.g, 0.45), 0.0, 1.0),
+		clampf(base_caustic.b * lerpf(1.0, _water_glint_tint.b, 0.45), 0.0, 1.0),
+		base_caustic.a
+	)
+	var band_changed: bool = absf(_caustics_node.band_height - shallow_h) > 0.25
+	_caustics_node.band_height = shallow_h
+	_apply_caustics(caustics_rect, safe_time, safe_tide, caustics_intensity, caustics_speed, caustic_col, caustics_intensity > 0.005, profile_changed or band_changed)
 
 
 func configure_caustics(
@@ -571,7 +740,8 @@ func _apply_caustics(
 	safe_intensity: float,
 	safe_speed: float,
 	safe_col: Color,
-	enabled: bool
+	enabled: bool,
+	force_redraw: bool = false
 ) -> void:
 	if not enabled or safe_intensity <= 0.001 or not caustics_rect.has_area():
 		_caustics_node.visible = false
@@ -605,7 +775,7 @@ func _apply_caustics(
 			_caustics_node.material = null
 
 	_caustics_node.visible = true
-	if rect_changed or mode_changed or tex_changed or not _caustics_node.has_drawn or not use_caustics_shader:
+	if rect_changed or mode_changed or tex_changed or force_redraw or not _caustics_node.has_drawn or not use_caustics_shader:
 		_caustics_node.queue_redraw()
 
 
@@ -655,6 +825,7 @@ func clear_effects() -> void:
 	_vignette_active = false
 	_glow_stream_count = 0
 	_glow_prev_count = 0
+	_water_profile_dirty = false
 	_sun_glow_strength = 0.0
 	if is_instance_valid(_glow_node):
 		var had_glows: bool = _glow_node.count > 0
@@ -664,8 +835,12 @@ func clear_effects() -> void:
 			_glow_node.queue_redraw()
 	if is_instance_valid(_water_node):
 		_water_node.visible = false
+		_water_node.profile_xs.clear()
+		_water_node.profile_ys.clear()
 	if is_instance_valid(_caustics_node):
 		_caustics_node.visible = false
+		_caustics_node.profile_xs.clear()
+		_caustics_node.profile_ys.clear()
 	if is_instance_valid(_vignette_rect):
 		_vignette_rect.visible = false
 		if _vignette_material != null and _vignette_material.shader != null:
