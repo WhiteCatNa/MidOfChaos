@@ -688,6 +688,8 @@ LayoutPlaces BuildLayoutPlaces(LayoutId layout) {
     const auto id = static_cast<NpcId>(i);
     if (layout == LayoutId::Coastal && id == NpcId::Chen && lp.hasChenHome) {
       lp.npcHomes[static_cast<size_t>(i)] = lp.chenHome;
+    } else if (layout == LayoutId::Coastal && id == NpcId::Zhou) {
+      lp.npcHomes[static_cast<size_t>(i)] = {218.f, 266.f};
     } else {
       lp.npcHomes[static_cast<size_t>(i)] =
           ClearNpcFoot(layout, GeometryMapLegacyPoint(layout, kNpcHomes[i]));

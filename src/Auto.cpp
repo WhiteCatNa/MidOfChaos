@@ -1227,8 +1227,13 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (forage.op != AutoOp::Idle) return forage;
   }
 
+  const bool needFirstMine =
+      !HasFlag(w.flags, Flag::EnteredMine) && mem.mineN == 0 && w.hp > 35.f && minute < 19 * 60;
   // —— fish early so it is not starved by animals/mine ——
-  if (mem.fishN < 6 && w.stamina > 22.f && AutoCountSlots(w) < kInvSlots - 1 && AutoSeaFishNow(w)) {
+  const int fishCap = needFirstMine ? 3 : 6;
+  const float fishMinStamina = needFirstMine ? 38.f : 22.f;
+  if (mem.fishN < fishCap && w.stamina > fishMinStamina && AutoCountSlots(w) < kInvSlots - 1 &&
+      AutoSeaFishNow(w)) {
     if (w.CountItem(ItemId::BaitDeluxe) > 0)
       AutoSelectHotbar(w, ItemId::BaitDeluxe);
     else if (w.CountItem(ItemId::Bait) > 0)
@@ -1237,7 +1242,9 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   }
 
   // —— combat / mine (before forage so sand-digging cannot starve it) ——
-  if (mem.mineN < (w.mineFloor < kMineTownFloors ? 24 : 10) && w.stamina > 28.f && w.hp > 35.f && minute >= 7 * 60 && minute < 19 * 60) {
+  const int mineOpenMin = needFirstMine ? 5 * 60 : 7 * 60;
+  if (mem.mineN < (w.mineFloor < kMineTownFloors ? 24 : 10) && w.stamina > 28.f && w.hp > 35.f &&
+      minute >= mineOpenMin && minute < 19 * 60) {
     if (w.CountItem(ItemId::WeaponPole) > 0) AutoSelectHotbar(w, ItemId::WeaponPole);
     else if (w.weaponEq == ItemId::None && w.CountItem(ItemId::Sword) > 0)
       AutoSelectHotbar(w, ItemId::Sword);
