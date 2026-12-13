@@ -781,6 +781,7 @@ struct World {
   bool LoadInPlace(const std::string& path, LayoutLoadReport* report = nullptr);
   void InitBaseForLoad(uint64_t worldSeed, LayoutId layout);
   float ToolStaminaScale(ToolId id) const;
+  bool TakeSelectedItem(ItemId expected, int n = 1);
   std::string ActCarpenter();
   Vec2 ExitPosFor(Scene was) const;
 };

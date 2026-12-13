@@ -428,9 +428,7 @@ void World::TryFormGiantCrops(bool greenhouse) {
         for (int dx = 0; dx < 3; ++dx) {
           if (dx == 0 && dy == 0) continue;
           auto& t = tiles[(r + dy) * cols + (c + dx)];
-          t.crop = CropId::None;
-          t.stage = 0;
-          t.giant = false;
+          t.ClearCrop();
         }
     }
   }
@@ -861,7 +859,11 @@ bool World::TryInviteMovie(NpcId id, std::string* msg) {
   movieDay = AbsDay();
   const int cap = CanMarry(id) ? kRelationCap : (kFriendHeartMax * kRelationPerHeart);
   for (auto& n : npcs)
-    if (n.id == id) n.relation = ClampInt(n.relation + 8, 0, cap);
+    if (n.id == id) {
+      n.relation = ClampInt(n.relation + 8, 0, cap);
+      MaybeHeartEvent(n);
+      break;
+    }
   CheckSeasonAchievements();
   if (msg) *msg = std::string("和") + NpcName(id) + "看完《" + MovieTitle(GetSeason(clock.day)) + "》。";
   return true;
@@ -1042,6 +1044,13 @@ bool World::TryPlaceMachine(MachineKind kind, std::string* msg) {
     if (msg) *msg = "没有这种机具。";
     return false;
   }
+  if (!std::isfinite(player.x) || !std::isfinite(player.y) ||
+      player.x < -1024.f || player.x > kWorldW + 1024.f ||
+      player.y < -1024.f || player.y > kWorldH + 1024.f ||
+      (kind != MachineKind::Incubator && scene != Scene::Overworld)) {
+    if (msg) *msg = "地方不够再放机具了。";
+    return false;
+  }
   if (machines.size() >= static_cast<size_t>(kInvSlots)) {
     if (msg) *msg = "地方不够再放机具了。";
     return false;
@@ -1056,7 +1065,7 @@ bool World::TryPlaceMachine(MachineKind kind, std::string* msg) {
     if (msg) *msg = "缺少机具。";
     return false;
   }
-  if (kit != ItemId::None) TakeItem(kit, 1);
+  if (kit != ItemId::None) TakeSelectedItem(kit, 1);
   Machine m;
   m.kind = kind;
   m.pos = player;
@@ -1105,7 +1114,7 @@ bool World::TryHarvestMachine(int index, std::string* msg) {
       if (msg) *msg = "酿酒桶要水果、作物或酒。";
       return false;
     }
-    if (!TakeItem(hand, 1)) {
+    if (!TakeSelectedItem(hand, 1)) {
       if (msg) *msg = "酿酒桶要水果、作物或酒。";
       return false;
     }
@@ -1123,7 +1132,7 @@ bool World::TryHarvestMachine(int index, std::string* msg) {
       if (msg) *msg = "制罐机要水果或作物。";
       return false;
     }
-    if (!TakeItem(hand, 1)) {
+    if (!TakeSelectedItem(hand, 1)) {
       if (msg) *msg = "制罐机要水果或作物。";
       return false;
     }
@@ -1135,7 +1144,7 @@ bool World::TryHarvestMachine(int index, std::string* msg) {
     return true;
   }
   if (m.kind == MachineKind::Recycle) {
-    if (hand != ItemId::Trash || !TakeItem(hand, 1)) {
+    if (hand != ItemId::Trash || !TakeSelectedItem(hand, 1)) {
       if (msg) *msg = "回收机要垃圾。";
       return false;
     }
@@ -1199,7 +1208,10 @@ bool World::TryIncubate(std::string* msg) {
     if (msg) *msg = "棚里已经没有空位了。";
     return false;
   }
-  TakeItem(hand, 1);
+  if (!TakeSelectedItem(hand, 1)) {
+    if (msg) *msg = "孵化器要蛋。";
+    return false;
+  }
   Animal a;
   if (hand == ItemId::DuckEgg) a.kind = AnimalKind::Duck;
   else if (hand == ItemId::DinoEgg) a.kind = AnimalKind::Dinosaur;
@@ -1406,7 +1418,7 @@ std::string World::ActPlayKind(const Interactable& it) {
       TryIncubate(&m);
       return m;
     case InteractKind::AutoFeeder:
-      if (!autoCollect && HotbarItem() == ItemId::AutoCollectKit && TakeItem(ItemId::AutoCollectKit, 1)) {
+      if (!autoCollect && HotbarItem() == ItemId::AutoCollectKit && TakeSelectedItem(ItemId::AutoCollectKit, 1)) {
         autoCollect = true;
         return "装上了自动收集器。蛋和奶会自己进箱。";
       }
@@ -1669,7 +1681,9 @@ int ActualFishSpot(const World& w) {
   if (q.kind != InteractKind::FishSpot || q.index < 0 || q.index >= int(FishSpots(w.layoutId).size())) return -1;
   const auto& spot = FishSpots(w.layoutId)[size_t(q.index)];
   if(w.layoutId==LayoutId::Coastal&&w.scene==Scene::Overworld){
-    const auto& site=Geometry(w.layoutId).fishingSites[size_t(q.index)];
+    const auto& sites=Geometry(w.layoutId).fishingSites;
+    if(size_t(q.index)>=sites.size())return -1;
+    const auto& site=sites[size_t(q.index)];
     bool matched=false;
     for(const auto& body:Geometry(w.layoutId).waterBodies)
       if(body.id==site.waterBodyId&&body.kind==spot.water&&GeometryContains(body.polygon,site.cast))matched=true;
@@ -1751,8 +1765,9 @@ int World::FishingBaitRemaining() const {
   return std::max(0,inv[size_t(slot)].count);
 }
 float World::FishingProgressLossRate() const {
+  const bool barbedActive = CountItem(ItemId::HookQuality) == 0 && CountItem(ItemId::HookBarbed) > 0;
   return FishingBaitEffectFor(SelectedFishingBait()).lossPerSecond +
-         (CountItem(ItemId::HookBarbed) > 0 ? 0.04f : 0.f);
+         (barbedActive ? 0.04f : 0.f);
 }
 const char* World::FishingBaitEffectText() const {
   return FishingBaitEffectFor(SelectedFishingBait()).text;
@@ -1765,7 +1780,7 @@ FishingResult World::TryBeginFishing(int spotIndex) {
     return FishResult(FishingCode::Busy,"先收起这一杆。");
   if (spotIndex < 0 || spotIndex >= int(FishSpots(layoutId).size()) || ActualFishSpot(*this) != spotIndex)
     return FishResult(FishingCode::NotAtSpot,"先走到安全的钓点旁。");
-  if (stamina <= 0) return FishResult(FishingCode::Exhausted,"没力气了。");
+  if (!std::isfinite(stamina) || stamina <= 0) return FishResult(FishingCode::Exhausted,"没力气了。");
   const int candidate = PickFishIndex();
   if (candidate < 0) return FishResult(FishingCode::NoFish,"这会儿这片水没有鱼。");
   if (fishingSequence == UINT64_MAX) return FishResult(FishingCode::InvalidArgument,"会话编号已用尽。");
@@ -1857,7 +1872,7 @@ FishingResult World::StepFishing(uint64_t session, int axis, float dt) {
               (fishingSession.id * 0xbf58476d1ce4e5b9ull) ^
               (burstTick * 0x94d049bb133111ebull) ^
               uint64_t(fishGameId + 1)));
-  const bool hasBarbed = CountItem(ItemId::HookBarbed) > 0;
+  const bool hasBarbed = CountItem(ItemId::HookQuality) == 0 && CountItem(ItemId::HookBarbed) > 0;
   const float dartMul = hasBarbed ? 1.25f : 1.f;
   const float dart=(rng.F01()-.5f)*2.f*dt*(.22f+.008f*float(difficulty))*dartMul;
   fishPos=std::clamp(fishPos+dart,.05f,.95f);
