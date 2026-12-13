@@ -108,34 +108,59 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
     return walkVal[i] != 0u;
   };
 
-  if (gx < 0 || gy < 0 || gx >= W || gy >= H || !cellWalk(gx, gy)) {
+  const int origGx = gx, origGy = gy;
+  const bool goalCellOpen = (gx >= 0 && gy >= 0 && gx < W && gy < H && cellWalk(gx, gy));
+  const bool goalWalkable = goalCellOpen ? true : w.CanWalk(goal);
+  if (!goalCellOpen) {
+    float bestTrav2 = std::numeric_limits<float>::max();
+    float bestTravFrom2 = std::numeric_limits<float>::max();
+    bool foundTrav = false;
+    int tx = gx, ty = gy;
     float best2 = std::numeric_limits<float>::max();
+    float bestFrom2 = std::numeric_limits<float>::max();
     bool foundGoal = false;
     int bx = gx, by = gy;
     for (int dy = -5; dy <= 5; ++dy) {
-      const int ny = gy + dy;
+      const int ny = origGy + dy;
       if (ny < 0 || ny >= H) continue;
       const float py = (float(ny) + 0.5f) * float(kTile);
       const float ddy = py - goal.y;
       const float ddy2 = ddy * ddy;
-      if (ddy2 >= best2) continue;
+      const float limit2 = goalWalkable ? std::max(best2, bestTrav2) : best2;
+      if (ddy2 > limit2 + 1e-3f) continue;
       for (int dx = -5; dx <= 5; ++dx) {
-        const int nx = gx + dx;
+        const int nx = origGx + dx;
         if (nx < 0 || nx >= W) continue;
         const float px = (float(nx) + 0.5f) * float(kTile);
         const float ddx = px - goal.x;
         const float d2 = ddx * ddx + ddy2;
-        if (d2 >= best2) continue;
+        if (d2 > best2 + 1e-3f && (!goalWalkable || d2 > bestTrav2 + 1e-3f)) continue;
         if (!cellWalk(nx, ny)) continue;
-        best2 = d2;
-        bx = nx;
-        by = ny;
-        foundGoal = true;
+        const float fx = px - from.x;
+        const float fy = py - from.y;
+        const float from2 = fx * fx + fy * fy;
+        if (d2 + 1e-3f < best2 || (std::fabs(d2 - best2) <= 1e-3f && from2 < bestFrom2)) {
+          best2 = d2;
+          bestFrom2 = from2;
+          bx = nx;
+          by = ny;
+          foundGoal = true;
+        }
+        if (goalWalkable &&
+            (d2 + 1e-3f < bestTrav2 ||
+             (std::fabs(d2 - bestTrav2) <= 1e-3f && from2 < bestTravFrom2)) &&
+            w.CanTraverse({px, py}, goal)) {
+          bestTrav2 = d2;
+          bestTravFrom2 = from2;
+          tx = nx;
+          ty = ny;
+          foundTrav = true;
+        }
       }
     }
-    if (!foundGoal) return {};
-    gx = bx;
-    gy = by;
+    if (!foundTrav && !foundGoal) return {};
+    gx = foundTrav ? tx : bx;
+    gy = foundTrav ? ty : by;
   }
 
   if (sx == gx && sy == gy) {
@@ -201,7 +226,14 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
   static constexpr int kDirs[8][2] = {
       {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
+  const bool startCellOpen = cellWalk(sx, sy);
+  const float arriveSq = arrive * arrive;
   int found = -1;
+  int bestNearIdx = -1;
+  float bestNearD2 = std::numeric_limits<float>::max();
+  int bestBoxIdx = -1;
+  float bestBoxD2 = std::numeric_limits<float>::max();
+  float bestBoxFrom2 = std::numeric_limits<float>::max();
   while (!heap.empty()) {
     const HeapNode curNode = heapPop();
     const int cur = curNode.idx;
@@ -212,6 +244,37 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
       break;
     }
     const int cx = cur % W, cy = cur / W;
+    if (cur != sIdx) {
+      const bool inSnapBox = !goalWalkable && std::abs(cx - origGx) <= 5 &&
+                             std::abs(cy - origGy) <= 5;
+      if (arrive > 0.f || inSnapBox) {
+        const Vec2 cp = CellCenter(cx, cy);
+        const float cdx = cp.x - goal.x;
+        const float cdy = cp.y - goal.y;
+        const float cd2 = cdx * cdx + cdy * cdy;
+        if (arrive > 0.f && cd2 <= arriveSq) {
+          if (!goalWalkable) {
+            found = cur;
+            break;
+          }
+          if (cd2 < bestNearD2) {
+            bestNearD2 = cd2;
+            bestNearIdx = cur;
+          }
+        }
+        if (inSnapBox) {
+          const float fx = cp.x - from.x;
+          const float fy = cp.y - from.y;
+          const float from2 = fx * fx + fy * fy;
+          if (cd2 + 1e-3f < bestBoxD2 ||
+              (std::fabs(cd2 - bestBoxD2) <= 1e-3f && from2 < bestBoxFrom2)) {
+            bestBoxD2 = cd2;
+            bestBoxFrom2 = from2;
+            bestBoxIdx = cur;
+          }
+        }
+      }
+    }
     const Vec2 origin = (cur == sIdx) ? from : CellCenter(cx, cy);
     for (const auto& d : kDirs) {
       const int nx = cx + d[0], ny = cy + d[1];
@@ -225,7 +288,7 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
         continue;
       }
       if (!cellWalk(nx, ny)) continue;
-      if (diag) {
+      if (diag && (cur != sIdx || startCellOpen)) {
         if (!cellWalk(cx + d[0], cy) || !cellWalk(cx, cy + d[1])) continue;
       }
       if (!w.CanTraverse(origin, CellCenter(nx, ny))) continue;
@@ -235,6 +298,7 @@ std::vector<Vec2> FindPath(const World& w, Vec2 from, Vec2 goal, float arrive) {
       heapPush({ng + octile(nx, ny), ng, nIdx});
     }
   }
+  if (found < 0) found = (bestNearIdx >= 0) ? bestNearIdx : bestBoxIdx;
   if (found < 0) return {};
 
   stack.clear();

@@ -138,15 +138,21 @@ bool FindPosition(Vec2 preferred, GeometryRect bounds, float step,
   const int cols = std::max(1, int(std::ceil(width / step)));
   const int rows = std::max(1, int(std::ceil(height / step)));
   if (cols > 512 || rows > 512) return false;
-  const float invCols = 1.f / float(cols);
-  const float invRows = 1.f / float(rows);
-  const float cellW = width * invCols;
-  const float cellH = height * invRows;
-  const int cx = cellW > 0.f ? std::clamp(int(std::floor((preferred.x - bounds.left) / cellW)), 0, cols - 1) : 0;
-  const int cy = cellH > 0.f ? std::clamp(int(std::floor((preferred.y - bounds.top) / cellH)), 0, rows - 1) : 0;
+  const double cellW = static_cast<double>(width) / static_cast<double>(cols);
+  const double cellH = static_cast<double>(height) / static_cast<double>(rows);
+  const auto clampIndex = [](double pos, double origin, double cellSize, int count) -> int {
+    if (!(cellSize > 0.0) || count <= 1) return 0;
+    const double raw = std::floor((pos - origin) / cellSize);
+    if (raw <= 0.0) return 0;
+    const double maxIdx = static_cast<double>(count - 1);
+    if (raw >= maxIdx) return count - 1;
+    return static_cast<int>(raw);
+  };
+  const int cx = clampIndex(preferred.x, bounds.left, cellW, cols);
+  const int cy = clampIndex(preferred.y, bounds.top, cellH, rows);
   const int maxRad = std::max(std::max(cx, cols - 1 - cx), std::max(cy, rows - 1 - cy));
 
-  float bestD2 = std::numeric_limits<float>::max();
+  double bestD2 = std::numeric_limits<double>::max();
   int bestX = cols;
   int bestY = rows;
   bool have = false;
@@ -158,7 +164,9 @@ bool FindPosition(Vec2 preferred, GeometryRect bounds, float step,
   auto tryCell = [&](int x, int y) {
     const Vec2 p = cellPos(x, y);
     if (!Inside(bounds, p)) return;
-    const float d2 = DistSq(preferred, p);
+    const double dx = static_cast<double>(preferred.x) - static_cast<double>(p.x);
+    const double dy = static_cast<double>(preferred.y) - static_cast<double>(p.y);
+    const double d2 = dx * dx + dy * dy;
     if (have) {
       if (d2 > bestD2) return;
       if (d2 == bestD2 && (y > bestY || (y == bestY && x >= bestX))) return;
@@ -174,24 +182,28 @@ bool FindPosition(Vec2 preferred, GeometryRect bounds, float step,
   tryCell(cx, cy);
   for (int rad = 1; rad <= maxRad; ++rad) {
     if (have) {
-      float minEdge = std::numeric_limits<float>::max();
+      double minEdge = std::numeric_limits<double>::max();
       if (cx - rad >= 0) {
-        const float pxL = bounds.left + (float(cx - rad) + 0.5f) * width / float(cols);
-        minEdge = std::min(minEdge, std::max(0.f, preferred.x - pxL));
+        const double pxL =
+            static_cast<double>(bounds.left) + (double(cx - rad) + 0.5) * cellW;
+        minEdge = std::min(minEdge, std::max(0.0, static_cast<double>(preferred.x) - pxL));
       }
       if (cx + rad < cols) {
-        const float pxR = bounds.left + (float(cx + rad) + 0.5f) * width / float(cols);
-        minEdge = std::min(minEdge, std::max(0.f, pxR - preferred.x));
+        const double pxR =
+            static_cast<double>(bounds.left) + (double(cx + rad) + 0.5) * cellW;
+        minEdge = std::min(minEdge, std::max(0.0, pxR - static_cast<double>(preferred.x)));
       }
       if (cy - rad >= 0) {
-        const float pyT = bounds.top + (float(cy - rad) + 0.5f) * height / float(rows);
-        minEdge = std::min(minEdge, std::max(0.f, preferred.y - pyT));
+        const double pyT =
+            static_cast<double>(bounds.top) + (double(cy - rad) + 0.5) * cellH;
+        minEdge = std::min(minEdge, std::max(0.0, static_cast<double>(preferred.y) - pyT));
       }
       if (cy + rad < rows) {
-        const float pyB = bounds.top + (float(cy + rad) + 0.5f) * height / float(rows);
-        minEdge = std::min(minEdge, std::max(0.f, pyB - preferred.y));
+        const double pyB =
+            static_cast<double>(bounds.top) + (double(cy + rad) + 0.5) * cellH;
+        minEdge = std::min(minEdge, std::max(0.0, pyB - static_cast<double>(preferred.y)));
       }
-      const float safeEdge = std::max(0.f, minEdge - 1e-3f);
+      const double safeEdge = std::max(0.0, minEdge - 1e-3);
       if (safeEdge * safeEdge > bestD2) break;
     }
 
@@ -300,6 +312,7 @@ bool MigrateWorldLayout(World& w, LayoutId from, LayoutId to, LayoutLoadReport* 
   const auto& target = Geometry(to);
   if (!ValidRect(target.bounds) || !std::isfinite(target.cellSize) || target.cellSize <= 0.f)
     return fail(LayoutLoadCode::PlacementConflict);
+  if (!std::isfinite(w.tide.height)) return fail(LayoutLoadCode::InvalidSave);
 
   // Stage all mutations on a local copy so any failure leaves `w` untouched.
   World staged = w;

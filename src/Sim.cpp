@@ -15,11 +15,7 @@ constexpr double kM2Freq = 2.0 * kPi / kM2Minutes;
 constexpr double kS2Freq = 2.0 * kPi / kS2Minutes;
 constexpr double kN2Freq = 2.0 * kPi / kN2Minutes;
 
-int WrapDay(int day) {
-  int r = (day - 1) % kDaysPerYear;
-  if (r < 0) r += kDaysPerYear;
-  return r + 1;
-}
+int WrapDay(int day) { return WrapYearDay0(day) + 1; }
 
 // 2-minute phasor-rotation stepper for the 3-constituent tide harmonic.
 // Computes 3 sin/cos pairs once at `fromAbs`, then advances each 2-min step
@@ -80,44 +76,40 @@ TidePhase PhaseFromHeights(float h, float hSoon) {
   return (h > 0.5f) ? TidePhase::High : TidePhase::Low;
 }
 
-// Shared single-pass phasor scan used by ComputeTide: computes height at
-// `fromAbs`, height at `fromAbs + 8`, and next low/high in one pass (6 trig
-// calls total).
+// Shared single-pass 2-minute phasor scan used by ComputeTide: computes height
+// at `fromAbs`, height at `fromAbs + 8`, and next low/high in one pass (6 trig
+// calls total, <= 1 min extremum resolution).
 TideSample ComputeTideSample(double fromAbs, int maxScanMin) {
   TidePhasor ph(fromAbs);
-  float prev = ph.Height();
-  const float h0 = prev;
+  float hPrev = ph.Height();
+  const float h0 = hPrev;
   float hSoon = h0;
   bool haveSoon = false;
-  ph.Step2Min();
-  float hMid = ph.Height();
-  float prevD = hMid - prev;
   float nextLow = static_cast<float>(maxScanMin);
   float nextHigh = static_cast<float>(maxScanMin);
   bool foundLow = false;
   bool foundHigh = false;
-  for (int dt = 4; dt <= maxScanMin; dt += 4) {
+  if (maxScanMin >= 4) {
     ph.Step2Min();
-    const float h = ph.Height();
-    if (dt == 8) {
-      hSoon = h;
-      haveSoon = true;
-    }
-    const float d = h - hMid;
-    if (!foundHigh && prevD > 0 && d <= 0 && prev > 0.55f) {
-      nextHigh = static_cast<float>(dt);
-      foundHigh = true;
-    }
-    if (!foundLow && prevD < 0 && d >= 0 && prev < 0.45f) {
-      nextLow = static_cast<float>(dt);
-      foundLow = true;
-    }
-    if (foundLow && foundHigh && haveSoon) break;
-    prev = h;
-    prevD = d;
-    if (dt + 4 <= maxScanMin) {
+    float hCur = ph.Height();
+    for (int dt = 2; dt + 2 <= maxScanMin; dt += 2) {
       ph.Step2Min();
-      hMid = ph.Height();
+      const float hNext = ph.Height();
+      if (dt + 2 == 8) {
+        hSoon = hNext;
+        haveSoon = true;
+      }
+      if (!foundHigh && hCur > hPrev && hNext <= hCur && hCur > 0.55f) {
+        nextHigh = static_cast<float>(dt);
+        foundHigh = true;
+      }
+      if (!foundLow && hCur < hPrev && hNext >= hCur && hCur < 0.45f) {
+        nextLow = static_cast<float>(dt);
+        foundLow = true;
+      }
+      if (foundLow && foundHigh && haveSoon) break;
+      hPrev = hCur;
+      hCur = hNext;
     }
   }
   if (!haveSoon) hSoon = RawTideHeight(fromAbs + 8.0);
@@ -136,7 +128,9 @@ int AbsoluteDay(const Clock& c) {
 }
 
 double AbsoluteMinutes(const Clock& c) {
-  return static_cast<double>(AbsoluteDay(c)) * kMinutesPerDay + static_cast<double>(c.minute);
+  const double absDays = (static_cast<double>(c.year) - 1.0) * static_cast<double>(kDaysPerYear) +
+                         (static_cast<double>(c.day) - 1.0);
+  return absDays * static_cast<double>(kMinutesPerDay) + static_cast<double>(c.minute);
 }
 
 Season GetSeason(int day) {
@@ -232,24 +226,19 @@ float RawTideHeight(double absMinutes) {
 std::pair<float, bool> NextExtremum(double fromAbs, bool wantHigh, int maxScanMin) {
   if (maxScanMin < 0) maxScanMin = 0;
   if (!std::isfinite(fromAbs)) fromAbs = 0.0;
+  if (maxScanMin < 4) return {static_cast<float>(maxScanMin), wantHigh};
   TidePhasor ph(fromAbs);
-  float prev = ph.Height();
+  float hPrev = ph.Height();
   ph.Step2Min();
-  float hMid = ph.Height();
-  float prevD = hMid - prev;
-  for (int dt = 4; dt <= maxScanMin; dt += 4) {
+  float hCur = ph.Height();
+  for (int dt = 2; dt + 2 <= maxScanMin; dt += 2) {
     ph.Step2Min();
-    const float h = ph.Height();
-    const float d = h - hMid;
-    const bool peak = wantHigh && prevD > 0 && d <= 0 && prev > 0.55f;
-    const bool trough = !wantHigh && prevD < 0 && d >= 0 && prev < 0.45f;
+    const float hNext = ph.Height();
+    const bool peak = wantHigh && hCur > hPrev && hNext <= hCur && hCur > 0.55f;
+    const bool trough = !wantHigh && hCur < hPrev && hNext >= hCur && hCur < 0.45f;
     if (peak || trough) return {static_cast<float>(dt), wantHigh};
-    prev = h;
-    prevD = d;
-    if (dt + 4 <= maxScanMin) {
-      ph.Step2Min();
-      hMid = ph.Height();
-    }
+    hPrev = hCur;
+    hCur = hNext;
   }
   return {static_cast<float>(maxScanMin), wantHigh};
 }
@@ -307,51 +296,49 @@ std::vector<TideLowMark> ForecastLows(const Clock& from, int daysAhead) {
   std::vector<TideLowMark> out;
   out.reserve(static_cast<size_t>(daysAhead));
   for (int i = 0; i < daysAhead; ++i) {
-    int day = from.day + i;
-    int year = from.year;
-    if (day > kDaysPerYear || day < 1) {
-      const int zeroBased = day - 1;
-      int yearShift = zeroBased / kDaysPerYear;
-      int rem = zeroBased % kDaysPerYear;
+    int64_t day64 = static_cast<int64_t>(from.day) + static_cast<int64_t>(i);
+    int64_t year64 = static_cast<int64_t>(from.year);
+    if (day64 > kDaysPerYear || day64 < 1) {
+      const int64_t zeroBased = day64 - 1;
+      int64_t yearShift = zeroBased / kDaysPerYear;
+      int64_t rem = zeroBased % kDaysPerYear;
       if (rem < 0) {
         rem += kDaysPerYear;
         --yearShift;
       }
-      year += yearShift;
-      day = rem + 1;
+      year64 += yearShift;
+      day64 = rem + 1;
     }
+    const int64_t minInt = static_cast<int64_t>(std::numeric_limits<int>::min());
+    const int64_t maxInt = static_cast<int64_t>(std::numeric_limits<int>::max());
+    int year = static_cast<int>(std::clamp(year64, minInt, maxInt));
+    int day = static_cast<int>(day64);
     const double dayStart = AbsoluteMinutes(Clock{year, day, 0.f});
-    // Single-pass 24h phasor scan starting 4 min before midnight to capture
-    // every trough in [00:00, 24:00) using only 6 trig calls per day.
-    TidePhasor ph(dayStart - 4.0);
-    float prev = ph.Height();
+    // Single-pass 24h 2-minute phasor scan starting 2 min before midnight to
+    // capture every trough in [00:00, 24:00) using only 6 trig calls per day.
+    TidePhasor ph(dayStart - 2.0);
+    float hPrev = ph.Height();
     ph.Step2Min();
-    float hMid = ph.Height();
-    float prevD = hMid - prev;
+    float hCur = ph.Height();
     int primaryM = -1;
     float primaryH = 1.f;
     int springM = -1;
     float springH = 1.f;
-    for (int m = 0; m < kMinutesPerDay; m += 4) {
+    for (int m = 0; m < kMinutesPerDay; m += 2) {
       ph.Step2Min();
-      const float h = ph.Height();
-      const float d = h - hMid;
-      if (prevD < 0 && d >= 0 && prev < 0.45f) {
-        if (primaryM < 0 && m >= 6 * 60 + 4) {
+      const float hNext = ph.Height();
+      if (hCur < hPrev && hNext >= hCur && hCur < 0.45f) {
+        if (primaryM < 0 && m >= 6 * 60 + 2) {
           primaryM = m;
-          primaryH = h;
+          primaryH = hCur;
         }
-        if (h <= kSpringTideLowThreshold && h < springH) {
+        if (hCur <= kSpringTideLowThreshold && hCur < springH) {
           springM = m;
-          springH = h;
+          springH = hCur;
         }
       }
-      prev = h;
-      prevD = d;
-      if (m + 4 < kMinutesPerDay) {
-        ph.Step2Min();
-        hMid = ph.Height();
-      }
+      hPrev = hCur;
+      hCur = hNext;
     }
     int clock = primaryM;
     if (clock >= 0) {
@@ -462,7 +449,12 @@ const char* DawnOmenText(const DayForecast& f) {
 
 int ItemFreshnessDays(ItemId id, int caughtDay, int today) {
   if (!IsSeafood(id)) return 0;
-  return std::max(0, today - caughtDay);
+  const int64_t diff = static_cast<int64_t>(today) - static_cast<int64_t>(caughtDay);
+  if (diff <= 0) return 0;
+  if (diff >= static_cast<int64_t>(std::numeric_limits<int>::max())) {
+    return std::numeric_limits<int>::max();
+  }
+  return static_cast<int>(diff);
 }
 
 bool IsSeafood(ItemId id) {
@@ -543,6 +535,10 @@ bool IsGift(ItemId id) {
 
 bool ShopKeepsItem(ItemId id) {
   if (IsGift(id)) return true;
+  const int raw = static_cast<int>(id);
+  if (raw >= static_cast<int>(ItemId::BookFirst) && raw < static_cast<int>(ItemId::FoodFirst)) {
+    return true;
+  }
   switch (id) {
     case ItemId::SeedClam:
     case ItemId::OysterSpat:
@@ -551,6 +547,7 @@ bool ShopKeepsItem(ItemId id) {
     case ItemId::DiaryPage:
     case ItemId::InjuredBird:
     case ItemId::Starfish:
+    case ItemId::Sandworm:
     case ItemId::Bait:
     case ItemId::BaitDeluxe:
     case ItemId::CrabPot:
@@ -558,10 +555,46 @@ bool ShopKeepsItem(ItemId id) {
     case ItemId::HookQuality:
     case ItemId::Keepsake:
     case ItemId::TideFlower:
+    case ItemId::Geode:
+    case ItemId::PrismShard:
+    case ItemId::Fertilizer:
+    case ItemId::FertilizerFine:
+    case ItemId::FertilizerBest:
+    case ItemId::SpeedGro:
+    case ItemId::SprinklerKit:
+    case ItemId::SprinklerFine:
+    case ItemId::SprinklerBest:
+    case ItemId::ScarecrowKit:
+    case ItemId::ChestKit:
+    case ItemId::HiveKit:
+    case ItemId::TapperKit:
+    case ItemId::KegKit:
+    case ItemId::JarKit:
+    case ItemId::MushroomBoxKit:
+    case ItemId::IncubatorKit:
+    case ItemId::AutoFeedKit:
+    case ItemId::AutoCollectKit:
+    case ItemId::RecycleKit:
     case ItemId::WeaponPole:
+    case ItemId::Sword:
+    case ItemId::Dagger:
+    case ItemId::Hammer:
+    case ItemId::Sling:
+    case ItemId::WeaponCopper:
+    case ItemId::WeaponIron:
+    case ItemId::WeaponGold:
+    case ItemId::WeaponIrid:
     case ItemId::GalaxyBlade:
     case ItemId::HolyBlade:
     case ItemId::ObsidianBlade:
+    case ItemId::ShoeLeather:
+    case ItemId::ShoeTide:
+    case ItemId::ShoeMine:
+    case ItemId::RingAtk:
+    case ItemId::RingDef:
+    case ItemId::RingMagnet:
+    case ItemId::RingGlow:
+    case ItemId::HatStraw:
     case ItemId::GoldenClockKit:
     case ItemId::JojaCard:
     case ItemId::Walnut:

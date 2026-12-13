@@ -57,13 +57,16 @@ struct CompiledPolygon {
   const std::vector<Vec2>* poly = nullptr;
   float minX = 0, maxX = 0, minY = 0, maxY = 0;
   bool isRect = false;
+  bool closesInTyphoon = false;
   FishSpotKind kind = FishSpotKind::Ocean;
 };
 
-CompiledPolygon BuildCompiledPolygon(const std::vector<Vec2>& poly, FishSpotKind kind) {
+CompiledPolygon BuildCompiledPolygon(const std::vector<Vec2>& poly, FishSpotKind kind,
+                                     bool closesInTyphoon = false) {
   CompiledPolygon cp;
   cp.poly = &poly;
   cp.kind = kind;
+  cp.closesInTyphoon = closesInTyphoon;
   if (poly.empty()) return cp;
   cp.minX = cp.maxX = poly[0].x;
   cp.minY = cp.maxY = poly[0].y;
@@ -137,7 +140,7 @@ struct CompiledGeometry {
     }
     walkSurfaces.reserve(world.walkSurfaces.size());
     for (const auto& s : world.walkSurfaces) {
-      walkSurfaces.push_back(BuildCompiledPolygon(s.polygon, FishSpotKind::Ocean));
+      walkSurfaces.push_back(BuildCompiledPolygon(s.polygon, FishSpotKind::Ocean, s.closesInTyphoon));
     }
     nonOceanWater.reserve(world.waterBodies.size());
     for (const auto& wb : world.waterBodies) {
@@ -276,6 +279,7 @@ bool WalkableCompiled(const CompiledGeometry& cg, LayoutId id, Scene scene, Vec2
   }
   if (id == LayoutId::Coastal && !inBoat) {
     for (const auto& s : cg.walkSurfaces) {
+      if (weather == Weather::Typhoon && s.closesInTyphoon) continue;
       if (CompiledContains(s, at)) return true;
     }
   }
@@ -362,7 +366,7 @@ bool GeometryCanTraverse(LayoutId id,Scene scene,Vec2 from,Vec2 to,Weather weath
   if(!WalkableCompiled(cg,id,scene,to,weather,inBoat,base,seed))return false;
   const float dx=to.x-from.x,dy=to.y-from.y;
   const float distSq=dx*dx+dy*dy;
-  if(distSq>2048.f*2048.f)return false;
+  if(!(distSq<=2048.f*2048.f))return false;
   const float segMinX=from.x<to.x?from.x:to.x;
   const float segMaxX=from.x>to.x?from.x:to.x;
   const float segMinY=from.y<to.y?from.y:to.y;
@@ -374,27 +378,39 @@ bool GeometryCanTraverse(LayoutId id,Scene scene,Vec2 from,Vec2 to,Weather weath
     for(const auto& b:cg.buildings)if(SegmentIntersectsBox(from,to,b))return false;
   }
   const auto& g=cg.world;
-  // Dry-village convex fast path: when the whole segment is south of dikeTop,
-  // `from` is in-bounds and not embedded inside a building, and the segment
-  // bbox misses all non-ocean water bodies, every interior sample is walkable.
-  if(segMinY>=g.dikeTop&&
-     from.x>=g.bounds.left+12.f&&from.x<=g.bounds.right-12.f&&
-     from.y>=g.bounds.top+24.f&&from.y<=g.bounds.bottom-12.f){
+  const bool fromInBounds=
+      from.x>=g.bounds.left+12.f&&from.x<=g.bounds.right-12.f&&
+      from.y>=g.bounds.top+24.f&&from.y<=g.bounds.bottom-12.f;
+  const bool fromInBldg=
+      (id==LayoutId::Coastal)&&segHitsBldgBbox&&BuildingContainsCompiled(cg,from,0.f);
+  // Convex rectangular walk-surface fast path (e.g. sea_pier, river_approach):
+  // when both endpoints lie inside the same rectangular deck and the segment is
+  // clear of buildings and typhoon/deep restrictions, every point is walkable.
+  if(id==LayoutId::Coastal&&!inBoat&&fromInBounds&&!fromInBldg&&
+     segMinY>g.deepTop-8.f&&(weather!=Weather::Typhoon||segMinY>=g.dikeTop)){
+    for(const auto& s:cg.walkSurfaces){
+      if(weather==Weather::Typhoon&&s.closesInTyphoon)continue;
+      if(s.isRect&&CompiledContains(s,from)&&CompiledContains(s,to))return true;
+    }
+  }
+  // Dry-village and exposed-flats convex fast path: when the whole segment is
+  // guaranteed clear of ocean water, typhoon closure, and buildings, and misses
+  // all non-ocean water body bboxes, every interior sample is walkable.
+  const bool dryOfOcean=(segMinY>=g.dikeTop)||
+      (weather!=Weather::Typhoon&&segMinY>=g.flatsTop&&segMinY>=base+51.5f);
+  if(dryOfOcean&&fromInBounds&&!fromInBldg){
     if(id!=LayoutId::Coastal){
       return true;
     }
-    const bool fromInBldg=segHitsBldgBbox&&BuildingContainsCompiled(cg,from,0.f);
-    if(!fromInBldg){
-      bool hitsWaterBbox=false;
-      for(const auto& body:cg.nonOceanWater){
-        if(segMaxX>=body.minX-1e-4f&&segMinX<=body.maxX+1e-4f&&
-           segMaxY>=body.minY-1e-4f&&segMinY<=body.maxY+1e-4f){
-          hitsWaterBbox=true;
-          break;
-        }
+    bool hitsWaterBbox=false;
+    for(const auto& body:cg.nonOceanWater){
+      if(segMaxX>=body.minX-1e-4f&&segMinX<=body.maxX+1e-4f&&
+         segMaxY>=body.minY-1e-4f&&segMinY<=body.maxY+1e-4f){
+        hitsWaterBbox=true;
+        break;
       }
-      if(!hitsWaterBbox)return true;
     }
+    if(!hitsWaterBbox)return true;
   }
   const float distance=std::sqrt(distSq);
   const int n=std::max(1,int(std::ceil(distance/.5f)));
@@ -415,7 +431,7 @@ bool GeometryCanTraverse(LayoutId id,Scene scene,Vec2 from,Vec2 to,Weather weath
 }
 Vec2 GeometryFarmCell(LayoutId id,int col,int row){const auto& g=Compiled(id).world;return {g.farmOrigin.x+col*g.cellSize+g.cellSize*.5f,g.farmOrigin.y+row*g.cellSize+g.cellSize*.5f};}
 Vec2 GeometryMapLegacyPoint(LayoutId destination,Vec2 at){
-  if(destination==LayoutId::Legacy||at.x<0||at.y<0)return at;
+  if(destination==LayoutId::Legacy||!std::isfinite(at.x)||!std::isfinite(at.y)||at.x<0||at.y<0)return at;
   const auto& old=Compiled(LayoutId::Legacy).world;
   // Exact semantic stations (including the dike) move before district hints.
   for(const auto& p:old.landmarks)if(p.pos.x==at.x&&p.pos.y==at.y){
@@ -423,6 +439,7 @@ Vec2 GeometryMapLegacyPoint(LayoutId destination,Vec2 at){
   }
   // Keep tidal habitat coordinates; land entities use their nearest semantic district anchor.
   if(at.y<old.villageTop)return at;
+  const auto& dst=Compiled(destination).world;
   const GeometryLandmark* nearest=nullptr;
   const GeometryLandmark* bestTarget=nullptr;
   float bestDistSq=std::numeric_limits<float>::max();
@@ -432,7 +449,7 @@ Vec2 GeometryMapLegacyPoint(LayoutId destination,Vec2 at){
     const float d2=dx*dx+dy*dy;
     if(d2>=bestDistSq)continue;
     const auto* target=FindLandmarkView(destination,p.id);
-    if(!target)continue;
+    if(!target||target->pos.y<dst.dikeTop)continue;
     bestDistSq=d2;
     nearest=&p;
     bestTarget=target;

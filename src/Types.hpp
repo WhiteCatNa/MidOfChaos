@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -526,7 +527,9 @@ struct Rng {
   float F01() { return static_cast<float>((U64() >> 40) * (1.0 / 16777216.0)); }
   int Int(int a, int b) {
     if (b <= a) return a;
-    return a + static_cast<int>(U64() % static_cast<uint64_t>(b - a + 1));
+    const uint64_t span =
+        static_cast<uint64_t>(static_cast<int64_t>(b) - static_cast<int64_t>(a) + 1);
+    return static_cast<int>(static_cast<int64_t>(a) + static_cast<int64_t>(U64() % span));
   }
   bool Chance(float p) { return F01() < p; }
 };
@@ -538,11 +541,19 @@ inline float Smooth01(float t) {
 }
 
 inline int SafeMinuteInt(float minute) {
-  return std::isfinite(minute) ? static_cast<int>(minute) : 0;
+  if (!std::isfinite(minute)) return 0;
+  const double v = static_cast<double>(minute);
+  if (v <= static_cast<double>(std::numeric_limits<int>::min())) {
+    return std::numeric_limits<int>::min();
+  }
+  if (v >= static_cast<double>(std::numeric_limits<int>::max())) {
+    return std::numeric_limits<int>::max();
+  }
+  return static_cast<int>(v);
 }
 
 inline int WrapYearDay0(int day) {
-  int r = (day - 1) % kDaysPerYear;
+  int r = (day % kDaysPerYear) - 1;
   if (r < 0) r += kDaysPerYear;
   return r;
 }
@@ -651,7 +662,7 @@ inline const char* ToolTierName(int tier) {
 inline bool SceneIsRoom(Scene s) { return s != Scene::Overworld; }
 
 inline float ValueNoise(float x, float y, uint64_t seed) {
-  if (!std::isfinite(x) || !std::isfinite(y)) return 0.5f;
+  if (!(x > -2e9f && x < 2e9f) || !(y > -2e9f && y < 2e9f)) return 0.5f;
   const int x0 = static_cast<int>(std::floor(x));
   const int y0 = static_cast<int>(std::floor(y));
   auto h = [&](int ix, int iy) -> float {
@@ -673,7 +684,7 @@ inline float ValueNoise(float x, float y, uint64_t seed) {
 }
 
 inline float ShoreJog(float x, uint64_t seed) {
-  if (!std::isfinite(x)) return 0.f;
+  if (!(x > -1e9f && x < 1e9f)) return 0.f;
   float j = 14.f * std::sin(x * 0.021f + 0.3f);
   j += 9.f * std::sin(x * 0.047f + 1.9f);
   auto bump = [&](float cx, float amp, float invW) -> float {
@@ -713,6 +724,7 @@ inline float ShoreJog(float x, uint64_t seed) {
 
 inline float WaterlineAtX(float baseWl, float x, uint64_t seed) {
   // Shore noise is for the flats. Never let it flood the dike or village.
+  if (!std::isfinite(baseWl) || !std::isfinite(x)) return kDikeTop;
   return std::min(kDikeTop, baseWl + ShoreJog(x, seed));
 }
 
