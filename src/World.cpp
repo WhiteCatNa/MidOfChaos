@@ -3512,6 +3512,7 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
   }
   if (hasBoat) {
     if (inBoat) {
+      tryHit(InteractKind::Boat, Geometry(layoutId).dockWater, 14.f, "下船", "小船", 0);
       if (best.kind == InteractKind::None)
         tryHit(InteractKind::Boat, player, 14.f, "下船", "小船", 0);
     } else {
