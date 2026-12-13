@@ -225,3 +225,4 @@ add_sim_test(test_layout_migration layout_migration tests/test_layout_migration.
 add_sim_test(test_round1_adversarial round1_adversarial tests/test_round1_adversarial.cpp)
 add_sim_test(test_round2_adversarial round2_adversarial tests/test_round2_adversarial.cpp)
 add_sim_test(test_round3_adversarial round3_adversarial tests/test_round3_adversarial.cpp)
+add_sim_test(test_opt30_wave1 opt30_wave1 tests/test_opt30_wave1.cpp)
