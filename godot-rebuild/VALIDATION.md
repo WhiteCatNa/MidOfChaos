@@ -1,3 +1,29 @@
+# 2026-12-13 20 代理持续深度优化、全链路缺陷清零与云端实图全绿验收（v8.2.0）
+
+- **基线与变更范围（`6c40adc..fb697dc` + 本文档）**:
+  - 承接 `v8.1.0`（`6c40adc`），组织 20 个并行代理（6 路全栈只读审计猎手 + 10 路无重叠工程师 + 2 路隔离 Google Colab QA + 1 名独立只读监督者 + 1 名进度监控）完成两轮闭环优化（Wave 1 全量修复 59+ 实证缺陷，Wave 2 针对云端测试与实图复查做 6 项定点收口），全部编译、CTest、`libtide_game.so` 构建、Godot 4.7.2 无头矩阵与 Xvfb+Mesa OpenGL 4.5 实图验收均在隔离 Google Colab CPU 环境（`moc-opt30`）执行完毕并已停机释放（零本地编译/重渲染，零远端推送）。
+  - **C++ 核心、仿真与逻辑修复（`5a7c075`, `7036a05`, `e8c1e98`, `caf2360`, `f53f0df`, `31e1548`）**:
+    - `Geometry`/`Sim`/`Path`/`Types`/`LayoutMigration`: 修复 `GeometryMapLegacyPoint()` 码头锚点把冬夜市潜水员 `{100,200}` 拖入深海；`ShopKeepsItem()` 保护 34 件农肥/洒水器/沙虫/备装/晶球与五彩碎片；保留 `RaisedWalkSurface::closesInTyphoon`；`GeometryCanTraverse()` O(1) 快路径覆盖干滩；潮汐采样/极值/低潮预报升至 2 分钟步长；修复 `FindPath()` 障碍目标绕背墙与回退选点；消除浮点转整型与有符号整型溢出 UB。
+    - `Content`/`Auto`/`Game`/`Render`: 将 4 名偏离工位的 Coastal NPC 锚定回工位并把 `Zhou` 家移至 `{218,266}` 避开取汁器；消除冬荒滩/冬河/夏荒滩钓鱼死区；打通 `Roe→Caviar`、`Ancient/Star→AgedWine` 加工链并修正蛋黄酱售价 `24->40g`；修复 `Auto` 重复原料烹饪、`DonateAll` 抖动、入矿前钓鱼耗体过早与满包采集果树/鱼塘卡死；修复 `Game.cpp` 送礼周上限提示、`SpeedGro` 说明与面板重叠；修正已婚画师四季可见性与消除渲染冗余 `hypot` 调用。
+    - `World`: 修复乘船 `d2==0` 遮挡深水蟹笼/延绳并保留 `dockWater` 下船优先；接线采集 10 级 B2「全砗磲」铱星品质；新增 `TakeSelectedItem()` 使快捷栏消耗选中槽位而非误毁 0 槽铱星堆；阻断 `ChestKit` 生成室内幽灵箱并补齐 `StacksWith` 合并；补全送礼/影院触发心事事件与技能/禽舍成就检查；修复 `HookQuality` 覆盖倒钩难度；清理过期雨泡、商店重复访客并加入 `Query`/`CanTraverse` 热路径缓存。
+  - **GDExtension 桥接加固（`53da025`）**:
+    - 修复标本屋 `thread_local` 指针复用导致的过期计数缓存、低潮海钓预抛竿水线判定、`AutoCollectKit` 误报 `ok=false`、烹饪/制作重料校验与图标、`geode_data()` 缺 `money`/实时矿石冶炼原因（移除错误「煤炭」兜底）、`hall_close()` 漏清序号、荒滩 `QiBoard` 缺分支、`equip_slot`/`eat_slot` 回滚与 Buff 刷新、重复 Toast 丢失、浮点转整型 UB 及 60Hz 快照热点；维持 `477/477` `SnapshotKeys` 与 `0` 裸字典键。
+  - **像素美术、世界渲染、UI、海图、主循环与音频升级（`83be615..2211bc1`, `4c3d681`）**:
+    - `Art`/`ArtPolish`: 经由本地 Codex CLI 生成 **6 张新增 40 色室内/矿洞像素资产**（`smith_forge_hearth`, `smith_quench_barrel`, `home_seaside_painting`, `home_spice_rack`, `saloon_bottle_shelf`, `mine_elevator_sealed`）并精修 12 张既有 `v8-polish/` 像素图（修复系船柱 9px 缝隙、矿洞火把加焰、20×20 精准天气图标、五瓣春季纹章），达成 `38/38` 玩法/UI 像素图 100% 40 色二值透明零封孔（共 39 张含 `title_harbor_bg.png`，零改动冻结图）。
+    - `WorldView`: 修复世界空间飘字（如 `+1 时鲜果`）在 1× 缩放下糊成 5–7px 色块的问题（改用 `_PopupOverlayCanvas` `z=25` 原生 12px 逆缩放绘制）；修复水波/焦散 Z 序压过栈桥船坞与午夜强焦散；消除 22 处非整数 `target_h` 撕裂；接线全部 6 张室内新图并修复果树压玩家、小屋炉灶/工作台与酒馆货架碰撞。
+    - `SampleUI`/`CoastalMapView`/`Main`/`AudioDirector`: 全面加固 `_place()` 与对话/交易/铁匠/手账/技能/悬赏/睡眠/畜牧/公所/潮贸/晨间结算 10+ 弹窗防溢出与焦点闭环（Wave 2 收紧空闲社交区空白并留出畜牧弹窗 `Esc 返回` 18px 间距）；海图支持点击/悬停全部次级可收果树、新增 12 节庆标注与 Ring-4 避让（`36` 枚胶囊 `0` 重叠）；主循环修复顿帧 42% 灰雾闪屏、矿洞换层幽灵战斗爆炸、高大精灵点选与追踪；音频均衡 19 个资产 RMS 响度（峰值 `≤ -1.15 dBFS`）、实现无变调切歌、组合音高严格单调递增与读档清零残留闪避。
+  - **新增自动化与实图测试（`62211d1`, `c3cee7f`, `6c25824`, `fb697dc`）**:
+    - 新增 `tests/test_opt30_wave1.cpp`（156 项 C++ 回归断言）与 `godot-rebuild/tests/test_opt30_modals_e2e.gd`（14 张 OpenGL 4.5 云端实图、102 项几何与渲染断言），并对齐 `test_social_dialog_ui.gd` 的 `Content.cpp` 文本摘要校验与滚动列表礼物按钮定位。
+- **Google Colab 终版全量验收结果（`fb697dc`，VM `moc-opt30` 已停机清理）**:
+  - **C++ CTest 全套**: **`48/48 PASS`（`15.87s`）** — 含 `sim` PASS、`auto`（5 日 `mines=8` + 80/80 季）、`auto20`（`day=2240, perfection=100.00, achievements=47, legend=31`）、`opt30_wave1`（`156/156`）、`assets`/`art`/`glyphs` PASS；`src/` 与 `bridge/` 编译 **`0` 警告**；Linux `libtide_game.so`（`3.1M`，`-Wl,-Bsymbolic -Wl,--exclude-libs,ALL`）重建通过。
+  - **Godot 4.7.2 语法、实图 E2E 与无头矩阵**:
+    - `--check-only`：**`10/10 PASS`**（全部 8 份项目脚本 + 新增/更新 E2E 与社交测试）。
+    - **Xvfb + Mesa OpenGL 4.5 实图 E2E（`3/3` 套件、`248/248` 项检查、`31/31` 张有效 PNG，`0` 错误/`0` 泄漏、`oob=0, clipped=0, btn_overlaps=0, notice_overlap=0`）**: `test_round4_ui_and_save_safety.gd`（`84/84`，11 张 PNG 含 SHA-256 存档保护与独立 `960×540`）、`test_round5_orchard_closure.gd`（`62/62`，6 张 PNG 含首日果树引导与反重复领取）、`test_opt30_modals_e2e.gd`（`102/102`，14 张 PNG 覆盖 NPC 对话/商店/铁匠晶球/手账 3 页/技能/悬赏/睡眠/畜牧/抛竿/清晰飘字/黄昏夜景着色器及独立 `960×540` 与 `1920×1080` 视口），全部关键实图已人工逐帧复核通过。
+    - **无头回归矩阵**：**`37/37` 当前契约套件全绿**（含 `unified_cross_system`、`social_dialog_ui` `233/233`、`farming` `2383/2383`、`v72_features` `178/178`、`round1/2/3_adversarial`、`audio_main`、`progress_safety`、`husbandry_gameplay` 等；7 项基线 `6c40adc` 已存在的历史旧契约/旧图集校验脚本行为完全未退化）。
+- **独立监督者终审与平台差异**:
+  - 独立只读监督者核验冻结契约（`FarmTile`、`CHAOjian 12`、`Rng::U64()`、`HeartEventText..IntroLetter`、`477/477 SnapshotKeys`、`210` 冻结 PNG、`gen_glyphs.py --check`）与全部云端证据后签发 `[FINAL_OPT30_APPROVED]`。
+  - 平台差异说明：上述编译、CTest、`37/37` 无头套件与 `31/31` OpenGL 4.5 实图均在 Colab Linux（`libtide_game.so` + Mesa `llvmpipe`）验证；本机 macOS ARM64 `libtide_game.dylib`、Metal 驱动渲染、非 Dummy 音频外放与 `.app` 签名打包尚未在本地重编验收。
+
 # 2026-12-13 五轮监督式递归自我迭代、云端实图验收与开局果树闭环（v8.1.0）
 
 - **基线与变更范围（`7869fc1..67bbf2c` + 本文档）**:
