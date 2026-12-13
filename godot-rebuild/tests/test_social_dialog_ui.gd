@@ -93,22 +93,18 @@ func run() -> void:
 			await process_frame
 			await process_frame
 			var label: Label = ui._dialog_text
-			var parent: Control = label.get_parent()
-			var gift: Button = null
-			for node in parent.get_children():
-				if node is Button and (node as Button).text.begins_with("G  "):
-					gift = node
-					break
-			if not check(gift != null, "gift button exists"): continue
+			var scroll: ScrollContainer = ui._dialog_text_scroll
+			var gift: Button = ui._dialog_gift
+			if not check(gift != null and scroll != null and (gift as Button).text.begins_with("G  "), "gift button and text scroll exist"): continue
 			var line_count := label.get_line_count()
 			var visible_count := label.get_visible_line_count()
 			var font_size := label.get_theme_font_size("font_size")
 			var actual_font := label.get_theme_font("font")
 			var font_height := actual_font.get_height(font_size)
 			var line_spacing := float(label.get_theme_constant("line_spacing"))
-			var available := gift.position.y - label.position.y
+			var available := gift.position.y - scroll.position.y
 			var required := float(line_count) * font_height + maxi(0, line_count - 1) * line_spacing
-			var clipped := visible_count < line_count or required > label.size.y + 0.1 or label.position.y + label.size.y > gift.position.y + 0.1
+			var clipped := visible_count < line_count or required > scroll.size.y + 0.1 or scroll.position.y + scroll.size.y > gift.position.y + 0.1
 			if clipped: truncated += 1
 			check(not clipped, "body fits assigned area and remains visible: %s/%d at %s" % [item.id, item.hearts, str(dimensions)])
 			var transform: Transform2D = label.get_global_transform_with_canvas()
