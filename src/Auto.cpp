@@ -1319,7 +1319,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   }
 
   // —— fruit / pond ——
-  {
+  if (AutoCountSlots(w) < kInvSlots - 1) {
     const Season season = GetSeason(w.clock.day);
     for (int i = 0; i < (int)w.fruitTrees.size(); ++i) {
       const auto& t = w.fruitTrees[i];
@@ -1329,7 +1329,8 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
         return Go(t.pos, true, "果树");
     }
   }
-  if (w.pondRoe) return Go(FishPondPlace(w.layoutId).pos, true, "鱼塘");
+  if (w.pondRoe && AutoCountSlots(w) <= kInvSlots - 2)
+    return Go(FishPondPlace(w.layoutId).pos, true, "鱼塘");
   if (w.pondFish == ItemId::None && w.CountItem(ItemId::Fish) > AutoCookingNeed(w, ItemId::Fish)) {
     AutoSelectHotbar(w, ItemId::Fish);
     return Go(FishPondPlace(w.layoutId).pos, true, "鱼塘");
