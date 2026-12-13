@@ -155,7 +155,7 @@ Color TintMaterial(Color material, Color light) {
 }
 
 void DrawCoastal(const CoastalSprite& sprite, Rectangle box, Color tint) {
-  if (!sprite.texture.id) return;
+  if (!sprite.texture.id || sprite.texture.width <= 0 || sprite.texture.height <= 0) return;
   const auto& t = sprite.texture;
   const float scale = std::min(box.width / t.width, box.height / t.height);
   const float width = std::floor(t.width * scale * kRenderScale) / kRenderScale;
@@ -530,13 +530,21 @@ Sound MakeGull() {
 constexpr int kCacheCols = int(kWorldW / kTile);
 constexpr int kCacheRows = int(kWorldH / kTile);
 
+struct MeadowPlant {
+  float x = 0.f;
+  float y = 0.f;
+  float size = 0.f;
+  int id = 0;
+};
+
 struct TerrainCache {
   uint64_t seed = 0;
-  LayoutId layout=LayoutId::Legacy;
+  LayoutId layout = LayoutId::Legacy;
   bool valid = false;
   int ids[kCacheRows][kCacheCols];
   int dikeDy[kCacheCols];
   float shoreJog[kCacheCols];
+  std::vector<MeadowPlant> meadowPlants;
 };
 
 static TerrainCache s_terrainCache;
@@ -559,15 +567,18 @@ void BuildVillageGround(uint64_t seed, LayoutId layout) {
   const int height = int(kWorldH - kFlatsTop) * 2;
   Image image = GenImageColor(width, height, BLANK);
   auto* pixels = static_cast<Color*>(image.data);
-  const Vec2 doors[] = {HomeRect(layout).pos, ShopRect(layout).pos, SaloonRect(layout).pos,
-                       BoatyardRect(layout).pos, LabRect(layout).pos, {536,236}, BarnRect(layout).pos,
-                       HallRect(layout).pos, {232,300}, {360,300}, MineEntrance(layout).pos};
   struct Trail { Vec2 a,b,c; };
   std::vector<Trail> trails;
-  for (int i=0;i<int(sizeof(doors)/sizeof(doors[0]));++i) {
-    const auto door=doors[i];
-    const Vec2 end{door.x+((i%3)-1)*8.f,StreetY(door.x)};
-    trails.push_back({door,{(door.x+end.x)*.5f+((i%2)?3.f:-4.f),(door.y+end.y)*.5f},end});
+  if (layout != LayoutId::Coastal) {
+    const Vec2 doors[] = {HomeRect(layout).pos, ShopRect(layout).pos, SaloonRect(layout).pos,
+                         BoatyardRect(layout).pos, LabRect(layout).pos, {536,236}, BarnRect(layout).pos,
+                         HallRect(layout).pos, {232,300}, {360,300}, MineEntrance(layout).pos};
+    trails.reserve(sizeof(doors) / sizeof(doors[0]));
+    for (int i=0;i<int(sizeof(doors)/sizeof(doors[0]));++i) {
+      const auto door=doors[i];
+      const Vec2 end{door.x+((i%3)-1)*8.f,StreetY(door.x)};
+      trails.push_back({door,{(door.x+end.x)*.5f+((i%2)?3.f:-4.f),(door.y+end.y)*.5f},end});
+    }
   }
   for (int y=0;y<height;++y) {
     const float wy=kFlatsTop+y*.5f;
@@ -587,18 +598,22 @@ void BuildVillageGround(uint64_t seed, LayoutId layout) {
         color=MixC(C(105,133,88),C(145,156,103),broad*.72f+patch*.28f);
         const float bare=std::clamp((patch-.56f)*1.1f,0.f,.3f);
         color=MixC(color,C(164,153,112),bare);
-        float pathDist=std::fabs(wy-StreetY(wx));
-        float roadWidth=3.8f+ValueNoise(wx*.055f,2.f,seed)*2.7f;
-        float road=std::clamp((roadWidth+(edge-.5f)*3.f-pathDist)*.32f,0.f,1.f);
-        for (const auto& trail:trails) {
-          const float dist=std::min(SegmentDistance({wx,wy},trail.a,trail.b),SegmentDistance({wx,wy},trail.b,trail.c));
-          road=std::max(road,std::clamp((3.5f+(edge-.5f)*2.f-dist)*.35f,0.f,1.f)*.8f);
-        }
-        if(layout==LayoutId::Coastal){
-          road=0;
-          for(const auto& path:geometry.roads)for(size_t i=1;i<path.points.size();++i){
-            const float d=SegmentDistance({wx,wy},path.points[i-1],path.points[i]);
-            road=std::max(road,std::clamp((path.width*.5f+(edge-.5f)*2.f-d)*.35f,0.f,1.f));
+        float road = 0.f;
+        if (layout == LayoutId::Coastal) {
+          for (const auto& path : geometry.roads) {
+            for (size_t i = 1; i < path.points.size(); ++i) {
+              const float d = SegmentDistance({wx, wy}, path.points[i - 1], path.points[i]);
+              road = std::max(road, std::clamp((path.width * .5f + (edge - .5f) * 2.f - d) * .35f, 0.f, 1.f));
+            }
+          }
+        } else {
+          const float pathDist = std::fabs(wy - StreetY(wx));
+          const float roadWidth = 3.8f + ValueNoise(wx * .055f, 2.f, seed) * 2.7f;
+          road = std::clamp((roadWidth + (edge - .5f) * 3.f - pathDist) * .32f, 0.f, 1.f);
+          for (const auto& trail : trails) {
+            const float dist = std::min(SegmentDistance({wx, wy}, trail.a, trail.b),
+                                        SegmentDistance({wx, wy}, trail.b, trail.c));
+            road = std::max(road, std::clamp((3.5f + (edge - .5f) * 2.f - dist) * .35f, 0.f, 1.f) * .8f);
           }
         }
         // Soft, worn garden soil remains legible before cultivation, without a rectangular slab.
@@ -676,6 +691,39 @@ inline void BuildTerrainCache(TerrainCache& c, uint64_t seed, LayoutId layout) {
       }
       c.ids[row][col] = id;
     }
+  }
+  c.meadowPlants.clear();
+  auto nearHouse = [](int tx, int ty) {
+    static constexpr float hx[] = {160, 72, 248, 336, 424, 536, 24, 568, 100, 100, 472, 348, 232, 312, 436, 8,
+                                   132};
+    static constexpr float hy[] = {232, 240, 232, 240, 240, 236, 120, 292, 256, 288, 216, 244, 228, 216, 244, 268,
+                                   288};
+    for (int i = 0; i < 17; ++i) {
+      if (std::fabs(float(tx) - hx[i]) < 22.f && std::fabs(float(ty) - hy[i]) < 18.f) return true;
+    }
+    return false;
+  };
+  const auto& geo = Geometry(layout);
+  const auto& fishSpots = FishSpots(layout);
+  const Vec2 busyPoints[] = {MineEntrance(layout).pos, HallRect(layout).pos, Vec2{232, 300},
+                             Vec2{360, 300}, Vec2{600, 280}};
+  for (int i = 0; i < 86; ++i) {
+    const uint64_t h = Mix(seed ^ uint64_t(i * 3917 + 913));
+    const float x = 18.f + float(h % 6000) / 10.f;
+    const float y = 216.f + float((h >> 16) % 1250) / 10.f;
+    if (nearHouse(int(x), int(y)) || std::fabs(y - StreetY(x)) < 10.f) continue;
+    if (x < geo.farmOrigin.x + kFarmCols * kTile + 9 && x > geo.farmOrigin.x - 9 &&
+        y > geo.farmOrigin.y - 9 && y < geo.farmOrigin.y + kFarmRows * kTile + 9)
+      continue;
+    bool busy = false;
+    for (const auto& spot : fishSpots)
+      if (spot.scene == Scene::Overworld && Dist({x, y}, spot.place.pos) < 45) busy = true;
+    for (const auto p : busyPoints)
+      if (Dist({x, y}, p) < 24) busy = true;
+    if (busy || ValueNoise(x * .035f, y * .035f, seed ^ 311ull) < .52f) continue;
+    const int id = (h % 7 == 0) ? 2 : 0;
+    const float size = 4.f + float((h >> 28) % 5);
+    c.meadowPlants.push_back({x, y, size, id});
   }
 }
 
@@ -780,6 +828,8 @@ void Render::Shutdown() {
   if (s_villageGround.id) UnloadTexture(s_villageGround);
   s_villageGround = {};
   s_terrainCache.valid = false;
+  s_terrainCache.meadowPlants.clear();
+  s_artN = 0;
   for (auto& sprite : s_coastalBuildings) {
     if (sprite.texture.id) UnloadTexture(sprite.texture);
     sprite = {};
@@ -820,29 +870,37 @@ void Render::Shutdown() {
     if (musicOk) {
       StopMusicStream(village);
       UnloadMusicStream(village);
+      village = {};
     }
-    if (tideHum.frameCount) UnloadSound(tideHum);
-    if (gull.frameCount) UnloadSound(gull);
-    if (sfxPickup.frameCount) UnloadSound(sfxPickup);
-    if (sfxDoor.frameCount) UnloadSound(sfxDoor);
-    if (sfxTill.frameCount) UnloadSound(sfxTill);
-    if (sfxFest.frameCount) UnloadSound(sfxFest);
+    if (tideHum.frameCount) { UnloadSound(tideHum); tideHum = {}; }
+    if (gull.frameCount) { UnloadSound(gull); gull = {}; }
+    if (sfxPickup.frameCount) { UnloadSound(sfxPickup); sfxPickup = {}; }
+    if (sfxDoor.frameCount) { UnloadSound(sfxDoor); sfxDoor = {}; }
+    if (sfxTill.frameCount) { UnloadSound(sfxTill); sfxTill = {}; }
+    if (sfxFest.frameCount) { UnloadSound(sfxFest); sfxFest = {}; }
   }
-  if (tiles.id) UnloadTexture(tiles);
-  if (buildings.id) UnloadTexture(buildings);
-  if (actors.id) UnloadTexture(actors);
-  if (props.id) UnloadTexture(props);
+  audioReady = false;
+  musicOk = false;
+  artOk = false;
+  if (tiles.id) { UnloadTexture(tiles); tiles = {}; }
+  if (buildings.id) { UnloadTexture(buildings); buildings = {}; }
+  if (actors.id) { UnloadTexture(actors); actors = {}; }
+  if (props.id) { UnloadTexture(props); props = {}; }
   if (s_worldObjects.id) UnloadTexture(s_worldObjects);
   s_worldObjects = {};
   s_worldObjectsOk = false;
-  UnloadRenderTexture(scene);
-  if (font.texture.id != GetFontDefault().texture.id) UnloadFont(font);
-  if (fontSmall.texture.id != GetFontDefault().texture.id &&
+  if (scene.id) { UnloadRenderTexture(scene); scene = {}; }
+  const unsigned defaultFontId = GetFontDefault().texture.id;
+  if (font.texture.id && font.texture.id != defaultFontId) UnloadFont(font);
+  if (fontSmall.texture.id && fontSmall.texture.id != defaultFontId &&
       fontSmall.texture.id != font.texture.id)
     UnloadFont(fontSmall);
-  if (fontTiny.texture.id != GetFontDefault().texture.id &&
-      fontTiny.texture.id != font.texture.id)
+  if (fontTiny.texture.id && fontTiny.texture.id != defaultFontId &&
+      fontTiny.texture.id != font.texture.id && fontTiny.texture.id != fontSmall.texture.id)
     UnloadFont(fontTiny);
+  font = {};
+  fontSmall = {};
+  fontTiny = {};
 }
 
 void Render::Text(float x, float y, const char* s, float size, Color c) const {
@@ -1020,7 +1078,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
     const float heights[] = {33,34,32,48,31,20,22,28,18,20,23,30};
     const float height=heights[style];
     float width=style==6?36.f:22.f;
-    if(spriteId>=0 && s_landmarks[spriteId].texture.id) {
+    if(spriteId>=0 && s_landmarks[spriteId].texture.id && s_landmarks[spriteId].texture.height > 0) {
       const auto& t=s_landmarks[spriteId].texture;
       width=height*float(t.width)/t.height;
     }
@@ -1144,7 +1202,8 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
       if (npcPos.x < 0) continue;
       if (interior) {
         if (npcPos.x > kRoomW || npcPos.y > kRoomH) continue;
-      } else if (!NpcInTown(n.id, GetSeason(w.clock.day))) {
+      } else if (!NpcInTown(n.id, GetSeason(w.clock.day)) &&
+                 !(HasFlag(w.flags, Flag::Married) && n.id == w.spouseId)) {
         continue;
       }
       const int i = int(n.id);
@@ -1220,7 +1279,7 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
       }
       if (HasFlag(w.flags, Flag::HasChild)) {
         const int kid = int(NpcId::Kid);
-        DrawActor(actors, kid % 8, 4 + kid / 8, InteriorChild().pos.x, InteriorChild().pos.y, tint);
+        actorAt(kid % 8, 4 + kid / 8, InteriorChild().pos, tint);
       }
       if (w.houseLevel >= 3 || HasFlag(w.flags, Flag::House3)) {
         const auto hatch=InteriorCellarDoor().pos;
@@ -1378,17 +1437,6 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
   Fill(0, int(kDeepTop) - 16, int(kWorldW), 10, pal.skyMid);
   Fill(0, int(kDeepTop) - 6, int(kWorldW), 6, pal.skyBot);
 
-  auto nearHouse = [&](int tx, int ty) {
-    const float hx[] = {160, 72, 248, 336, 424, 536, 24, 568, 100, 100, 472, 348, 232, 312, 436, 8,
-                        132};
-    const float hy[] = {232, 240, 232, 240, 240, 236, 120, 292, 256, 288, 216, 244, 228, 216, 244, 268,
-                        288};
-    for (int i = 0; i < 17; ++i) {
-      if (std::fabs(float(tx) - hx[i]) < 22.f && std::fabs(float(ty) - hy[i]) < 18.f) return true;
-    }
-    return false;
-  };
-
   if (artOk) {
     BuildTerrainCache(s_terrainCache, seed, w.layoutId);
     const float left = cam.target.x - float(kViewW) * 0.5f;
@@ -1511,22 +1559,14 @@ void Render::DrawWorld(const World& w, float dt, const std::vector<Vec2>* route)
         }
       }
     }
-    for(int i=0;i<86;++i) {
-      const uint64_t h=Mix(seed^uint64_t(i*3917+913));
-      const float x=18.f+float(h%6000)/10.f;
-      const float y=216.f+float((h>>16)%1250)/10.f;
-      if (nearHouse(int(x),int(y)) || std::fabs(y-StreetY(x))<10.f) continue;
-      if (x<Geometry(w.layoutId).farmOrigin.x+kFarmCols*kTile+9 && x>Geometry(w.layoutId).farmOrigin.x-9 &&
-          y>Geometry(w.layoutId).farmOrigin.y-9 && y<Geometry(w.layoutId).farmOrigin.y+kFarmRows*kTile+9) continue;
-      bool busy=false;
-      for(const auto& spot:FishSpots(w.layoutId)) if(spot.scene==Scene::Overworld && Dist({x,y},spot.place.pos)<45) busy=true;
-      for(const auto p:{MineEntrance(w.layoutId).pos,HallRect(w.layoutId).pos,Vec2{232,300},Vec2{360,300},Vec2{600,280}})
-        if(Dist({x,y},p)<24) busy=true;
-      if(busy || ValueNoise(x*.035f,y*.035f,seed^311ull)<.52f) continue;
-      const int id=(h%7==0)?2:0;
-      const float size=4.f+float((h>>28)%5);
-      foreground.emplace_back(y,[=]() {
-        DrawCoastal(s_coastalPlants[id],{x-size*.5f,y-size*.7f,size,size*.7f},TintMaterial(C(190,207,164),tint));
+    for (const auto& plant : s_terrainCache.meadowPlants) {
+      if (plant.x < left - 16.f || plant.x > right + 16.f ||
+          plant.y < top - 16.f || plant.y > bottom + 16.f)
+        continue;
+      foreground.emplace_back(plant.y, [=]() {
+        DrawCoastal(s_coastalPlants[plant.id],
+                    {plant.x - plant.size * .5f, plant.y - plant.size * .7f, plant.size, plant.size * .7f},
+                    TintMaterial(C(190, 207, 164), tint));
       });
     }
     // Reeds grow in irregular pockets rather than in evenly spaced rows.

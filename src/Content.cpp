@@ -7,7 +7,7 @@
 namespace tide {
 namespace {
 
-const ItemInfo kItems[] = {
+constexpr ItemInfo kItems[] = {
     {ItemId::None, "空", "", 0},
     {ItemId::Clam, "蛤蜊", "埋在泥里的普通蛤。", 6},
     {ItemId::FlowerClam, "花蛤", "壳上有细纹，沙地里最多。", 8},
@@ -81,6 +81,12 @@ const ItemInfo kItems[] = {
 };
 static_assert(sizeof(kItems) / sizeof(kItems[0]) == static_cast<size_t>(ItemId::Pickle) + 1,
               "kItems must match original named items through Pickle");
+constexpr bool ItemsOrdered() {
+  for (size_t i = 0; i < sizeof(kItems) / sizeof(kItems[0]); ++i)
+    if (static_cast<size_t>(kItems[i].id) != i) return false;
+  return true;
+}
+static_assert(ItemsOrdered(), "kItems must be indexed by int(ItemId)");
 
 const Recipe kRecipes[] = {
     {ItemId::BoiledClam, "盐水蛤蜊", "水开，盐，蛤。就这样。", {ItemId::Clam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true, BuffId::Fishing, 5, false},
@@ -472,11 +478,11 @@ bool NpcInTown(NpcId id, Season season) {
 }
 
 static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, uint64_t flags) {
-  (void)flags;
   const int m = SafeMinuteInt(c.minute);
   if (!NpcInTown(id, GetSeason(c.day))) return {-999, -999};
   if ((f.weather == Weather::Storm || f.weather == Weather::Typhoon) &&
       id != NpcId::Cart && id != NpcId::Parrot && id != NpcId::QQ &&
+      !(id == NpcId::Diver && HasFlag(flags, Flag::IslandOpen)) &&
       !(id == NpcId::Lin && lowTide)) {
     return LegacyNpcHome(id);
   }
@@ -495,7 +501,6 @@ static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, boo
       if (m >= 9 * 60 && m < 18 * 60) return {424, 228};
       return LegacyNpcHome(id);
     case NpcId::Qiang:
-      if (f.weather == Weather::Typhoon) return LegacyNpcHome(id);
       if (m >= 8 * 60 && m < 17 * 60) return {340, 228};
       return LegacyNpcHome(id);
     case NpcId::Po:
@@ -553,7 +558,7 @@ static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, boo
       if (m >= 9 * 60 && m < 21 * 60) return {360, 300};  // 潮贸商店
       return LegacyNpcHome(id);
     case NpcId::Cart:  // 行商 旅行货车
-      if ((c.day % 7) == 5 && m >= 8 * 60 && m < 17 * 60) return {564, 280};  // 每周五来
+      if (IsTravelCartDay(c.day) && m >= 8 * 60 && m < 17 * 60) return {564, 280};  // 每周五来
       return {-999, -999};  // 不在镇上
     case NpcId::Kid:  // 乐乐 孩子
       if (m >= 8 * 60 && m < 15 * 60) return {292, 268};  // 学校
@@ -566,7 +571,9 @@ static Vec2 LegacyNpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, boo
       if (m >= 11 * 60 && m < 22 * 60) return {262, 220};  // 餐厅营业
       return LegacyNpcHome(id);
     case NpcId::Diver:  // 潜水员 夜市/外岛
-      if (IsNightMarketDay(c.day) && m >= 18 * 60 && m < 24 * 60) return {100, 200};  // 夜市摊
+      if (f.weather != Weather::Storm && f.weather != Weather::Typhoon &&
+          IsNightMarketDay(c.day) && m >= 18 * 60 && m < 24 * 60)
+        return {100, 200};  // 夜市摊
       if (HasFlag(flags, Flag::IslandOpen)) return {-999, -999};  // 去了外岛
       return LegacyNpcHome(id);
     case NpcId::Parrot:  // 鹦鹉人 外岛
@@ -716,6 +723,12 @@ Vec2 NpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, ui
   if (id == NpcId::Qiang && p.x == 340 && p.y == 228 && lp.hasQiangBoatyard) return lp.qiangBoatyard;
   if (id == NpcId::Zhen && p.x == 248 && p.y == 220 && lp.hasZhenDay) return lp.zhenDay;
   if (id == NpcId::Zhen && p.x == 248 && p.y == 236 && lp.hasZhenEvening) return lp.zhenEvening;
+  if (layout == LayoutId::Coastal) {
+    if (id == NpcId::Cart && p.x == 564 && p.y == 280) return {388.f, 210.f};
+    if (id == NpcId::Tao && p.x == 354 && p.y == 228) return {160.f, 214.f};
+    if (id == NpcId::SmithNpc && p.x == 420 && p.y == 260) return {454.f, 236.f};
+    if (id == NpcId::Kid && p.x == 292 && p.y == 268) return {297.f, 300.f};
+  }
   const auto home = LegacyNpcHome(id);
   if (p.x == home.x && p.y == home.y) {
     const int i = static_cast<int>(id);
@@ -963,6 +976,7 @@ const std::vector<FishSpotDef>& FishSpots(LayoutId layout) {
   };
   static const auto legacy=make(LayoutId::Legacy),coastal=make(LayoutId::Coastal);
   if(layout==LayoutId::Legacy)return legacy;
+  if(layout==LayoutId::Coastal)return coastal;
   Geometry(layout); // Validate before selecting, including unknown IDs.
   return coastal;
 }
@@ -979,7 +993,7 @@ FishSpotKind FishWaterAt(Scene scene, Vec2 pos, LayoutId layout) {
     const float d2 = DistSq(pos, spot.place.pos);
     if (d2 <= bestDistSq) { nearest = &spot; bestDistSq = d2; }
   }
-  return nearest ? nearest->water : spots.front().water;
+  return nearest ? nearest->water : (spots.empty() ? FishSpotKind::Ocean : spots.front().water);
 }
 
 Place FishSpotPlace(LayoutId layout) { return FishSpots(layout).front().place; }

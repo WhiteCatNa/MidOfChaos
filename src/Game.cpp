@@ -140,6 +140,8 @@ int ItemPropId(ItemId id) {
   if (CropFromSeed(id) != CropId::None) return 32;
   if (IsFishItem(id)) return 46;
   if (IsCropHarvest(id)) return 36;
+  if (IsCookFood(id)) return 31;
+  if (IsArtifact(id) || IsMineral(id)) return 47;
   switch (id) {
     case ItemId::Clam:
     case ItemId::FlowerClam:
@@ -261,13 +263,18 @@ void Game::Run() {
 void Game::Update(float dt) {
   // A confirmation belongs to one unchanged stack, never just a time window.
   if (discardSlot_ >= 0) {
-    const auto& item = world_.inv[discardSlot_];
-    if (screen_ != Screen::Play || panel_ != Panel::None ||
-        world_.hotbarSel != discardSlot_ || item.id != discardItem_.id ||
-        item.count != discardItem_.count || item.day != discardItem_.day ||
-        item.quality != discardItem_.quality) {
+    if (discardSlot_ >= kInvSlots) {
       discardSlot_ = -1;
       discardArmAt_ = -10.0;
+    } else {
+      const auto& item = world_.inv[discardSlot_];
+      if (screen_ != Screen::Play || panel_ != Panel::None ||
+          world_.hotbarSel != discardSlot_ || item.id != discardItem_.id ||
+          item.count != discardItem_.count || item.day != discardItem_.day ||
+          item.quality != discardItem_.quality) {
+        discardSlot_ = -1;
+        discardArmAt_ = -10.0;
+      }
     }
   }
   noticeAge_ += dt;
@@ -333,7 +340,7 @@ void Game::Update(float dt) {
     }
     if (KeyHit(KEY_G)) {
       std::vector<Line> g;
-      if (world_.TryGift(dialogNpc_, &g)) {
+      if (world_.TryGift(dialogNpc_, &g) || (!g.empty() && g[0].text && g[0].text[0])) {
         dialog_ = g;
         dialogI_ = 0;
       } else {
@@ -383,6 +390,8 @@ void Game::Update(float dt) {
     if (KeyHit(KEY_UP) || KeyHit(KEY_W)) bagSel_ = std::max(0, bagSel_ - 6);
     if (KeyHit(KEY_DOWN) || KeyHit(KEY_S)) bagSel_ = std::min(kInvSlots - 1, bagSel_ + 6);
     for (int i = 0; i < kInvSlots; ++i) if (Clicked(BagCell(i))) bagSel_ = i;
+    bagSel_ = ClampInt(bagSel_, 0, kInvSlots - 1);
+    world_.hotbarSel = ClampInt(world_.hotbarSel, 0, kHotbarSlots - 1);
     if ((KeyHit(KEY_E) || KeyHit(KEY_ENTER) || Clicked({408, 249, 188, 26})) &&
         world_.inv[bagSel_].count > 0) {
       if (bagSel_ < 9) world_.hotbarSel = bagSel_;
@@ -487,9 +496,11 @@ void Game::HandlePlay(float dt) {
       const auto recovered = world_.RecoverFishing();
       if (recovered.code == FishingCode::Restored) world_.ResumeFishing(world_.fishingSession.id);
       else if (!recovered.message.empty()) Note(recovered.message);
+      if (world_.fishGameId < 0 || !world_.fishingSession.id) return;
     }
     const int hold = int(IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) - int(IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN));
-    auto result = world_.StepFishing(world_.fishingSession.id,hold,std::min(dt,.05f));
+    const float stepDt = std::clamp(dt, 1.f / 240.f, 0.05f);
+    auto result = world_.StepFishing(world_.fishingSession.id, hold, stepDt);
     if (world_.fishGameId >= 0 && InteractPressed()) result = world_.ConfirmFishing(world_.fishingSession.id);
     if (world_.fishGameId >= 0 && KeyHit(KEY_ESCAPE)) result = world_.CancelFishing(world_.fishingSession.id);
     if (!result.message.empty() && result.code != FishingCode::Active && !result.replayed) Note(result.message);
@@ -521,6 +532,7 @@ void Game::HandlePlay(float dt) {
     if (held == ItemId::None) {
       Note("手里是空的。");
     } else if (discardSlot_ < 0 || GetTime() - discardArmAt_ > 2.0) {
+      world_.hotbarSel = ClampInt(world_.hotbarSel, 0, kInvSlots - 1);
       discardArmAt_ = GetTime();
       discardSlot_ = world_.hotbarSel;
       discardItem_ = world_.inv[discardSlot_];
@@ -574,7 +586,9 @@ void Game::HandlePlay(float dt) {
 
   if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
     const Vector2 ov = OverlayMouse();
-    const bool hudBlock = (ov.x < 262 && ov.y < 150) || ov.y > 328 || (ov.x > 530 && ov.y < 64);
+    const bool topLeft = (ov.x < 218 && ov.y < 60) ||
+                         (tideForecastOpen_ && world_.TideForecastUnlocked() && ov.x < 252 && ov.y < 148);
+    const bool hudBlock = topLeft || (ov.x > 500 && ov.y < 60) || ov.y > 328;
     if (!hudBlock) {
       const Vec2 world = PixelToWorld(ov);
       const Interactable hit = world_.Query(world);
@@ -633,7 +647,10 @@ void Game::HandlePlay(float dt) {
   world_.Tick(dt, true, scale);
 
   for (int i = 0; i < kHotbarSlots; ++i) {
-    if (KeyHit(KEY_ONE + i)) world_.hotbarSel = i;
+    if (KeyHit(KEY_ONE + i) && world_.hotbarSel != i) {
+      world_.hotbarSel = i;
+      hudItFrame_ = -10000;
+    }
   }
 
   if (InteractPressed()) DoInteract();
@@ -659,7 +676,7 @@ void Game::DrawTitle() {
   rend_.Text(200, 218, "L      从上次醒来", 12, Ink());
   rend_.Text(190, 236, "1-7    选农场类型", 12, Mute());
   if (noticeAge_ < 3 && !notice_.empty())
-    rend_.Text(200, 244, notice_.c_str(), 12, Color{140, 70, 50, 255});
+    rend_.Text(200, 254, notice_.c_str(), 12, Color{140, 70, 50, 255});
   rend_.OverlayPresent();
 }
 
@@ -698,9 +715,9 @@ void Game::DrawPause() {
                 world_.shoes == ItemId::None ? "赤足" : ItemName(world_.shoes),
                 world_.rings[0] == ItemId::None ? "空" : ItemName(world_.rings[0]),
                 world_.rings[1] == ItemId::None ? "空" : ItemName(world_.rings[1]));
-  rend_.Text(200, 244, gear, 10, Mute());
+  rend_.TextEllipsized(200, 244, 248, gear, 10, Mute());
   if (!notice_.empty() && noticeAge_ < 3)
-    rend_.Text(200, 264, notice_.c_str(), 12, Color{90, 90, 70, 255});
+    rend_.TextEllipsized(200, 264, 248, notice_.c_str(), 12, Color{90, 90, 70, 255});
   rend_.OverlayPresent();
 }
 
@@ -906,7 +923,7 @@ void Game::DrawHud() {
       const int tier = (hand == ItemId::SprinklerBest) ? 3
                      : (hand == ItemId::SprinklerFine ? 2
                      : (hand == ItemId::SprinklerKit ? 1 : 0));
-      if (tier > 0 && world_.farmLayout != FarmLayout::Beach && !t->sprinkler) {
+      if (tier > 0 && FarmLayoutAllowsSprinkler(world_.farmLayout) && !t->sprinkler) {
         const int col = it.index % kFarmCols;
         const int row = it.index / kFarmCols;
         const Camera2D cam = PlayCam(world_);
@@ -940,7 +957,7 @@ void Game::DrawHud() {
       // A-UI3: 肥料/激素提示 - 显示本格已有什么
       const bool holdingFert = (hand == ItemId::Fertilizer || hand == ItemId::FertilizerFine ||
                                 hand == ItemId::FertilizerBest || hand == ItemId::SpeedGro);
-      if (holdingFert && t->fertilized) {
+      if (holdingFert && (t->fertilized || t->speedGro)) {
         const char* existing = t->speedGro ? "生长激素" :
                               (t->fertTier == 3 ? "高级肥" : (t->fertTier == 2 ? "优质肥" : "基础肥"));
         char msg[64];
@@ -1086,6 +1103,7 @@ void Game::DrawPanels() {
       }
     }
     DrawRectangle(396, 92, 204, 190, Color{226, 225, 205, 255});
+    bagSel_ = ClampInt(bagSel_, 0, kInvSlots - 1);
     const auto& item = world_.inv[bagSel_];
     if (item.count > 0) {
       rend_.DrawIcon(ItemPropId(item.id), 420, 99, 42, 42);
@@ -1137,7 +1155,7 @@ void Game::DrawPanels() {
     rend_.PaperCard(120, 28, 400, 304, 0.96f);
     rend_.Text(136, 36, "工作台", 16, Ink());
     rend_.Text(136, 56, "材料够了就能做；做好的东西进竹筐。", 12, Mute());
-    const int vis = 13;
+    const int vis = 11;
     const int start = craftSel_ >= vis ? craftSel_ - vis + 1 : 0;
     for (int i = start; i < n && i < start + vis; ++i) {
       const float yy = 72 + float(i - start) * 14.f;
@@ -1215,11 +1233,11 @@ void Game::DrawPanels() {
                                  : world_.mineElevator;
     const int maxFloor = (unlockedElev / 5) * 5;
     const int rows = maxFloor / 5 + 1;
-    const float h = std::min(280.f, 80.f + rows * 20.f);
+    const int vis = std::min(8, rows);
+    const float h = 66.f + float(vis) * 20.f;
     rend_.PaperCard(180, 100, 280, h, 0.96f);
     rend_.Text(196, 112, "潮窟电梯", 16, Ink());
     rend_.Text(196, 134, "上下选层   E 确认   Esc 取消", 12, Mute());
-    const int vis = std::min(8, rows);
     int start = 0;
     if (elevatorSel_ >= vis) start = elevatorSel_ - vis + 1;
     for (int i = start; i < rows && i < start + vis; ++i) {
@@ -1788,6 +1806,13 @@ Vec2 Game::PixelToWorld(Vector2 px) const {
 }
 
 void Game::SleepToDawn() {
+  std::string msg;
+  if (world_.TrySleep(0, &msg)) {
+    panel_ = Panel::None;
+    route_.clear();
+    Note(msg.empty() ? "天亮了。" : msg);
+    return;
+  }
   AutoSleepDawn(world_);
   panel_ = Panel::None;
   route_.clear();
@@ -1795,10 +1820,17 @@ void Game::SleepToDawn() {
 }
 
 void Game::SleepToLow() {
+  std::string msg;
+  if (world_.TrySleep(1, &msg)) {
+    panel_ = Panel::None;
+    route_.clear();
+    Note(msg.empty() ? "醒来时，潮水正在往外走。" : msg);
+    return;
+  }
   AutoSleepLow(world_);
   panel_ = Panel::None;
   route_.clear();
-  Note("醒来时，潮水正在往外走。");
+  Note(world_.tide.typhoonSurge ? "醒来了。台风还在，先留在岸上。" : "醒来时，潮水正在往外走。");
 }
 
 Interactable Game::RefreshHudQuery() {
@@ -1857,7 +1889,8 @@ void Game::DoInteract() {
            it.kind == InteractKind::ShippingBin || it.kind == InteractKind::Animal ||
            it.kind == InteractKind::FishSpot)
     rend_.PlayPickup();
-  if (r == "talk") OpenDialog(world_.npcs[it.index].id);
+  if (r == "talk" && it.index >= 0 && it.index < (int)world_.npcs.size())
+    OpenDialog(world_.npcs[it.index].id);
   else if (r == "sleep") panel_ = Panel::Sleep;
   else if (r == "cook") panel_ = Panel::Cook;
   else if (r == "craft") { panel_ = Panel::Craft; craftSel_ = 0; }
@@ -1953,18 +1986,10 @@ void Game::AutoPanels(float dt) {
   if (panel_ == Panel::Cook) {
     if (autoPanelT_ < 0.2f) return;
     autoPanelT_ = 0;
-    int n = 0;
-    Recipes(&n);
-    bool cooked = false;
-    for (int i = 0; i < n; ++i) {
-      std::string m;
-      if (world_.TryCook(i, &m)) {
-        Note(m);
-        cooked = true;
-        break;
-      }
-    }
-    if (!cooked) panel_ = Panel::None;
+    std::string m;
+    AutoInstant(world_, autoMem_, &m);
+    if (!m.empty()) Note(m);
+    panel_ = Panel::None;
     return;
   }
   if (panel_ == Panel::Craft) {
@@ -1998,7 +2023,7 @@ void Game::AutoPanels(float dt) {
           work = true;
           break;
         }
-      } else if (!q.completed && q.item != ItemId::None && world_.CountItem(q.item) >= q.qty) {
+      } else if (!q.completed && q.item != ItemId::None && world_.CountItem(q.item) >= std::max(1, q.qty)) {
         if (world_.TryTurnInQuest(i, &m)) {
           Note(m);
           work = true;
@@ -2035,6 +2060,12 @@ void Game::AutoPanels(float dt) {
       Note(m);
     }
     if (world_.PendingProfession(nullptr) < 0) panel_ = Panel::None;
+    return;
+  }
+  if (panel_ == Panel::Elevator) {
+    if (autoPanelT_ < 0.2f) return;
+    autoPanelT_ = 0;
+    panel_ = Panel::None;
     return;
   }
   // Manual inventory/journal panels pause automation until the player closes them.

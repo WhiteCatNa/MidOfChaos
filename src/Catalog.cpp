@@ -263,7 +263,10 @@ Season FruitTreeSeason(int index) {
 }
 
 ItemId ProcessKeg(ItemId in) {
-  if (in == ItemId::RiceWine || in == ItemId::Wine) return ItemId::AgedWine;
+  if (in == ItemId::RiceWine || in == ItemId::Wine ||
+      in == ItemId::AncientFruit || in == ItemId::CropAncient ||
+      in == ItemId::StarFruit || in == ItemId::CropStar)
+    return ItemId::AgedWine;
   if (in == ItemId::None) return ItemId::None;
   if (IsFruitOrBerry(in)) return ItemId::Wine;
   if (IsCropHarvest(in)) {
@@ -279,6 +282,7 @@ ItemId ProcessKeg(ItemId in) {
 }
 
 ItemId ProcessJar(ItemId in) {
+  if (in == ItemId::Roe) return ItemId::Caviar;
   if (IsFruitOrBerry(in)) return ItemId::Jam;
   if (IsCropHarvest(in)) return ItemId::Pickle;
   return ItemId::None;

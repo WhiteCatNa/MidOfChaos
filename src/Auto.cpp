@@ -70,21 +70,42 @@ void CookAll(World& w, std::string* log) {
       if (s.count <= 0) continue;
       ++usedSlots;
       const size_t idx = size_t(s.id);
-      if (idx < counts.size()) counts[idx] += s.count;
+      if (idx < counts.size()) {
+        const int64_t sum = static_cast<int64_t>(counts[idx]) + s.count;
+        counts[idx] = static_cast<int>(std::min<int64_t>(std::numeric_limits<int>::max(), sum));
+      }
     }
   };
   refreshInv();
+  const Season season = GetSeason(w.clock.day);
   // Finish unfamiliar dishes before using their ingredients in repeat meals.
   for (int pass = 0; pass < 2; ++pass)
     for (int i = n - 1; i >= 0; --i) {
       const bool first = i < 12 && !w.HasCookedRecipe(i);
       if (first != (pass == 0)) continue;
       const Recipe& r = rs[i];
-      if (!first && (counts[size_t(r.result)] >= 3 || usedSlots >= 14)) continue;
+      const size_t resIdx = size_t(r.result);
+      if (resIdx >= counts.size()) continue;
+      if (!first && (counts[resIdx] >= 3 || usedSlots >= 14)) continue;
+      if (r.grandma && r.result == ItemId::GrandmaCrab && season != Season::Autumn) continue;
+      if (r.result == ItemId::RiceWine && w.wineJarsLeft <= 0) continue;
+      if (r.result == ItemId::Tea && counts[size_t(ItemId::Tea)] >= kMaxTea) continue;
       bool ok = true;
       for (int k = 0; k < 3; ++k) {
         if (r.need[k] == ItemId::None || r.qty[k] <= 0) continue;
-        if (counts[size_t(r.need[k])] < r.qty[k]) {
+        bool seen = false;
+        int required = 0;
+        for (int j = 0; j < 3; ++j) {
+          if (r.need[j] != r.need[k] || r.qty[j] <= 0) continue;
+          if (j < k) {
+            seen = true;
+            break;
+          }
+          required += r.qty[j];
+        }
+        if (seen) continue;
+        const size_t needIdx = size_t(r.need[k]);
+        if (needIdx >= counts.size() || counts[needIdx] < required) {
           ok = false;
           break;
         }
@@ -92,10 +113,21 @@ void CookAll(World& w, std::string* log) {
       if (!ok) continue;
       for (int k = 0; k < 3; ++k) {
         if (r.need[k] == ItemId::None || r.qty[k] <= 0) continue;
+        bool seen = false;
+        int required = 0;
+        for (int j = 0; j < 3; ++j) {
+          if (r.need[j] != r.need[k] || r.qty[j] <= 0) continue;
+          if (j < k) {
+            seen = true;
+            break;
+          }
+          required += r.qty[j];
+        }
+        if (seen) continue;
         const int reserved = AutoQuestNeed(w, r.need[k]) -
                              (first ? AutoCookingNeed(w, r.need[k]) : 0);
         const int free = counts[size_t(r.need[k])] - std::max(0, reserved);
-        if (free < r.qty[k]) {
+        if (free < required) {
           ok = false;
           break;
         }
@@ -157,7 +189,8 @@ bool AutoBuildingsLeft(const World& w) {
 bool AutoNeedsWood(const World& w) {
   if (AutoBuildingsLeft(w)) return true;
   const CraftRecipe* r = AutoNextMachineRecipe(w);
-  return r && (r->need[0] == ItemId::Wood || r->need[1] == ItemId::Wood);
+  return r && (r->need[0] == ItemId::Wood || r->need[1] == ItemId::Wood ||
+               r->need[2] == ItemId::Wood);
 }
 
 Vec2 AutoMachineSpot(const World& w) {
@@ -226,29 +259,36 @@ void DonateAll(World& w, std::string* log) {
       }
     }
   }
-  static const ItemId kSpec[] = {ItemId::RareSpecimen, ItemId::Starfish, ItemId::ForeignShell,
-                                 ItemId::Urchin, ItemId::Snail, ItemId::Octopus};
-  for (ItemId id : kSpec) {
-    if (AutoFreeCount(w, id) <= 0) continue;
-    if (!AutoSelectHotbar(w, id)) continue;
-    if (w.TryDonateMuseum(&msg) && log) {
-      if (!log->empty()) *log += " ";
-      *log += msg;
+  if (w.museumN < kMuseumSlots) {
+    auto inMuseum = [&](ItemId id) {
+      const auto museumEnd = w.museum.begin() + ClampInt(w.museumN, 0, kMuseumSlots);
+      return std::find(w.museum.begin(), museumEnd, id) != museumEnd;
+    };
+    static const ItemId kSpec[] = {ItemId::RareSpecimen, ItemId::Starfish, ItemId::ForeignShell,
+                                   ItemId::Urchin, ItemId::Snail, ItemId::Octopus};
+    for (ItemId id : kSpec) {
+      if (w.museumN >= kMuseumSlots) break;
+      if (inMuseum(id)) continue;
+      if (AutoFreeCount(w, id) <= 0) continue;
+      if (!AutoSelectHotbar(w, id)) continue;
+      if (w.TryDonateMuseum(&msg) && log) {
+        if (!log->empty()) *log += " ";
+        *log += msg;
+      }
     }
-  }
-  // Every artifact (fishing treasure) and mineral (opened 潮石) not yet in a
-  // cabinet.  Select it first: TryDonateMuseum's bag fallback only takes the
-  // first specimen, which may be a duplicate and would block the rest.
-  for (int i = 0; i < kInvSlots; ++i) {
-    const ItemId id = w.inv[i].id;
-    if (w.inv[i].count <= 0 || !(IsArtifact(id) || IsMineral(id))) continue;
-    const auto museumEnd = w.museum.begin() + ClampInt(w.museumN, 0, kMuseumSlots);
-    if (std::find(w.museum.begin(), museumEnd, id) != museumEnd)
-      continue;
-    if (!AutoSelectHotbar(w, id)) continue;
-    if (w.TryDonateMuseum(&msg, IsArtifact(id) ? 0 : 1) && log) {
-      if (!log->empty()) *log += " ";
-      *log += msg;
+    // Every artifact (fishing treasure) and mineral (opened 潮石) not yet in a
+    // cabinet.  Select it first: TryDonateMuseum's bag fallback only takes the
+    // first specimen, which may be a duplicate and would block the rest.
+    for (int i = 0; i < kInvSlots; ++i) {
+      if (w.museumN >= kMuseumSlots) break;
+      const ItemId id = w.inv[i].id;
+      if (w.inv[i].count <= 0 || !(IsArtifact(id) || IsMineral(id))) continue;
+      if (inMuseum(id)) continue;
+      if (!AutoSelectHotbar(w, id)) continue;
+      if (w.TryDonateMuseum(&msg, IsArtifact(id) ? 0 : 1) && log) {
+        if (!log->empty()) *log += " ";
+        *log += msg;
+      }
     }
   }
 }
@@ -328,7 +368,8 @@ bool AutoSmithWork(const World& w) {
       (w.CountItem(ore) >= per || (w.CountItem(bar) >= 5 && w.money >= pay + 500)))
     return true;
   const CraftRecipe* r = AutoNextMachineRecipe(w);
-  const bool wantBar = r && (r->need[0] == ItemId::IronBar || r->need[1] == ItemId::IronBar);
+  const bool wantBar = r && (r->need[0] == ItemId::IronBar || r->need[1] == ItemId::IronBar ||
+                             r->need[2] == ItemId::IronBar);
   return wantBar && w.CountItem(ItemId::IronBar) == 0 && w.CountItem(ItemId::IronOre) >= 4;
 }
 
@@ -339,7 +380,7 @@ bool AutoSmithWork(const World& w) {
 // specimen not yet in the museum).
 int AutoQuestNeed(const World& w, ItemId id) {
   if (id == ItemId::None) return 0;
-  int n = AutoCookingNeed(w, id);
+  int64_t n = AutoCookingNeed(w, id);
   for (const auto& npc : w.npcs)
     if (HeartsOf(npc.relation) < kFriendHeartMax && PreferredGift(npc.id) == id) {
       n += 1;
@@ -401,7 +442,7 @@ int AutoQuestNeed(const World& w, ItemId id) {
     const auto end = w.museum.begin() + ClampInt(w.museumN, 0, kMuseumSlots);
     if (std::find(w.museum.begin(), end, id) == end) n += 1;
   }
-  return n;
+  return static_cast<int>(std::clamp<int64_t>(n, 0, std::numeric_limits<int>::max()));
 }
 
 int AutoFreeCount(const World& w, ItemId id) {
@@ -418,18 +459,23 @@ int AutoCountSlots(const World& w) {
 int AutoCountSellable(const World& w) {
   // Same rule as AutoSellSurplus: quest reservations are not for sale.  Counting
   // them made the brain walk to the bin forever without selling anything.
-  int n = 0;
+  int64_t n = 0;
   std::array<int, size_t(ItemId::COUNT)> reserved{};
+  std::array<bool, size_t(ItemId::COUNT)> init{};
   for (const auto& s : w.inv) {
     if (s.count <= 0) continue;
+    const size_t idx = size_t(s.id);
+    if (idx >= reserved.size()) continue;
     if (w.ValueOf(s.id, ItemFreshnessDays(s.id, s.day, w.AbsDay()), s.quality) <= 0) continue;
-    int& r = reserved[size_t(s.id)];
-    if (r == 0) r = AutoQuestNeed(w, s.id) + 1;  // +1 marks "initialised"
-    const int keep = std::min(s.count, r - 1);
-    r -= keep;
+    if (!init[idx]) {
+      reserved[idx] = AutoQuestNeed(w, s.id);
+      init[idx] = true;
+    }
+    const int keep = std::min(s.count, reserved[idx]);
+    reserved[idx] -= keep;
     n += s.count - keep;
   }
-  return n;
+  return static_cast<int>(std::min<int64_t>(std::numeric_limits<int>::max(), n));
 }
 
 bool AutoSelectHotbar(World& w, ItemId id) {
@@ -455,7 +501,7 @@ int AutoSellSurplus(World& w, bool zhen, std::string* msg) {
     } else {
         if (w.ValueOf(s.id, ItemFreshnessDays(s.id, s.day, w.AbsDay()), s.quality) <= 0) continue;
     }
-    const int others = w.CountItem(s.id) - s.count;
+    const int others = std::max(0, w.CountItem(s.id) - s.count);
     const int must = std::max(0, AutoQuestNeed(w, s.id) - others);
     const int sell = s.count - must;
     if (sell <= 0) continue;
@@ -515,23 +561,31 @@ int AutoSeasonSeedCount(const World& w) {
 }
 
 int AutoFreshSellCount(const World& w) {
-  std::array<int, size_t(ItemId::COUNT)> nonFresh{};
+  std::array<int64_t, size_t(ItemId::COUNT)> nonFresh{};
   for (const auto& s : w.inv) {
     if (s.count <= 0) continue;
+    const size_t idx = size_t(s.id);
+    if (idx >= nonFresh.size()) continue;
     if (!ZhenAccepts(s.id, s.day, w.AbsDay()))
-      nonFresh[size_t(s.id)] += s.count;
+      nonFresh[idx] += s.count;
   }
-  int n = 0;
+  int64_t n = 0;
   std::array<int, size_t(ItemId::COUNT)> reserved{};
+  std::array<bool, size_t(ItemId::COUNT)> init{};
   for (const auto& s : w.inv) {
     if (s.count <= 0 || !ZhenAccepts(s.id, s.day, w.AbsDay())) continue;
-    int& r = reserved[size_t(s.id)];
-    if (r == 0) r = std::max(0, AutoQuestNeed(w, s.id) - nonFresh[size_t(s.id)]) + 1;
-    const int keep = std::min(s.count, r - 1);
-    r -= keep;
+    const size_t idx = size_t(s.id);
+    if (idx >= reserved.size()) continue;
+    if (!init[idx]) {
+      const int64_t rem = std::max<int64_t>(0, int64_t(AutoQuestNeed(w, s.id)) - nonFresh[idx]);
+      reserved[idx] = static_cast<int>(std::min<int64_t>(std::numeric_limits<int>::max(), rem));
+      init[idx] = true;
+    }
+    const int keep = std::min(s.count, reserved[idx]);
+    reserved[idx] -= keep;
     n += s.count - keep;
   }
-  return n;
+  return static_cast<int>(std::min<int64_t>(std::numeric_limits<int>::max(), n));
 }
 
 template <size_t N, class CellPosFn>
@@ -717,12 +771,15 @@ void AutoSleepDawn(World& w) {
 
 void AutoSleepLow(World& w) {
   const auto next = ComputeTide(w.clock, w.forecast.weather);
-  float wait = next.minutesToNextLow + 8.f;
+  const float baseMin = std::isfinite(w.clock.minute) ? std::max(0.f, w.clock.minute) : 0.f;
+  const float wait = std::isfinite(next.minutesToNextLow)
+                         ? std::clamp(next.minutesToNextLow + 8.f, 0.f, float(kMinutesPerDay * 2))
+                         : 8.f;
+  float m = baseMin + wait;
   int add = 0;
-  float m = w.clock.minute + wait;
-  while (m >= kMinutesPerDay) {
-    m -= kMinutesPerDay;
-    add++;
+  if (m >= float(kMinutesPerDay)) {
+    add = int(std::floor(m / float(kMinutesPerDay)));
+    m -= float(add) * float(kMinutesPerDay);
   }
   w.AdvanceTo(m, add);
   w.fatigue = std::max(0.f, w.fatigue * 0.3f);
@@ -754,21 +811,22 @@ bool AutoTidyPack(World& w) {
       did = true;
     }
   }
+  static const auto recipeResults = [] {
+    std::array<bool, size_t(ItemId::COUNT)> table{};
+    int recipeN = 0;
+    const Recipe* recipes = Recipes(&recipeN);
+    for (int r = 0; r < recipeN; ++r) {
+      const size_t idx = size_t(recipes[r].result);
+      if (idx < table.size()) table[idx] = true;
+    }
+    return table;
+  }();
   for (int i = 0; i < kInvSlots; ++i) {
     if (AutoCountSlots(w) < kInvSlots - 6) break;
     if (w.inv[i].count <= 0) continue;
     const ItemId id = w.inv[i].id;
-    bool food = IsCookFood(id);
-    if (!food) {
-      int recipeN = 0;
-      const Recipe* recipes = Recipes(&recipeN);
-      for (int r = 0; r < recipeN; ++r) {
-        if (recipes[r].result == id) {
-          food = true;
-          break;
-        }
-      }
-    }
+    const size_t idx = size_t(id);
+    const bool food = IsCookFood(id) || (idx < recipeResults.size() && recipeResults[idx]);
     if (!food) continue;
     while (AutoCountSlots(w) >= kInvSlots - 6 && AutoFreeCount(w, id) > 0 &&
            AutoSelectHotbar(w, id) && w.TryEatSelected(nullptr))
@@ -908,6 +966,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (AutoCountSlots(w) >= kInvSlots - 1) return leave();
     for (const auto& p : w.AnimalPresences()) {
       if (p.scene != Scene::Coop) continue;
+      if (p.ref.index < 0 || p.ref.index >= (int)w.coopAnimals.size()) continue;
       const auto& a = w.coopAnimals[size_t(p.ref.index)];
       if (a.CanCare() && (!a.fed || a.produceReady)) return Go(p.pos, true, "鸡舍");
     }
@@ -917,6 +976,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
     if (AutoCountSlots(w) >= kInvSlots - 1) return leave();
     for (const auto& p : w.AnimalPresences()) {
       if (p.scene != Scene::Barn) continue;
+      if (p.ref.index < 0 || p.ref.index >= (int)w.barnAnimals.size()) continue;
       const auto& a = w.barnAnimals[size_t(p.ref.index)];
       if (a.CanCare() && (!a.fed || a.produceReady)) return Go(p.pos, true, "牲口");
     }
@@ -1188,6 +1248,7 @@ AutoGoal AutoDecide(World& w, AutoMem& mem) {
   if (AutoCountSlots(w) < 18) {
     for (const auto& p : w.AnimalPresences()) {
       const auto& herd = p.ref.area == 0 ? w.coopAnimals : w.barnAnimals;
+      if (p.ref.index < 0 || p.ref.index >= (int)herd.size()) continue;
       const auto& a = herd[size_t(p.ref.index)];
       if (!a.CanCare() || (a.fed && !a.produceReady)) continue;
       if (p.scene == Scene::Overworld) return Go(p.pos, true, "动物");
@@ -1331,6 +1392,7 @@ std::string AutoAct(World& w, AutoMem& mem, const Interactable& it, const char* 
     for (const auto& p : w.AnimalPresences()) {
       if (p.scene != w.scene || Dist(w.player, p.pos) > p.radius) continue;
       const auto& herd = p.ref.area == 0 ? w.coopAnimals : w.barnAnimals;
+      if (p.ref.index < 0 || p.ref.index >= (int)herd.size()) continue;
       const auto& a = herd[size_t(p.ref.index)];
       if (!a.CanCare() || (a.fed && !a.produceReady)) continue;
       target = {InteractKind::Animal, p.pos, p.radius, a.CanCollect() ? "收" : "喂",
@@ -1482,7 +1544,7 @@ void AutoAfterAct(World& w, AutoMem& mem, const Interactable& it, const std::str
       if (q.kind == QuestKind::None) continue;
       if (!q.accepted)
         w.TryAcceptQuest(i, &msg);
-      else if (!q.completed && q.item != ItemId::None && w.CountItem(q.item) >= q.qty)
+      else if (!q.completed && q.item != ItemId::None && w.CountItem(q.item) >= std::max(1, q.qty))
         w.TryTurnInQuest(i, &msg);
     }
   }

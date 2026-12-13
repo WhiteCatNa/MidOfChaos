@@ -9,14 +9,14 @@
 namespace tide {
 namespace {
 
-const ItemInfo kNamedExtra[] = {
+constexpr ItemInfo kNamedExtra[] = {
     {ItemId::DuckEgg, "鸭蛋", "鸭窝里捡的。", 12},
     {ItemId::BrownEgg, "褐蛋", "褐鸡下的。", 10},
     {ItemId::VoidEgg, "虚空蛋", "颜色不对。", 40},
     {ItemId::DinoEgg, "恐龙蛋", "还能孵。", 80},
     {ItemId::RabbitFoot, "兔脚", "毛还是温的。", 36},
     {ItemId::Truffle, "松露", "猪拱出来的。", 50},
-    {ItemId::Mayo, "蛋黄酱", "搅拌出来的。", 24},
+    {ItemId::Mayo, "蛋黄酱", "搅拌出来的。", 40},
     {ItemId::Cheese, "奶酪", "奶结成块。", 28},
     {ItemId::Cloth, "布", "羊毛织的。", 36},
     {ItemId::Honey, "蜂蜜", "蜂箱里刮的。", 20},
@@ -85,6 +85,14 @@ const ItemInfo kNamedExtra[] = {
 static_assert(sizeof(kNamedExtra) / sizeof(kNamedExtra[0]) ==
                   static_cast<size_t>(ItemId::NAMED_COUNT) - static_cast<size_t>(ItemId::Pickle) - 1,
               "named extras must match ItemId");
+constexpr bool NamedExtrasOrdered() {
+  constexpr int kBase = static_cast<int>(ItemId::Pickle) + 1;
+  for (size_t i = 0; i < sizeof(kNamedExtra) / sizeof(kNamedExtra[0]); ++i)
+    if (static_cast<int>(kNamedExtra[i].id) != kBase + static_cast<int>(i)) return false;
+  return true;
+}
+static_assert(NamedExtrasOrdered(),
+              "kNamedExtra must be indexed by int(ItemId) - int(ItemId::Pickle) - 1");
 
 struct CropRow {
   CropId id;
@@ -196,12 +204,12 @@ constexpr FishRow kFish[kFishSpeciesN + kLegendFishN] = {
     {"冰鱼", Season::Winter, 6, 16, false, false, FishSpotKind::Lake, 48, false},
     {"雪鳕", Season::Winter, 18, 26, false, false, FishSpotKind::Ocean, 36, false},
     {"灯笼鱼", Season::Winter, 20, 26, false, false, FishSpotKind::Ocean, 60, false},
-    {"霜鲈", Season::Winter, 10, 16, true, false, FishSpotKind::River, 44, false},
+    {"霜鲈", Season::Winter, 6, 22, false, false, FishSpotKind::River, 44, false},
     {"窟鲦", Season::Spring, 0, 26, false, false, FishSpotKind::Mine, 40, false},
     {"幽灵鱼", Season::Summer, 0, 26, false, false, FishSpotKind::Mine, 65, false},
     {"熔岩鳗", Season::Summer, 6, 26, false, false, FishSpotKind::Mine, 72, false},
     {"阴沟鱼", Season::Spring, 0, 26, false, false, FishSpotKind::Sewer, 50, false},
-    {"沙鳐", Season::Summer, 6, 20, false, true, FishSpotKind::Desert, 58, false},
+    {"沙鳐", Season::Summer, 6, 20, false, false, FishSpotKind::Desert, 58, false},
     {"沙鲶", Season::Autumn, 6, 20, false, false, FishSpotKind::Desert, 52, false},
     {"海鲤", Season::Spring, 6, 20, false, false, FishSpotKind::Ocean, 24, false},
     {"河鲤", Season::Summer, 6, 20, false, false, FishSpotKind::River, 24, false},
@@ -210,7 +218,7 @@ constexpr FishRow kFish[kFishSpeciesN + kLegendFishN] = {
     {"雨鲫", Season::Spring, 8, 16, true, false, FishSpotKind::Lake, 32, false},
     {"晴鲷", Season::Summer, 10, 16, false, true, FishSpotKind::Ocean, 38, false},
     {"晨鳗", Season::Autumn, 5, 8, false, false, FishSpotKind::River, 41, false},
-    {"午鲈", Season::Winter, 11, 14, false, false, FishSpotKind::Lake, 34, false},
+    {"午鲈", Season::Winter, 6, 20, false, false, FishSpotKind::Desert, 34, false},
     {"潮鱼", Season::Spring, 6, 22, false, false, FishSpotKind::Ocean, 26, false},
     {"滩鱼", Season::Summer, 0, 26, false, false, FishSpotKind::Sewer, 34, false},
     {"沟鱼", Season::Autumn, 0, 26, false, false, FishSpotKind::Sewer, 30, false},
@@ -286,7 +294,7 @@ const Recipe* BuiltExtra() {
 
 }  // namespace
 
-int ExtraRecipeCount() { return 80; }
+int ExtraRecipeCount() { return kCookFoodN; }
 const Recipe* ExtraRecipes() { return BuiltExtra(); }
 
 int SeasonalCropCount() { return kSeasonCropN; }
@@ -372,7 +380,11 @@ bool NpcIsMale(NpcId id) {
       return false;
   }
 }
-int NpcBirthdayDay(NpcId id) { return 1 + (static_cast<int>(id) * 4) % kDaysPerYear; }
+int NpcBirthdayDay(NpcId id) {
+  const int raw = static_cast<int>(id);
+  if (raw < 0 || raw >= static_cast<int>(NpcId::COUNT)) return -1;
+  return 1 + (raw * 4) % kDaysPerYear;
+}
 
 GiftTaste GiftTasteOf(NpcId id, ItemId gift) {
   if (gift == ItemId::None) return GiftTaste::Neutral;
