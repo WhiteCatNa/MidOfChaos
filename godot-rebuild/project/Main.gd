@@ -18,8 +18,16 @@ const MINE_SCENES := {"mine": true, "skull": true}
 const FARM_SCENES := {"overworld": true, "greenhouse": true}
 const COUNTER_MODALS := {"joja": true, "hall": true}
 const MOVE_ACTIONS: PackedStringArray = ["left", "right", "up", "down"]
-const CLICK_ENTITY_GROUPS: PackedStringArray = ["rocks", "bubbles", "drift", "plots", "npcs", "machines", "fruit_trees"]
+const CLICK_ENTITY_GROUPS: PackedStringArray = ["rocks", "bubbles", "drift", "plots", "npcs", "machines", "machine_sites", "fruit_trees"]
 const MINE_ENTITY_KEYS: PackedStringArray = ["rocks", "mobs"]
+const INTERACT_KIND_NPC: int = 1
+const INTERACT_KIND_SAND: int = 11
+const INTERACT_KIND_MINE_MOB: int = 34
+const INTERACT_KIND_ANIMAL: int = 35
+const ROUTE_MAX_UNWALKABLE_REPLANS: int = 2
+const ROUTE_MAX_CHASE_REPLANS: int = 6
+const ROUTE_CHASE_REPLAN_INTERVAL: float = 0.25
+const FRUIT_TREE_CLICK_HEIGHTS: Array[float] = [5.0, 8.0, 13.0, 20.0]
 const SFX_STORM_EXEMPT := {"door": true, "levelup": true, "fest": true}
 const TOAST_QUEUE_MAX := 8
 const CELEBRATION_QUEUE_MAX := 6
@@ -64,6 +72,9 @@ var _was_modal := false
 var _refresh_time := 0.0
 var _route_blocked_time := 0.0
 var _route_replanned := false
+var _route_replan_count: int = 0
+var _route_chase_replans: int = 0
+var _route_chase_timer: float = 0.0
 var _window_focused := true
 var _audio_director: Node
 var _audio_levels: Dictionary = {}
@@ -98,6 +109,8 @@ var _fx_inv: Dictionary = {}
 var _fx_inv_ref: Variant = null
 var _fx_farm: Dictionary = {}
 var _fx_farm_ref: Variant = null
+var _fx_fruit_trees_mask: int = 0
+var _fx_fruit_trees_ref: Variant = null
 var _fx_mobs: Dictionary = {}
 var _fx_rocks_broken := 0
 var _fx_broken_rocks: Dictionary = {}
@@ -129,6 +142,7 @@ var _suppress_next_pickup_fx := false
 var _pending_click_interact := false
 var _pending_click_target: Dictionary = {}
 var _hold_interact_timer := 0.0
+var _hold_interact_armed: bool = false
 var _dash_buffer_timer: float = 0.0
 var _interact_buffer_timer: float = 0.0
 var _eat_buffer_timer: float = 0.0
@@ -160,7 +174,10 @@ var _cam_impulse_time: float = 0.0
 var _cam_impulse_duration: float = 0.12
 var _atmo_time: float = 0.0
 var _atmo_sync_accum: float = 0.0
-var _atmo_last_key: String = ""
+var _atmo_last_scene: String = ""
+var _atmo_last_weather: String = ""
+var _atmo_last_season: int = -1
+var _atmo_last_typhoon: bool = false
 var _fallback_atmo_layer: Node = null
 var _atmo_fallback_checked: bool = false
 var _audio_mix_profile: Dictionary = {
@@ -170,6 +187,11 @@ var _audio_mix_profile: Dictionary = {
 	"ambience_pitch": 1.0,
 }
 var _audio_mix_sync_accum: float = 0.0
+var _audio_mix_synced: bool = false
+var _audio_mix_last_mdb: float = 0.0
+var _audio_mix_last_adb: float = 0.0
+var _audio_mix_last_mp: float = 1.0
+var _audio_mix_last_ap: float = 1.0
 
 static func _as_bool(value: Variant, fallback: bool = false) -> bool:
 	return value if value is bool else fallback
@@ -425,7 +447,7 @@ func _duck_music(duck_db: float = -3.0, duration: float = 0.75) -> void:
 		return
 	_audio_director.call("duck_music", duck_db, duration)
 
-func _sync_audio_mix_profile() -> void:
+func _sync_audio_mix_profile(force: bool = false) -> void:
 	if not is_instance_valid(_audio_director) or not _audio_director.has_method("set_mix_profile") or state.is_empty():
 		return
 	var scene: String = str(state.get("scene_key", ""))
@@ -450,14 +472,12 @@ func _sync_audio_mix_profile() -> void:
 		amb_db = lerpf(-3.0, 1.8, tide_h)
 		var player_pos: Vector2 = _finite_vec2(state.get("player"), Vector2(320.0, 220.0))
 		var geom_raw: Variant = state.get("layout_geometry")
-		var world_geom: Dictionary = _as_dict((geom_raw as Dictionary).get("world")) if geom_raw is Dictionary else {}
-		var dike_top: float = _float_or(world_geom.get("dike_top"), 180.0)
-		var near_shore: bool = player_pos.y < dike_top + 14.0
-		var near_inland_quarry: bool = player_pos.x >= 500.0 or player_pos.y >= 265.0
-		if near_shore:
-			amb_db += 1.15
-		elif near_inland_quarry:
-			amb_db -= 1.35
+		var geom_dict: Dictionary = geom_raw as Dictionary if geom_raw is Dictionary else {}
+		var world_geom: Dictionary = _as_dict(geom_dict.get("world"))
+		var dike_top: float = _float_or(geom_dict.get("dike_top", world_geom.get("dike_top", 180.0)), 180.0)
+		var shore_t: float = clampf((dike_top + 78.0 - player_pos.y) / 92.0, 0.0, 1.0)
+		var quarry_t: float = clampf((player_pos.x - 460.0) / 80.0, 0.0, 1.0)
+		amb_db += lerpf(-1.2, 1.15, shore_t) - quarry_t * 0.85
 		if spring_tide:
 			amb_db += 0.8
 		if storm:
@@ -478,9 +498,10 @@ func _sync_audio_mix_profile() -> void:
 			music_db -= 1.6
 		elif rainy:
 			music_db -= 0.8
-		amb_pitch = 0.94 + tide_h * 0.09 + (0.045 if storm else (0.02 if rainy else 0.0)) + (0.015 if spring_tide else 0.0) + (0.012 if near_shore else 0.0)
+		amb_pitch = 0.94 + tide_h * 0.09 + (0.045 if storm else (0.02 if rainy else 0.0)) + (0.015 if spring_tide else 0.0) + shore_t * 0.012
 		if _fish_active or modal_open:
 			music_db -= 1.5
+			amb_db -= 1.6
 	elif INDOOR_MUSIC_SCENES.has(scene):
 		if scene == "saloon":
 			music_db = -1.0
@@ -505,10 +526,21 @@ func _sync_audio_mix_profile() -> void:
 			music_pitch = 0.992
 		if modal_open:
 			music_db -= 1.0
-	_audio_mix_profile["music_db_offset"] = clampf(music_db, -8.0, 2.5)
-	_audio_mix_profile["ambience_db_offset"] = clampf(amb_db, -10.0, 4.0)
-	_audio_mix_profile["music_pitch"] = clampf(music_pitch, 0.97, 1.03)
-	_audio_mix_profile["ambience_pitch"] = clampf(amb_pitch, 0.90, 1.12)
+	var next_mdb: float = clampf(music_db, -8.0, 2.5)
+	var next_adb: float = clampf(amb_db, -10.0, 4.0)
+	var next_mp: float = clampf(music_pitch, 0.97, 1.03)
+	var next_ap: float = clampf(amb_pitch, 0.90, 1.12)
+	if not force and _audio_mix_synced and is_equal_approx(next_mdb, _audio_mix_last_mdb) and is_equal_approx(next_adb, _audio_mix_last_adb) and is_equal_approx(next_mp, _audio_mix_last_mp) and is_equal_approx(next_ap, _audio_mix_last_ap):
+		return
+	_audio_mix_last_mdb = next_mdb
+	_audio_mix_last_adb = next_adb
+	_audio_mix_last_mp = next_mp
+	_audio_mix_last_ap = next_ap
+	_audio_mix_synced = true
+	_audio_mix_profile["music_db_offset"] = next_mdb
+	_audio_mix_profile["ambience_db_offset"] = next_adb
+	_audio_mix_profile["music_pitch"] = next_mp
+	_audio_mix_profile["ambience_pitch"] = next_ap
 	_audio_director.call("set_mix_profile", _audio_mix_profile)
 
 func _refresh_audio_context() -> void:
@@ -534,8 +566,8 @@ func _refresh_audio_context() -> void:
 			_audio_last_ambience = ambience
 			_audio_last_context = context
 			_audio_context_initialized = true
-	if context_changed:
-		_sync_audio_mix_profile()
+	if context_changed or not _audio_mix_synced:
+		_sync_audio_mix_profile(true)
 
 func _interact_with_audio() -> Dictionary:
 	var before := str(bridge.call("current_scene_key")) if bridge.has_method("current_scene_key") else str(bridge.snapshot().get("scene_key", ""))
@@ -744,7 +776,7 @@ func _advance_camera_choreography(dt: float) -> void:
 		return
 	var scene: String = str(state.get("scene_key", ""))
 	var modal_open: bool = ui != null and ui.is_modal_open()
-	var can_lead: bool = (scene == "overworld" or scene == "desert") and _window_focused and _session_started and _progress_kind.is_empty() and not _fish_active and not modal_open
+	var can_lead: bool = scene == "overworld" and _window_focused and _session_started and _progress_kind.is_empty() and not _fish_active and not modal_open
 	var desired_lead: Vector2 = Vector2.ZERO
 	if can_lead and (_dash_timer > 0.0 or _as_bool(state.get("moving", false))):
 		var lead_dir: Vector2 = Vector2.ZERO
@@ -763,6 +795,12 @@ func _advance_camera_choreography(dt: float) -> void:
 	var lead_alpha: float = 1.0 - exp(-lead_rate * dt) if dt > 0.0 else 0.0
 	if not (is_finite(_cam_lookahead.x) and is_finite(_cam_lookahead.y)):
 		_cam_lookahead = Vector2.ZERO
+	var lead_limit_x: float = CAM_LOOKAHEAD_MAX.x * CAM_LOOKAHEAD_DASH_MULT
+	var lead_limit_y: float = CAM_LOOKAHEAD_MAX.y * CAM_LOOKAHEAD_DASH_MULT
+	_cam_lookahead = Vector2(
+		clampf(_cam_lookahead.x, -lead_limit_x, lead_limit_x),
+		clampf(_cam_lookahead.y, -lead_limit_y, lead_limit_y)
+	)
 	_cam_lookahead = _cam_lookahead.lerp(desired_lead, lead_alpha)
 	if _cam_lookahead.length_squared() < 0.0004 and desired_lead == Vector2.ZERO:
 		_cam_lookahead = Vector2.ZERO
@@ -777,7 +815,7 @@ func _advance_camera_choreography(dt: float) -> void:
 			_cam_lookahead.y = clampf(_cam_lookahead.y, min_dy, max_dy)
 		else:
 			_cam_lookahead = Vector2.ZERO
-	elif scene != "desert":
+	else:
 		_cam_lookahead = Vector2.ZERO
 	var trauma_off: Vector2 = Vector2.ZERO
 	if not is_finite(_cam_trauma) or _cam_trauma <= 0.0:
@@ -805,7 +843,7 @@ func _advance_camera_choreography(dt: float) -> void:
 	else:
 		camera.offset = total_off
 
-func _resolve_atmosphere_node() -> Node:
+func _world_view_owns_atmosphere() -> bool:
 	if is_instance_valid(world_view):
 		var w_atmo: Variant = world_view.get("_atmo_layer")
 		if w_atmo is Node and is_instance_valid(w_atmo as Node):
@@ -816,7 +854,12 @@ func _resolve_atmosphere_node() -> Node:
 					remove_child(_fallback_atmo_layer)
 				_fallback_atmo_layer.queue_free()
 				_fallback_atmo_layer = null
-			return w_atmo as Node
+			return true
+	return false
+
+func _resolve_atmosphere_node() -> Node:
+	if _world_view_owns_atmosphere():
+		return null
 	if is_instance_valid(_fallback_atmo_layer):
 		return _fallback_atmo_layer
 	if not _atmo_fallback_checked:
@@ -840,6 +883,9 @@ func _sync_atmosphere_mood() -> void:
 	if state.is_empty():
 		return
 	var has_wv_hook: bool = is_instance_valid(world_view) and world_view.has_method("set_atmosphere_mood")
+	if not has_wv_hook and _world_view_owns_atmosphere():
+		# WorldView owns and updates its own AtmosphereLayer on draw; never clobber it.
+		return
 	var atmo_node: Node = null if has_wv_hook else _resolve_atmosphere_node()
 	if not has_wv_hook and (atmo_node == null or not atmo_node.has_method("configure_atmosphere")):
 		return
@@ -850,54 +896,50 @@ func _sync_atmosphere_mood() -> void:
 	var typhoon: bool = _as_bool(state.get("tide_typhoon_surge", false))
 	var storm: bool = typhoon or weather.contains("风") or weather.contains("雷")
 	var rainy: bool = storm or weather.contains("雨")
-	var tint: Color = Color(1.0, 0.98, 0.94, 1.0)
-	var vignette: float = 0.08
-	var warmth: float = 0.04
+	var tint: Color = Color(0.0, 0.0, 0.0, 0.0)
+	var vignette: float = 0.05
+	var warmth: float = 0.0
 	if scene == "overworld" or scene == "desert":
 		var dawn: float = smoothstep(300.0, 380.0, minute) * (1.0 - smoothstep(400.0, 480.0, minute))
 		var sunset: float = smoothstep(950.0, 1055.0, minute) * (1.0 - smoothstep(1090.0, 1185.0, minute))
 		var night: float = maxf(smoothstep(1035.0, 1245.0, minute), 1.0 - smoothstep(295.0, 395.0, minute))
 		if scene == "desert":
-			tint = Color(1.0, 0.88, 0.66, 1.0)
-			vignette = 0.14
-			warmth = 0.18
-		elif season == 2:
-			tint = Color(1.0, 0.90, 0.74, 1.0)
-			vignette = 0.10
-			warmth = 0.12
-		elif season == 3:
-			tint = Color(0.84, 0.91, 1.0, 1.0)
-			vignette = 0.12
-			warmth = -0.10
-		elif season == 1:
-			tint = Color(1.0, 0.97, 0.88, 1.0)
+			tint = Color(1.0, 0.86, 0.56, 0.04)
 			vignette = 0.08
+			warmth = 0.14
+		elif season == 2:
+			tint = Color(1.0, 0.82, 0.50, 0.03)
+			vignette = 0.06
 			warmth = 0.08
-		if dawn > 0.01 and not rainy:
-			tint = tint.lerp(Color(1.0, 0.80, 0.56, 1.0), dawn * 0.65)
-			vignette = lerpf(vignette, 0.16, dawn)
-			warmth = lerpf(warmth, 0.22, dawn)
-		if sunset > 0.01 and not rainy:
-			tint = tint.lerp(Color(0.98, 0.60, 0.34, 1.0), sunset * 0.75)
-			vignette = lerpf(vignette, 0.22, sunset)
-			warmth = lerpf(warmth, 0.28, sunset)
-		if night > 0.01:
-			tint = tint.lerp(Color(0.24, 0.36, 0.64, 1.0), night * 0.85)
-			vignette = lerpf(vignette, 0.30, night)
-			warmth = lerpf(warmth, -0.22, night)
-		if scene == "overworld" and rainy:
-			var rain_col: Color = Color(0.36, 0.46, 0.58, 1.0) if storm else Color(0.52, 0.62, 0.74, 1.0)
-			tint = tint.lerp(rain_col, 0.55 if storm else 0.38)
-			vignette = maxf(vignette, 0.30 if storm else 0.20)
-			warmth = minf(warmth, -0.16 if storm else -0.10)
+		elif season == 3:
+			tint = Color(0.78, 0.90, 1.0, 0.03)
+			vignette = 0.07
+			warmth = -0.06
+		if not rainy and (dawn > 0.04 or sunset > 0.04):
+			if sunset >= dawn:
+				tint = Color(1.0, 0.62, 0.34, sunset * 0.11)
+				vignette = 0.08 + sunset * 0.10
+				warmth = sunset * 0.28
+			else:
+				tint = Color(1.0, 0.78, 0.56, dawn * 0.09)
+				vignette = 0.07 + dawn * 0.08
+				warmth = dawn * 0.24
+		elif night > 0.04:
+			tint = Color(0.06, 0.12, 0.26, night * 0.12)
+			vignette = 0.11 + night * 0.15
+			warmth = -night * 0.22
+		elif scene == "overworld" and rainy:
+			tint = Color(0.16, 0.25, 0.36, 0.13 if storm else 0.09)
+			vignette = 0.22 if storm else 0.15
+			warmth = -0.22 if storm else -0.16
 	elif MINE_SCENES.has(scene):
-		tint = Color(0.42, 0.28, 0.52, 1.0) if scene == "skull" else Color(0.28, 0.34, 0.48, 1.0)
-		vignette = 0.34
-		warmth = -0.12
+		tint = Color(0.18, 0.09, 0.26, 0.13) if scene == "skull" else Color(0.06, 0.08, 0.13, 0.11)
+		vignette = 0.24 if scene == "skull" else 0.21
+		warmth = -0.14 if scene == "skull" else 0.02
 	else:
-		tint = Color(1.0, 0.88, 0.68, 1.0)
-		vignette = 0.18
-		warmth = 0.16
+		tint = Color(1.0, 0.84, 0.58, 0.05)
+		vignette = 0.11
+		warmth = 0.14
 	if has_wv_hook:
 		world_view.call("set_atmosphere_mood", tint, vignette, warmth, _atmo_time)
 	elif atmo_node != null:
@@ -912,6 +954,11 @@ func _exit_tree() -> void:
 	_clear_input_buffers()
 	_clear_atmosphere_effects()
 	_fallback_atmo_layer = null
+	_audio_mix_synced = false
+	_route_replan_count = 0
+	_route_chase_replans = 0
+	_route_chase_timer = 0.0
+	_hold_interact_armed = false
 	_toast_queue.clear()
 	_celebration_queue.clear()
 	_sleep_previews.clear()
@@ -921,6 +968,8 @@ func _exit_tree() -> void:
 	_fx_inv_ref = null
 	_fx_farm.clear()
 	_fx_farm_ref = null
+	_fx_fruit_trees_mask = 0
+	_fx_fruit_trees_ref = null
 	_fx_mobs.clear()
 	_fx_broken_rocks.clear()
 	_fx_mine_rocks_ref = null
@@ -953,29 +1002,132 @@ func _clear_route() -> void:
 	route.clear()
 	_route_blocked_time = 0.0
 	_route_replanned = false
+	_route_replan_count = 0
+	_route_chase_replans = 0
+	_route_chase_timer = 0.0
 	_pending_click_interact = false
 	_pending_click_target.clear()
 	_sync_route_visual()
 
-func _query_click_target(world_pt: Vector2) -> Dictionary:
+func _format_query_target(qd: Dictionary, fallback_pos: Vector2) -> Dictionary:
+	var qkind: int = _int_or(qd.get("kind"), 0)
+	var qtitle: String = str(qd.get("title", ""))
+	if qkind == 0 or qtitle.is_empty():
+		return {}
+	return {
+		"kind": qkind,
+		"index": _int_or(qd.get("index"), -1),
+		"animal_area": _int_or(qd.get("animal_area"), -1),
+		"pos": _finite_vec2(qd.get("pos"), fallback_pos),
+		"radius": maxf(8.0, _float_or(qd.get("radius"), 14.0)),
+		"title": qtitle,
+		"exact": true
+	}
+
+static func _sprite_hit_score(world_pt: Vector2, foot_pos: Vector2, half_w: float, height: float) -> float:
+	if not is_finite(foot_pos.x):
+		return -1.0
+	var dx: float = world_pt.x - foot_pos.x
+	var dy: float = world_pt.y - foot_pos.y
+	if absf(dx) > half_w or dy < -height or dy > 3.0:
+		return -1.0
+	var cy: float = foot_pos.y - height * 0.5
+	return dx * dx + (world_pt.y - cy) * (world_pt.y - cy)
+
+func _query_visual_sprite_target(world_pt: Vector2) -> Dictionary:
+	if bridge == null or not bridge.has_method("query_at") or state.is_empty():
+		return {}
+	var scene: String = str(state.get("scene_key", "overworld"))
+	var best_pos: Vector2 = Vector2.INF
+	var best_score: float = 1e12
+	var best_foot_y: float = -1e12
+	if scene == "overworld":
+		for tree_v: Variant in _as_array(state.get("fruit_trees")):
+			if not tree_v is Dictionary:
+				continue
+			var td: Dictionary = tree_v as Dictionary
+			var stage: int = _int_or(td.get("stage"), -1)
+			if stage < 0 or stage >= FRUIT_TREE_CLICK_HEIGHTS.size():
+				continue
+			var t_pos: Vector2 = _finite_vec2(td.get("pos"), Vector2.INF)
+			var t_score: float = _sprite_hit_score(world_pt, t_pos, 9.0, FRUIT_TREE_CLICK_HEIGHTS[stage])
+			if t_score >= 0.0 and (t_score < best_score - 1.0 or (absf(t_score - best_score) <= 1.0 and t_pos.y > best_foot_y)):
+				best_score = t_score
+				best_foot_y = t_pos.y
+				best_pos = t_pos
+		for m_v: Variant in _as_array(state.get("machines")):
+			if not m_v is Dictionary:
+				continue
+			var md: Dictionary = m_v as Dictionary
+			var m_pos: Vector2 = _finite_vec2(md.get("pos"), Vector2.INF)
+			var m_h: float = 20.0 if _as_bool(md.get("ready", false)) else 14.5
+			var m_score: float = _sprite_hit_score(world_pt, m_pos, 7.0, m_h)
+			if m_score >= 0.0 and (m_score < best_score - 1.0 or (absf(m_score - best_score) <= 1.0 and m_pos.y > best_foot_y)):
+				best_score = m_score
+				best_foot_y = m_pos.y
+				best_pos = m_pos
+		for ms_v: Variant in _as_array(state.get("machine_sites")):
+			if not ms_v is Dictionary:
+				continue
+			var msd: Dictionary = ms_v as Dictionary
+			if _as_bool(msd.get("occupied", false)):
+				continue
+			var ms_pos: Vector2 = _finite_vec2(msd.get("pos"), Vector2.INF)
+			var ms_h: float = 16.5 if _as_bool(msd.get("have_kit", false)) else 8.0
+			var ms_score: float = _sprite_hit_score(world_pt, ms_pos, 7.0, ms_h)
+			if ms_score >= 0.0 and (ms_score < best_score - 1.0 or (absf(ms_score - best_score) <= 1.0 and ms_pos.y > best_foot_y)):
+				best_score = ms_score
+				best_foot_y = ms_pos.y
+				best_pos = ms_pos
+	if scene == "overworld" or scene == "shop" or scene == "home":
+		for npc_v: Variant in _as_array(state.get("npcs")):
+			if not npc_v is Dictionary:
+				continue
+			var nd: Dictionary = npc_v as Dictionary
+			var n_pos: Vector2 = _finite_vec2(nd.get("pos"), Vector2.INF)
+			var n_score: float = _sprite_hit_score(world_pt, n_pos, 7.0, 16.5)
+			if n_score >= 0.0 and (n_score < best_score - 1.0 or (absf(n_score - best_score) <= 1.0 and n_pos.y > best_foot_y)):
+				best_score = n_score
+				best_foot_y = n_pos.y
+				best_pos = n_pos
+	var hus: Variant = state.get("husbandry", {})
+	if hus is Dictionary:
+		for anim_v: Variant in _as_array((hus as Dictionary).get("animals")):
+			if not anim_v is Dictionary:
+				continue
+			var ad: Dictionary = anim_v as Dictionary
+			var a_pos: Vector2 = _finite_vec2(ad.get("actual_pos", ad.get("pos")), Vector2.INF)
+			var a_score: float = _sprite_hit_score(world_pt, a_pos, 7.0, 12.0)
+			if a_score >= 0.0 and (a_score < best_score - 1.0 or (absf(a_score - best_score) <= 1.0 and a_pos.y > best_foot_y)):
+				best_score = a_score
+				best_foot_y = a_pos.y
+				best_pos = a_pos
+	if not is_finite(best_pos.x):
+		return {}
+	var qv: Variant = bridge.call("query_at", best_pos)
+	if qv is Dictionary:
+		var formatted: Dictionary = _format_query_target(qv as Dictionary, best_pos)
+		if not formatted.is_empty() and _int_or(formatted.get("kind"), 0) != INTERACT_KIND_SAND:
+			return formatted
+	return {}
+
+func _query_click_target(world_pt: Vector2, allow_bare_sand: bool = false) -> Dictionary:
 	if not (is_finite(world_pt.x) and is_finite(world_pt.y)):
 		return {}
+	var sand_fallback: Dictionary = {}
 	if bridge != null and bridge.has_method("query_at"):
 		var q: Variant = bridge.call("query_at", world_pt)
 		if q is Dictionary:
-			var qd: Dictionary = q as Dictionary
-			var qkind := _int_or(qd.get("kind"), 0)
-			var qtitle := str(qd.get("title", ""))
-			if qkind != 0 and not qtitle.is_empty():
-				return {
-					"kind": qkind,
-					"index": _int_or(qd.get("index"), -1),
-					"animal_area": _int_or(qd.get("animal_area"), -1),
-					"pos": _finite_vec2(qd.get("pos"), world_pt),
-					"radius": maxf(8.0, _float_or(qd.get("radius"), 14.0)),
-					"title": qtitle,
-					"exact": true
-				}
+			var formatted: Dictionary = _format_query_target(q as Dictionary, world_pt)
+			if not formatted.is_empty():
+				if _int_or(formatted.get("kind"), 0) != INTERACT_KIND_SAND:
+					return formatted
+				if allow_bare_sand:
+					sand_fallback = formatted
+		var sprite_hit: Dictionary = _query_visual_sprite_target(world_pt)
+		if not sprite_hit.is_empty():
+			return sprite_hit
+		return sand_fallback
 	if _click_hits_interactable(world_pt):
 		return {
 			"kind": -1,
@@ -1000,10 +1152,54 @@ func _target_matches_prompt(target: Dictionary, prompt_dict: Dictionary) -> bool
 			return false
 		if ti >= 0 and pi != ti:
 			return false
+		var ta: int = _int_or(target.get("animal_area"), -1)
+		var pa: int = _int_or(prompt_dict.get("animal_area"), -1)
+		if ta >= 0 and pa >= 0 and pa != ta:
+			return false
 		return true
 	var tpos: Vector2 = _finite_vec2(target.get("pos"), Vector2.INF)
 	var ppos: Vector2 = _finite_vec2(prompt_dict.get("pos"), Vector2.INF)
 	return is_finite(tpos.x) and is_finite(ppos.x) and ppos.distance_to(tpos) <= 14.0
+
+func _resolve_live_target_pos(target: Dictionary) -> Vector2:
+	if target.is_empty() or state.is_empty():
+		return Vector2.INF
+	var tk: int = _int_or(target.get("kind"), -1)
+	var ti: int = _int_or(target.get("index"), -1)
+	if ti < 0:
+		return Vector2.INF
+	if tk == INTERACT_KIND_NPC:
+		var npcs: Array = _as_array(state.get("npcs"))
+		for i: int in range(npcs.size()):
+			var row_v: Variant = npcs[i]
+			if not row_v is Dictionary:
+				continue
+			var row: Dictionary = row_v as Dictionary
+			var ridx: int = _int_or(row.get("index"), i)
+			if ridx == ti:
+				return _finite_vec2(row.get("pos"), Vector2.INF)
+	elif tk == INTERACT_KIND_ANIMAL:
+		var ta: int = _int_or(target.get("animal_area"), -1)
+		var hus: Variant = state.get("husbandry", {})
+		if hus is Dictionary:
+			for anim_v: Variant in _as_array((hus as Dictionary).get("animals")):
+				if not anim_v is Dictionary:
+					continue
+				var ad: Dictionary = anim_v as Dictionary
+				if _int_or(ad.get("index"), -1) == ti:
+					var aa: int = _int_or(ad.get("area_id"), -1)
+					if ta < 0 or aa < 0 or aa == ta:
+						return _finite_vec2(ad.get("actual_pos", ad.get("pos")), Vector2.INF)
+	elif tk == INTERACT_KIND_MINE_MOB:
+		var mine_v: Variant = state.get("mine", {})
+		if mine_v is Dictionary:
+			for mob_v: Variant in _as_array((mine_v as Dictionary).get("mobs")):
+				if not mob_v is Dictionary:
+					continue
+				var md: Dictionary = mob_v as Dictionary
+				if _int_or(md.get("index"), -1) == ti and not _as_bool(md.get("dead", false)) and not _as_bool(md.get("fled", false)):
+					return _finite_vec2(md.get("pos"), Vector2.INF)
+	return Vector2.INF
 
 func _face_toward(target_pos: Vector2) -> void:
 	if bridge == null or _as_bool(state.get("sitting", false)):
@@ -1067,7 +1263,17 @@ func _follow_route(delta: float) -> void:
 	var route_changed := false
 	var step_pt: Vector2 = _finite_vec2(route[0], Vector2.INF)
 	if not is_finite(step_pt.x) or not bridge.can_walk(step_pt):
+		if _route_replan_count >= ROUTE_MAX_UNWALKABLE_REPLANS:
+			_clear_route()
+			bridge.move(Vector2.ZERO, delta)
+			_refresh(false, true)
+			ui.show_message("前面的路暂时走不通，换一处落脚点吧。")
+			return
 		var goal_pt: Vector2 = _finite_vec2(route.back(), Vector2.INF)
+		if _pending_click_interact:
+			var live_goal: Vector2 = _resolve_live_target_pos(_pending_click_target)
+			if is_finite(live_goal.x):
+				goal_pt = live_goal
 		route = bridge.path_to(goal_pt) if is_finite(goal_pt.x) and is_finite(goal_pt.y) else []
 		if route.is_empty():
 			_clear_route()
@@ -1077,8 +1283,34 @@ func _follow_route(delta: float) -> void:
 			return
 		route_changed = true
 		_route_replanned = true
+		_route_replan_count += 1
 		_route_blocked_time = 0.0
 	var budget := minf(delta,0.05)
+	if _pending_click_interact and _session_started and _progress_kind.is_empty() and ui != null and not ui.is_modal_open():
+		var dyn_pos: Vector2 = _resolve_live_target_pos(_pending_click_target)
+		if is_finite(dyn_pos.x):
+			var cur_ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.INF)
+			var dyn_rad: float = maxf(10.0, _float_or(_pending_click_target.get("radius"), 14.0))
+			if is_finite(cur_ppos.x) and cur_ppos.distance_to(dyn_pos) <= dyn_rad + 1.0 and bridge.has_method("query_at"):
+				var live_q: Variant = bridge.call("query_at", cur_ppos)
+				if live_q is Dictionary and _target_matches_prompt(_pending_click_target, live_q as Dictionary):
+					var early_pos: Vector2 = _finite_vec2((live_q as Dictionary).get("pos"), dyn_pos)
+					_clear_route()
+					bridge.move(Vector2.ZERO, delta)
+					_face_toward(early_pos)
+					_apply_result(_interact_with_audio())
+					return
+			_route_chase_timer += budget
+			if _route_chase_timer >= ROUTE_CHASE_REPLAN_INTERVAL:
+				_route_chase_timer = 0.0
+				var cur_goal: Vector2 = _finite_vec2(route.back(), Vector2.INF)
+				if _route_chase_replans < ROUTE_MAX_CHASE_REPLANS and is_finite(cur_goal.x) and dyn_pos.distance_to(cur_goal) > 8.0 and (not is_finite(cur_ppos.x) or cur_ppos.distance_to(dyn_pos) <= 96.0):
+					var updated_route: Array = bridge.path_to(dyn_pos)
+					if not updated_route.is_empty():
+						route = updated_route
+						route_changed = true
+						_route_chase_replans += 1
+						_route_blocked_time = 0.0
 	while not route.is_empty() and budget > 0.000001:
 		var wp: Vector2 = _finite_vec2(route[0], Vector2.INF)
 		if not is_finite(wp.x):
@@ -1100,14 +1332,28 @@ func _follow_route(delta: float) -> void:
 		_pending_click_interact = false
 		_pending_click_target.clear()
 		bridge.move(Vector2.ZERO,delta)
-		if do_interact and _session_started and ui != null and not ui.is_modal_open():
-			_refresh(true)
+		if do_interact and _session_started and _progress_kind.is_empty() and ui != null and not ui.is_modal_open():
+			_refresh(false, true)
 			var prompt_dict: Dictionary = _as_dict(state.get("prompt"))
 			if _target_matches_prompt(target_meta, prompt_dict):
 				var tpos: Vector2 = _finite_vec2(prompt_dict.get("pos"), Vector2.INF)
 				if is_finite(tpos.x):
 					_face_toward(tpos)
 				_apply_result(_interact_with_audio())
+			elif _route_chase_replans < ROUTE_MAX_CHASE_REPLANS:
+				var live_pos: Vector2 = _resolve_live_target_pos(target_meta)
+				var ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.INF)
+				if is_finite(live_pos.x) and is_finite(ppos.x):
+					var dist: float = ppos.distance_to(live_pos)
+					if dist > 2.0 and dist <= 48.0:
+						var chase_route: Array = bridge.path_to(live_pos)
+						if not chase_route.is_empty():
+							route = chase_route
+							_pending_click_interact = true
+							_pending_click_target = target_meta
+							_route_chase_replans += 1
+							_route_blocked_time = 0.0
+							_sync_route_visual()
 
 # A live fishing cast owns world time; never run the ordinary tick/movement path.
 func _fish_has_api() -> bool:
@@ -1149,6 +1395,8 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 			_fish_audio_transition(result, AudioSource.FishingSound.CAST_WATER, true)
 	_fish_active = active
 	_fish_paused = paused
+	if _fish_active != was_active:
+		_sync_audio_mix_profile(true)
 	if _fish_active:
 		if allow_open and ui.has_method("show_fishing"):
 			_clear_route()
@@ -1182,11 +1430,11 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 						_trigger_hitstop(0.048 if is_legend else 0.032)
 						_duck_music(-4.2 if is_legend else -3.2, 1.05 if is_legend else 0.80)
 						_trigger_camera_impulse(Vector2(0.0, -1.0), 2.1 if is_legend else 1.65, 0.16)
-						world_view.spawn_popup(ppos + Vector2(0, -18), "传说大鱼！" if is_legend else "大鱼起网！", Color("ffe87c"), true)
+						_spawn_player_popup(ppos, "传说大鱼！" if is_legend else "大鱼起网！", Color("ffe87c"), true, -18.0)
 					else:
 						_add_camera_trauma(0.18)
 						_trigger_camera_impulse(Vector2(0.0, -1.0), 0.8, 0.10)
-						world_view.spawn_popup(ppos + Vector2(0, -18), "起网成功！", Color("ffe87c"), true)
+						_spawn_player_popup(ppos, "起网成功！", Color("ffe87c"), true, -18.0)
 			"escaped": _fish_audio_transition(result, AudioSource.FishingSound.ESCAPED, false)
 			"cancelled": _fish_audio_transition(result, AudioSource.FishingSound.CANCEL, false)
 		# Replace the begin notice only for the actual, non-replayed terminal
@@ -1318,6 +1566,11 @@ func _physics_process(delta: float) -> void:
 	if bridge == null or ui == null or not is_finite(delta):
 		return
 	if _fish_active:
+		_hold_interact_timer = 0.0
+		_hold_interact_armed = false
+		_dash_timer = 0.0
+		_dash_ghost_accum = 0.0
+		_hitstop_timer = 0.0
 		_clear_input_buffers()
 		if not _window_focused or not _progress_kind.is_empty() or not _session_started:
 			_fish_suspend()
@@ -1341,15 +1594,20 @@ func _physics_process(delta: float) -> void:
 	var exited_modal: bool = _was_modal and not modal
 	if exited_modal:
 		bridge.close_interaction()
+		_hold_interact_armed = false
 	if entered_modal:
 		_hold_interact_timer = 0.0
+		_hold_interact_armed = false
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
 		_hitstop_timer = 0.0
 		_clear_input_buffers()
 	_was_modal = modal
-	if modal or not _window_focused or not _session_started:
+	if entered_modal or exited_modal:
+		_sync_audio_mix_profile()
+	if modal or not _window_focused or not _session_started or not _progress_kind.is_empty():
 		_hold_interact_timer = 0.0
+		_hold_interact_armed = false
 		_clear_input_buffers()
 		bridge.move(Vector2.ZERO,delta)
 		if entered_modal or exited_modal:
@@ -1364,7 +1622,7 @@ func _physics_process(delta: float) -> void:
 	if _eat_buffer_timer > 0.0:
 		_eat_buffer_timer = maxf(0.0, _eat_buffer_timer - step_dt)
 	if _dash_cooldown > 0.0:
-		_dash_cooldown = maxf(0.0, _dash_cooldown - delta)
+		_dash_cooldown = maxf(0.0, _dash_cooldown - step_dt)
 		if world_view != null and world_view.has_method("set_dash_ratio"):
 			world_view.call("set_dash_ratio", 1.0 - clampf(_dash_cooldown / 1.15, 0.0, 1.0))
 	if _dash_cooldown <= 0.0 and _dash_buffer_timer > 0.0:
@@ -1372,12 +1630,14 @@ func _physics_process(delta: float) -> void:
 	var direction: Vector2 = Input.get_vector("left","right","up","down")
 	if direction.length_squared() > 0.01 and ui.has_method("dismiss_day_summary"):
 		ui.call("dismiss_day_summary")
-	var following_route := not route.is_empty() and direction.length_squared() <= 0.01 and _dash_timer <= 0.0
+	var was_dashing: bool = _dash_timer > 0.0
+	var following_route := not route.is_empty() and direction.length_squared() <= 0.01 and not was_dashing
 	var previous_player: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 	var route_opened_overlay := false
-	if _dash_timer > 0.0:
-		_dash_timer = maxf(0.0, _dash_timer - delta)
-		_dash_ghost_accum += delta
+	if was_dashing:
+		var dash_dt: float = minf(step_dt, 0.05)
+		_dash_timer = maxf(0.0, _dash_timer - dash_dt)
+		_dash_ghost_accum += dash_dt
 		if _dash_ghost_accum >= 0.042:
 			_dash_ghost_accum = 0.0
 			if world_view != null:
@@ -1400,7 +1660,7 @@ func _physics_process(delta: float) -> void:
 		return
 	bridge.tick(delta)
 	_refresh_time += delta
-	if exited_modal or _refresh_time >= 0.035 or not direction.is_zero_approx() or (following_route and not route.is_empty()) or _as_bool(state.get("moving", false)):
+	if exited_modal or was_dashing or _refresh_time >= 0.035 or not direction.is_zero_approx() or (following_route and not route.is_empty()) or _as_bool(state.get("moving", false)):
 		_refresh_time = 0.0
 		_refresh(false)
 	if _dash_timer <= 0.0 and not _fish_active and not ui.is_modal_open() and _progress_kind.is_empty():
@@ -1439,7 +1699,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_route_blocked_time = 0.0
 	var hold_mod := Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META) or Input.is_key_pressed(KEY_ALT)
-	if not hold_mod and _dash_timer <= 0.0 and not _fish_active and not ui.is_modal_open() and _progress_kind.is_empty() and (Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE)):
+	if _hold_interact_armed and not hold_mod and _dash_timer <= 0.0 and not _fish_active and not ui.is_modal_open() and _progress_kind.is_empty() and (Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE)):
 		_hold_interact_timer += step_dt
 		if _hold_interact_timer >= 0.24:
 			_hold_interact_timer = 0.0
@@ -1449,6 +1709,8 @@ func _physics_process(delta: float) -> void:
 				_apply_result(_interact_with_audio())
 	else:
 		_hold_interact_timer = 0.0
+		if not (Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE)) or hold_mod or ui.is_modal_open() or not _progress_kind.is_empty() or _fish_active:
+			_hold_interact_armed = false
 
 func _sync_world_hints() -> void:
 	if world_view != null and world_view.has_method("set_world_hints"):
@@ -1584,9 +1846,32 @@ func _snapshot_mine_state(s: Dictionary) -> Dictionary:
 			}
 	return {"mobs": mob_map, "broken": broken, "broken_rocks": broken_rocks}
 
+func _snapshot_fruit_tree_mask(raw_trees: Variant) -> int:
+	if not raw_trees is Array:
+		return 0
+	var arr: Array = raw_trees as Array
+	var mask: int = 0
+	var count: int = mini(arr.size(), 30)
+	for i: int in range(count):
+		var row_v: Variant = arr[i]
+		if not row_v is Dictionary:
+			continue
+		var td: Dictionary = row_v as Dictionary
+		if _as_bool(td.get("fruit_ready", false)):
+			mask |= (1 << (i * 2))
+		if _as_bool(td.get("sap_ready", false)):
+			mask |= (1 << (i * 2 + 1))
+	return mask
+
+func _fx_location_key(s: Dictionary, scene: String) -> String:
+	if MINE_SCENES.has(scene):
+		var mine_d: Dictionary = _as_dict(s.get("mine"))
+		return scene + ":" + str(_int_or(mine_d.get("floor"), 0))
+	return scene
+
 func _reset_fx_baseline(s: Dictionary) -> void:
 	var scene := str(s.get("scene_key", "overworld"))
-	_fx_scene = scene
+	_fx_scene = _fx_location_key(s, scene)
 	_fx_day = _int_or(s.get("day"), -1)
 	_fx_money = _int_or(s.get("money"), 0)
 	_fx_hp = _float_or(s.get("hp"), 100.0)
@@ -1597,6 +1882,9 @@ func _reset_fx_baseline(s: Dictionary) -> void:
 	var farm_key := "greenhouse_farm" if scene == "greenhouse" else ("farm" if scene == "overworld" else "")
 	var raw_farm: Variant = s.get(farm_key) if not farm_key.is_empty() else null
 	_fx_farm_ref = raw_farm if raw_farm is Array else null
+	var raw_trees: Variant = s.get("fruit_trees") if scene == "overworld" else null
+	_fx_fruit_trees_mask = _snapshot_fruit_tree_mask(raw_trees)
+	_fx_fruit_trees_ref = raw_trees if raw_trees is Array else null
 	var mine_info := _snapshot_mine_state(s)
 	_fx_mobs = _as_dict(mine_info.get("mobs"))
 	_fx_rocks_broken = _int_or(mine_info.get("broken"), 0)
@@ -1690,7 +1978,7 @@ func _queue_celebration(title: String, detail: String = "") -> void:
 	for existing: Dictionary in _celebration_queue:
 		if str(existing.get("title", "")) == title and str(existing.get("detail", "")) == detail:
 			return
-	if _celebration_queue.is_empty() and _celebration_cooldown <= 0.0 and _is_celebration_idle():
+	if _celebration_queue.is_empty() and _celebration_cooldown <= 0.0 and _is_celebration_idle() and not ui.is_modal_open() and _progress_kind.is_empty() and _window_focused:
 		ui.call("show_celebration", title, detail)
 		_duck_music(-3.4, 1.15)
 		_celebration_was_busy = true
@@ -1720,6 +2008,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_reset_fx_baseline(s)
 		return
 	var scene := str(s.get("scene_key", "overworld"))
+	var fx_loc := _fx_location_key(s, scene)
 	var player: Vector2 = _finite_vec2(s.get("player"), Vector2.ZERO)
 	var money := _int_or(s.get("money"), 0)
 	var gained_money := money > _fx_money
@@ -1752,7 +2041,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_trigger_camera_impulse(Vector2(0.0, -1.0), 1.3, 0.14)
 	_fx_rescue_count = rescue_count
 	var hp := _float_or(s.get("hp"), 100.0)
-	if hp < _fx_hp - 0.1 and scene == _fx_scene and not knocked_out:
+	if hp < _fx_hp - 0.1 and fx_loc == _fx_scene and not knocked_out:
 		var dmg := maxi(1, roundi(_fx_hp - hp))
 		_play_sfx("hurt")
 		_spawn_player_popup(player, "-%d" % dmg, Color("ff6b6b"), true, -14.0)
@@ -1769,15 +2058,20 @@ func _process_state_feedback(s: Dictionary) -> void:
 		_queue_celebration("技能达到专精门槛", "按 P 选择你的海岸专精路线！")
 	_fx_pending_prof = prof_skill
 	var farm_harvested := false
+	var orchard_harvested := false
+	var mine_acted := false
 	var cur_day := _int_or(s.get("day"), _fx_day)
 	var day_changed := cur_day != _fx_day
 	_fx_day = cur_day
-	if scene != _fx_scene or day_changed:
-		_fx_scene = scene
+	if fx_loc != _fx_scene or day_changed:
+		_fx_scene = fx_loc
 		_fx_farm = _snapshot_farm_map(s, scene)
 		var farm_key_reset := "greenhouse_farm" if scene == "greenhouse" else ("farm" if scene == "overworld" else "")
 		var raw_farm_reset: Variant = s.get(farm_key_reset) if not farm_key_reset.is_empty() else null
 		_fx_farm_ref = raw_farm_reset if raw_farm_reset is Array else null
+		var raw_trees_reset: Variant = s.get("fruit_trees") if scene == "overworld" else null
+		_fx_fruit_trees_mask = _snapshot_fruit_tree_mask(raw_trees_reset)
+		_fx_fruit_trees_ref = raw_trees_reset if raw_trees_reset is Array else null
 		var ms := _snapshot_mine_state(s)
 		_fx_mobs = _as_dict(ms.get("mobs"))
 		_fx_rocks_broken = _int_or(ms.get("broken"), 0)
@@ -1834,6 +2128,28 @@ func _process_state_feedback(s: Dictionary) -> void:
 					world_view.trigger_action_lunge(facing)
 				_fx_farm = cur_farm
 				_fx_farm_ref = raw_farm if raw_farm is Array else null
+		if scene == "overworld":
+			var raw_trees: Variant = s.get("fruit_trees")
+			var trees_same: bool = raw_trees is Array and _fx_fruit_trees_ref is Array and is_same(raw_trees, _fx_fruit_trees_ref)
+			if not trees_same:
+				var cur_tree_mask: int = _snapshot_fruit_tree_mask(raw_trees)
+				var cleared_bits: int = _fx_fruit_trees_mask & ~cur_tree_mask
+				if cleared_bits != 0 and raw_trees is Array:
+					var trees_arr: Array = raw_trees as Array
+					var burst_pos: Vector2 = player
+					var tree_count: int = mini(trees_arr.size(), 30)
+					for ti: int in range(tree_count):
+						var pair_bits: int = (3 << (ti * 2))
+						if (cleared_bits & pair_bits) != 0 and trees_arr[ti] is Dictionary:
+							burst_pos = _finite_vec2((trees_arr[ti] as Dictionary).get("pos"), player)
+							break
+					orchard_harvested = true
+					_play_sfx("harvest", _bump_combo(burst_pos, "采果"))
+					_spawn_fx_burst(burst_pos + Vector2(0.0, -10.0), "harvest")
+					world_view.trigger_action_lunge(facing)
+					_trigger_camera_impulse(Vector2(0.0, -1.0), 0.45, 0.08)
+				_fx_fruit_trees_mask = cur_tree_mask
+				_fx_fruit_trees_ref = raw_trees if raw_trees is Array else null
 		if MINE_SCENES.has(scene):
 			var mine_raw_cur: Variant = s.get("mine")
 			var raw_mrocks: Variant = (mine_raw_cur as Dictionary).get("rocks") if mine_raw_cur is Dictionary else null
@@ -1858,6 +2174,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 									break
 						broken_positions.append(fallback_pos)
 					var first_broken: Vector2 = broken_positions[0]
+					mine_acted = true
 					_play_sfx("hit", _bump_combo(first_broken, "连凿"))
 					world_view.trigger_action_lunge(facing)
 					for bpos: Vector2 in broken_positions:
@@ -1882,6 +2199,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 					var died := _as_bool(cm.get("dead", false)) and not _as_bool(pm.get("dead", false))
 					if died or cur_hp < prev_hp - 0.1:
 						var mdmg := maxi(1, roundi(prev_hp - maxf(0.0, cur_hp)))
+						mine_acted = true
 						_play_sfx("hit", _bump_combo(mpos, "连击"))
 						world_view.trigger_action_lunge(facing)
 						if world_view.has_method("flash_mob"):
@@ -1920,7 +2238,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 				_spawn_player_popup(player, gained_items[i], Color("f6f1d1"), false, -14.0)
 			if first_gained_icon >= 0:
 				world_view.show_held_item(first_gained_icon)
-			if not farm_harvested and not gained_money and not suppress_pickup:
+			var modal_open_fx: bool = ui != null and ui.is_modal_open()
+			if not farm_harvested and not orchard_harvested and not mine_acted and not gained_money and not suppress_pickup and not modal_open_fx:
 				_play_sfx("pickup", _bump_combo(player, "连拾"))
 				_spawn_fx_burst(player + Vector2(0, -6), "pickup")
 
@@ -1957,21 +2276,24 @@ func _process(delta: float) -> void:
 		if not modal_open and not _celebration_queue.is_empty() and _celebration_cooldown <= 0.0:
 			_pump_celebration_queue()
 	if world_view != null and not state.is_empty():
-		_atmo_time = fposmod(_atmo_time + dt, 3600.0)
-		_atmo_sync_accum += dt
-		if _atmo_sync_accum >= 0.25:
-			_atmo_sync_accum = 0.0
-			_sync_atmosphere_mood()
-		_audio_mix_sync_accum += dt
-		if _audio_mix_sync_accum >= 0.25:
-			_audio_mix_sync_accum = 0.0
-			_sync_audio_mix_profile()
-		var visual_dt: float = dt
-		if _hitstop_timer > 0.0:
-			_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
-			visual_dt = 0.0
-		world_view.advance_time(visual_dt)
-		_advance_camera_choreography(dt)
+		if _window_focused:
+			_atmo_time = fposmod(_atmo_time + dt, 3600.0)
+			var wv_has_hook: bool = world_view.has_method("set_atmosphere_mood")
+			if wv_has_hook or not _world_view_owns_atmosphere():
+				_atmo_sync_accum += dt
+				if _atmo_sync_accum >= 0.25:
+					_atmo_sync_accum = 0.0
+					_sync_atmosphere_mood()
+			_audio_mix_sync_accum += dt
+			if _audio_mix_sync_accum >= 0.25:
+				_audio_mix_sync_accum = 0.0
+				_sync_audio_mix_profile()
+			var visual_dt: float = dt
+			if _hitstop_timer > 0.0:
+				_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
+				visual_dt = 0.0
+			world_view.advance_time(visual_dt)
+			_advance_camera_choreography(dt)
 
 func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	# Some commands close a modal and refresh immediately (for example load).
@@ -1983,8 +2305,10 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	var raw_state: Variant = bridge.call("frame_snapshot") if (not check_disk and bridge.has_method("frame_snapshot")) else bridge.snapshot()
 	state = _as_dict(raw_state)
 	var scene: String = str(state.get("scene_key","overworld"))
-	var mine_state: Dictionary = _as_dict(state.get("mine"))
-	var location: String = scene + (":" + str(_int_or(mine_state.get("floor"), 0)) if MINE_SCENES.has(scene) else "")
+	var location: String = scene
+	if MINE_SCENES.has(scene):
+		var mine_state: Dictionary = _as_dict(state.get("mine"))
+		location = scene + ":" + str(_int_or(mine_state.get("floor"), 0))
 	var scene_changed: bool = location != _previous_scene
 	if scene_changed:
 		var had_prev_scene: bool = not _previous_scene.is_empty()
@@ -1998,6 +2322,7 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 		_reset_camera_choreography()
 		_clear_input_buffers()
 		_hold_interact_timer = 0.0
+		_hold_interact_armed = false
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
 		_previous_scene = location
@@ -2051,9 +2376,14 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 		_cam_synced = true
 	ui.refresh(state)
 	world_view.update_state(state,0)
-	var atmo_key: String = scene + "|" + str(state.get("weather", "")) + "|" + str(_int_or(state.get("season"), 0)) + "|" + ("1" if _as_bool(state.get("tide_typhoon_surge", false)) else "0")
-	if scene_changed or atmo_key != _atmo_last_key:
-		_atmo_last_key = atmo_key
+	var atmo_weather: String = str(state.get("weather", ""))
+	var atmo_season: int = _int_or(state.get("season"), 0)
+	var atmo_typhoon: bool = _as_bool(state.get("tide_typhoon_surge", false))
+	if scene_changed or scene != _atmo_last_scene or atmo_weather != _atmo_last_weather or atmo_season != _atmo_last_season or atmo_typhoon != _atmo_last_typhoon:
+		_atmo_last_scene = scene
+		_atmo_last_weather = atmo_weather
+		_atmo_last_season = atmo_season
+		_atmo_last_typhoon = atmo_typhoon
 		_atmo_sync_accum = 0.0
 		_sync_atmosphere_mood()
 	_process_state_feedback(state)
@@ -2121,6 +2451,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if (key == KEY_E or key == KEY_SPACE) and not _fish_active and not ui.is_modal_open():
+		_hold_interact_armed = true
 		if _dash_timer > 0.0:
 			_interact_buffer_timer = INPUT_BUFFER_WINDOW
 			_eat_buffer_timer = 0.0
@@ -2129,7 +2460,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if ui == null or _fish_active or ui.is_modal_open() or not _session_started or not _progress_kind.is_empty():
+	if _quitting or not _window_focused or ui == null or _fish_active or ui.is_modal_open() or not _session_started or not _progress_kind.is_empty():
 		return
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
@@ -2138,14 +2469,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mouse_event.button_index == MOUSE_BUTTON_WHEEL_UP or mouse_event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			var step_dir := -1 if mouse_event.button_index == MOUSE_BUTTON_WHEEL_UP else 1
 			var cur_slot := _int_or(state.get("hotbar"), 0)
-			_command("select_hotbar", {"slot": (cur_slot + step_dir + 9) % 9})
+			_command("select_hotbar", {"slot": posmod(cur_slot + step_dir, 9)})
 			get_viewport().set_input_as_handled()
 			return
 		if _dash_timer > 0.0:
 			return
 		if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
+			if ui.has_method("dismiss_day_summary"):
+				ui.call("dismiss_day_summary")
 			var r_world_pt := get_viewport().get_canvas_transform().affine_inverse() * mouse_event.position
-			var r_target: Dictionary = _query_click_target(r_world_pt)
+			if not (is_finite(r_world_pt.x) and is_finite(r_world_pt.y)):
+				get_viewport().set_input_as_handled()
+				return
+			var r_target: Dictionary = _query_click_target(r_world_pt, true)
 			var r_ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 			var r_prompt: Dictionary = _as_dict(state.get("prompt"))
 			if not r_target.is_empty() and _as_bool(r_target.get("exact", false)):
@@ -2173,8 +2509,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					return
 			_clear_route()
-			if is_finite(r_world_pt.x) and is_finite(r_world_pt.y):
-				_face_toward(r_world_pt)
+			_face_toward(r_world_pt)
 			_apply_result(_interact_with_audio())
 			get_viewport().set_input_as_handled()
 			return
@@ -2182,9 +2517,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			if ui.has_method("dismiss_day_summary"):
 				ui.call("dismiss_day_summary")
 			var world_pt := get_viewport().get_canvas_transform().affine_inverse() * mouse_event.position
+			if not (is_finite(world_pt.x) and is_finite(world_pt.y)):
+				get_viewport().set_input_as_handled()
+				return
 			if world_view != null:
 				world_view.spawn_burst(world_pt, "click")
-			var target_info: Dictionary = _query_click_target(world_pt)
+			var target_info: Dictionary = _query_click_target(world_pt, false)
 			var hits: bool = not target_info.is_empty()
 			var ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 			var prompt_dict: Dictionary = _as_dict(state.get("prompt"))
@@ -2197,9 +2535,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				_apply_result(_interact_with_audio())
 			else:
 				_clear_route()
-				route = bridge.path_to(world_pt)
-				if route.is_empty() and hits and target_pos.distance_to(world_pt) > 0.5:
+				var prefer_target_pos: bool = hits and _as_bool(target_info.get("exact", false))
+				if prefer_target_pos:
 					route = bridge.path_to(target_pos)
+					if route.is_empty() and target_pos.distance_to(world_pt) > 0.5:
+						route = bridge.path_to(world_pt)
+				else:
+					route = bridge.path_to(world_pt)
+					if route.is_empty() and hits and target_pos.distance_to(world_pt) > 0.5:
+						route = bridge.path_to(target_pos)
 				_sync_route_visual()
 				if route.is_empty():
 					ui.show_message("暂时走不过去，沿路再靠近一点。")
@@ -2254,11 +2598,12 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 			var eff := str(result.get("effect",""))
 			var at_pos: Vector2 = _finite_vec2(result.get("at"), Vector2.ZERO)
 			world_view.play_mine_effect(eff, at_pos)
-			world_view.trigger_action_lunge(_float_or(state.get("facing"), PI * 0.5))
-			if eff == "attack":
-				_play_sfx("swing")
-			elif eff == "pick":
-				_play_sfx("swing")
+			if eff == "descend":
+				_play_sfx("door")
+			else:
+				world_view.trigger_action_lunge(_float_or(state.get("facing"), PI * 0.5))
+				if eff == "attack" or eff == "pick":
+					_play_sfx("swing")
 	if _as_bool(result.get("ok", false)):
 		var rkind := str(result.get("kind", ""))
 		var rmsg := str(result.get("message", ""))
@@ -2280,7 +2625,8 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 		_reset_camera_choreography()
 		_clear_input_buffers()
 		_refresh_time = 0.0
-		_refresh()
+		if not refresh_state:
+			_refresh(false)
 		if _session_started and _progress_kind.is_empty():
 			_trigger_transition_curtain(TRANSITION_NAVY, 0.14, 0.48, TRANSITION_PRIORITY_WARP)
 	if str(result.get("kind", "")) != "fishing": _note_feedback(result)
@@ -2370,6 +2716,8 @@ func _reset_transient_session_state() -> void:
 	_fx_inv_ref = null
 	_fx_farm.clear()
 	_fx_farm_ref = null
+	_fx_fruit_trees_mask = 0
+	_fx_fruit_trees_ref = null
 	_fx_mobs.clear()
 	_fx_rocks_broken = 0
 	_fx_broken_rocks.clear()
@@ -2387,6 +2735,10 @@ func _reset_transient_session_state() -> void:
 	_celebration_was_busy = false
 	_suppress_next_pickup_fx = false
 	_hold_interact_timer = 0.0
+	_hold_interact_armed = false
+	_route_replan_count = 0
+	_route_chase_replans = 0
+	_route_chase_timer = 0.0
 	_clear_input_buffers()
 	_dash_timer = 0.0
 	_dash_cooldown = 0.0
@@ -2400,8 +2752,12 @@ func _reset_transient_session_state() -> void:
 	_cam_last_player_pos = Vector2.INF
 	_clear_atmosphere_effects()
 	_atmo_sync_accum = 0.0
-	_atmo_last_key = ""
+	_atmo_last_scene = ""
+	_atmo_last_weather = ""
+	_atmo_last_season = -1
+	_atmo_last_typhoon = false
 	_audio_mix_sync_accum = 0.0
+	_audio_mix_synced = false
 	if is_instance_valid(_audio_director) and _audio_director.has_method("reset_mix_profile"):
 		_audio_director.call("reset_mix_profile")
 	if world_view != null:
@@ -2439,22 +2795,27 @@ func _command(action: String,payload: Dictionary) -> void:
 			if not (raw_target is Vector2 and is_finite((raw_target as Vector2).x) and is_finite((raw_target as Vector2).y)):
 				return
 			var target: Vector2 = raw_target as Vector2
+			var label_str: String = str(payload.get("label", "目的地"))
 			var next_route: Array = bridge.path_to(target)
 			if next_route.is_empty():
-				ui.show_message("地图该位置暂时无法直接到达。")
+				var cur_ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.INF)
+				if is_finite(cur_ppos.x) and cur_ppos.distance_to(target) <= 20.0:
+					_clear_route()
+					_face_toward(target)
+					_play_sfx("ui_tick")
+					ui.show_message("已在「" + label_str + "」附近。")
+				else:
+					ui.show_message("地图该位置暂时无法直接到达。")
 				return
 			if ui.has_method("dismiss_day_summary"):
 				ui.call("dismiss_day_summary")
+			_clear_route()
 			route = next_route
 			_sync_route_visual()
-			_route_blocked_time = 0.0
-			_route_replanned = false
-			_pending_click_interact = false
-			_pending_click_target.clear()
 			if world_view != null:
 				world_view.spawn_burst(target, "ripple")
 			_play_sfx("ui_tick")
-			ui.show_message("正在前往：" + str(payload.get("label", "目的地")))
+			ui.show_message("正在前往：" + label_str)
 			return
 		"skills":
 			if bridge.has_method("skills_data") and ui.has_method("show_skills"):
@@ -2592,7 +2953,12 @@ func _command(action: String,payload: Dictionary) -> void:
 		"open_geode":
 			result = _as_dict(bridge.call("open_geode"))
 			_refresh()
-			_geode_page(result.get("data", {}), str(result.get("message", "")))
+			var geode_msg := str(result.get("message", ""))
+			if _as_bool(result.get("ok", false)):
+				_play_sfx("hit")
+			elif not geode_msg.is_empty():
+				_play_sfx("ui_tick", 0.78)
+			_geode_page(result.get("data", {}), geode_msg)
 			_note_feedback(result)
 			return
 		"smith_smelt":
@@ -2627,7 +2993,13 @@ func _command(action: String,payload: Dictionary) -> void:
 			return
 		"select_hotbar":
 			result = bridge.select_hotbar(_int_or(payload.get("slot"), 0))
-			if _as_bool(result.get("ok", false)): _play_sfx("ui_tick")
+			if _as_bool(result.get("ok", false)):
+				_play_sfx("ui_tick")
+				_refresh(false)
+				return
+			_refresh(false, true)
+			_apply_result(result, false)
+			return
 		"equip": result = bridge.equip_slot(_int_or(payload.get("slot"), 0))
 		"eat":
 			if not bridge.has_method("eat_slot"): return
@@ -2883,6 +3255,12 @@ func _command(action: String,payload: Dictionary) -> void:
 
 func _show_progress(kind: String, error: String = "") -> void:
 	_clear_transition_curtain()
+	_hold_interact_timer = 0.0
+	_hold_interact_armed = false
+	_dash_timer = 0.0
+	_dash_ghost_accum = 0.0
+	_hitstop_timer = 0.0
+	_clear_input_buffers()
 	_end_journal()
 	if COUNTER_MODALS.has(ui.modal_kind()):
 		bridge.close_interaction()
@@ -3036,9 +3414,10 @@ func _notification(what: int) -> void:
 			return
 		_window_focused = false
 		_hold_interact_timer = 0.0
+		_hold_interact_armed = false
 		_clear_input_buffers()
 		_clear_transition_curtain()
-		_hitstop_timer = 0.0
+		_reset_camera_choreography()
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
 		_end_journal()
@@ -3048,8 +3427,6 @@ func _notification(what: int) -> void:
 			ui.close_modal()
 		_fish_suspend()
 		_clear_route()
-		if is_instance_valid(_audio_director) and _audio_director.has_method("set_paused"):
-			_audio_director.call("set_paused", true)
 		# A key-up can be delivered to another window after Cmd-Tab. Clear the
 		# mapped actions now so returning to the game cannot keep walking.
 		for action: String in MOVE_ACTIONS:
@@ -3059,6 +3436,8 @@ func _notification(what: int) -> void:
 			bridge.move(Vector2.ZERO,0.01)
 			if ui != null and camera != null:
 				_refresh(false)
+		if is_instance_valid(_audio_director) and _audio_director.has_method("set_paused"):
+			_audio_director.call("set_paused", true)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
 		if _window_focused:
 			return
