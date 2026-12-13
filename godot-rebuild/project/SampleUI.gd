@@ -298,6 +298,7 @@ var _autosave_button: Button
 var _morning_autosave_enabled := false
 var _recipe_scroll: ScrollContainer
 var _recipe_controls: Array[Control] = []
+var _machine_plan_scroll: ScrollContainer
 var _quests_scroll: ScrollContainer
 var _quests_controls: Array[Control] = []
 var _restart_controls: Array[Control] = []
@@ -450,6 +451,7 @@ func _exit_tree() -> void:
 	_world_scan_rewards_ref = null
 	_note_feedback_previous_focus = null
 	_progress_guard_previous_focus = null
+	_machine_plan_scroll = null
 	_theme = null
 	_font = null
 
@@ -616,14 +618,23 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_progress_guard_layer.visible = false
 	_root.add_child(_progress_guard_layer)
 	_battle_panel = _paper(Vector2(24,320),Vector2(300,160),PAPER_LIGHT)
+	_battle_panel.custom_minimum_size = Vector2(300, 0)
 	_hud.add_child(_battle_panel)
 	var battle_rows := VBoxContainer.new()
+	battle_rows.custom_minimum_size = Vector2(276, 0)
+	battle_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	battle_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	battle_rows.add_theme_constant_override("separation",6)
 	_battle_panel.add_child(battle_rows)
 	_battle_title = _label("",18,ACCENT)
+	_battle_title.custom_minimum_size = Vector2(276, 0)
+	_battle_title.clip_text = true
+	_battle_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	battle_rows.add_child(_battle_title)
 	_battle_text = _label("",16,INK)
+	_battle_text.custom_minimum_size = Vector2(276, 0)
+	_battle_text.size = Vector2(276, 0)
+	_battle_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_battle_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	battle_rows.add_child(_battle_text)
 	var battle_hint := _label("J  在手账中重读", 12, MUTED)
@@ -637,6 +648,9 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 
 func _build_note_feedback() -> void:
 	_note_feedback_button = _button("近期纸条记录  F8", _toggle_note_feedback)
+	_note_feedback_button.add_theme_font_size_override("font_size", 16)
+	_note_feedback_button.clip_text = true
+	_note_feedback_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_note_feedback_button.focus_mode = Control.FOCUS_NONE
 	_place(_note_feedback_button, _root, Vector2(1010, 650), Vector2(246, 44))
 	_note_feedback_button.visible = false
@@ -764,12 +778,18 @@ func _prompt_safe_position(points: Array[Vector2]) -> Vector2:
 	var obj_clear_y := 320.0
 	if is_instance_valid(_objective_panel) and _objective_panel.visible:
 		obj_clear_y = maxf(obj_clear_y, _objective_panel.position.y + _objective_panel.size.y + 12.0)
+	var precast_visible := is_instance_valid(_precast_panel) and _precast_panel.visible
 	var precast_clear_y := 566.0
-	if is_instance_valid(_precast_panel) and _precast_panel.visible:
+	var precast_rect := Rect2()
+	if precast_visible:
 		precast_clear_y = maxf(precast_clear_y, _precast_panel.position.y + _precast_panel.size.y + 12.0)
+		precast_rect = Rect2(_precast_panel.position, _precast_panel.size).grow(8.0)
 	var candidates: Array[Vector2] = [Vector2(950.0, precast_clear_y), Vector2(950.0, obj_clear_y), Vector2(372.0, 520.0)]
 	for candidate: Vector2 in candidates:
-		var area := Rect2(candidate, Vector2(306.0, 62.0)).grow(28.0)
+		var prompt_rect := Rect2(candidate, Vector2(306.0, 62.0))
+		if precast_visible and prompt_rect.intersects(precast_rect):
+			continue
+		var area := prompt_rect.grow(28.0)
 		var blocked := false
 		for point: Vector2 in points:
 			if area.has_point(point):
@@ -804,7 +824,10 @@ func _process(delta: float) -> void:
 		if _battle_age >= 10.0 and not _battle_queue.is_empty():
 			var story: Dictionary = _battle_queue.pop_front()
 			_battle_title.text = str(story.get("title",""))
+			_battle_text.size.x = 276.0
 			_battle_text.text = str(story.get("body",""))
+			_battle_panel.size = Vector2(300.0, 0.0)
+			_battle_panel.reset_size()
 			_battle_age = 0.0
 	_battle_panel.visible = _battle_age < 10.0 and not modal_open
 	if _battle_panel.visible:
@@ -1246,6 +1269,21 @@ func _button(text: String, action: Callable, primary: bool = false) -> Button:
 	return button
 
 func _place(node: Control, parent: Node, at: Vector2, dimensions: Vector2) -> void:
+	if node is Label:
+		var lbl := node as Label
+		if lbl.autowrap_mode != TextServer.AUTOWRAP_OFF and dimensions.x > 0.0:
+			var saved_wrap := lbl.autowrap_mode
+			lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+			if lbl.custom_minimum_size.x <= 0.0:
+				lbl.custom_minimum_size.x = dimensions.x
+			lbl.position = at
+			lbl.size = dimensions
+			parent.add_child(lbl)
+			lbl.position = at
+			lbl.size = dimensions
+			lbl.autowrap_mode = saved_wrap
+			lbl.size = dimensions
+			return
 	node.position = at
 	node.size = dimensions
 	parent.add_child(node)
@@ -1442,6 +1480,9 @@ func _build_hud() -> void:
 	_controls_pill = controls_pill
 	var controls := _label(RETRY_CONTROLS_TEXT, 12, PAPER_LIGHT)
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	controls.custom_minimum_size = Vector2(312, 0)
+	controls.size = Vector2(312, 0)
+	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls_pill.add_child(controls)
 	_objective_panel = _paper(Vector2(972, 158), Vector2(284, 0), PAPER_LIGHT)
@@ -1494,6 +1535,9 @@ func _build_hud() -> void:
 	sum_rows.add_theme_constant_override("separation", 5)
 	_day_summary_panel.add_child(sum_rows)
 	_day_summary_title = _label("", 22, RUST)
+	_day_summary_title.custom_minimum_size = Vector2(520, 0)
+	_day_summary_title.clip_text = true
+	_day_summary_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_day_summary_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sum_rows.add_child(_day_summary_title)
 	var sum_hairline_top := ColorRect.new()
@@ -1506,7 +1550,9 @@ func _build_hud() -> void:
 	sum_meta_card.add_theme_stylebox_override("panel", _flat_box(PAPER, GOLD, 1, 2, 5, 1, Vector2(0, 1), SEPIA_SHADOW, 10, 5, 10, 5))
 	sum_rows.add_child(sum_meta_card)
 	_day_summary_meta_label = _label("", 13, ACCENT)
-	_day_summary_meta_label.custom_minimum_size.x = 500
+	_day_summary_meta_label.custom_minimum_size = Vector2(500, 0)
+	_day_summary_meta_label.size = Vector2(500, 0)
+	_day_summary_meta_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_day_summary_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_day_summary_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_day_summary_meta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1516,7 +1562,12 @@ func _build_hud() -> void:
 	_day_summary_callout.add_theme_stylebox_override("panel", _flat_box(Color("fbe0a0"), GOLD, 2, 2, 5, 2, Vector2(0, 1), Color(0.54, 0.34, 0.08, 0.30), 10, 4, 10, 4))
 	_day_summary_callout.visible = false
 	sum_rows.add_child(_day_summary_callout)
-	_day_summary_callout_label = _label("", 18, INK)
+	_day_summary_callout_label = _label("", 16, INK)
+	_day_summary_callout_label.add_theme_font_size_override("font_size", 16)
+	_day_summary_callout_label.custom_minimum_size = Vector2(496, 0)
+	_day_summary_callout_label.size = Vector2(496, 0)
+	_day_summary_callout_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_day_summary_callout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_day_summary_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_day_summary_callout_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_day_summary_callout.add_child(_day_summary_callout_label)
@@ -1603,23 +1654,35 @@ func _build_hud() -> void:
 	_prompt_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_prompt.visible = false
 	_precast_panel = _paper(Vector2(830, 350), Vector2(426, 190), PAPER_LIGHT)
+	_precast_panel.custom_minimum_size = Vector2(426, 0)
 	_precast_panel.name = "FishingPrecast"
 	_precast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_precast_panel.add_theme_stylebox_override("panel", _precast_style())
 	_hud.add_child(_precast_panel)
 	var precast_rows := VBoxContainer.new()
+	precast_rows.custom_minimum_size = Vector2(402, 0)
+	precast_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	precast_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	precast_rows.add_theme_constant_override("separation", 6)
 	_precast_panel.add_child(precast_rows)
 	_precast_title = _label("", 18, INK)
+	_precast_title.custom_minimum_size = Vector2(402, 0)
+	_precast_title.size = Vector2(402, 0)
+	_precast_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_precast_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	precast_rows.add_child(_precast_title)
 	_precast_effect = _label("", 16, INK)
 	_precast_effect.add_theme_font_size_override("font_size", 16)
+	_precast_effect.custom_minimum_size = Vector2(402, 0)
+	_precast_effect.size = Vector2(402, 0)
+	_precast_effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_precast_effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	precast_rows.add_child(_precast_effect)
 	var precast_help := _label("Tab 打开背包：选鱼饵按 E；后排先交换到快捷栏。\n关闭背包后按对应数字选中快捷栏。", 16, MUTED)
 	precast_help.add_theme_font_size_override("font_size", 16)
+	precast_help.custom_minimum_size = Vector2(402, 0)
+	precast_help.size = Vector2(402, 0)
+	precast_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	precast_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	precast_rows.add_child(precast_help)
 	_precast_signature = ""
@@ -2150,7 +2213,7 @@ func refresh(state: Dictionary) -> void:
 	if tide_name.is_empty():
 		tide_name = str(state.get("tide_name", ""))
 	var flats_ok := _as_bool(state.get("flats_walkable"))
-	_set_label_text(_tide, tide_name + (" · 可赶海" if flats_ok else ""))
+	_set_label_text(_tide, tide_name + ("·可赶海" if flats_ok else ""))
 	_tide_bar.value = clampf(_as_float(state.get("tide_height"), 0.0), 0.0, 1.0)
 	_refresh_tide_meta(state, flats_ok)
 	var money_val: int = _as_int(state.get("money"), 0)
@@ -2271,6 +2334,13 @@ func refresh(state: Dictionary) -> void:
 		if current_kind != _trade_context_kind:
 			_trade_result.clear()
 			_trade_context_kind = current_kind
+			if is_instance_valid(_trade_fish_button):
+				_trade_fish_button.disabled = current_kind != 0
+			if is_instance_valid(_trade_goods_button):
+				_trade_goods_button.disabled = current_kind != 1
+			var focused_trade := get_viewport().gui_get_focus_owner()
+			if focused_trade is Button and (focused_trade as Button).disabled and is_instance_valid(_trade_back_button):
+				_trade_back_button.grab_focus()
 		var is_zhen := current_kind == 0
 		var description := "渔具铺柜台可售卖物资。\n随身物品  %d / 24 格\n零钱  %d 金" % [_used_slots(), trade_money]
 		if is_zhen:
@@ -2715,6 +2785,11 @@ func show_day_summary(summary: Dictionary) -> void:
 		_day_summary_scroll.scroll_vertical = 0
 	_day_summary_duration = 14.0 if not item_lines.is_empty() else 8.5
 	_day_summary_age = 0.0
+	if is_instance_valid(_day_summary_meta_label):
+		_day_summary_meta_label.size.x = 500.0
+	if is_instance_valid(_day_summary_callout_label):
+		_day_summary_callout_label.size.x = 496.0
+	_day_summary_panel.size = Vector2(550.0, 0.0)
 	_day_summary_panel.reset_size()
 	_day_summary_panel.visible = not is_modal_open() and _progress_guard_kind.is_empty()
 	_day_summary_panel.modulate.a = 1.0
@@ -3356,6 +3431,7 @@ func close_modal() -> void:
 	_supply_message = null
 	_supply_message_scroll = null
 	_recipe_scroll = null
+	_machine_plan_scroll = null
 	_quests_scroll = null
 	_modal_fade_age = 99.0
 	if is_instance_valid(_modal_layer):
@@ -3395,11 +3471,18 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 	content.custom_minimum_size = dimensions - Vector2(24, 16)
 	panel.add_child(content)
 	var heading := _label(title, 30, INK)
+	heading.clip_text = true
+	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_place(heading, content, Vector2(18, 12), Vector2(dimensions.x - 100, 48))
 	var sub := _label(subtitle, 16, MUTED)
+	sub.clip_text = true
+	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_place(sub, content, Vector2(20, 64), Vector2(dimensions.x - 110, 20))
 	var close := _button("×", close_action if close_action.is_valid() else close_modal)
 	close.add_theme_font_size_override("font_size", 24)
+	close.tooltip_text = "Esc 关闭"
 	_place(close, content, Vector2(dimensions.x - 76, 10), Vector2(48, 48))
 	_rule(content, Vector2(20, 91), dimensions.x - 64)
 	if is_instance_valid(_notice) and _notice.visible:
@@ -3412,6 +3495,8 @@ func open_bag() -> void:
 	var frame := _modal_frame("随身竹筐", "物品 · 工具 · 今日的收获")
 	_bag_count = _label("", 24, ACCENT)
 	_bag_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_bag_count.clip_text = true
+	_bag_count.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_bag_count, frame, Vector2(570, 25), Vector2(342, 32))
 	var grid := GridContainer.new()
 	grid.columns = 6
@@ -3437,10 +3522,16 @@ func open_bag() -> void:
 	_bag_sell_fish = _button("1  批量售卖新鲜渔获", func() -> void:
 		if _as_int(_state.get("trade_kind"), -1) == 0:
 			command.emit("sell", {"kind": 0}))
+	_bag_sell_fish.add_theme_font_size_override("font_size", 16)
+	_bag_sell_fish.clip_text = true
+	_bag_sell_fish.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_bag_sell_fish, frame, Vector2(20, 490), Vector2(272, 46))
 	_bag_sell_goods = _button("2  批量售卖可交易物品", func() -> void:
 		if _as_int(_state.get("trade_kind"), -1) == 1:
 			command.emit("sell", {"kind": 1}))
+	_bag_sell_goods.add_theme_font_size_override("font_size", 16)
+	_bag_sell_goods.clip_text = true
+	_bag_sell_goods.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_bag_sell_goods, frame, Vector2(304, 490), Vector2(284, 46))
 	var help_bg := _paper(Vector2(612, 486), Vector2(366, 66), PAPER_LIGHT)
 	help_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3461,9 +3552,13 @@ func _build_bag_detail_pool() -> void:
 	empty_body.visible = false
 	_detail.add_child(empty_body)
 	var empty_total := _label("", 16, INK)
+	empty_total.clip_text = true
+	empty_total.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	empty_total.visible = false
 	_detail.add_child(empty_total)
 	var empty_ship := _label("", 16, ACCENT)
+	empty_ship.clip_text = true
+	empty_ship.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	empty_ship.visible = false
 	_detail.add_child(empty_ship)
 	var hero_row := HBoxContainer.new()
@@ -3480,7 +3575,10 @@ func _build_bag_detail_pool() -> void:
 	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hero_frame.add_child(hero)
 	var category := _label("", 17, ACCENT)
+	category.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	category.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	category.clip_text = true
+	category.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	hero_row.add_child(category)
 	var name_label := _label("", 27)
 	name_label.clip_text = true
@@ -3488,18 +3586,30 @@ func _build_bag_detail_pool() -> void:
 	name_label.visible = false
 	_detail.add_child(name_label)
 	var quality_label := _label("", 12, MUTED)
+	quality_label.clip_text = true
+	quality_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	quality_label.visible = false
 	_detail.add_child(quality_label)
-	var value_label := _label("", 18)
+	var value_label := _label("", 16)
+	value_label.add_theme_font_size_override("font_size", 16)
+	value_label.clip_text = true
+	value_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	value_label.visible = false
 	_detail.add_child(value_label)
 	var cap_label := _label("", 12, MUTED)
+	cap_label.clip_text = true
+	cap_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	cap_label.visible = false
 	_detail.add_child(cap_label)
 	var fresh_label := _label("", 12, MUTED)
+	fresh_label.clip_text = true
+	fresh_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	fresh_label.visible = false
 	_detail.add_child(fresh_label)
 	var growing_label := _label("", 12, MUTED)
+	growing_label.custom_minimum_size = Vector2(334, 0)
+	growing_label.size = Vector2(334, 0)
+	growing_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	growing_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	growing_label.visible = false
 	_detail.add_child(growing_label)
@@ -3509,14 +3619,20 @@ func _build_bag_detail_pool() -> void:
 	_detail.add_child(spacer)
 	var eat_btn := _button("F  食用", func() -> void: command.emit("eat", {"slot": _selected}), true)
 	eat_btn.custom_minimum_size.y = 40
+	eat_btn.clip_text = true
+	eat_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	eat_btn.visible = false
 	_detail.add_child(eat_btn)
 	var equip_btn := _button("R  装备", func() -> void: command.emit("equip", {"slot": _selected}))
 	equip_btn.custom_minimum_size.y = 40
+	equip_btn.clip_text = true
+	equip_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	equip_btn.visible = false
 	_detail.add_child(equip_btn)
 	_swap_button = _button("E  选为手持物品", _activate_selected, true)
 	_swap_button.custom_minimum_size.y = 40
+	_swap_button.clip_text = true
+	_swap_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_swap_button.visible = false
 	_detail.add_child(_swap_button)
 	_bag_detail_widgets = {
@@ -3733,7 +3849,7 @@ func set_portrait_provider(provider: Callable) -> void:
 func show_map() -> void:
 	if not _progress_guard_kind.is_empty(): return
 	_start_modal("map")
-	var frame := _modal_frame("潮间村海图", "红点：当前位置  ·  青点：乡邻位置  ·  点击地标自动前往  ·  M / Esc 返回", Vector2(140, 48), Vector2(1000, 628))
+	var frame := _modal_frame("潮间村海图", "红点：当前  ·  青点：乡邻  ·  点击地标或 Tab/方向键+Enter 导航  ·  M / Esc 返回", Vector2(140, 48), Vector2(1000, 628))
 	_map_view = CoastalMapSource.new()
 	_map_view.setup(_font)
 	_map_view.navigate_to.connect(func(wpos: Vector2, label: String) -> void: command.emit("map_walk", {"pos": wpos, "label": label}))
@@ -3741,6 +3857,7 @@ func show_map() -> void:
 	_place(_map_view, frame, Vector2(24, 108), Vector2(928, 466))
 	_map_view.set_state(_state)
 	_map_legend = _label(_format_map_tide_legend(_state), 16, MUTED)
+	_map_legend.mouse_filter = Control.MOUSE_FILTER_PASS
 	_map_legend.clip_text = true
 	_map_legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_map_legend.tooltip_text = _format_tide_tooltip(_state)
@@ -3790,9 +3907,12 @@ func show_dialog(data: Dictionary) -> void:
 			pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_place(pic, pcontent, Vector2(7, 8), Vector2(80, 84))
-			var plabel: Label = _label(str(data.get("name", "")), 18, INK)
+			var plabel: Label = _label(str(data.get("name", "")), 16, INK)
+			plabel.add_theme_font_size_override("font_size", 16)
 			plabel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			plabel.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			plabel.clip_text = true
+			plabel.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			_place(plabel, pcontent, Vector2(0, 100), Vector2(94, 24))
 	_dialog_hearts_card = _paper(Vector2(578, 22), Vector2(252, 30), PAPER_LIGHT)
 	_dialog_hearts_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3819,7 +3939,7 @@ func show_dialog(data: Dictionary) -> void:
 	_dialog_text_scroll = ScrollContainer.new()
 	_dialog_text_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_dialog_text_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_dialog_text_scroll, frame, Vector2(22, 104), Vector2(736, 78))
+	_place(_dialog_text_scroll, frame, Vector2(26, 104), Vector2(828, 78))
 	_dialog_text = _label("", 23)
 	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_dialog_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3827,25 +3947,36 @@ func show_dialog(data: Dictionary) -> void:
 	_dialog_page_label = _label("", 13, MUTED)
 	_dialog_page_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dialog_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(_dialog_page_label, frame, Vector2(760, 162), Vector2(94, 18))
+	_dialog_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(_dialog_page_label, frame, Vector2(760, 64), Vector2(104, 20))
 	_dialog_gift = _button("G  赠礼", func() -> void: command.emit("gift", {"npc": _as_int(_dialog.get("npc"), -1)}))
 	_dialog_gift.add_theme_font_size_override("font_size", 24)
+	_dialog_gift.clip_text = true
+	_dialog_gift.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_dialog_gift, frame, Vector2(20, 196), Vector2(126, 48))
 	var can_trade: bool = _as_bool(data.get("can_trade"))
 	if can_trade:
 		_dialog_trade = _button("看看今日收购", show_trade)
 		_dialog_trade.add_theme_font_size_override("font_size", 24)
+		_dialog_trade.clip_text = true
+		_dialog_trade.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_place(_dialog_trade, frame, Vector2(160, 196), Vector2(180, 48))
 	var can_marry: bool = _as_bool(data.get("can_marry"))
 	if can_marry and data.get("npc") is int and int(data["npc"]) >= 0:
 		_dialog_social_date = _button("约会", func() -> void: _dialog_social_action("date"))
+		_dialog_social_date.clip_text = true
+		_dialog_social_date.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_place(_dialog_social_date, frame, Vector2(350, 196), Vector2(150, 48))
 		_dialog_social_propose = _button("求婚", func() -> void: _dialog_social_action("propose"))
+		_dialog_social_propose.clip_text = true
+		_dialog_social_propose.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_place(_dialog_social_propose, frame, Vector2(510, 196), Vector2(180, 48))
 		_build_dialog_social()
 	_dialog_next = _button("E  继续", _advance_dialog, true)
 	_dialog_next.add_theme_font_size_override("font_size", 24)
-	_place(_dialog_next, frame, Vector2(712, 196), Vector2(148, 48))
+	_dialog_next.clip_text = true
+	_dialog_next.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_place(_dialog_next, frame, Vector2(700, 196), Vector2(164, 48))
 	_update_dialog_line()
 	_dialog_next.grab_focus()
 
@@ -4015,7 +4146,7 @@ func show_pause() -> void:
 	_pause_buttons.clear()
 	_autosave_button = null
 	var frame := _modal_frame("歇一会儿", "潮水和村里的日子，等你回来再继续", Vector2(380, 52), Vector2(520, 616))
-	var snap_card := _paper(Vector2(28, 98), Vector2(416, 38), PAPER_LIGHT)
+	var snap_card := _paper(Vector2(28, 98), Vector2(440, 38), PAPER_LIGHT)
 	snap_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	snap_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
 	frame.add_child(snap_card)
@@ -4027,10 +4158,11 @@ func show_pause() -> void:
 	_pause_snap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_snap_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_pause_snap_label.clip_text = true
+	_pause_snap_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	snap_card.add_child(_pause_snap_label)
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 5)
-	_place(buttons, frame, Vector2(28, 142), Vector2(416, 396))
+	_place(buttons, frame, Vector2(28, 142), Vector2(440, 396))
 	var resume := _button("E  继续游玩", func() -> void:
 		close_modal()
 		command.emit("resume", {}), true)
@@ -4211,6 +4343,9 @@ func open_hall(data: Dictionary) -> void:
 	_hall_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hall_rows.add_theme_constant_override("separation", 8)
 	_hall_scroll.add_child(_hall_rows)
+	var hall_status_card := _paper(Vector2(18, 420), Vector2(1028, 124), PAPER_LIGHT)
+	hall_status_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(hall_status_card)
 	_hall_status_scroll = ScrollContainer.new()
 	_hall_status_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_hall_status_scroll.focus_mode = Control.FOCUS_ALL
@@ -4221,6 +4356,8 @@ func open_hall(data: Dictionary) -> void:
 	_hall_status = _book_text(status_rows, "", 18, RUST)
 	_hall_reason = _book_text(status_rows, "", 18, MUTED)
 	_hall_donate = _button("捐赠手持物 × 1", _donate_hall, true)
+	_hall_donate.clip_text = true
+	_hall_donate.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_hall_donate, frame, Vector2(24, 558), Vector2(480, 48))
 	_hall_close = _button("返回", _close_hall)
 	_place(_hall_close, frame, Vector2(520, 558), Vector2(520, 48))
@@ -4298,6 +4435,8 @@ func update_hall(data: Dictionary, message: String = "") -> void:
 				var item_id: int = _as_int(item.get("item_id"), -1)
 				var bundle_id: int = _as_int(bundle.get("id"), -1)
 				var select := _button("选此物品", func() -> void: _select_hall_item(item_id, bundle_id))
+				select.custom_minimum_size = Vector2(132, 42)
+				select.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				select.set_meta("hall_select_key", "%d:%d" % [bundle_id, item_id])
 				select.disabled = member != false or (completed as int) == 6 or _as_bool(bundle.get("done")) or _as_bool(item.get("donated")) or _as_int(item.get("inventory_count"), 0) <= 0 or _hall_pending or item_id < 0
 				row.add_child(select)
@@ -4387,6 +4526,8 @@ func open_joja(data: Dictionary) -> void:
 	_joja_info = _book_text(rows, "", 18)
 	_joja_result = _book_text(rows, "", 18, RUST)
 	_joja_action = _button("资料暂不可用", _buy_joja, true)
+	_joja_action.clip_text = true
+	_joja_action.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_joja_action, frame, Vector2(24, 424), Vector2(438, 48))
 	_joja_close = _button("返回", _close_joja)
 	_place(_joja_close, frame, Vector2(482, 424), Vector2(438, 48))
@@ -4425,6 +4566,8 @@ func update_joja(data: Dictionary, message: String = "") -> void:
 	_joja_info.text = "\n".join(lines)
 	_joja_result.text = message
 	_joja_scroll.scroll_vertical = 0
+	if get_viewport().gui_get_focus_owner() == _joja_action and _joja_action.disabled:
+		_joja_scroll.grab_focus()
 
 func _buy_joja() -> void:
 	if _modal != "joja" or not _progress_guard_kind.is_empty() or _joja_pending or _joja_action.disabled: return
@@ -4454,6 +4597,8 @@ func open_museum(data: Dictionary) -> void:
 	_museum_new_book_key = ""
 	var frame := _modal_frame("标本屋", "选择标本，了解收藏与捐赠", Vector2(90, 40), Vector2(1100, 640), _close_museum)
 	_museum_counts = _label("正在读取收藏资料…", 18, INK)
+	_museum_counts.clip_text = true
+	_museum_counts.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_museum_counts, frame, Vector2(24, 103), Vector2(720, 30))
 	_museum_progress_bar = ProgressBar.new()
 	_museum_progress_bar.show_percentage = false
@@ -4463,6 +4608,8 @@ func open_museum(data: Dictionary) -> void:
 	_museum_progress_bar.add_theme_stylebox_override("fill", _box(GOLD))
 	_place(_museum_progress_bar, frame, Vector2(764, 108), Vector2(272, 16))
 	_museum_rewards = _label("", 12, MUTED)
+	_museum_rewards.clip_text = true
+	_museum_rewards.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_museum_rewards, frame, Vector2(24, 137), Vector2(1010, 20))
 	_museum_list = ItemList.new()
 	_museum_list.name = "MuseumItems"
@@ -4494,11 +4641,17 @@ func open_museum(data: Dictionary) -> void:
 	_museum_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_museum_status_scroll.add_child(_museum_status)
 	_museum_donate = _button("捐赠一份", _donate_museum, true)
+	_museum_donate.clip_text = true
+	_museum_donate.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_museum_donate.disabled = true
 	_place(_museum_donate, frame, Vector2(24, 558), Vector2(480, 48))
 	_museum_close = _button("返回", _close_museum)
+	_museum_close.clip_text = true
+	_museum_close.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_museum_close, frame, Vector2(520, 558), Vector2(520, 48))
 	_museum_read = _button("阅读新书页", _read_museum_book)
+	_museum_read.clip_text = true
+	_museum_read.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_museum_read, frame, Vector2(366, 558), Vector2(310, 48))
 	_museum_read.visible = false
 	_museum_read.focus_mode = Control.FOCUS_NONE
@@ -4656,7 +4809,10 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 		if not new_titles.is_empty():
 			_museum_status.text += ("\n" if not _museum_status.text.is_empty() else "") + "新发现：" + "、".join(new_titles)
 	if _museum_status.text != previous_status: _museum_status_scroll.scroll_vertical = 0
-	if focused == _museum_donate and _museum_donate.disabled: _museum_list.grab_focus()
+	if focused == _museum_donate and _museum_donate.disabled:
+		_museum_list.grab_focus()
+	elif focused == _museum_read and not _museum_read.visible:
+		_museum_list.grab_focus()
 
 func _place_museum_footer(has_new_book: bool) -> void:
 	_museum_donate.position.x = 24
@@ -4713,6 +4869,9 @@ func open_geode(data: Dictionary) -> void:
 	_geode_result_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(_geode_result_card)
 	_geode_info = _label("正在读取潮石资料…", 18, INK)
+	_geode_info.clip_text = true
+	_geode_info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_geode_info.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_place(_geode_info, frame, Vector2(24, 110), Vector2(924, 34))
 	_geode_result_scroll = ScrollContainer.new()
 	_geode_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -4730,9 +4889,13 @@ func open_geode(data: Dictionary) -> void:
 	_geode_smith_card.add_child(_geode_smith_rows)
 	_geode_smith_hint = null
 	_geode_open = _button("开一块潮石", _open_one_geode, true)
+	_geode_open.clip_text = true
+	_geode_open.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_geode_open.disabled = true
 	_place(_geode_open, frame, Vector2(24, 526), Vector2(456, 48))
 	_geode_close = _button("返回", _close_geode)
+	_geode_close.clip_text = true
+	_geode_close.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_geode_close, frame, Vector2(496, 526), Vector2(456, 48))
 	_geode_controls = [_geode_result_scroll, _geode_open, _geode_close]
 	update_geode(data)
@@ -4784,7 +4947,10 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 	if not message.is_empty(): lines.append(message)
 	if data.get("description") is String and not str(data["description"]).is_empty(): lines.append(str(data["description"]))
 	if data.get("reason_message") is String and not str(data["reason_message"]).is_empty(): lines.append(str(data["reason_message"]))
-	_geode_result.text = "\n".join(lines)
+	var next_geode_text := "\n".join(lines)
+	if _geode_result.text != next_geode_text:
+		_geode_result.text = next_geode_text
+		_geode_result_scroll.scroll_vertical = 0
 
 	_geode_smith_buttons.clear()
 	_geode_smith_hint = null
@@ -4810,9 +4976,10 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 		smelt_btn.custom_minimum_size = Vector2(320, 40)
 		smelt_btn.add_theme_font_size_override("font_size", 16)
 		smelt_btn.clip_text = true
+		smelt_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		smelt_btn.disabled = not _as_bool(smith.get("can_smelt"))
 		var smelt_reason := str(smith.get("smelt_reason", ""))
-		var smelt_hint := smelt_reason if not smelt_reason.is_empty() else (smelt_label + (" · 可立即熔炼" if not smelt_btn.disabled else " · 暂缺矿石或煤炭"))
+		var smelt_hint := smelt_reason if not smelt_reason.is_empty() else (smelt_label + (" · 可立即熔炼" if not smelt_btn.disabled else " · 暂缺足够矿石"))
 		smelt_btn.tooltip_text = smelt_hint
 		smelt_btn.focus_entered.connect(func() -> void: _set_geode_smith_hint(smelt_hint))
 		smelt_btn.mouse_entered.connect(func() -> void: _set_geode_smith_hint(smelt_hint))
@@ -4825,9 +4992,10 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 			var wcost: int = _as_int(wup.get("cost"), 0)
 			var wtext := "%s · %d金" % [wname, wcost] if wcost > 0 else wname
 			var wbtn := _button(wtext, func() -> void: _smith_action("smith_upgrade_weapon", {}))
-			wbtn.custom_minimum_size = Vector2(320, 40)
+			wbtn.custom_minimum_size = Vector2(380, 40)
 			wbtn.add_theme_font_size_override("font_size", 16)
 			wbtn.clip_text = true
+			wbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			wbtn.disabled = not _as_bool(wup.get("can_upgrade"))
 			var wreason := str(wup.get("reason", ""))
 			wbtn.tooltip_text = wreason
@@ -4857,6 +5025,7 @@ func update_geode(data: Dictionary, message: String = "") -> void:
 				tbtn.custom_minimum_size = Vector2(296, 38)
 				tbtn.add_theme_font_size_override("font_size", 16)
 				tbtn.clip_text = true
+				tbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 				tbtn.disabled = tid < 0 or not _as_bool(t.get("can_upgrade"))
 				var treason := str(t.get("reason", ""))
 				tbtn.tooltip_text = treason
@@ -5032,6 +5201,9 @@ func update_animal_targets(data: Dictionary) -> void:
 			command.emit("animal_select", {"area":area, "index":index, "epoch":epoch}))
 		button.set_meta("animal_key", "%d:%d" % [area, index])
 		button.custom_minimum_size.y = 38
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.clip_text = true
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_animal_rows.add_child(button)
 		_animal_controls.insert(row_index, button)
 		row_index += 1
@@ -5041,6 +5213,12 @@ func update_animal_targets(data: Dictionary) -> void:
 		var page_num: int = maxi(1, _as_int(data.get("offset"), 0) / ANIMAL_PAGE_SIZE + 1)
 		_animal_page_label.text = "第 %d 页 · 本页 %d 只" % [page_num, row_index]
 	_update_animal_buttons()
+	var focused_animal := get_viewport().gui_get_focus_owner()
+	if not is_instance_valid(focused_animal) or (focused_animal is BaseButton and (focused_animal as BaseButton).disabled):
+		for ctrl: Control in _animal_controls:
+			if is_instance_valid(ctrl) and ctrl.focus_mode != Control.FOCUS_NONE and (not (ctrl is BaseButton) or not (ctrl as BaseButton).disabled):
+				ctrl.grab_focus()
+				break
 
 func update_animal_selection(result: Dictionary) -> void:
 	if _modal != "animals": return
@@ -5202,6 +5380,9 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_status_tone = -1
 	_fish_status = _label("", 16, INK)
 	_fish_status.add_theme_font_size_override("font_size", 16)
+	_fish_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fish_status.clip_text = true
+	_fish_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_fish_status, frame, Vector2(55, 290), Vector2(820, 30))
 	_fish_up = _button("按住 → / D", func() -> void: pass)
 	_fish_down = _button("按住 ← / A", func() -> void: pass)
@@ -5221,9 +5402,13 @@ func show_fishing(state: Dictionary) -> void:
 	help_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
 	frame.add_child(help_card)
-	var help := _label("← / A 向左 · → / D 向右 · 黄线为鱼影\nE 起网 · Enter 操作焦点 · 未达 55% 逃鱼 · 满条自动", 18, MUTED)
+	var help := _label("← / A 向左 · → / D 向右 · 黄线为鱼影\nE 起网 · Enter 操作焦点 · 未达 55% 逃鱼 · 满条自动", 16, MUTED)
 	help.name = "FishingHelp"
+	help.add_theme_font_size_override("font_size", 16)
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	help.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.clip_text = true
 	_place(help, frame, Vector2(55, 468), Vector2(820, 75))
 	_fish_error_scroll = ScrollContainer.new()
 	_fish_error_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -5541,8 +5726,12 @@ func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 	help_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
 	frame.add_child(help_bg)
-	var help := _label("1 清晨  ·  2 退潮  ·  Tab 选择\n↑↓ 滚动  ·  E / Enter 执行  ·  Esc 返回", 18, MUTED)
-	_place(help, frame, Vector2(24, 468), Vector2(1024, 58))
+	var help := _label("1 清晨  ·  2 退潮  ·  Tab 选择\n↑↓ 滚动  ·  E / Enter 执行  ·  Esc 返回", 16, MUTED)
+	help.add_theme_font_size_override("font_size", 16)
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	help.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	help.clip_text = true
+	_place(help, frame, Vector2(36, 470), Vector2(1000, 54))
 	_sleep_cancel_button = _button("暂时不睡", close_modal)
 	_sleep_cancel_button.focus_entered.connect(func() -> void: _set_sleep_active(-1))
 	_place(_sleep_cancel_button, frame, Vector2(24, 536), Vector2(1024, 48))
@@ -5658,15 +5847,17 @@ func handle_key(event: InputEvent) -> bool:
 			_activate_focused_button()
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 			var focus := get_viewport().gui_get_focus_owner()
-			if focus == _hall_scroll or focus == _hall_status_scroll:
-				_scroll_by_key(focus as ScrollContainer, key, 64)
+			if focus == _hall_status_scroll:
+				_scroll_by_key(_hall_status_scroll, key, 64)
+			elif focus == _hall_scroll or (is_instance_valid(focus) and is_instance_valid(_hall_scroll) and _hall_scroll.is_ancestor_of(focus)):
+				_scroll_by_key(_hall_scroll, key, 64)
 		return true
 	if _modal == "joja":
 		if key == KEY_ESCAPE:
 			_close_joja()
 		elif key == KEY_TAB:
 			_cycle_focus([_joja_scroll, _joja_action, _joja_close], key_event.shift_pressed)
-		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
 			_activate_focused_button()
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 			_scroll_by_key(_joja_scroll, key, 64)
@@ -5836,7 +6027,7 @@ func handle_key(event: InputEvent) -> bool:
 					"ten": _as_bool(pending.get("ten")),
 					"branch": 1 if key == KEY_1 else 2
 				})
-		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
 			_activate_focused_button(_skills_controls)
 		return true
 	if _modal == "restart":
@@ -5915,7 +6106,7 @@ func handle_key(event: InputEvent) -> bool:
 			close_modal()
 		elif key == KEY_TAB:
 			_cycle_focus([_trade_scroll, _trade_fish_button, _trade_goods_button, _trade_back_button], key_event.shift_pressed)
-		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
 			_activate_focused_button([_trade_fish_button, _trade_goods_button, _trade_back_button])
 		elif key == KEY_1 and _as_int(_state.get("trade_kind"), -1) == 0 and is_instance_valid(_trade_fish_button) and not _trade_fish_button.disabled:
 			command.emit("sell", {"kind": 0})
@@ -5986,8 +6177,11 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_F:
 			command.emit("eat",{"slot":_selected})
 		return true
-	if _modal == "machine_plan" and key in [KEY_E, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
-		close_modal()
+	if _modal == "machine_plan":
+		if key in [KEY_E, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+			close_modal()
+		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+			_scroll_by_key(_machine_plan_scroll, key, 48, 120)
 		return true
 	if is_modal_open():
 		return true
@@ -6019,7 +6213,7 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 			unavailable.append(recipe as Dictionary)
 	ordered.append_array(unavailable)
 	var frame := _modal_frame("家里的工作台" if craft_mode else "灶台里的烟火", "可制作 %d / %d 项  ·  备齐材料即可动手；做好后收进竹筐。" % [available_count, ordered.size()], Vector2(205, 86), Vector2(870, 550))
-	var ready_pill := _paper(Vector2(656, 22), Vector2(150, 30), PAPER_LIGHT)
+	var ready_pill := _paper(Vector2(634, 22), Vector2(150, 30), PAPER_LIGHT)
 	ready_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ready_pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, Color("5b9c54") if available_count > 0 else WOOD, 2))
 	frame.add_child(ready_pill)
@@ -6070,7 +6264,11 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 		var title := HBoxContainer.new()
 		title.add_theme_constant_override("separation", 10)
 		item.add_child(title)
-		title.add_child(_label(str(recipe.get("name", "")), 22, INK))
+		var rname := _label(str(recipe.get("name", "")), 22, INK)
+		rname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rname.clip_text = true
+		rname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title.add_child(rname)
 		var status_badge := PanelContainer.new()
 		status_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		status_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -6081,14 +6279,22 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 		var desc := str(recipe.get("desc", ""))
 		if not desc.is_empty():
 			var description := _label(desc, 12, MUTED)
+			description.custom_minimum_size = Vector2(120, 0)
+			description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			item.add_child(description)
 		var ingredients: Label = _label(str(recipe.get("need", "")), 17, INK if available else MUTED)
+		ingredients.custom_minimum_size = Vector2(120, 0)
+		ingredients.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ingredients.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		item.add_child(ingredients)
 		var index := _as_int(recipe.get("index"), 0)
 		var button: Button = _button("做 " + str(recipe.get("name", "")) if craft_mode else "做这一份", func() -> void: command.emit("craft" if craft_mode else "cook", {"index": index}), true)
-		button.custom_minimum_size = Vector2(152, 48)
+		button.custom_minimum_size = Vector2(176, 48)
+		button.add_theme_font_size_override("font_size", 16)
+		button.clip_text = true
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		button.tooltip_text = button.text
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.disabled = not available
 		row.add_child(button)
@@ -6114,8 +6320,10 @@ func show_machine_plan(data: Dictionary) -> void:
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_place(picture,frame,Vector2(28,130),Vector2(112,112))
-	var details := VBoxContainer.new()
-	_place(details,frame,Vector2(164,126),Vector2(508,190))
+	var details := _book_scroll(frame, Vector2(164, 126), Vector2(520, 194))
+	details.add_theme_constant_override("separation", 8)
+	_machine_plan_scroll = details.get_parent() as ScrollContainer
+	_machine_plan_scroll.focus_mode = Control.FOCUS_ALL
 	_book_text(details,str(data.get("desc","")),24)
 	_book_text(details,"材料 · "+str(data.get("need","")),24)
 	_book_text(details,"斜杠前是竹筐里已有的数量，后面是需要的数量。",12,MUTED)
@@ -6148,14 +6356,19 @@ func show_seed_cart(data: Dictionary) -> void:
 	packet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	packet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_place(packet,_seed_content,Vector2(33,113),Vector2(64,64))
-	_place(_label("这一份 · "+str(data.get("name","")),24),_seed_content,Vector2(114,112),Vector2(600,32))
+	var seed_title := _label("这一份 · " + str(data.get("name", "")), 24)
+	seed_title.clip_text = true
+	seed_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_place(seed_title, _seed_content, Vector2(114, 112), Vector2(624, 32))
 	_seed_price = _as_int(data.get("price"), 24)
 	_seed_price_label = _label("%d 金 / 粒    随身零钱 %d 金" % [_seed_price, money_now], 12, MUTED)
-	_place(_seed_price_label, _seed_content, Vector2(114, 151), Vector2(600, 24))
+	_seed_price_label.clip_text = true
+	_seed_price_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_place(_seed_price_label, _seed_content, Vector2(114, 151), Vector2(624, 24))
 	_seed_buy_button = _button("E  买这一份",func() -> void: command.emit("buy_seed",{}),true)
 	var can_buy: bool = _as_bool(data.get("can_buy"))
 	_seed_buy_button.disabled = not can_buy
-	_place(_seed_buy_button,_seed_content,Vector2(760,118),Vector2(276,48))
+	_place(_seed_buy_button, _seed_content, Vector2(752, 118), Vector2(272, 48))
 	_place(_label("这一季的菜 · 买到后在 Tab 背包里选为手持，再到菜畦播种。",12,MUTED),_seed_content,Vector2(24,194),Vector2(1012,24))
 	var rows := _book_scroll(_seed_content,Vector2(24,226),Vector2(1012,290))
 	_seed_varieties_scroll = rows.get_parent() as ScrollContainer
@@ -6195,7 +6408,7 @@ func show_seed_cart(data: Dictionary) -> void:
 	_supply_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_supply_content, frame, Vector2.ZERO, frame.custom_minimum_size)
 	_supply_rows = VBoxContainer.new()
-	_supply_rows.add_theme_constant_override("separation", 10)
+	_supply_rows.add_theme_constant_override("separation", 8)
 	_place(_supply_rows, _supply_content, Vector2(24, 110), Vector2(1012, 235))
 	_place(_label("钓钩随身携带即可被动生效。", 18, MUTED), _supply_content, Vector2(24, 350), Vector2(1012, 30))
 	var supply_msg_card := _paper(Vector2(18, 389), Vector2(1024, 124), PAPER_LIGHT)
@@ -6272,23 +6485,28 @@ func update_fishing_supplies(data: Dictionary) -> void:
 			row.add_theme_constant_override("separation", 12)
 			var scard := PanelContainer.new()
 			scard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			scard.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
+			scard.add_theme_stylebox_override("panel", _flat_box(PAPER_LIGHT, WOOD, 1, 2, 4, 1, Vector2(0, 1), Color(0.20, 0.11, 0.05, 0.14), 10, 6, 10, 6))
 			_supply_rows.add_child(scard)
 			scard.add_child(row)
 			var icon_frame := PanelContainer.new()
-			icon_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
+			icon_frame.add_theme_stylebox_override("panel", _flat_box(PAPER_DARK, WOOD, 1, 2, 4, 1, Vector2(0, 1), Color(0.20, 0.11, 0.05, 0.14), 2, 2, 2, 2))
+			icon_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(icon_frame)
 			var icon := TextureRect.new()
-			icon.custom_minimum_size = Vector2(48, 48)
+			icon.custom_minimum_size = Vector2(44, 44)
 			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			icon_frame.add_child(icon)
 			_supply_icons[id] = icon
 			var label := _label("", 18, INK)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			label.clip_text = true
+			label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			row.add_child(label)
 			var button := _button("购买一份", func() -> void: _buy_fishing_supply(id))
 			button.custom_minimum_size = Vector2(200, 48)
+			button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(button)
 			_supply_labels[id] = label
 			_supply_buttons[id] = button
@@ -6402,7 +6620,7 @@ func _handle_book_reading_key(event: InputEventKey, key: int) -> void:
 		if focused == _book_list_scroll: _user_select_book_page(_book_page, true)
 		return
 	if focused == _book_read_scroll:
-		_scroll_by_key(_book_read_scroll, key, 64)
+		_scroll_by_key(_book_read_scroll, key, 64, 160)
 	elif focused == _book_list_scroll:
 		if key in [KEY_PAGEUP, KEY_PAGEDOWN]:
 			_scroll_by_key(_book_list_scroll, key, 160)
@@ -6450,6 +6668,7 @@ func _book_text(parent: Node, text: String, size: int = 24, color: Color = INK) 
 func _render_book() -> void:
 	if _modal != "journal" or not is_instance_valid(_book_body):
 		return
+	var prev_list_scroll: int = _book_list_scroll.scroll_vertical if is_instance_valid(_book_list_scroll) else 0
 	_clear_children(_book_body)
 	for ti: int in range(_book_tabs.size()):
 		var tb: Button = _book_tabs[ti]
@@ -6463,6 +6682,7 @@ func _render_book() -> void:
 		var list := _book_scroll(_book_body,Vector2.ZERO,Vector2(238,354))
 		_book_list_scroll = list.get_parent() as ScrollContainer
 		_book_list_scroll.focus_mode = Control.FOCUS_ALL
+		var selected_btn: Button = null
 		for index: int in range(pages.size()):
 			var raw_p: Variant = pages[index]
 			if not raw_p is Dictionary:
@@ -6484,7 +6704,11 @@ func _render_book() -> void:
 			button.tooltip_text = title
 			list.add_child(button)
 			if index == _book_page:
-				(list.get_parent() as ScrollContainer).ensure_control_visible.call_deferred(button)
+				selected_btn = button
+		if prev_list_scroll > 0:
+			_book_list_scroll.set_deferred("scroll_vertical", prev_list_scroll)
+		if selected_btn != null:
+			_book_list_scroll.ensure_control_visible.call_deferred(selected_btn)
 		var paper := _paper(Vector2(260,0),Vector2(776,354),PAPER_LIGHT)
 		_book_body.add_child(paper)
 		var scroll := ScrollContainer.new()
@@ -6611,6 +6835,8 @@ func _header_pill(frame: Control, at: Vector2, caption: String, font_size: int, 
 	var label := _label(caption, font_size, ink)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(label, pill, Vector2.ZERO, pill.size)
 	return label
 
@@ -6677,7 +6903,11 @@ func show_quests(quests: Array) -> void:
 		var header := HBoxContainer.new()
 		header.add_theme_constant_override("separation", 10)
 		item.add_child(header)
-		header.add_child(_label(str(quest.get("name", "")), 22, INK if not done else MUTED))
+		var qname := _label(str(quest.get("name", "")), 22, INK if not done else MUTED)
+		qname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		qname.clip_text = true
+		qname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		header.add_child(qname)
 		var badge := PanelContainer.new()
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -6685,12 +6915,16 @@ func show_quests(quests: Array) -> void:
 		badge.add_child(_label("已完成" if done else "进行中" if accepted else "新委托", 12, MUTED if done else ACCENT if accepted else Color("3f7a38")))
 		header.add_child(badge)
 		var detail: Label = _label(str(quest.get("detail", "")), 14, MUTED)
+		detail.custom_minimum_size = Vector2(120, 0)
+		detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		item.add_child(detail)
 		item.add_child(_label("报酬 %d 金" % _as_int(quest.get("reward"), 0), 16, ACCENT if not done else MUTED))
 		var index := _as_int(quest.get("index"), 0)
 		var button := _button("已经完成" if done else "交付委托" if accepted else "接下委托", func() -> void: command.emit("quest", {"index": index}), true)
 		button.custom_minimum_size = Vector2(142, 48)
+		button.clip_text = true
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.disabled = done
 		row.add_child(button)
@@ -6750,12 +6984,34 @@ func show_skills(data: Dictionary) -> void:
 		var p10_pending: bool = _as_bool(s.get("pending_10"))
 		var y := 102.0 + float(i) * 48.0
 		var row_bg := _paper(Vector2(24, y), Vector2(804, 42), PAPER_LIGHT if p5_pending or p10_pending else PAPER)
+		row_bg.mouse_filter = Control.MOUSE_FILTER_PASS
+		var lvl := _as_int(s.get("level"), 0)
+		var skill_name := str(s.get("name", ""))
+		var tip_parts: Array[String] = ["%s  Lv.%d（经验 %d）" % [skill_name, lvl, _as_int(s.get("xp"), 0)]]
+		var b5_arr: Array = _as_array(s.get("branch5_names"))
+		if not b5_arr.is_empty():
+			var b5_str: Array[String] = []
+			for bn5: Variant in b5_arr:
+				if not str(bn5).is_empty(): b5_str.append(str(bn5))
+			if not b5_str.is_empty(): tip_parts.append("5级分支：" + " / ".join(b5_str))
+		var b10_arr: Array = _as_array(s.get("branch10_names"))
+		if not b10_arr.is_empty():
+			var b10_str: Array[String] = []
+			for bn10: Variant in b10_arr:
+				if not str(bn10).is_empty(): b10_str.append(str(bn10))
+			if not b10_str.is_empty(): tip_parts.append("10级分支：" + " / ".join(b10_str))
+		row_bg.tooltip_text = "\n".join(tip_parts)
 		frame.add_child(row_bg)
 		var rbox := Control.new()
+		rbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rbox.custom_minimum_size = Vector2(780, 26)
 		row_bg.add_child(rbox)
-		var lvl := _as_int(s.get("level"), 0)
-		_place(_label("%s  Lv.%d" % [str(s.get("name", "")), lvl], 18, INK), rbox, Vector2(6, 0), Vector2(140, 26))
+		var lvl_label := _label("%s  Lv.%d" % [skill_name, lvl], 16, INK)
+		lvl_label.add_theme_font_size_override("font_size", 16)
+		lvl_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lvl_label.clip_text = true
+		lvl_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_place(lvl_label, rbox, Vector2(6, 0), Vector2(140, 26))
 		for pip: int in range(10):
 			var milestone := pip == 4 or pip == 9
 			var marker := ColorRect.new()
@@ -6766,18 +7022,29 @@ func show_skills(data: Dictionary) -> void:
 		var p10 := str(s.get("prof10_name", ""))
 		var p5_txt := "5级：%s" % (p5 if not p5.is_empty() else ("待选" if p5_pending else "未解锁"))
 		var p10_txt := "10级：%s" % (p10 if not p10.is_empty() else ("待选" if p10_pending else "未解锁"))
-		var p5_label := _label(p5_txt, 18, ACCENT if p5_pending else (INK if not p5.is_empty() else MUTED))
+		var p5_label := _label(p5_txt, 16, ACCENT if p5_pending else (INK if not p5.is_empty() else MUTED))
+		p5_label.add_theme_font_size_override("font_size", 16)
+		p5_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		p5_label.clip_text = true
+		p5_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_place(p5_label, rbox, Vector2(282, 0), Vector2(242, 26))
-		var p10_label := _label(p10_txt, 18, ACCENT if p10_pending else (INK if not p10.is_empty() else MUTED))
+		var p10_label := _label(p10_txt, 16, ACCENT if p10_pending else (INK if not p10.is_empty() else MUTED))
+		p10_label.add_theme_font_size_override("font_size", 16)
+		p10_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		p10_label.clip_text = true
+		p10_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_place(p10_label, rbox, Vector2(532, 0), Vector2(242, 26))
 	if not pending.is_empty():
 		var sid := _as_int(pending.get("skill_id"), -1)
 		var ten: bool = _as_bool(pending.get("ten"))
 		var tier := _as_int(pending.get("tier"), 5)
 		var sname := str(pending.get("skill_name", ""))
-		_place(_label("待选专精 · %s（%d 级）：按 1 / 2 或点击下方分支" % [sname, tier], 18, ACCENT), frame, Vector2(24, 356), Vector2(804, 30))
+		var pend_hdr := _label("待选专精 · %s（%d 级）：按 1 / 2 或点击下方分支" % [sname, tier], 16, ACCENT)
+		pend_hdr.add_theme_font_size_override("font_size", 16)
+		pend_hdr.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pend_hdr.clip_text = true
+		pend_hdr.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_place(pend_hdr, frame, Vector2(32, 356), Vector2(788, 30))
 		var branches: Array = _as_array(pending.get("branches"))
 		for b_idx: int in range(mini(2, branches.size())):
 			if not branches[b_idx] is Dictionary: continue
@@ -6786,10 +7053,19 @@ func show_skills(data: Dictionary) -> void:
 			var br_name := str(br.get("name", ""))
 			var btn := _button("%d  选择「%s」" % [br_num, br_name], func() -> void:
 				command.emit("choose_profession", {"skill_id": sid, "ten": ten, "branch": br_num}), true)
-			_place(btn, frame, Vector2(24 + b_idx * 412, 394), Vector2(392, 52))
+			btn.clip_text = true
+			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			btn.tooltip_text = btn.text
+			_place(btn, frame, Vector2(32 + b_idx * 400, 394), Vector2(388, 48))
 			_skills_controls.append(btn)
 	else:
-		_place(_label("当前没有待选的专精分支。继续劳作提升技能，达到 5 级和 10 级后可在此选择。", 16, MUTED), frame, Vector2(24, 368), Vector2(804, 48))
+		var no_pend := _label("当前没有待选的专精分支。继续劳作提升技能，达到 5 级和 10 级后可在此选择。", 16, MUTED)
+		no_pend.add_theme_font_size_override("font_size", 16)
+		no_pend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		no_pend.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		no_pend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		no_pend.clip_text = true
+		_place(no_pend, frame, Vector2(36, 362), Vector2(780, 80))
 	var reset_cost := _as_int(data.get("reset_cost"), 10000)
 	var can_reset: bool = _as_bool(data.get("can_reset"))
 	var has_chosen: bool = _as_bool(data.get("has_chosen_any"))
@@ -6799,6 +7075,10 @@ func show_skills(data: Dictionary) -> void:
 	elif not can_reset:
 		reset_label += " · 零钱不足"
 	var reset_btn := _button(reset_label, func() -> void: command.emit("reset_skills", {}))
+	reset_btn.add_theme_font_size_override("font_size", 16)
+	reset_btn.clip_text = true
+	reset_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	reset_btn.tooltip_text = reset_label
 	reset_btn.disabled = not can_reset
 	_place(reset_btn, frame, Vector2(24, 466), Vector2(540, 48))
 	_skills_controls.append(reset_btn)
