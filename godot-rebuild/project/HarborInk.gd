@@ -8,6 +8,9 @@ const TINT := Color("b2d9da")
 const RED := Color("c84539")
 
 func cutout() -> ImageTexture:
+	return ImageTexture.create_from_image(outlined())
+
+func outlined() -> Image:
 	var plate := img.duplicate() as Image
 	var bounds := img.get_used_rect()
 	for y: int in range(bounds.position.y, bounds.end.y):
@@ -17,7 +20,7 @@ func cutout() -> ImageTexture:
 				var p := Vector2i(x, y) + offset
 				if p.x < 0 or p.y < 0 or p.x >= w or p.y >= h: continue
 				if plate.get_pixelv(p).a8 == 0: img.set_pixelv(p, INK)
-	return ImageTexture.create_from_image(img)
+	return img
 
 func spark(x: int, y: int, rim: Color = GOLD) -> void:
 	r(x-1,y,3,1,rim)

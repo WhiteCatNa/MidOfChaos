@@ -1,5 +1,6 @@
 #include "Content.hpp"
 #include "Auto.hpp"
+#include "Path.hpp"
 #include "World.hpp"
 #include "test_paths.hpp"
 #include <cmath>
@@ -94,6 +95,149 @@ void automatic_overlap() {
   AutoAct(w, mem, representative, "鸡舍");
   CHECK(!w.coopAnimals[1].fed && !w.coopAnimals[1].petted);
 }
+void grazing_credit() {
+  // A child can walk the entire herd home before supper. They should not
+  // wake up hungrier than if the player had never opened the gate.
+  for (float when : {360.f, 1079.f, 1080.f, 1199.f}) {
+    World w = fixture(); CHECK(w.TryLetOutAnimals(nullptr));
+    w.clock.minute = when;
+    const int before = w.coopAnimals[0].mood;
+    CHECK(w.TryBringInAnimals(nullptr));
+    CHECK(w.coopAnimals[0].fed && w.barnAnimals[0].fed);
+    CHECK(!w.coopAnimals[1].fed && !w.coopAnimals[0].petted);
+    CHECK(w.coopAnimals[0].mood == before);
+    if (when < 1080.f) {
+      CHECK(w.TryLetOutAnimals(nullptr));
+      CHECK(w.TryBringInAnimals(nullptr));
+      CHECK(w.coopAnimals[0].mood == before);
+    }
+    const std::string file = tide_test::SavePath("after_grazing");
+    CHECK(w.Save(file)); World next; CHECK(next.Load(file)); std::remove(file.c_str());
+    next.TickAnimalsDaily(true);
+    std::printf("RECALLED minute=%.0f fed=%d mood=%d -> %d product=%d\n", when,
+                int(w.coopAnimals[0].fed),before,next.coopAnimals[0].mood,int(next.coopAnimals[0].produceReady));
+    CHECK(next.coopAnimals[0].mood == before + 12);
+    CHECK(next.coopAnimals[0].CanCollect() && next.barnAnimals[0].CanCollect());
+    CHECK(!next.coopAnimals[1].produceReady);
+  }
+  World w = fixture(); CHECK(w.TryLetOutAnimals(nullptr));
+  w.clock.minute = 355; // cancelling tomorrow's outing before sunrise
+  CHECK(w.TryBringInAnimals(nullptr));
+  CHECK(!w.coopAnimals[0].fed && !w.barnAnimals[0].fed);
+  w.clock.minute = 360;
+  CHECK(w.TryLetOutAnimals(nullptr));
+  w.forecast.weather = Weather::Rain;
+  CHECK(w.TryBringInAnimals(nullptr));
+  CHECK(!w.coopAnimals[0].fed && !w.barnAnimals[0].fed);
+  w.forecast.weather = Weather::Clear;
+  CHECK(w.TryLetOutAnimals(nullptr));
+  w.clock.minute = 1200;
+  const int before = w.coopAnimals[0].mood;
+  w.forecast.weather = Weather::Rain;
+  w.TickAnimalsDaily(true); // yesterday's clear sky, today's rain
+  CHECK(w.coopAnimals[0].mood == before + 20 && w.coopAnimals[0].CanCollect());
+  CHECK(!w.coopAnimals[0].outside);
+}
+void coastal_flock() {
+  World w;
+  w.Init(20261106);
+  w.scene = Scene::Overworld;
+  w.forecast.weather = Weather::Clear;
+  w.clock.minute = 600;
+  CHECK(w.TryLetOutAnimals(nullptr));
+  const auto original = w.AnimalPresences();
+  CHECK(original.size() == 10);
+  if (original.empty() || w.npcs.empty()) return;
+  // A passer-by may be within conversation range of the entire pen. The
+  // nearer focus wins while the resident can still be spoken to directly.
+  const auto people = w.npcs;
+  for (auto& npc : w.npcs) npc.pos = {-10.f, -10.f};
+  Vec2 at = original.front().pos;
+  w.npcs[0].pos = at + Vec2{0.f, 10.f};
+  CHECK(w.Query(at).kind == InteractKind::Animal);
+  CHECK(w.Query(at + Vec2{0.f, 4.f}).kind == InteractKind::Animal);
+  CHECK(w.Query(at + Vec2{0.f, 6.f}).kind == InteractKind::Npc);
+  CHECK(w.Query(w.npcs[0].pos).kind == InteractKind::Npc);
+  w.npcs = people;
+  // An extra hatchling must not send the cattle to different fields.
+  for (auto* herd : {&w.coopAnimals, &w.barnAnimals}) {
+    while (herd->size() < 8) {
+      Animal next = herd->front();
+      next.pos = {40 + 12.f * float(herd->size()), 64};
+      herd->push_back(next);
+    }
+  }
+  // Check the full coastal houses with the old saved hatch positions.
+  // Default slots move only in the projection, not in the save or on a
+  // different layout. All sixteen can still be addressed individually.
+  World inside = w;
+  CHECK(inside.TryBringInAnimals(nullptr));
+  const auto indoor = inside.AnimalPresences();
+  CHECK(indoor.size() == 16);
+  for (const auto& p : indoor) {
+    const auto& animal = (p.ref.area == 0 ? inside.coopAnimals : inside.barnAnimals)[size_t(p.ref.index)];
+    if (p.ref.index >= 5) {
+      CHECK(animal.pos.x == 40.f + 12.f * p.ref.index && animal.pos.y == 64.f);
+      CHECK(Dist(animal.pos,p.pos) > 8.f);
+    } else {
+      CHECK(Dist(animal.pos,p.pos) < .01f);
+    }
+    inside.scene = p.ref.area == 0 ? Scene::Coop : Scene::Barn;
+    const auto target = inside.Query(p.pos, true);
+    CHECK(inside.CanWalk(p.pos) && target.kind == InteractKind::Animal);
+    CHECK(target.index == p.ref.index && target.animalArea == p.ref.area);
+    for (const auto& prior : indoor) {
+      if (prior.scene != p.scene || prior.ref.index >= p.ref.index) continue;
+      CHECK(Dist(prior.pos,p.pos) >= 20.f);
+    }
+  }
+  inside.layoutId = LayoutId::Legacy;
+  for (const auto& p : inside.AnimalPresences()) {
+    const auto& animal = (p.ref.area == 0 ? inside.coopAnimals : inside.barnAnimals)[size_t(p.ref.index)];
+    CHECK(Dist(animal.pos,p.pos) < .01f);
+  }
+  inside.layoutId = LayoutId::Coastal;
+  inside.barnAnimals[5].pos = {35.f, 63.f};
+  inside.barnAnimals[6].pos = {125.f, 41.f};
+  AnimalPresence custom;
+  CHECK(inside.AnimalPresenceAt({1, 5}, &custom) && Dist(custom.pos, inside.barnAnimals[5].pos) < .01f);
+  CHECK(inside.AnimalPresenceAt({1, 6}, &custom) && Dist(custom.pos, inside.barnAnimals[6].pos) < .01f);
+  const auto full = w.AnimalPresences();
+  CHECK(full.size() == 16);
+  for (const auto& p : original) {
+    AnimalPresence same;
+    CHECK(w.AnimalPresenceAt(p.ref, &same) && same.scene == p.scene && Dist(p.pos, same.pos) < .01f);
+  }
+  for (size_t i = 0; i < full.size(); ++i) {
+    const auto& p = full[i];
+    CHECK(p.scene == Scene::Overworld);
+    if (p.scene != Scene::Overworld) continue;
+    CHECK(w.CanWalk(p.pos) && !SharedBuildingContains(p.pos, 4, w.layoutId));
+    CHECK(!FindPath(w, CoopRect(w.layoutId).pos, p.pos, .1f).empty());
+    const auto q = w.Query(p.pos, true);
+    CHECK(q.kind == InteractKind::Animal && q.animalArea == p.ref.area && q.index == p.ref.index);
+    for (size_t j = 0; j < i; ++j) CHECK(Dist(p.pos, full[j].pos) >= 14.f);
+  }
+  for (int cell = 0; cell < kFarmCols * kFarmRows; ++cell) {
+    const Vec2 at = FarmCellPos(cell % kFarmCols, cell / kFarmCols, w.layoutId);
+    const auto q = w.Query(at, true);
+    CHECK(q.kind == InteractKind::Farm && q.index == cell);
+  }
+  CHECK(w.Query(CoopRect(w.layoutId).pos, true).kind == InteractKind::DoorCoop);
+  CHECK(w.Query(BarnRect(w.layoutId).pos, true).kind == InteractKind::DoorBarn);
+  CHECK(w.Query(ShippingBinPlace(w.layoutId).pos, true).kind == InteractKind::ShippingBin);
+  // A new obstacle displaces its neighbours, not the rest of the herd.
+  if (full.empty()) return;
+  Machine machine;
+  machine.pos = full.front().pos;
+  w.machines.push_back(machine);
+  const auto moved = w.AnimalPresences();
+  for (size_t i = 0; i < moved.size(); ++i) {
+    if (moved[i].scene == Scene::Overworld) CHECK(Dist(moved[i].pos, machine.pos) > 22.f);
+    if (Dist(full[i].pos, machine.pos) > 22.f)
+      CHECK(moved[i].scene == full[i].scene && Dist(moved[i].pos, full[i].pos) < .01f);
+  }
+}
 void capacity_and_roundtrip() {
   World w = fixture();
   const Animal chicken = w.coopAnimals[0], cow = w.barnAnimals[0];
@@ -115,12 +259,17 @@ void capacity_and_roundtrip() {
   if (!loaded.coopAnimals.empty() && !loaded.barnAnimals.empty()) CHECK(loaded.coopAnimals[0].pos.x == 48 && loaded.barnAnimals[0].pos.x == 80);
   CHECK(loaded.AnimalPresences().size() == 8192);
   w.machines.clear();
-  for (int y : {320,344,296,272,248}) for (int x = 128; x <= 608; x += 24) {
+  for (int y : {320,344,296,272,248}) for (int x = 8; x <= 608; x += 24) {
     Machine m; m.pos = {float(x), float(y)}; w.machines.push_back(m);
   }
   all = w.AnimalPresences();
   int blockedOutside = 0; for (const auto& p : all) if (p.scene == Scene::Overworld) ++blockedOutside;
   CHECK(blockedOutside == 0 && all.size() == 8192);
+  World manual = w;
+  CHECK(manual.TryBringInAnimals(nullptr));
+  CHECK(!manual.coopAnimals[0].fed && !manual.barnAnimals.back().fed);
+  w.TickAnimalsDaily(true);
+  CHECK(!w.coopAnimals[0].CanCollect() && !w.barnAnimals.back().CanCollect());
 }
 }
 int main(int argc, char** argv) {
@@ -140,4 +289,4 @@ int main(int argc, char** argv) {
   CHECK(products.AnimalProduct(AnimalKind::Cow) == ItemId::Milk);
   CHECK(products.AnimalProduct(AnimalKind::Goat) == ItemId::Milk);
   CHECK(std::string(ItemName(ItemId::Milk)) == "鲜奶");
-  std::setbuf(stdout, nullptr); conditions(); actions(); automatic_overlap(); capacity_and_roundtrip(); std::printf("PASTURE_RESULT checks=%d failures=%d\n", checks, failures); return failures ? 1 : 0; }
+  std::setbuf(stdout, nullptr); conditions(); actions(); automatic_overlap(); grazing_credit(); coastal_flock(); capacity_and_roundtrip(); std::printf("PASTURE_RESULT checks=%d failures=%d\n", checks, failures); return failures ? 1 : 0; }

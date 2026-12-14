@@ -133,6 +133,73 @@ bool FillInventory(World& w) {
   return true;
 }
 
+bool DinosaurSeen(const World& w) { return (w.achBits & (1ull << 34)) != 0; }
+
+int DinosaurNotices(const World& w) {
+  int count = 0;
+  for (const auto& toast : w.toasts)
+    if (toast.text == std::string("成就：") + AchievementName(34)) ++count;
+  return count;
+}
+
+void EarnDinosaur() {
+  currentCase = "incidental-checks-do-not-spoil-the-surprise";
+  World life;
+  life.Init(17011);
+  life.CheckSeasonAchievements();
+  CHECK(!DinosaurSeen(life) && DinosaurNotices(life) == 0);
+  CHECK(life.TryInviteMovie(NpcId::Lin, nullptr));
+  CHECK(!DinosaurSeen(life) && DinosaurNotices(life) == 0);
+  CHECK(life.TryPetAnimal(1, 0, nullptr));
+  life.CheckSeasonAchievements();
+  CHECK(!DinosaurSeen(life));
+  SleepOneDay(life);
+  CHECK(!DinosaurSeen(life));
+
+  const Species dino{AnimalKind::Dinosaur, "恐龙", ItemId::DinoEgg, true};
+  for (bool ready : {false, true}) {
+    currentCase = ready ? "earn-from-collect" : "earn-from-care";
+    World w = Fixture(dino, ready);
+    w.CheckSeasonAchievements();
+    CHECK(!DinosaurSeen(w));
+    if (!ActAnimal(w, true)) continue;
+    CHECK(DinosaurSeen(w) && DinosaurNotices(w) == 1);
+    CHECK(w.CountItem(ItemId::DinoEgg) == int(ready));
+    ActAnimal(w, true);
+    w.CheckSeasonAchievements();
+    CHECK(DinosaurNotices(w) == 1);
+    World old;
+    if (RoundTrip(w, &old)) {
+      SleepOneDay(old);
+      CHECK(DinosaurSeen(old) && DinosaurNotices(old) == 0);
+    }
+  }
+  currentCase = "pet-before-sleep";
+  World pet = Fixture(dino);
+  CHECK(!pet.TryPetAnimal(1, 9, nullptr) && !DinosaurSeen(pet));
+  CHECK(pet.TryPetAnimal(1, 0, nullptr) && DinosaurSeen(pet));
+  CHECK(!pet.TryPetAnimal(1, 0, nullptr) && DinosaurNotices(pet) == 1);
+
+  currentCase = "failed-collection-no-achievement";
+  World full = Fixture(dino, true);
+  CHECK(FillInventory(full));
+  ActAnimal(full, true);
+  full.CheckSeasonAchievements();
+  CHECK(!DinosaurSeen(full) && full.barnAnimals.front().produceReady);
+
+  currentCase = "egg-in-hand-and-in-incubator";
+  World egg;
+  egg.Init(17012);
+  egg.inv = {};
+  egg.hotbarSel = 0;
+  CHECK(egg.AddItem(ItemId::DinoEgg, 1, egg.AbsDay()) == 1);
+  World kept = egg;
+  kept.CheckSeasonAchievements();
+  CHECK(DinosaurSeen(kept));
+  CHECK(egg.TryIncubate(nullptr) && egg.CountItem(ItemId::DinoEgg) == 0);
+  CHECK(DinosaurSeen(egg) && DinosaurNotices(egg) == 1);
+}
+
 void SpeciesAndProducts() {
   World initial;
   initial.Init(17002);
@@ -450,6 +517,7 @@ void ProduceShippingDay() {
 } // namespace
 
 int main() {
+  EarnDinosaur();
   SpeciesAndProducts();
   CareIdempotency();
   FullBackpack();

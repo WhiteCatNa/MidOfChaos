@@ -13,12 +13,13 @@ const AudioSource = preload("res://AudioDirector.gd")
 const HOLD_INTERACT_KINDS: Array[int] = [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 54, 55, 56, 57, 58, 59, 71, 73, 75]
 const INDOOR_MUSIC_SCENES := {
 	"home": true, "shop": true, "saloon": true, "coop": true, "barn": true,
-	"museum": true, "smith": true, "joja": true, "hall": true, "greenhouse": true, "carpenter": true
+	"museum": true, "smith": true, "joja": true, "hall": true, "greenhouse": true, "carpenter": true, "movie": true
 }
+const CINEMA_SCORES:=["spring","summer","autumn","winter"]
 const SILENT_SCENES := {"mine": true, "desert": true, "skull": true}
 const MINE_SCENES := {"mine": true, "skull": true}
 const FARM_SCENES := {"overworld": true, "greenhouse": true}
-const COUNTER_MODALS := {"joja": true, "hall": true, "shipping": true, "shipping_book": true, "cast_space": true, "workshop": true}
+const COUNTER_MODALS := {"joja": true, "hall": true, "shipping": true, "shipping_book": true, "cast_space": true, "workshop": true, "movie_offer": true}
 const MOVE_ACTIONS: PackedStringArray = ["left", "right", "up", "down"]
 const CLICK_ENTITY_GROUPS: PackedStringArray = ["rocks", "bubbles", "drift", "plots", "npcs", "machines", "machine_sites", "fruit_trees"]
 const MINE_ENTITY_KEYS: PackedStringArray = ["rocks", "mobs"]
@@ -152,6 +153,7 @@ var _suppress_next_pickup_fx := false
 # A chart pin guides the player beside a resident. It never opens a
 # conversation, even when the final step overlaps another interaction.
 var _chart_resident: Dictionary = {}
+var _animal_destination: Dictionary = {}
 var _pending_click_interact := false
 var _pending_click_target: Dictionary = {}
 var _hold_interact_timer := 0.0
@@ -273,6 +275,7 @@ func _ready() -> void:
 	ui.shipping_quantity_available = bridge.has_method("interact_player")
 	ui.shipping_book_available = bridge.has_method("shipping_book") and bridge.has_method("transfer_shipping")
 	ui.set_portrait_provider(world_view.portrait)
+	ui.set_livestock_provider(world_view.herd_portrait)
 	ui.command.connect(_command)
 	_setup_transition_curtain()
 	_setup_audio()
@@ -286,7 +289,8 @@ func _ready() -> void:
 		_quest_sync_day = _int_or(state.get("day"), -1)
 		_quest_sync_scene = str(state.get("scene_key", "overworld"))
 		_update_quest_state(bridge.quest_list())
-		ui.show_message("欢迎回到潮间村。按 T 看外婆的潮笺，或回小屋歇到退潮。")
+		ui.mark_start()
+		ui.show_message("点「去果树」带路，按 T 看外婆的潮笺。")
 	else:
 		_show_progress("startup",str(state.get("save_access_error","")))
 	if OS.get_cmdline_user_args().has("--capture"):
@@ -442,6 +446,8 @@ func _setup_audio() -> void:
 		"fish_escaped":"fishing-v1/escaped.wav",
 		"fish_cancel":"fishing-v1/cancel.wav"
 	}
+	for score:String in CINEMA_SCORES:
+		resources["film_"+score]="cinema-v1/"+score+".wav"
 	for key: String in resources:
 		var path: String = "res://assets/audio/" + str(resources[key])
 		if ResourceLoader.exists(path):
@@ -520,6 +526,9 @@ func _sync_audio_mix_profile(force: bool = false) -> void:
 		if _fish_active or modal_open:
 			music_db -= 1.5
 			amb_db -= 1.6
+	elif scene=="movie" and ui!=null and is_instance_valid(ui._screening):
+		music_db=-1.0
+		music_pitch=1.0
 	elif INDOOR_MUSIC_SCENES.has(scene):
 		if scene == "saloon":
 			music_db = -1.0
@@ -561,6 +570,16 @@ func _sync_audio_mix_profile(force: bool = false) -> void:
 	_audio_mix_profile["ambience_pitch"] = next_ap
 	_audio_director.call("set_mix_profile", _audio_mix_profile)
 
+func _sync_projection() -> void:
+	# Pausing the film and leaving the window are independent. Resuming one
+	# must not clear the other, including behind the quit confirmation.
+	var halted:=not _window_focused
+	if ui!=null and is_instance_valid(ui._screening):
+		ui._screening.suspended=halted or not _progress_kind.is_empty()
+		halted=ui._screening.suspended or ui._screening.paused
+	if is_instance_valid(_audio_director) and _audio_director.has_method("set_paused"):
+		_audio_director.call("set_paused",halted)
+
 func _refresh_audio_context() -> void:
 	if not is_instance_valid(_audio_director): return
 	var scene := str(state.get("scene_key", ""))
@@ -570,6 +589,8 @@ func _refresh_audio_context() -> void:
 		var minute := _float_or(state.get("minute"), 0.0)
 		music = "night" if minute < 300.0 or minute >= 1200.0 else "day"
 		ambience = "sea"
+	elif scene=="movie" and ui!=null and is_instance_valid(ui._screening):
+		music="film_"+CINEMA_SCORES[clampi(_int_or(state.get("season"),0),0,3)]
 	elif INDOOR_MUSIC_SCENES.has(scene):
 		music = "night"
 	elif SILENT_SCENES.has(scene):
@@ -1081,7 +1102,9 @@ func _install_inputs() -> void:
 				InputMap.action_add_event(action,event)
 
 func _sync_route_visual() -> void:
-	if route.is_empty() and ui != null: ui.finish_route_message()
+	if route.is_empty():
+		_animal_destination = {}
+		if ui != null: ui.finish_route_message()
 	if world_view != null and world_view.has_method("set_route_points"):
 		world_view.call("set_route_points", route)
 
@@ -1235,11 +1258,34 @@ func _approach_fixture(target: Dictionary, pixel: Vector2) -> Dictionary:
 			break
 	return target
 
+func _animal_tap(world_pt: Vector2, product: bool) -> Dictionary:
+	if world_view == null or not world_view.has_method("animal_at"): return {}
+	var a: Dictionary = world_view.animal_at(world_pt,product)
+	if a.is_empty(): return {}
+	var origin := _finite_vec2(a.get("actual_pos",a.get("pos")),Vector2.INF)
+	if not origin.is_finite(): return {}
+	var q := _as_dict(bridge.query_at(origin))
+	if q.get("kind") != INTERACT_KIND_ANIMAL or q.get("animal_area") != a.get("area_id") or q.get("index") != a.get("index"): return {}
+	var target := _format_query_target(q,origin)
+	if a.get("incubating")==true and not target.is_empty():
+		return _approach_fixture(target,world_pt)
+	return target
+
 func _query_click_target(world_pt: Vector2, allow_bare_sand: bool = false) -> Dictionary:
 	if not (is_finite(world_pt.x) and is_finite(world_pt.y)):
 		return {}
 	var sand_fallback: Dictionary = {}
 	if bridge != null and bridge.has_method("query_at"):
+		if state.get("scene_key")=="movie" and preload("res://CinemaRoom.gd").points_at_show(world_pt):
+			for pin:Dictionary in state.get("places",[]):
+				if pin.get("key")!="movie_seat" or not pin.get("pos") is Vector2:continue
+				var spot:Vector2=pin.pos
+				var ticket:=_format_query_target(_as_dict(bridge.call("query_at",spot)),spot)
+				if not ticket.is_empty():
+					var aisle:=spot+Vector2(0,7)
+					if bridge.can_walk(aisle) and _target_matches_prompt(ticket,bridge.query_at(aisle)):
+						ticket.approach=aisle
+					return ticket
 		if state.get("scene_key") in ["home","hall","joja"] and world_view!=null:
 			var fixture: Vector2=world_view.fixture_at(world_pt)
 			if fixture.is_finite():
@@ -1251,6 +1297,10 @@ func _query_click_target(world_pt: Vector2, allow_bare_sand: bool = false) -> Di
 			var counter := Vector2(80,48)
 			var service := _format_query_target(_as_dict(bridge.call("query_at",counter)),counter)
 			if not service.is_empty(): return service
+		# Badges are painted over people and rooms. A hit on the badge
+		# resolves to the actual animal, never the terrain behind its icon.
+		var product := _animal_tap(world_pt,true)
+		if not product.is_empty(): return product
 		var villager := _villager_click(world_pt)
 		if not villager.is_empty(): return villager
 		# A crown can be closer to the shrine or restaurant than to its own
@@ -1261,6 +1311,13 @@ func _query_click_target(world_pt: Vector2, allow_bare_sand: bool = false) -> Di
 				var tree := _format_query_target(_as_dict(bridge.query_at(foot)),foot)
 				if tree.get("kind")==INTERACT_KIND_FRUIT_TREE and foot.distance_to(tree.pos)<.5:
 					return _approach_fixture(tree,world_pt)
+		if state.get("scene_key")=="coop" and world_view!=null:
+			var station: Vector2 = world_view.coop_fixture_at(world_pt)
+			if station.is_finite():
+				var focus := _format_query_target(_as_dict(bridge.query_at(station)),station)
+				if not focus.is_empty(): return _approach_fixture(focus,world_pt)
+		var animal := _animal_tap(world_pt,false)
+		if not animal.is_empty(): return animal
 		var q: Variant = bridge.call("query_at", world_pt)
 		if q is Dictionary:
 			var formatted: Dictionary = _format_query_target(q as Dictionary, world_pt)
@@ -1402,6 +1459,25 @@ func _click_hits_interactable(world_pt: Vector2) -> bool:
 					if is_finite(m_pos.x) and m_pos.distance_to(world_pt) <= 11.0:
 						return true
 	return false
+
+# The yard opens at 06:00 and empties at 18:00 even during a walk.
+# The display snapshot is already updated each step. No navigation query
+# should select an animal or change the person's normal E interaction.
+func _keep_animal_destination() -> void:
+	var target := _animal_destination
+	var herd := _as_dict(state.get("husbandry"))
+	if herd.get("epoch") == target.epoch and state.get("scene_key") == target.actual_scene:
+		for row: Variant in _as_array(herd.get("animals")):
+			if not row is Dictionary or row.get("actual_pos") != target.actual_pos: continue
+			if _int_or(row.get("group_count"),1) > 1 or (row.get("area_id") == target.area_id and row.get("index") == target.index):
+				return
+	_clear_route()
+	if target.actual_scene == "overworld" and _int_or(state.get("minute"),0) >= 1080:
+		ui.show_message("%s已经回棚了，去%s找它吧。" % [target.name,"鸡舍" if target.area_id==0 else "畜棚"])
+	elif target.actual_scene in ["coop","barn"] and _int_or(state.get("minute"),0) >= 360:
+		ui.show_message("%s去吃草了，到棚外看看吧。" % target.name)
+	else:
+		ui.show_message("%s换地方了，在手记里再找找吧。" % target.name)
 
 func _follow_route(delta: float) -> void:
 	if route.is_empty():
@@ -1822,6 +1898,8 @@ func _physics_process(delta: float) -> void:
 	if exited_modal or was_dashing or not _chart_resident.is_empty() or _refresh_time >= 0.035 or not direction.is_zero_approx() or (following_route and not route.is_empty()) or _as_bool(state.get("moving", false)):
 		_refresh_time = 0.0
 		_refresh(false)
+	if following_route and not _animal_destination.is_empty():
+		_keep_animal_destination()
 	if following_route and not _chart_resident.is_empty():
 		_follow_chart_resident(step_dt)
 	if _dash_timer <= 0.0 and not _fish_active and not ui.is_modal_open() and _progress_kind.is_empty():
@@ -2106,7 +2184,7 @@ func _enqueue_toast(msg: String) -> void:
 	_toast_queue.append(clean)
 
 func _pump_toast_queue() -> void:
-	if ui == null or _toast_queue.is_empty() or not _progress_kind.is_empty():
+	if ui == null or _toast_queue.is_empty() or not _progress_kind.is_empty() or ui.modal_kind()=="movie_show":
 		return
 	if _toast_cooldown > 0.0 or not _is_notice_idle():
 		return
@@ -2790,7 +2868,7 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 	if result.get("kind") == "shipped":
 		message = "%s × %d 已放入出货箱，次日结账。" % [result.name, result.count]
 	if refresh_state:
-		_refresh(true, not message.is_empty())
+		_refresh(true, not message.is_empty() or result.get("kind")=="movie_show")
 	if not message.is_empty():
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
 		if not _as_bool(result.get("ok", false)) and not message.begins_with("附近没有可交互的对象"):
@@ -2810,6 +2888,16 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 			_hold_interact_armed = false
 			_clear_input_buffers()
 			ui.show_cast_space(result)
+		"movie_show":
+			_hold_interact_armed=false
+			_clear_input_buffers()
+			ui.show_movie(result)
+			_refresh_audio_context()
+			_sync_projection()
+		"movie_offer":
+			_hold_interact_armed=false
+			_clear_input_buffers()
+			ui.show_movie_offer(result)
 		"workshop":
 			_hold_interact_armed = false
 			_clear_input_buffers()
@@ -2975,6 +3063,7 @@ func _show_sleep_previews() -> void:
 	ui.show_sleep(_sleep_previews)
 
 func _reset_transient_session_state() -> void:
+	ui.dismiss_start()
 	_tide_bell_armed = false
 	_fx_initialized = false
 	_fx_day = -1
@@ -3191,6 +3280,21 @@ func _command(action: String,payload: Dictionary) -> void:
 					return
 			ui.show_message("先走到室外，再打开海图找出货箱。")
 			return
+		"movie_pause":
+			if ui.modal_kind()=="movie_show":_sync_projection()
+			return
+		"movie_show_close":
+			if ui.modal_kind()!="movie_show":return
+			ui.close_modal()
+			_sync_projection()
+			_refresh()
+			return
+		"movie_confirm":
+			if not _window_focused or ui.modal_kind()!="movie_offer" or not bridge.has_method("confirm_movie"):return
+			if not (payload.get("token") is int and payload.get("guest_id") is int):return
+			result=bridge.call("confirm_movie",payload.token,payload.guest_id)
+			bridge.close_interaction()
+			ui.close_modal()
 		"workshop_order":
 			if not _window_focused or ui.modal_kind() != "workshop" or not bridge.has_method("confirm_workshop"): return
 			if not (payload.get("token") is int and payload.get("quantity") is int): return
@@ -3207,7 +3311,7 @@ func _command(action: String,payload: Dictionary) -> void:
 			if not result.get("ok", false):
 				bridge.close_interaction()
 				ui.close_modal()
-		"cast_space_close", "shipping_close", "shipping_book_close", "workshop_close":
+		"cast_space_close", "shipping_close", "shipping_book_close", "workshop_close", "movie_offer_close":
 			if action != ui.modal_kind() + "_close": return
 			bridge.close_interaction()
 			ui.close_modal()
@@ -3526,21 +3630,44 @@ func _command(action: String,payload: Dictionary) -> void:
 			result = bridge.animal_select(_int_or(payload.get("area"), -1), _int_or(payload.get("index"), -1), _int_or(payload.get("epoch"), -1))
 			ui.update_animal_selection(result)
 			return
+		"animal_walk":
+			if ui.modal_kind() != "animals": return
+			var page: Dictionary = bridge.nearby_animal_targets(0,1)
+			var target := _as_dict(_as_dict(page.get("farm")).get("next"))
+			var at := _finite_vec2(target.get("actual_pos"),Vector2.INF)
+			if not at.is_finite() or target.get("epoch") != payload.get("epoch") or target.get("index") != payload.get("index") or target.get("area_id") != payload.get("area") or target.get("actual_scene") != state.get("scene_key"):
+				ui.update_animal_action({"ok":false,"message":"它换地方了，再看看身边的动物吧。"})
+				return
+			var path: Array = bridge.path_to(at)
+			if path.is_empty():
+				ui.update_animal_action({"ok":false,"message":"路被挡住了，换条路走走看。"})
+				return
+			# Navigation never queues an interaction. Even if the player arrives
+			# after sunset, a different animal cannot inherit this choice.
+			ui.close_modal()
+			_clear_route()
+			route = path
+			_animal_destination = target.duplicate()
+			_sync_route_visual()
+			_play_sfx("ui_tick")
+			ui.show_route_message(str(target.name))
+			return
 		"animal_action":
 			result = bridge.animal_action(_int_or(payload.get("area"), -1), _int_or(payload.get("index"), -1), _int_or(payload.get("epoch"), -1), str(payload.get("action", "")))
 			_refresh()
-			if _as_bool(result.get("ok", false)) and world_view != null:
-				var ap: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
-				world_view.spawn_burst(ap + Vector2(0, -8), "heart")
-				world_view.spawn_popup(ap + Vector2(0, -16), "♥", Color("ff8aa8"), false)
+			if _as_bool(result.get("ok", false)) and world_view != null and result.get("action") != "inspect_incubation":
+				# The individual responds on its first care transition. Repeated
+				# inspections and later pickups must not replay a player's heart.
 				_play_sfx("pickup")
-			ui.update_animal_action(result)
+			var fresh: Dictionary = bridge.nearby_animal_targets(ui.animal_offset(),ui.ANIMAL_PAGE_SIZE) if result.get("ok") == true else {}
+			ui.update_animal_action(result,fresh)
 			_note_feedback(result)
 			return
 		"let_out_animals", "bring_in_animals":
 			result = bridge.let_out_animals() if action == "let_out_animals" else bridge.bring_in_animals()
 			_refresh()
-			ui.update_animal_action(result)
+			var fresh: Dictionary = bridge.nearby_animal_targets(0,ui.ANIMAL_PAGE_SIZE) if result.get("ok") == true else {}
+			ui.update_animal_action(result,fresh)
 			_note_feedback(result)
 			return
 		"sleep":
@@ -3738,6 +3865,7 @@ func _show_progress(kind: String, error: String = "") -> void:
 		ui.close_modal()
 	_fish_suspend()
 	_progress_kind = kind
+	if is_instance_valid(ui._screening):_sync_projection()
 	var save_state: Dictionary = bridge.snapshot()
 	var layouts_raw: Variant = bridge.call("farm_layouts") if bridge.has_method("farm_layouts") else []
 	var layouts: Array = _as_array(layouts_raw)
@@ -3780,8 +3908,9 @@ func _start_new_life(farm_layout: int = 0) -> void:
 	_clear_route()
 	_refresh_time = 0.0
 	_refresh(true, true)
-	var prefix := "新的一天（%s），从这片海开始。" % chosen_name if not chosen_name.is_empty() else "新的一天，从这片海开始。"
-	ui.show_message(prefix + "上次记录会保留，保存时再决定是否替换。")
+	ui.mark_start()
+	var prefix := "%s · " % chosen_name if not chosen_name.is_empty() else ""
+	ui.show_message(prefix + "已开启新生活。保存时再决定是否替换旧档。")
 
 func _request_save(intent: String) -> void:
 	if not _session_started: return
@@ -3840,6 +3969,7 @@ func _progress_choice(choice: String, payload: Dictionary = {}) -> void:
 					_save_intent = ""
 					_progress_kind = ""
 					ui.close_progress_guard()
+					if is_instance_valid(ui._screening):_sync_projection()
 					_fish_resume_if_unblocked()
 		"overwrite":
 			match choice:
@@ -3909,14 +4039,12 @@ func _notification(what: int) -> void:
 			bridge.move(Vector2.ZERO,0.01)
 			if ui != null and camera != null:
 				_refresh(false)
-		if is_instance_valid(_audio_director) and _audio_director.has_method("set_paused"):
-			_audio_director.call("set_paused", true)
+		_sync_projection()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
 		if _window_focused:
 			return
 		_window_focused = true
-		if is_instance_valid(_audio_director) and _audio_director.has_method("set_paused"):
-			_audio_director.call("set_paused", false)
+		_sync_projection()
 		_fish_resume_if_unblocked()
 
 func _quit_cleanly() -> void:

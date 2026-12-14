@@ -433,15 +433,35 @@ int main() {
     movie.clock.day = 1;
     movie.movieDay = -1;
     const int before = RelationOf(movie, NpcId::Chen);
+    auto& chen = movie.npcs[size_t(NpcId::Chen)];
+    const int talkDay = chen.lastTalkDay;
+    CHECK(!movie.TryInviteMovie(NpcId::Painter, nullptr));
+    CHECK(!movie.TryInviteMovie(NpcId::COUNT, nullptr));
+    CHECK(movie.movieDay == -1 && !chen.met);
     CHECK(movie.TryInviteMovie(NpcId::Chen, nullptr));
+    CHECK(chen.met && chen.lastTalkDay == talkDay);
+    CHECK(!movie.TryInviteMovie(NpcId::Lin, nullptr) && !movie.npcs[size_t(NpcId::Lin)].met);
     CHECK(RelationOf(movie, NpcId::Chen) == before + 8);
     CHECK(!movie.TryInviteMovie(NpcId::Chen, nullptr));
     CHECK(RelationOf(movie, NpcId::Chen) == before + 8);
     World movieReload;
     CHECK(SaveReload(movie, "movie_idempotent", &movieReload));
     CHECK(!movieReload.TryInviteMovie(NpcId::Chen, nullptr));
+    CHECK(movieReload.npcs[size_t(NpcId::Chen)].met);
     CHECK(movieReload.movieDay == movie.AbsDay() &&
           RelationOf(movieReload, NpcId::Chen) == before + 8);
+
+    // Native fixture for the one out-of-season guest and a capped reward.
+    World partners;
+    partners.Init(8507);
+    SetFlag(partners.flags, Flag::Married);
+    partners.spouseId = NpcId::Painter;
+    auto& painter = partners.npcs[size_t(NpcId::Painter)];
+    painter.relation = kRelationCap - 2;
+    CHECK(!NpcInTown(painter.id, GetSeason(partners.clock.day)));
+    CHECK(partners.TryInviteMovie(NpcId::Painter, nullptr));
+    CHECK(painter.met && painter.relation == kRelationCap);
+    CHECK(partners.movieGuest == NpcId::Painter && partners.movieDay == partners.AbsDay());
 
     World joja;
     joja.Init(8505);

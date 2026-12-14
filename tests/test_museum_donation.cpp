@@ -4,6 +4,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <set>
 using namespace tide;
 namespace {
 int checks=0,failures=0;
@@ -40,9 +41,13 @@ void selection_and_legacy() {
   CHECK(r.code==MuseumDonationCode::Donated && r.consumedCount==1 && r.xpDelta==8);
   CHECK(w.inv[0].count==1 && w.inv[5].count==1 && w.inv[5].quality==3 && w.hotbarSel==5);
   reject(w,0,ItemId::ArtFirst,MuseumDonationCode::AlreadyDonated);
+  CHECK(w.PreviewMuseumDonation(0,ItemId::ArtFirst).consumeSlot==-1);
   World fallback=empty();fallback.inv[0]={ItemId::Wood,1,0,0};fallback.inv[9]={ItemId::MinFirst,1,0,2};fallback.hotbarSel=0;
   World explicitItem=fallback;CHECK(fallback.TryDonateMuseum(&message,1));CHECK(explicitItem.DonateMuseum(1,ItemId::MinFirst).code==MuseumDonationCode::Donated);
   CHECK(state(fallback)==state(explicitItem));
+  // Looking again at the last copy must refer to the exhibit, not a missing stack.
+  reject(fallback,1,ItemId::MinFirst,MuseumDonationCode::AlreadyDonated);
+  CHECK(fallback.PreviewMuseumDonation(1,ItemId::MinFirst).consumeSlot==-1);
   // Existing automatic fallback does not skip a donated first specimen.
   fallback.inv[2]={ItemId::MinFirst,1,0,0};fallback.inv[3]={ItemId(int(ItemId::MinFirst)+1),1,0,0};
   const auto unchanged=state(fallback);CHECK(!fallback.TryDonateMuseum(&message,1));CHECK(state(fallback)==unchanged);
@@ -88,6 +93,23 @@ void reward_atomicity() {
   CHECK(shore.DonateMuseum(0,ItemId::RareSpecimen).code==MuseumDonationCode::Donated);
   CHECK(shore.museumN==2 && shore.MuseumArtifactCount()==0 && shore.MuseumMineralCount()==0);
 }
+void catalogue_identity() {
+  static_assert(int(ItemId::ArtFirst) == 141 && int(ItemId::MinFirst) == 194 &&
+                int(ItemId::BookFirst) == 247, "preserve the original save ranges");
+  std::set<std::string> names, notes;
+  for (int n = 0; n < kArtifactN + kMineralN; ++n) {
+    const auto id = ItemId(int(ItemId::ArtFirst) + n);
+    const auto& entry = GetItem(id);
+    CHECK(entry.id == id && entry.sellPrice == (n < kArtifactN ? 24 : 18));
+    CHECK(entry.name && entry.desc);
+    if (!entry.name || !entry.desc) continue;
+    const std::string label(entry.name);
+    CHECK(!label.empty() && label.rfind("文物", 0) != 0 && label.rfind("矿物", 0) != 0);
+    CHECK(names.insert(label).second && label == ItemName(id));
+    CHECK(*entry.desc && notes.insert(entry.desc).second);
+  }
+  CHECK(names.size() == 106 && notes.size() == 106);
+}
 void all_milestones() {
   World typed=empty(),legacy=typed;
   for(int i=0;i<kArtifactN+kMineralN;++i) {
@@ -104,4 +126,4 @@ void all_milestones() {
   CHECK(!(typed.achBits&(1ull<<3)));typed.secretNotes.fill(1);typed.CheckSeasonAchievements();CHECK((typed.achBits&(1ull<<3)));
 }
 }
-int main(){selection_and_legacy();rejected_inputs();reward_atomicity();all_milestones();std::printf("MUSEUM_DONATION_RESULT checks=%d failures=%d\n",checks,failures);return failures?1:0;}
+int main(){catalogue_identity();selection_and_legacy();rejected_inputs();reward_atomicity();all_milestones();std::printf("MUSEUM_DONATION_RESULT checks=%d failures=%d\n",checks,failures);return failures?1:0;}

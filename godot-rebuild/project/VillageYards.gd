@@ -25,7 +25,7 @@ const LOTS := [
 	["trays","herb_court",Vector2(20,-1)],
 	["wood","miner_court",Vector2(-22,2)],
 	["coil","sail_court",Vector2(17,1)],
-	["stop","bus",Vector2(-20,10)]
+	["stop","bus",Vector2(-22,18)]
 ]
 const DYE := [NAVY,TEAL,BLUE,AIR,FOAM]
 var _cache := {}
@@ -485,17 +485,42 @@ func _bamboo() -> void:
 		r(8,11,4,1,BUTTER)
 
 func _post() -> void:
+	# A round enamel stop sign, small timetable and cast-iron shoe.
 	canvas(17,29,29)
-	foundation(3,24,11,5)
-	timber(6,8,5,18,true)
-	r(1,2,15,14,NAVY)
-	r(2,3,13,12,TEAL)
-	r(4,5,9,8,IVORY)
-	r(5,6,7,3,BLUE)
-	r(7,6,1,3,SAND)
-	for x:int in [5,10]: r(x,12,2,2,COAL)
-	r(5,10,2,1,GOLD)
-	r(10,10,2,1,GOLD)
+	foundation(3,25,11,4)
+	r(6,7,5,19,COAL)
+	r(7,10,3,15,TEAL)
+	r(7,12,1,13,FOAM)
+	r(6,23,5,2,STONE)
+	r(6,23,4,1,SLATE)
+	r(4,14,10,8,BARK)
+	r(5,15,8,6,OAK)
+	r(5,15,7,5,SHELL)
+	r(6,16,5,3,IVORY)
+	r(6,16,4,1,RUST)
+	r(6,18,2,1,FOG)
+	dot(10,18,SLATE)
+	oval(8,8,8,8,COAL)
+	oval(8,7,7,7,HONEY)
+	oval(8,7,6,6,TEAL)
+	r(5,3,7,8,WHITE)
+	r(4,4,9,6,IVORY)
+	r(5,5,7,3,BLUE)
+	r(5,5,3,1,FOAM)
+	r(8,5,1,3,SAND)
+	r(6,3,5,1,SAND)
+	for x: int in [5,10]:
+		r(x,11,2,2,COAL)
+		r(x,9,2,1,STRAW)
+		dot(x,9,WHITE)
+	if season==3:
+		r(4,1,8,1,Color("cbdfea"))
+		r(6,0,6,1,Color("e8f1f5"))
+	else:
+		r(4,1,6,1,BUTTER)
+		dot(3,2,LIME)
+	r(2,27,3,1,GREEN if season!=3 else HAZE)
+	dot(2,26,TIP if season!=3 else WHITE)
 
 func flower_box(spec: Dictionary, quarter:int, flowers:Array) -> Texture2D:
 	var kind:=str(spec.get("kind","timber_rect"))

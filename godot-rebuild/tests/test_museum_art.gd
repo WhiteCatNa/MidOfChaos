@@ -59,6 +59,17 @@ func _initialize() -> void:
 			check(piece.get_size()==Vector2i(10,9) and piece.get_used_rect().has_area(),"fits shelf")
 			check(not seen.has(code),"distinct accession "+str(number))
 			seen[code]=true
+			# Compare the mount to a separate lookup of the actual inventory art.
+			var item:Texture2D=art.item((10100 if mineral else 10000)+number-1)
+			if item==null:
+				check(false,"missing catalogue illustration "+str(number))
+				continue
+			var page:=item.get_image()
+			var crop:=page.get_region(page.get_used_rect())
+			var factor:=minf(10./crop.get_width(),9./crop.get_height())
+			crop.resize(roundi(crop.get_width()*factor),roundi(crop.get_height()*factor),Image.INTERPOLATE_NEAREST)
+			var start:=Vector2i((10-crop.get_width())/2,9-crop.get_height())
+			check(digest(piece.get_region(Rect2i(start,crop.get_size())))==digest(crop),"same accession as catalogue "+str(number))
 		check(kit.specimen(mineral,0)==null and kit.specimen(mineral,54)==null,"reject unknown specimen")
 	check(digest(RefArt.original_icon(original,1).get_image())==RefArt.BAIT_OLD,"source bait")
 	var bait: Texture2D = art.item(1)

@@ -23,11 +23,24 @@ func check(ok: bool, label: String) -> bool:
 	return ok
 func state() -> String:
 	return JSON.stringify(b.snapshot())
-func persistent_state() -> String:
+
+# The selection epoch is a transient handle. Check it independently and
+# compare all persistent fields without editing the Bridge's shared cache.
+func saved_herd() -> Dictionary:
+	var result: Dictionary = b.husbandry_data().duplicate(true)
+	var generation: int = result.epoch
+	for animal: Dictionary in result.animals:
+		check(animal.epoch == generation, "every animal has a fresh selection handle")
+		animal.erase("epoch")
+	result.erase("epoch")
+	return result
+
+func persistent_state(for_save := false) -> String:
 	var snapshot: Dictionary = b.snapshot()
 	var values := {}
 	for key in ["day","minute","money","player","inventory","hp","stamina","hotbar","shipping_count","scene_key","husbandry"]:
 		values[key] = snapshot[key]
+	if for_save: values.husbandry = saved_herd()
 	return JSON.stringify(values)
 func serialized(label: String) -> String:
 	serial_counter += 1
@@ -83,10 +96,13 @@ func overnight_return(area: String) -> bool:
 	check(b.sleep(0).ok and b.snapshot().day==day+1,"real bed advances one day")
 	return leave() and enter(area)
 func row(index: int) -> Dictionary:
-	var animals: Array = b.husbandry_data().animals
-	if not check(index>=0 and index<animals.size(),"actual animal index exists"):
-		return {}
-	return animals[index]
+	# Visible rows can be sparse when the rest of the flock is grazing.
+	for animal: Dictionary in b.husbandry_data().animals:
+		if animal.index == index and animal.area == b.snapshot().scene_key:
+			check(true, "actual animal index exists")
+			return animal
+	check(false, "missing animal %d in %s" % [index, b.snapshot().scene_key])
+	return {}
 func capability(index: int, care: bool, collect: bool) -> void:
 	var a := row(index)
 	check(a.has("can_care") and a.has("can_collect"),"stage capability fields exist")
@@ -162,8 +178,10 @@ func normal_loop() -> void:
 	check(row(index).incubating and row(index).incubate_days==1,"one real overnight leaves one day")
 	if not checkpoint("one-day-left"):
 		return
-	var before_load := persistent_state()
-	check(b.load_game().ok and persistent_state()==before_load,"mid-incubation save/load preserves timer and gameplay")
+	var before_load := persistent_state(true)
+	var epoch: int = b.husbandry_data().epoch
+	check(b.load_game().ok and persistent_state(true) == before_load, "mid-incubation save/load preserves timer and gameplay")
+	check(b.husbandry_data().epoch != epoch, "loading invalidates past animal selections")
 	if not overnight_return("coop"):
 		return
 	newborn(index,int(egg.kind),egg.pos)

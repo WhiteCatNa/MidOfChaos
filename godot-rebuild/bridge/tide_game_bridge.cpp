@@ -36,6 +36,8 @@ String format_hhmm(int minute_of_day) {
 }
 const char* display_verb(const tide::World& world,const tide::Interactable& target) {
   switch(target.kind){
+    case InteractKind::MovieDoor:return "进门";
+    case InteractKind::MovieSeat:return world.movieDay==world.AbsDay()?"重看":"邀约";
     case InteractKind::Minecart:return tide::HasFlag(world.flags,tide::Flag::HasMinecart)?"乘坐":"未修好";
     case InteractKind::QuarryRock:return tide::HasFlag(world.flags,tide::Flag::HasQuarry)?"采石":"未修好";
     case InteractKind::FishPond:return world.pondFish==ItemId::None?"投鱼":world.pondRoe?"收取":"查看";
@@ -195,7 +197,16 @@ int compute_item_icon(ItemId id) {
   if(id==ItemId::Clam)return 0;
   for(int i=0;i<12;++i)if(id==kWeapons[i])return 6000+i;
   if(id==ItemId::CopperOre||id==ItemId::IronOre||id==ItemId::GoldOre||id==ItemId::CrystalOre||id==ItemId::Geode||id==ItemId::PrismShard)return 5000+mine_prop_for(id);
-  if(id==ItemId::Slime||id==ItemId::SlimeEgg)return 5100;
+  if(id==ItemId::Slime)return 5100;
+  // Different uses need different silhouettes on the hotbar. These keys
+  // live in the same extra-goods range as the straw hat and oyster spat.
+  if(id==ItemId::Driftwood || id==ItemId::HardWood || id==ItemId::BirdGift ||
+     id==ItemId::InjuredBird || id==ItemId::Sap || id==ItemId::AgedWine ||
+     id==ItemId::FertilizerBest || id==ItemId::SlimeEgg) return 7000+int(id);
+  // Older saves have a second ID for these two fruits. Give them their
+  // matching crop art without changing inventory or save semantics.
+  if(id==ItemId::AncientFruit)return 2000+int(tide::CropId::Ancient);
+  if(id==ItemId::StarFruit)return 2000+int(tide::CropId::Starfruit);
   if(id==ItemId::Bait)return 1;
   if(id==ItemId::BaitDeluxe)return 9049;
   if(id==ItemId::SeedClam)return 2;
@@ -212,20 +223,24 @@ int compute_item_icon(ItemId id) {
   if(id==ItemId::SprinklerFine)return 3004;
   if(id==ItemId::SprinklerBest)return 3005;
   if(id==ItemId::Fertilizer)return 3006;
-  if(id==ItemId::FertilizerFine||id==ItemId::FertilizerBest)return 3007;
+  if(id==ItemId::FertilizerFine)return 3007;
   if(id==ItemId::SpeedGro)return 3008;
   if(id==ItemId::ChestKit)return 3010;
   for(int i=0;i<7;++i)if(id==kMachineKits[i])return 4000+i;
-  if(id==ItemId::Wine||id==ItemId::AgedWine)return 4007;
+  if(id==ItemId::Wine)return 4007;
   if(id==ItemId::Pickle)return 4008;
   if(id==ItemId::Honey)return 4009;
   if(id==ItemId::Mushroom)return 4010;
   if(id==ItemId::MapleSyrup)return 4011;
   if(id==ItemId::Jam)return 4012;
   if(id==ItemId::PineTar)return 4013;
-  if(id==ItemId::OakResin||id==ItemId::Sap)return 4014;
-  if(id==ItemId::Wood||id==ItemId::Driftwood||id==ItemId::HardWood)return 4;
-  if(id==ItemId::Stone||tide::IsMineral(id))return 5;
+  if(id==ItemId::OakResin)return 4014;
+  if(id==ItemId::Wood)return 4;
+  // Keep 161..213 and 5 as the archived, generic museum icons.
+  // Item IDs, including donations in existing saves, are unchanged.
+  if(tide::IsArtifact(id))return 10000+int(id)-int(ItemId::ArtFirst);
+  if(tide::IsMineral(id))return 10100+int(id)-int(ItemId::MinFirst);
+  if(id==ItemId::Stone)return 5;
   if(id==ItemId::Plank)return 6;
   if(id==ItemId::Seaweed||tide::IsCropHarvest(id))return 7;
   // Use the catch catalogue's order. Icon numbers are not item IDs and
@@ -334,6 +349,7 @@ bool walkable_in(const tide::World& world,Vector2 at) {
 const char* scene_key(Scene s) {
   switch(s) { case Scene::Home:return "home"; case Scene::Shop:return "shop";
     case Scene::Carpenter:return "carpenter";
+    case Scene::Movie:return "movie";
     case Scene::Saloon:return "saloon"; case Scene::Mine:return "mine";
     case Scene::Coop:return "coop"; case Scene::Barn:return "barn";
     case Scene::Museum:return "museum"; case Scene::Smith:return "smith";case Scene::Hall:return "hall";case Scene::Greenhouse:return "greenhouse";case Scene::Joja:return "joja";case Scene::Desert:return "desert";case Scene::Skull:return "skull"; default:return "overworld"; }
@@ -341,6 +357,7 @@ const char* scene_key(Scene s) {
 const char* scene_name(Scene s) {
   switch(s) { case Scene::Home:return "外婆的小屋"; case Scene::Shop:return "渔具铺";
     case Scene::Carpenter:return "木工棚";
+    case Scene::Movie:return "影院";
     case Scene::Saloon:return "阿珍的餐厅"; case Scene::Mine:return "潮窟";
     case Scene::Coop:return "鸡舍"; case Scene::Barn:return "牲口棚";
     case Scene::Museum:return "标本屋"; case Scene::Smith:return "铁匠铺";case Scene::Hall:return "公所";case Scene::Greenhouse:return "暖棚";case Scene::Joja:return "潮贸";case Scene::Desert:return "荒滩";case Scene::Skull:return "深穴"; default:return "潮间村"; }
@@ -376,6 +393,7 @@ void TideGameBridge::_bind_methods() {
   ClassDB::bind_method(D_METHOD("transfer_shipping","token","from_bin","slot","quantity"),&TideGameBridge::transfer_shipping);
   ClassDB::bind_method(D_METHOD("confirm_cast","token"),&TideGameBridge::confirm_cast);
   ClassDB::bind_method(D_METHOD("confirm_shipping","token","quantity"),&TideGameBridge::confirm_shipping);
+  ClassDB::bind_method(D_METHOD("confirm_movie","token","guest_id"),&TideGameBridge::confirm_movie);
   ClassDB::bind_method(D_METHOD("confirm_workshop","token","quantity"),&TideGameBridge::confirm_workshop);
   ClassDB::bind_method(D_METHOD("museum_data","selected_item_id"),&TideGameBridge::museum_data);
   ClassDB::bind_method(D_METHOD("museum_donate","item_id","revision"),&TideGameBridge::museum_donate);
@@ -1485,10 +1503,10 @@ void TideGameBridge::set_save_path(const String& path) {
   save_path_=next;
 }
 bool TideGameBridge::supported_scene(Scene s) const {
-  return s==Scene::Overworld || s==Scene::Home || s==Scene::Shop || s==Scene::Carpenter || s==Scene::Saloon || s==Scene::Mine || s==Scene::Coop || s==Scene::Barn || s==Scene::Museum || s==Scene::Smith || s==Scene::Hall || s==Scene::Greenhouse || s==Scene::Joja || s==Scene::Desert || s==Scene::Skull;
+  return s==Scene::Overworld || s==Scene::Home || s==Scene::Shop || s==Scene::Carpenter || s==Scene::Movie || s==Scene::Saloon || s==Scene::Mine || s==Scene::Coop || s==Scene::Barn || s==Scene::Museum || s==Scene::Smith || s==Scene::Hall || s==Scene::Greenhouse || s==Scene::Joja || s==Scene::Desert || s==Scene::Skull;
 }
 void TideGameBridge::close_interaction() {
-  shipping_token_ = book_token_ = workshop_token_ = cast_token_ = 0;
+  shipping_token_ = book_token_ = workshop_token_ = cast_token_ = movie_token_ = 0;
   work_order_ = WorkOrder::None;
   active_npc_=-1;trade_open_=false;trade_kind_=-1;selected_animal_area_=-1;selected_animal_index_=-1;museum_close();joja_close();hall_close();geode_open_=false;journal_epoch_=0;journal_event_seq_=0; }
 void TideGameBridge::tick(double delta) {
@@ -1885,9 +1903,9 @@ Dictionary TideGameBridge::husbandry_data_for(const tide::Interactable& focus) c
   const bool auto_feed=tide::HasFlag(world_.flags,tide::Flag::HasAutoFeed);
   const bool auto_collect=world_.autoCollect;
   const bool near_door=near_husbandry_door(world_);
-  bool adult=false, out=false;
+  bool adult=false, out=false, inside=false;
   for(const auto* herd:{&world_.coopAnimals,&world_.barnAnimals})for(const auto& a:*herd)
-    if(a.CanCare()){adult=true;out=out||a.outside;}
+    if(a.CanCare()){adult=true;out=out||a.outside;inside=inside||!a.outside;}
   const bool weather=world_.forecast.weather!=tide::Weather::Rain && world_.forecast.weather!=tide::Weather::Storm &&
       world_.forecast.weather!=tide::Weather::Typhoon && tide::GetSeason(world_.clock.day)!=tide::Season::Winter;
   const bool daytime=world_.clock.minute>=360.f&&world_.clock.minute<1080.f;
@@ -1951,6 +1969,13 @@ Dictionary TideGameBridge::husbandry_data_for(const tide::Interactable& focus) c
   data[k_.available]=coop||barn;
   data[k_.area]=coop?"coop":barn?"barn":"";
   data[k_.epoch]=animal_epoch_;
+  const auto* egg_in_machine=world_.IncubatingEgg();
+  data["incubation_days"]=egg_in_machine?egg_in_machine->incubateDays:0;
+  if(coop && egg_in_machine) {
+    data["incubation_name"]=item_name_str(world_.AnimalProduct(egg_in_machine->kind));
+    data[k_.incubation_icon]=item_icon(world_.AnimalProduct(egg_in_machine->kind));
+    data["hatch_in_barn"]=egg_in_machine->kind==tide::AnimalKind::Dinosaur;
+  }
   Array animals,facilities;
   struct Group { tide::AnimalPresence p; int count=0; };
   std::vector<Group> groups;
@@ -2016,7 +2041,8 @@ Dictionary TideGameBridge::husbandry_data_for(const tide::Interactable& focus) c
   data[k_.animals]=animals;data[k_.facilities]=facilities;
   data[k_.auto_feed]=auto_feed;
   data[k_.auto_collect]=auto_collect;
-  data[k_.can_release_animals]=near_door&&adult&&weather&&daytime;
+  data["near_gate"]=near_door;
+  data[k_.can_release_animals]=near_door&&inside&&weather&&daytime;
   data[k_.can_bring_in_animals]=near_door&&out;
   data[k_.pasture_reason]=str(!near_door?"走近棚舍门。":!adult?"还没有可以放牧的动物。":!weather?"天气不适合放牧。":!daytime?"夜间动物留在棚里。":"");
   cached_husbandry_layout_=world_.layoutId;cached_husbandry_scene_=world_.scene;
@@ -2055,22 +2081,92 @@ Dictionary TideGameBridge::pet_animal(int64_t index){
 Dictionary TideGameBridge::nearby_animal_targets(int64_t offset,int64_t limit) const {
   if(offset<0||limit<=0||limit>64)return result(false,"选择范围无效。");
   const auto all=world_.AnimalPresences();
-  Array rows;int64_t total=0;
-  for(const auto& p:all){
-    if(p.scene!=world_.scene||tide::Dist(world_.player,p.pos)>p.radius)continue;
+  // Individual rows are paged; the overview counts everyone, including
+  // those inside either building and multiple animals at the same point.
+  Array rows;
+  int64_t total=0;
+  struct Totals {
+    int adults=0, ready=0, fed=0, petted=0, outside=0, eggs=0, left=0;
+    Dictionary data() const {
+      Dictionary d;
+      d["adults"]=adults; d["ready"]=ready; d["fed"]=fed; d["petted"]=petted;
+      d["outside"]=outside; d["eggs"]=eggs; d["left"]=left;
+      return d;
+    }
+  };
+  Totals farm, houses[2];
+  Array pasture_kinds;
+  const tide::AnimalPresence* next=nullptr;
+  float nearest=std::numeric_limits<float>::max();
+  Dictionary hatch;
+  for(const auto& p:all) {
+    const auto& herd=p.ref.area==0?world_.coopAnimals:world_.barnAnimals;
+    const auto& a=herd[size_t(p.ref.index)];
+    for(Totals* t:{&farm,&houses[p.ref.area]}) {
+      if(a.incubating){ ++t->eggs; continue; }
+      ++t->adults;
+      t->outside+=p.scene==Scene::Overworld;
+      t->ready+=a.CanCollect(); t->fed+=a.fed; t->petted+=a.petted;
+      t->left+=a.NeedsCare(p.scene==Scene::Overworld);
+    }
+    // Art only, at most the two standard houses; no remote action handles.
+    if(p.scene==Scene::Overworld && pasture_kinds.size()<16) pasture_kinds.append(int(a.kind));
+    if(a.incubating && hatch.is_empty()) {
+      hatch[k_.name]=animal_name_str(a.kind);
+      hatch[k_.area_id]=p.ref.area; hatch[k_.incubate_days]=a.incubateDays;
+      hatch[k_.product_icon]=item_icon(world_.AnimalProduct(a.kind));
+    }
+    if(p.scene!=world_.scene) continue;
+    const float distance=tide::Dist(world_.player,p.pos);
+    if(distance>p.radius) {
+      if(a.NeedsCare(p.scene==Scene::Overworld) && distance<nearest) { next=&p; nearest=distance; }
+      continue;
+    }
     if(total>=offset&&total-offset<limit){
-      const auto& herd=p.ref.area==0?world_.coopAnimals:world_.barnAnimals;
-      const auto& a=herd[size_t(p.ref.index)];
+      const auto product=world_.AnimalProduct(a.kind);
       Dictionary row;row[k_.area_id]=p.ref.area;row[k_.area]=p.ref.area==0?"coop":"barn";
       row[k_.index]=p.ref.index;row[k_.epoch]=animal_epoch_;row[k_.actual_scene]=str(scene_key(p.scene));
       row[k_.actual_pos]=vec(p.pos);row[k_.name]=animal_name_str(a.kind);row[k_.kind]=int(a.kind);
       row[k_.incubating]=a.incubating;row[k_.incubate_days]=a.incubateDays;
-      row[k_.can_care]=a.CanCare();row[k_.can_collect]=a.CanCollect();rows.append(row);
+      row[k_.can_care]=a.CanCare();row[k_.can_collect]=a.CanCollect();
+      row[k_.fed]=a.fed;row[k_.petted]=a.petted;row[k_.mood]=a.mood;
+      row[k_.produce_ready]=a.produceReady;row["needs_care"]=a.NeedsCare(p.scene==Scene::Overworld);
+      row[k_.product_id]=int(product);row[k_.product_name]=item_name_str(product);
+      row[k_.product_icon]=item_icon(product);
+      if(a.incubating) row[k_.incubation_icon]=item_icon(product);
+      if(a.CanCare()) row["pet_mood"]=a.MoodAfterPet();
+      if(a.CanCollect()) {
+        const auto quality=tide::Animal::QualityAt(a.mood);
+        const auto after_pet=tide::Animal::QualityAt(a.MoodAfterPet());
+        row[k_.quality]=quality;row[k_.quality_name]=quality_name_str(quality);
+        row["pet_quality"]=after_pet;row["pet_quality_name"]=quality_name_str(after_pet);
+        row["has_room"]=world_.CanAddItem(product,1,world_.AbsDay(),quality);
+        row["room_after_pet"]=world_.CanAddItem(product,1,world_.AbsDay(),after_pet);
+      }
+      rows.append(row);
     }
     ++total;
   }
   Dictionary d=result(true,"");d[k_.epoch]=animal_epoch_;d[k_.total]=total;d[k_.offset]=offset;
-  d[k_.next_offset]=(offset<total && limit<total-offset)?offset+limit:-1;d[k_.animals]=rows;return d;
+  d[k_.next_offset]=(offset<total && limit<total-offset)?offset+limit:-1;d[k_.animals]=rows;
+  Dictionary counts=farm.data();
+  counts["pasture_kinds"]=pasture_kinds;
+  counts["coop"]=houses[0].data();counts["barn"]=houses[1].data();
+  counts["hatch"]=hatch; counts["near_gate"]=near_husbandry_door(world_);
+  counts["winter"]=tide::GetSeason(world_.clock.day)==tide::Season::Winter;
+  counts["rain"]=world_.forecast.weather==tide::Weather::Rain ||
+      world_.forecast.weather==tide::Weather::Storm || world_.forecast.weather==tide::Weather::Typhoon;
+  if(next) {
+    const auto& herd=next->ref.area==0?world_.coopAnimals:world_.barnAnimals;
+    const auto& a=herd[size_t(next->ref.index)];
+    Dictionary hint;
+    hint[k_.area_id]=next->ref.area; hint[k_.index]=next->ref.index; hint[k_.epoch]=animal_epoch_;
+    hint[k_.actual_pos]=vec(next->pos); hint[k_.actual_scene]=str(scene_key(next->scene));
+    hint[k_.name]=animal_name_str(a.kind); hint[k_.kind]=int(a.kind);
+    counts["next"]=hint;
+  }
+  d["farm"]=counts;
+  return d;
 }
 Dictionary TideGameBridge::animal_select(int64_t area,int64_t index,int64_t epoch){
   if(epoch!=animal_epoch_||area<0||area>1||index<0||index>std::numeric_limits<int>::max())
@@ -2099,7 +2195,15 @@ Dictionary TideGameBridge::animal_action(int64_t area,int64_t index,int64_t epoc
        before.petted!=after.petted||before.mood!=after.mood;
   }
   Dictionary d=result(ok,message);d[k_.kind]="husbandry_action";d[k_.area_id]=area;d[k_.index]=index;
-  d[k_.action]=action=="pet"?"pet":!before.CanCare()?"inspect_incubation":before.CanCollect()?"collect":"care";
+  if(action=="pet") d[k_.action]="pet";
+  else if(!before.CanCare()) d[k_.action]="inspect_incubation";
+  else if(before.CanCollect()) d[k_.action]="collect";
+  else d[k_.action]=(before.fed || p.scene==Scene::Overworld)?"pet":"care";
+  if(ok && action=="care" && before.CanCollect()) {
+    const auto product=world_.AnimalProduct(before.kind);
+    d[k_.product_name]=item_name_str(product); d[k_.product_icon]=item_icon(product);
+    d[k_.quality_name]=quality_name_str(tide::Animal::QualityAt(before.mood));
+  }
   return d;
 }
 Dictionary TideGameBridge::let_out_animals(){
@@ -2334,6 +2438,12 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   const size_t scene_idx=static_cast<size_t>(world_.scene);
   s[k_.scene_key]=scene_idx<kSceneCacheCount?str_cache_.scene_keys[scene_idx]:String(scene_key(world_.scene));
   s[k_.scene_name]=scene_idx<kSceneCacheCount?str_cache_.scene_names[scene_idx]:str(scene_name(world_.scene));
+  if(world_.scene==Scene::Movie) {
+    const bool replay=world_.movieDay==world_.AbsDay();
+    s["movie_today"]=replay;
+    s["movie_guest"]=replay?int(world_.movieGuest):-1;
+    s["movie_title"]=str(tide::MovieTitle(season));
+  }
   const int museum_limit=std::clamp(world_.museumN,0,int(world_.museum.size()));
   const ItemId museum_last=museum_limit>0?world_.museum[size_t(museum_limit-1)]:ItemId::None;
   if(!cached_museum_valid_ || cached_museum_n_!=world_.museumN || cached_museum_last_!=museum_last){
@@ -2482,12 +2592,15 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
   }
   const bool precast_target=fishingScene && fishingSpot && !fishing_busy() && can_walk(vec(world_.player));
   if(!cached_prompt_valid_ || cached_prompt_kind_!=q.kind || cached_prompt_index_!=q.index ||
+     cached_prompt_animal_area_!=q.animalArea ||
      cached_prompt_pos_.x!=q.pos.x || cached_prompt_pos_.y!=q.pos.y ||
      cached_prompt_title_!=prompt_title_cstr || cached_prompt_verb_!=prompt_verb_cstr ||
      cached_prompt_precast_!=precast_target){
     Dictionary prompt;
     prompt[k_.title]=str(prompt_title_cstr);prompt[k_.verb]=str(prompt_verb_cstr);prompt[k_.pos]=vec(q.pos);
     prompt[k_.kind]=int(q.kind);prompt[k_.index]=q.index;
+    if(q.kind==InteractKind::Animal) prompt[k_.animal_area]=q.animalArea;
+    cached_prompt_animal_area_=q.animalArea;
     prompt[k_.is_fishing_precast_target]=precast_target;
     cached_prompt_kind_=q.kind;cached_prompt_index_=q.index;cached_prompt_pos_=q.pos;
     cached_prompt_title_.assign(prompt_title_cstr);cached_prompt_verb_.assign(prompt_verb_cstr);
@@ -2837,7 +2950,11 @@ Dictionary TideGameBridge::build_snapshot(bool check_save_disk) const {
     place("hall_board",tide::InteriorBundle());place("interior_door",tide::InteriorDoor());
     if(world_.scene==Scene::Overworld){place("joja",world_.PlayPlace(InteractKind::JojaDoor));place("bus",world_.PlayPlace(InteractKind::SkullDoor));
       place("minecart",world_.PlayPlace(InteractKind::Minecart));place("quarry",world_.PlayPlace(InteractKind::QuarryRock));place("pond",tide::FishPondPlace(world_.layoutId));}
-    if (world_.scene == Scene::Overworld) place("festival", tide::FestivalStallPlace(world_.layoutId));
+    if (world_.scene == Scene::Overworld) {
+      place("festival", tide::FestivalStallPlace(world_.layoutId));
+      place("movie", world_.PlayPlace(InteractKind::MovieDoor));
+    }
+    if (world_.scene == Scene::Movie) place("movie_seat", world_.PlayPlace(InteractKind::MovieSeat));
     if(world_.scene==Scene::Carpenter){
       place("carpenter_desk",tide::InteriorDesk());
       place("wood_pile",tide::InteriorWoodPile());
@@ -3117,6 +3234,78 @@ Dictionary TideGameBridge::append_note_results(Dictionary d,const std::array<uin
   if(observation_id>=0&&observation_id<int(before.size())&&before[size_t(observation_id)]){Dictionary note;note[k_.note_id]=observation_id;note[k_.content_key]=String("secret_note:")+String::num_int64(observation_id);note[k_.title]=str(tide::SecretNoteReadingTitle(observation_id));note[k_.text]=str(tide::SecretNoteReadingObservation(observation_id));observations.append(note);}
   d[k_.note_observations]=observations;d[k_.new_notes]=discovered;return d;
 }
+// Only the local cast is on the ticket. A seasonal visitor leaves in
+// autumn. A spouse remains available, as in World::TryInviteMovie.
+bool TideGameBridge::movie_guest_allowed(tide::NpcId id) const {
+  using N=tide::NpcId;
+  if(id>=N::COUNT)return false;
+  if(world_.movieDay==world_.AbsDay())return id==world_.movieGuest;
+  if(tide::HasFlag(world_.flags,tide::Flag::Married)&&world_.spouseId==id)return true;
+  if(!tide::NpcInTown(id,tide::GetSeason(world_.clock.day))||id>N::Jun)return false;
+  if(world_.layoutId==tide::LayoutId::Coastal)return true;
+  return id!=N::Fu&&id!=N::Teacher&&id!=N::He&&id!=N::Jun&&id!=N::Painter;
+}
+
+Dictionary TideGameBridge::movie_offer() {
+  if(world_.scene!=Scene::Movie||!can_walk(vec(world_.player)))
+    return result(false,"请先走近影院的座位。");
+  Array guests;
+  for(const auto& n:world_.npcs) {
+    if(!movie_guest_allowed(n.id))continue;
+    Dictionary guest;
+    guest[k_.id]=int(n.id);
+    guest[k_.name]=npc_name_str(n.id);
+    guest[k_.role]=npc_role_str(n.id);
+    guest[k_.hearts]=tide::HeartsOf(n.relation);
+    guest[k_.relation]=n.relation;
+    guest["known"]=n.met;
+    guests.append(guest);
+  }
+  if(guests.is_empty())return result(false,"这场放映还没有合适的同行人。");
+  movie_offer_day_=world_.AbsDay();
+  if(movie_sequence_==std::numeric_limits<int64_t>::max())movie_sequence_=0;
+  movie_token_=++movie_sequence_;
+  const auto season=tide::GetSeason(world_.clock.day);
+  Dictionary row=result(true,"");
+  row[k_.kind]="movie_offer";
+  row[k_.token]=movie_token_;
+  row[k_.title]=str(tide::MovieTitle(season));
+  row[k_.season]=int(season);
+  row["replay"]=world_.movieDay==movie_offer_day_;
+  row["guests"]=guests;
+  return row;
+}
+
+Dictionary TideGameBridge::confirm_movie(int64_t token,int64_t guest_id) {
+  if(!movie_token_||token!=movie_token_)return result(false,"这张电影票已经收起来了。");
+  movie_token_=0;
+  if(fishing_busy()||world_.scene!=Scene::Movie||!can_walk(vec(world_.player))||
+      movie_offer_day_!=world_.AbsDay()||query(world_.player).kind!=InteractKind::MovieSeat)
+    return result(false,"请回到座位旁重新选场。");
+  if(guest_id<0||guest_id>=int(tide::NpcId::COUNT))
+    return result(false,"票上没有这位观众。");
+  const auto id=static_cast<tide::NpcId>(guest_id);
+  const auto person=std::find_if(world_.npcs.begin(),world_.npcs.end(),
+      [id](const auto& n){return n.id==id;});
+  if(person==world_.npcs.end()||!movie_guest_allowed(id))
+    return result(false,"请从这场的名单中选一位同行人。");
+  const bool replay=world_.movieDay==movie_offer_day_;
+  const int initial=person->relation;
+  std::string message;
+  if(!replay&&!world_.TryInviteMovie(id,&message))return result(false,message);
+  // A repeat only shows the film. Never replay a relationship or achievement.
+  const auto season=tide::GetSeason(world_.clock.day);
+  Dictionary row=result(true,"");
+  row[k_.kind]="movie_show";
+  row[k_.title]=str(tide::MovieTitle(season));
+  row[k_.season]=int(season);
+  row["guest_id"]=int(id);
+  row["guest_name"]=npc_name_str(id);
+  row["gain"]=person->relation-initial;
+  row["replay"]=replay;
+  return row;
+}
+
 Dictionary TideGameBridge::workshop_offer(int index) {
   if (world_.scene != Scene::Carpenter || !can_walk(vec(world_.player)))
     return result(false, "请走到木工桌或木材架旁。");
@@ -3400,6 +3589,14 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact,bool 
       d[k_.kind]=it.kind==InteractKind::Minecart?"minecart":it.kind==InteractKind::QuarryRock?"quarry":"fish_pond";
       return d;
     }
+    case InteractKind::MovieDoor:{
+      if(world_.scene!=Scene::Overworld)return result(false,"请从街口进入影院。");
+      const auto message=world_.Act(it,nullptr,&fact);
+      Dictionary d=result(world_.scene==Scene::Movie,message);
+      d[k_.kind]="movie_enter";
+      return d;
+    }
+    case InteractKind::MovieSeat:return movie_offer();
     case InteractKind::JojaDoor:{
       if(world_.scene!=Scene::Overworld)return result(false,"请从主街进入潮贸。");
       const auto message=world_.Act(it,nullptr,&fact);Dictionary d=result(world_.scene==Scene::Joja,message);d[k_.kind]="joja_enter";return d;
@@ -3454,8 +3651,12 @@ Dictionary TideGameBridge::interact_committed(tide::ActionCommitFact& fact,bool 
     }
     case InteractKind::Incubator:{
       if(world_.scene!=Scene::Coop)return result(false,"请到鸡舍的孵化器旁。");
+      // The player-facing prompt switches to inspection while occupied.
+      // Direct insertion still returns false and never consumes another egg.
+      const bool inspect=choose_quantity && world_.IncubatingEgg()!=nullptr;
       std::string message;const bool ok=world_.TryIncubate(&message);
-      Dictionary d=result(ok,message);d[k_.kind]="husbandry_action";d[k_.action]="incubate";return d;
+      Dictionary d=result(ok||inspect,message);d[k_.kind]="husbandry_action";
+      d[k_.action]=inspect?"inspect_incubation":"incubate";return d;
     }
     case InteractKind::AutoFeeder:{
       if(world_.scene!=Scene::Coop)return result(false,"请到鸡舍的自动喂食器旁。");

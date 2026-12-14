@@ -50,6 +50,7 @@ func lay(ground: Image, geometry: Dictionary, farm: Array, quarter: int, world_s
 	for piece: Array in EDGE:
 		if not points.has(piece[0]): continue
 		_retaining_wall(Vector2i((points[piece[0]]+piece[1])*2.),piece[2]*2)
+	_workyard(points)
 	_field(farm)
 
 func _wear(p:Vector2,radius:Vector2,strength:float) -> void:
@@ -132,3 +133,46 @@ func _field(farm: Array) -> void:
 		r(x,y,2+k%3,1,colors[0] if k%4 else colors[2])
 		r(x+1,y-1,1,1,colors[3])
 		if k%3:dot(x+3,y-1,colors[2])
+
+# A soft track worn between the pasture, the drying yard and the apiary.
+# Both empty stakes and finished workshop tools share the same ground.
+# It is baked beneath the real roads and never marks a hard footstep.
+func _workyard(points: Dictionary) -> void:
+	for key: String in ["hive","tapper","keg","jar","mushroom_box","recycle"]:
+		if not points.has(key): continue
+		var p: Vector2=points[key]
+		_wear(p+Vector2(0,1),Vector2(10.,6.5),.97)
+		var centre := Vector2i(p*2.)
+		for i: int in 15:
+			var n := C._hash(centre.x,i,salt)
+			var x := centre.x+n%36-17
+			var y := centre.y+(n/39)%13-5
+			var ink: Color=STUBBLE[season][1 if n%2 else 3]
+			r(x,y,1+n%3,1,ink)
+			if n%4==1: dot(x+1,y+1,MOSS[season])
+		if key=="hive" or key=="tapper": continue
+		# Two stones, offset at each workstation.
+		for j: int in 2:
+			var n := C._hash(j,centre.x,salt)
+			var x := centre.x-10+j*10+n%3
+			var y := centre.y+4+(n/7)%3
+			oval(x+3,y,4,2,GREY)
+			oval(x+3,y-1,4,2,SILL)
+			r(x+1,y-2,6,1,SHELL if season!=3 else WHITE)
+			dot(x,y-1,IVORY)
+	if points.get("keg")!=Vector2(184,334) or points.get("recycle")!=Vector2(232,334): return
+	# Curves are interrupted by pockets of clover rather than a square plot.
+	for i: int in 16:
+		var p:=Vector2(158.+5.4*i,319.+minf(19.,i*3.)+1.7*sin(i*.72))
+		_wear(p,Vector2(7.,4.5),.54)
+	for j: int in 6:
+		var p:=Vector2(179.+j*.8,314.+j*4.)
+		_wear(p,Vector2(4.5,5.),.51)
+	for i: int in 42:
+		var n:=C._hash(i,703,salt)
+		var x:=349+n%130
+		var y:=651+(n/127)%6 if i%2==0 else 684+(n/71)%6
+		if x<370 and i%2==0:continue
+		r(x,y,3,1,MOSS[season])
+		r(x+1,y-2,1,2,STUBBLE[season][2])
+		if n%3==0: r(x+2,y-2,2,1,STUBBLE[season][3])

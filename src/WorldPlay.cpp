@@ -966,6 +966,9 @@ bool World::TryInviteMovie(NpcId id, std::string* msg) {
   const int cap = CanMarry(id) ? kRelationCap : (kFriendHeartMax * kRelationPerHeart);
   for (auto& n : npcs)
     if (n.id == id) {
+      // A screening counts as meeting this neighbour. Leave the day's
+      // conversation, introductions and their separate quests untouched.
+      n.met = true;
       n.relation = ClampInt(n.relation + 8, 0, cap);
       MaybeHeartEvent(n);
       break;
@@ -1293,7 +1296,21 @@ bool World::TryHarvestMachine(int index, std::string* msg) {
   return true;
 }
 
+const Animal* World::IncubatingEgg() const {
+  // One incubator serves both houses, regardless of where the egg is kept.
+  for (const auto* herd : {&coopAnimals, &barnAnimals})
+    for (const auto& a : *herd)
+      if (a.incubating) return &a;
+  return nullptr;
+}
+
 bool World::TryIncubate(std::string* msg) {
+  if (const auto* egg = IncubatingEgg()) {
+    if (msg) *msg = std::string(AnimalName(egg->kind)) + "还要孵" +
+                    std::to_string(egg->incubateDays) + "天，" +
+                    (egg->kind == AnimalKind::Dinosaur ? "到牲口棚看它吧。" : "到鸡舍看它吧。");
+    return false;
+  }
   const ItemId hand = HotbarItem();
   if (hand != ItemId::Egg && hand != ItemId::DuckEgg && hand != ItemId::DinoEgg &&
       hand != ItemId::VoidEgg && hand != ItemId::BrownEgg) {
@@ -1301,14 +1318,6 @@ bool World::TryIncubate(std::string* msg) {
     return false;
   }
   auto& dest = (hand == ItemId::DinoEgg) ? barnAnimals : coopAnimals;
-  for (const auto* herd : {&coopAnimals, &barnAnimals}) {
-    for (const auto& existing : *herd) {
-      if (existing.incubating) {
-        if (msg) *msg = "孵化器里已经有蛋在孵了。";
-        return false;
-      }
-    }
-  }
   constexpr size_t kAnimalCapacity = 8;
   if (dest.size() >= kAnimalCapacity) {
     if (msg) *msg = "棚里已经没有空位了。";
@@ -1329,7 +1338,7 @@ bool World::TryIncubate(std::string* msg) {
   a.pos = {40.f + float(dest.size()) * 12.f, 64.f};
   dest.push_back(a);
   CheckSeasonAchievements();
-  if (msg) *msg = "蛋进孵化器了。";
+  if (msg) *msg = a.kind == AnimalKind::Dinosaur ? "恐龙蛋入孵了。两天后去牲口棚看它吧。" : "蛋入孵了。两天后去鸡舍看它吧。";
   return true;
 }
 
@@ -1345,8 +1354,15 @@ bool World::TryPetAnimal(int barn, int index, std::string* msg) {
     if (msg) *msg = "今天已经摸过了。";
     return false;
   }
+  // Petting a grazing animal completes its meal. A queued outing, a
+  // blocked site or a neighbouring animal in the same shed never counts.
+  if (a.outside && scene == Scene::Overworld) {
+    AnimalPresence p;
+    if (AnimalPresenceAt({barn, index}, &p) && p.scene == Scene::Overworld) a.fed = true;
+  }
+  a.mood = a.MoodAfterPet();
   a.petted = true;
-  a.mood = ClampInt(a.mood + 12, 0, 100);
+  if (a.kind == AnimalKind::Dinosaur) CheckSeasonAchievements();
   if (msg) *msg = "它靠过来。";
   return true;
 }
@@ -1374,17 +1390,6 @@ bool World::TryLetOutAnimals(std::string* msg) {
   }
   if (msg) *msg = ok ? (rain ? "雨天关棚。" : "两处棚舍的动物去吃草了。") : "冬天没有青草。";
   return ok && !rain;
-}
-
-bool World::TryBringInAnimals(std::string* msg) {
-  bool changed = false;
-  auto bringIn = [&](Animal& a) {
-    if (a.CanCare() && a.outside) { a.outside = false; changed = true; }
-  };
-  for (auto& a : coopAnimals) bringIn(a);
-  for (auto& a : barnAnimals) bringIn(a);
-  if (msg) *msg = changed ? "两处棚舍的动物今天回棚了。" : "没有需要收回的动物。";
-  return changed;
 }
 
 void World::TickPlayDaily() {

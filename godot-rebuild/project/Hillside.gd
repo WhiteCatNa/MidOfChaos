@@ -14,7 +14,6 @@ func make(key: String) -> Image:
 		"cart": _cart()
 		"bus": _bus()
 		"stone": _stone()
-		"pool": _pool()
 		_: return null
 	return img
 
@@ -276,51 +275,17 @@ func _bus() -> void:
 	r(34,11,28,11,LINE)
 	r(35,12,26,9,STRAW)
 	r(36,13,24,7,DEEP)
+	# A coastal route enamel: two stops connected by waves, with a gull.
+	for xx: int in [39,56]:
+		oval(xx,16,2,2,HONEY)
+		r(xx-1,15,3,2,LIME)
+		dot(xx,16,EMBER)
+	for xx: int in [42,46,50]:
+		r(xx,17,2,1,FOAM)
+		r(xx+2,18,2,1,FOAM)
+	r(45,14,2,1,IVORY)
+	dot(47,15,IVORY)
+	r(48,14,2,1,IVORY)
 	if season==3:
 		r(11,13,20,1,FROST)
 		r(65,12,18,2,SNOW)
-
-func _pool() -> void:
-	canvas(52,28,576)
-	var cold := season==3
-	oval(26,15,25,12,ROOT if not cold else SLATE)
-	oval(26,14,25,12,STONE)
-	oval(26,13,24,11,SILL)
-	for i: int in range(21):
-		var a := TAU*i/21
-		var px := roundi(26+22*cos(a))
-		var py := roundi(13+10*sin(a))
-		var k := C._hash(i,17,11)
-		oval(px,py,3,3,STONE)
-		oval(px,py-1,3,2,GREY)
-		oval(px-1,py-2,2,1,FROST if cold else SILL if k%2 else SHELL)
-		if k%3==1: dot(px-2,py-2,SNOW if cold else IVORY)
-	oval(26,12,20,9,NAVY)
-	oval(26,13,19,8,TEAL)
-	oval(26,14,17,7,BLUE)
-	oval(28,14,14,6,SEA if not cold else AIR)
-	oval(31,14,10,5,AIR if not cold else FOAM)
-	for i: int in range(13):
-		var k := C._hash(i,2,54)
-		var x := 15+k%22
-		var y := 9+(k/19)%8
-		r(x,y,2+k%4,1,MINT if k%3 and not cold else FOAM)
-	for t: Array in [[16,10,3],[21,8,4],[12,13,3],[36,16,4],[32,18,3]]:
-		var x: int = t[0]
-		var y: int = t[1]
-		oval(x,y+1,t[2],2,DEEP)
-		oval(x,y,t[2],2,GREEN if not cold else FROST)
-		r(x-2,y-1,3,1,TIP if not cold else SNOW)
-		r(x,y+1,2,1,TEAL)
-	if not cold:
-		for t: Vector2i in [Vector2i(15,9),Vector2i(35,15)]:
-			oval(t.x,t.y,3,1,WINE)
-			r(t.x-1,t.y-2,3,3,BLUSH)
-			r(t.x-3,t.y-1,6,1,WHITE)
-			dot(t.x,t.y,GOLD)
-	for i: int in range(7):
-		var x := 7+i
-		var y := 7-(i*7)%5
-		r(x,y,1,12-y,ROOT)
-		dot(x,y,GOLD if not cold else SNOW)
-		r(x+1,y+1,1,4,SPRIG if not cold else FROST)

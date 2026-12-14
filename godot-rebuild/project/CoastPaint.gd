@@ -186,7 +186,7 @@ func cast_shadows(view: Node2D, objects: Array, scene: String) -> void:
 	var shadow := Color(0.14,0.20,0.33,strength)
 	for obj: Dictionary in objects:
 		var rect: Rect2 = obj.rect
-		if rect.size.y < 4.0: continue
+		if rect.size.y < 4.0 or obj.has("grounded"): continue
 		var p: Vector2 = obj.feet
 		var w := rect.size.x
 		var h := rect.size.y
@@ -198,7 +198,14 @@ func cast_shadows(view: Node2D, objects: Array, scene: String) -> void:
 		if obj.mirror: target.size.x = -w
 		view.draw_texture_rect(obj.texture, target, false, shadow)
 		view.draw_set_transform_matrix(Transform2D.IDENTITY)
-		if w > 27 and obj.occludes and not obj.has("garden"):
+		if (obj.has("garden") and h>=13.) or obj.has("orchard"):
+			# Root shade must stay attached even at dawn, when the projected
+			# crown is several paces away. The final ring reaches the trunk.
+			var reach := clampf(w*.23,1.5,10.)
+			for j: int in 3:
+				var half := roundf((reach-j*reach*.18)*2.)*.5
+				view.draw_rect(Rect2(p-Vector2(half,1.5-j*.5),Vector2(half*2.,3.-j*.5)),Color(.12,.19,.12,.13*fade))
+		elif w > 27 and obj.occludes and not obj.has("garden"):
 			for j: int in range(3):
 				var pad := 1.0 + j * 1.5
 				var core := Rect2(rect.position.x+pad,p.y-1.5,w-2.0*pad,3.5-j*0.5)
@@ -270,7 +277,7 @@ func _tree(variant: int, seed_value: int) -> Texture2D:
 			_r(img,x,y-3,2,maxi(1,5-i/6),TIMBER)
 			if i%7<4: _r(img,x,y-3,2,1,PINE)
 		for i: int in range(14):
-			_r(img,42+i*side,83+i/2,2,3,STROKE_BARK)
+			_r(img,42+i*side,83+i/2,2,9-i/2,STROKE_BARK)
 			_r(img,42+i*side,83+i/2,2,1,PINE)
 	# Interlocking, asymmetric leaf masses share a single broken contour.
 	# Vary the contour at two scales while preserving sun-facing leaf planes.
@@ -284,6 +291,20 @@ func _tree(variant: int, seed_value: int) -> Texture2D:
 	var masses := [Vector4(44+lean,24,21,18),Vector4(29,35,19,17),
 		Vector4(59,36,19,17),Vector4(19,50,16,12),
 		Vector4(41,47,24,20),Vector4(63,54,17,11)]
+	# A sheltered pear-shaped crown, a spreading blossom canopy and
+	# a sea-leaning one. Preserve the registered trunk and rooting point.
+	if variant==1:
+		masses=[Vector4(46+lean,25,19,15),Vector4(29,36,18,15),
+			Vector4(61,37,20,15),Vector4(21,47,17,15),
+			Vector4(45,52,19,16),Vector4(68,50,17,12)]
+	elif seed_value%2==0:
+		masses=[Vector4(46+lean,20,16,16),Vector4(32,30,15,16),
+			Vector4(58,34,16,16),Vector4(26,48,16,15),
+			Vector4(45,53,21,16),Vector4(61,49,14,16)]
+	else:
+		masses=[Vector4(34+lean,26,18,17),Vector4(24,39,19,13),
+			Vector4(55,31,15,14),Vector4(22,53,17,12),
+			Vector4(44,50,23,17),Vector4(65,46,17,13)]
 	for y: int in range(3,73):
 		for x: int in range(2,88):
 			var d := -99.0
@@ -294,7 +315,7 @@ func _tree(variant: int, seed_value: int) -> Texture2D:
 			var n := noise.get_noise_2d(x,y*1.24)
 			var fine := noise.get_noise_2d(x*2.3+196,y*3.2)
 			if d + 0.54*n + 0.36*fine < 0.03: continue
-			var light := 3.4-(x-39)*0.026-(y-33)*0.066+n*2.1+fine*1.6
+			var light := 3.4-(x-39)*0.026-(y-33)*0.066+n*2.45+fine*1.12
 			var shade := clampi(roundi(light),1,5)
 			if d < 0.19 and y > 39: shade = mini(2,shade)
 			mask[y*90+x] = shade
@@ -309,7 +330,7 @@ func _tree(variant: int, seed_value: int) -> Texture2D:
 			if mask[k-90] == 0 and y < 44: tint = mini(6,tint+1)
 			elif mask[k+90] == 0: tint = maxi(0,tint-2)
 			img.set_pixel(x,y,ramp[tint])
-	for i: int in range(487):
+	for i: int in range(322):
 		var h := _hash(i,51,seed_value)
 		var xx := 6 + h%77
 		var yy := 8 + (h>>10)%58
@@ -406,13 +427,10 @@ func _jar(variant: int) -> Texture2D:
 
 func _place_item(view: Node2D, tex: Texture2D, foot: Vector2, scale: float, occludes: bool) -> void:
 	var before: int = view._objects.size()
-	view._add_object(tex,foot,tex.get_width()*scale,tex.get_height()*scale,0.5,occludes)
+	view._add_object(tex,foot,tex.get_width()*scale,tex.get_height()*scale,0.5,occludes,false,1.,Color.WHITE,0.,view.Contact.ROOTS if occludes else view.Contact.NORMAL)
 	if view._objects.size() <= before: return
 	var item: Dictionary = view._objects[before]
 	item.garden = true
-	var ext: Rect2 = item.rect
-	if ext.size.y < 13.0:
-		view.draw_rect(Rect2(ext.position.x + 1,foot.y-1.5, ext.size.x-2.0,1.5),Color(0.12,0.22,0.17,0.38))
 
 # Preserve the moving silhouette of a tree above the traveller. A single
 # indexed draw fades a small ellipse around each occluded character.
@@ -537,53 +555,69 @@ func _pine(code: int) -> Texture2D:
 	_cache[key] = tex
 	return tex
 
+# The tree above the old lake is a pollarded willow. Leaf pennants hang
+# from the outer forks, with windows of sky and a visible crook below.
+func _willow() -> Texture2D:
+	if _cache.has("willow"): return _cache.willow
+	var img:=Image.create(84,84,false,Image.FORMAT_RGBA8)
+	var tones:=_ramp(0 if _season!=2 else 2)
+	var base:=_ramp(0)
+	_limb(img,Vector2(42,78),Vector2(34,44),6,2.)
+	_limb(img,Vector2(37,59),Vector2(23,28),4,-4.)
+	_limb(img,Vector2(37,60),Vector2(60,27),5,7.)
+	_limb(img,Vector2(48,50),Vector2(68,36),3,0.)
+	_limb(img,Vector2(36,49),Vector2(39,18),4,-5.)
+	for i: int in range(4):
+		_limb(img,Vector2(41,75),Vector2(26+10*i,80),3,1.)
+	_r(img,35,77,16,5,STROKE_BARK)
+	_r(img,36,77,5,4,TIMBER)
+	_r(img,38,76,2,4,PINE)
+	for layer: Array in [[55,31,17,9],[25,31,18,12],[37,20,18,15],
+			[53,20,14,11],[19,38,14,12],[61,35,16,11],[39,32,14,12]]:
+		var n:=_hash(layer[0],layer[1],17)
+		var cx: int=layer[0]
+		var cy: int=layer[1]
+		var rx: int=layer[2]
+		var ry: int=layer[3]
+		var lit:=2 if cy<28 else 1
+		_fan(img,cx,cy,rx,ry,tones,n,lit)
+		for j: int in range(-rx+1,rx,2):
+			var salt:=_hash(j,cx,cy)
+			var x:=cx+j
+			var y:=cy-roundi(sqrt(maxf(0.,1.-float(j*j)/(rx*rx)))*ry)
+			var reach:=mini(71-y,ry+salt%12+5)
+			if (x<23 or x>60) and cy>28: reach+=7
+			if _season==3: reach-=5
+			var peak:=clampi(lit+3-j/7,3,5)
+			for k: int in reach:
+				var u:=x+roundi(sin(k*.13+cx*.3)*1.3)
+				var tint:=clampi(peak-k*4/reach+int(k%6<3)+int(salt%3)-1,0,6)
+				_r(img,u,y+k,2,1,tones[maxi(0,tint-1)])
+				if k%5<4:
+					_r(img,u,y+k,1,1,tones[tint])
+				if k%6==salt%6:
+					_r(img,u-1,y+k,2,2,tones[mini(6,tint+1)])
+			_r(img,x-1,y,3,1,tones[peak])
+			if j%3==0: _r(img,x,y-1,2,1,tones[mini(peak+1,6)])
+	for j: int in 27:
+		var n:=_hash(j,49,32)
+		var x:=23+n%39
+		var y:=79+(n/58)%5
+		_r(img,x,y,3,1,base[0])
+		_r(img,x+1,y-2,1,2,base[3])
+		_r(img,x,y-2,1,1,base[5])
+	_cache.willow=ImageTexture.create_from_image(img)
+	return _cache.willow
+
 func coastal_tree(view: Node2D, point: Vector2, height: float, variant: int) -> void:
 	var salt := _hash(roundi(point.x),roundi(point.y),21)
-	var tex := _pine((roundi(point.x)/7+roundi(point.y)/13)%5) if variant==4 else _tree(2 if salt%3==0 else 0,salt%5)
+	var tex: Texture2D
+	match variant:
+		5: tex=_willow()
+		4: tex=_pine((roundi(point.x)/7+roundi(point.y)/13)%5)
+		_: tex=_tree(2 if salt%3==0 else 0,salt%5)
 	# Trees that only decorate a verge must not advertise a fruit pickup.
 	_place_item(view,tex,point,height/tex.get_height(),true)
-
-func orchard(stage: int, index: int) -> Texture2D:
-	var key := "orchard-%d-%d" % [stage,index%4]
-	if _cache.has(key): return _cache[key]
-	var height := [10,16,26,40][stage] as int
-	var width := [10,16,24,36][stage] as int
-	var img := Image.create(width,height,false,Image.FORMAT_RGBA8)
-	var tones := _ramp(0)
-	var cx := width/2
-	if stage<2:
-		_r(img,cx-1,height/3,2,height-height/3,TIMBER)
-		for i: int in range(3+stage*2):
-			var x := cx+(1 if i%2 else -1)*(1+i/2)
-			var y := height*2/3-i*2
-			_oval(img,x,y,2,1,tones[1])
-			_r(img,x-2,y-1,3,1,tones[4])
-	else:
-		for i: int in range(2):
-			var reach := (-1 if i==0 else 1)
-			_limb(img,Vector2(cx,height-3),Vector2(cx+reach*width*.16,height*.48),2,0)
-			_r(img,cx+reach*3-2,height-2,5,2,STROKE_BARK)
-			_r(img,cx+reach*3-2,height-2,4,1,PINE)
-		for j: int in range(4):
-			var shift := _hash(index,j,728)
-			var px := cx+int([-.21,.18,.02,-.08][j]*width)+shift%3-1
-			var py := int([.43,.44,.26,.55][j]*height)+(shift/7)%3-1
-			_fan(img,px,py,width/4,height/5,tones,_hash(j,index,4),1 if j<3 else 0)
-		for i: int in range(55):
-			var k := _hash(i,29,index)
-			var x := 3+k%(width-6)
-			var y := 3+(k/109)%(height*2/3)
-			var c := img.get_pixel(x,y)
-			if c.a8==0 or c==STROKE_BARK: continue
-			var level := clampi(roundi(5.-float(y)*4./(height*.62)-x*.043+k%2),1,5)
-			_r(img,x-1,y,3,1,tones[level-1])
-			_r(img,x-1,y-1,2,1,tones[level+1])
-		for i: int in range(3):
-			_r(img,cx-5+4*i,height-2,3,1,tones[1])
-			_r(img,cx-6+4*i,height-3,2,1,tones[4])
-	var tex := ImageTexture.create_from_image(img)
-	_cache[key] = tex
-	return tex
 
 func village(view: Node2D, bounds: Rect2) -> void:
 	_faces.clear()
@@ -600,8 +634,8 @@ func village(view: Node2D, bounds: Rect2) -> void:
 	for row: Array in [
 		[5,221,2,1.06],[18,227,0,0.71],[55,219,1,0.88],[183,222,0,0.81],[206,216,2,0.64],
 		[240,263,1,0.79],[300,215,2,0.64],[381,213,0,0.74],[417,217,2,0.73],[476,213,2,0.79],
-		[531,223,0,0.72],[600,218,2,0.85],[631,235,0,0.97],[630,343,2,1.04],[226,351,0,0.89],
-		[190,360,1,0.81],[10,342,2,0.85],[335,355,2,0.60],[348,282,0,0.72],
+		[531,223,0,0.72],[600,218,2,0.85],[631,235,0,0.97],[630,343,2,1.04],[253,352,0,0.56],
+		[180,357,1,0.44],[10,342,2,0.85],[338,349,1,0.59],[348,282,0,0.72],
 		[570,336,1,0.64],
 	]:
 		var point := Vector2(row[0],row[1])
@@ -613,8 +647,8 @@ func village(view: Node2D, bounds: Rect2) -> void:
 		[266,296,2],[274,249,1],[290,226,0],[305,224,2],[343,224,1],
 		[378,236,0],[420,234,1],[432,235,0],[458,235,1],[502,233,2],
 		[494,284,1],[558,232,0],[575,240,0],[622,327,2],[113,320,0],
-		[28,335,1],[48,346,2],[123,351,0],[304,325,1],[360,335,2],
-		[386,303,0],[12,273,0],[181,274,1],[219,338,1],[374,273,2],
+		[28,335,1],[29,353,2],[116,350,0],[304,325,1],[360,335,2],
+		[386,303,0],[12,273,0],[193,271,1],[204,351,1],[374,273,2],
 		[425,320,1],[536,309,1],[517,246,2],[340,260,0],[616,299,1],
 		[582,337,0],
 	]:

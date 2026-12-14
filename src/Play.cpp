@@ -1,3 +1,4 @@
+#include "CabinetNotes.hpp"
 #include "Catalog.hpp"
 #include "Dishbook.hpp"
 #include "World.hpp"
@@ -583,16 +584,14 @@ void FillGeneratedItem(ItemId id, ItemInfo& out) {
         info.desc = "";
         info.sellPrice = 10;
         if (IsArtifact(itemId)) {
-          std::snprintf(nameBuf.data(), nameBuf.size(), "文物%d",
-                        i - static_cast<int>(ItemId::ArtFirst) + 1);
-          info.name = nameBuf.data();
-          info.desc = "挖掘或钓鱼宝箱里的旧物。";
+          const auto& find = kFerryFinds[i - static_cast<int>(ItemId::ArtFirst)];
+          info.name = find.name;
+          info.desc = find.detail;
           info.sellPrice = 24;
         } else if (IsMineral(itemId)) {
-          std::snprintf(nameBuf.data(), nameBuf.size(), "矿物%d",
-                        i - static_cast<int>(ItemId::MinFirst) + 1);
-          info.name = nameBuf.data();
-          info.desc = "采矿或潮石里的晶。";
+          const auto& stone = kTideStones[i - static_cast<int>(ItemId::MinFirst)];
+          info.name = stone.name;
+          info.desc = stone.detail;
           info.sellPrice = 18;
         } else if (i >= static_cast<int>(ItemId::BookFirst) &&
                    i < static_cast<int>(ItemId::NoteFirst)) {

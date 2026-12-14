@@ -1438,41 +1438,6 @@ void World::TickFarmDaily(bool prevRain) {
   ApplySprinklers();
 }
 
-void World::TickAnimalsDaily() {
-  const Season s = GetSeason(clock.day);
-  TickAnimalsDaily(s != Season::Winter && !IsRainWeather(forecast.weather));
-}
-
-void World::TickAnimalsDaily(bool yesterdayGrazeOk) {
-  const Season s = GetSeason(clock.day);
-  const bool todayGrazeOk = s != Season::Winter && !IsRainWeather(forecast.weather);
-  auto tick = [&](Animal& a) {
-    if (a.incubating) {
-      a.produceReady = false;
-      a.outside = false;
-      return;
-    }
-    const bool wasOutside = a.outside;
-    const bool grazed = wasOutside && yesterdayGrazeOk;
-    if (grazed) a.fed = true;
-    if (HasFlag(flags, Flag::HasAutoFeed) || autoCollect) a.fed = true;
-    a.outside = todayGrazeOk;
-    a.mood = ClampInt(a.mood + AnimalMoodDelta(a.fed, a.petted, grazed), 0, 100);
-    const bool pigOk = (a.kind != AnimalKind::Pig) || yesterdayGrazeOk;
-    if (a.fed && a.mood >= 20 && pigOk) a.produceReady = true;
-    else if (!a.fed && a.mood < 50) a.produceReady = false;
-    if (autoCollect && a.produceReady) {
-      const uint8_t q = a.mood >= 80 ? 2 : (a.mood >= 50 ? 1 : 0);
-      if (AddItem(AnimalProduct(a.kind), 1, AbsDay(), q) >= 1) a.produceReady = false;
-    }
-    a.fed = false;
-    a.petted = false;
-  };
-  for (auto& a : coopAnimals) tick(a);
-  for (auto& a : barnAnimals) tick(a);
-  if (hutchCritter != ItemId::None) hutchReady = true;
-}
-
 void World::InitAnimals() {
   coopAnimals.clear();
   coopAnimals.push_back(Animal{AnimalKind::Chicken, {48, 48}, false, true, 60});
@@ -2178,14 +2143,16 @@ MuseumDonationPlan PlanMuseumDonation(const World& w,int cabinet,ItemId item,boo
   if (!legacy && cabinet!=0 && cabinet!=1) {p.code=MuseumDonationCode::InvalidCabinet;return plan;}
   if (!IsMuseumSpecimen(item)) {p.code=MuseumDonationCode::InvalidItem;return plan;}
   if (!MatchesMuseumCabinet(item,cabinet)) {p.code=MuseumDonationCode::WrongCabinet;return plan;}
-  for (int i=0;i<kInvSlots;++i)if(w.inv[i].id==item && w.inv[i].count>0) {
-    p.consumeSlot=i;p.consumeCountBefore=w.inv[i].count;p.consumeQuality=w.inv[i].quality;p.consumeDay=w.inv[i].day;break;
-  }
-  if (p.consumeSlot<0) {p.code=MuseumDonationCode::NotOwned;return plan;}
+  // Once the cabinet has a specimen there is no next debit to preview,
+  // including when the donation was the player's last copy.
   const int museumLimit=ClampInt(w.museumN,0,kMuseumSlots);
   if (std::find(w.museum.begin(),w.museum.begin()+museumLimit,item)!=w.museum.begin()+museumLimit) {
     p.code=MuseumDonationCode::AlreadyDonated;return plan;
   }
+  for (int i=0;i<kInvSlots;++i)if(w.inv[i].id==item && w.inv[i].count>0) {
+    p.consumeSlot=i;p.consumeCountBefore=w.inv[i].count;p.consumeQuality=w.inv[i].quality;p.consumeDay=w.inv[i].day;break;
+  }
+  if (p.consumeSlot<0) {p.code=MuseumDonationCode::NotOwned;return plan;}
   if (w.museumN<0 || w.museumN>=kMuseumSlots) {p.code=MuseumDonationCode::CabinetFull;return plan;}
   switch(w.museumN+1) {
     case 5:p.rewardItem=ItemId::SeedGreens;p.rewardCount=8;break;
@@ -2881,8 +2848,41 @@ bool SharedBuildingContains(Vec2 at, float margin, LayoutId layoutId) {
 }
 
 namespace {
+// Foot positions on the grass, not saved homes. The first eight are by
+// the fields, the next eight by the barn, then alternates for blocked sites.
+constexpr int kYardPerHouse = 8;
+constexpr std::array<Vec2, 21> kCoastalYard{{
+  {84,324}, {68,322}, {46,344}, {61,347}, {51,324},
+  {100,327}, {77,345}, {96,348},
+  {99,309}, {140,346}, {157,326}, {161,346}, {115,308},
+  {93,292}, {18,280}, {17,307},
+  {22,348}, {162,302}, {226,268}, {137,268}, {117,257}
+}};
+static_assert(kCoastalYard.size() >= 2 * kYardPerHouse);
+
+// The final three incubator slots were serialized in a tight row, 12 units
+// apart even for full-size dinosaurs. Give their default slots room to turn.
+// Keep custom positions, legacy houses and the save layout untouched.
+Vec2 HousePresence(const std::vector<Animal>& herd, int area, int index) {
+  const Vec2 stored = herd[size_t(index)].pos;
+  if (index < 5 || index >= kYardPerHouse || herd.size() > kYardPerHouse ||
+      stored.x != 40.f + 12.f * index || stored.y != 64.f) return stored;
+  constexpr Vec2 corners[2][3] = {
+      {{116, 66}, {120, 42}, {27, 46}},
+      {{123, 65}, {26, 78}, {72, 38}},
+  };
+  const Vec2 candidate = corners[area][index - 5];
+  for (size_t i = 0; i < herd.size(); ++i) {
+    if (i == size_t(index)) continue;
+    const Vec2 p = herd[i].pos;
+    if (i >= 5u && p.x == 40.f + 12.f * float(i) && p.y == 64.f) continue;
+    if (Dist(candidate, p) < 20.f) return stored;
+  }
+  return candidate;
+}
+
 template <class Fn>
-void VisitAnimalPresences(const World& w, Fn&& visitor) {
+void VisitAnimalPresences(const World& w, Fn&& visitor, bool settleDaylight = false) {
   if (w.coopAnimals.empty() && w.barnAnimals.empty()) return;
   const bool weatherOK = !IsRainWeather(w.forecast.weather) && GetSeason(w.clock.day) != Season::Winter;
   const bool daytime = w.clock.minute >= 6.f * 60.f && w.clock.minute < 18.f * 60.f;
@@ -2890,7 +2890,7 @@ void VisitAnimalPresences(const World& w, Fn&& visitor) {
   // Check whether any animal actually needs an outdoor pasture slot before
   // building the occupancy grid; indoor-only herds skip obstacle projection.
   bool anyOutdoor = false;
-  if (weatherOK && daytime) {
+  if (settleDaylight || (weatherOK && daytime)) {
     for (const auto* herd : {&w.coopAnimals, &w.barnAnimals}) {
       for (const auto& animal : *herd) {
         if (animal.CanCare() && animal.outside) {
@@ -2905,11 +2905,27 @@ void VisitAnimalPresences(const World& w, Fn&& visitor) {
   constexpr int cols = 21, rows = 5;
   constexpr float x0 = 128.f, spacing = 24.f;
   constexpr std::array<float, rows> ys{{320.f, 344.f, 296.f, 272.f, 248.f}};
+  const bool coastal = w.layoutId == LayoutId::Coastal;
+  const int capacity = coastal ? int(kCoastalYard.size()) : cols * rows;
+  const auto site = [&](int n) -> Vec2 {
+    if (coastal) return kCoastalYard[size_t(n)];
+    return {x0 + spacing * float(n % cols), ys[size_t(n / cols)]};
+  };
+  std::array<int, 2 * kYardPerHouse> favorite{};
+  favorite.fill(-1);
   std::array<bool, cols * rows> blocked{};
   if (anyOutdoor) {
-    auto reserveOn = [&](std::array<bool, cols * rows>& grid, Vec2 obstacle, float radius) {
+    auto reserveOn = [&](std::array<bool, cols * rows>& grid, Vec2 obstacle, float radius, bool dynamic = false) {
       if (!std::isfinite(obstacle.x) || !std::isfinite(obstacle.y)) return;
-      const float limit = radius + 12.f;
+      // Hand-spaced sites leave four units beyond fixed prompt circles.
+      // Player-built objects and trees need a full interaction radius.
+      const float limit = radius + ((coastal && !dynamic) ? 4.f : 12.f);
+      if (coastal) {
+        for (int n = 0; n < capacity; ++n) {
+          if (!grid[size_t(n)] && Dist(site(n), obstacle) <= limit) grid[size_t(n)] = true;
+        }
+        return;
+      }
       if (obstacle.x + limit < x0 || obstacle.x - limit > x0 + spacing * float(cols - 1)) return;
       const float limit2 = limit * limit;
       const int left = std::max(0, int(std::ceil((obstacle.x - limit - x0) / spacing)));
@@ -2938,20 +2954,16 @@ void VisitAnimalPresences(const World& w, Fn&& visitor) {
       std::array<bool, cols * rows> base{};
       const auto yard = w.layoutId == LayoutId::Coastal ? Habitat(w.layoutId, "production") : GeometryRect{};
       const float coastalDike = w.layoutId == LayoutId::Coastal ? Geometry(w.layoutId).dikeTop + 4.f : 0.f;
-      for (int y = 0; y < rows; ++y)
-        for (int x = 0; x < cols; ++x) {
-          const Vec2 at{x0 + spacing * float(x), ys[size_t(y)]};
-          if (SharedBuildingContains(at, 4.f, w.layoutId)) base[size_t(y * cols + x)] = true;
-          if (w.layoutId == LayoutId::Coastal) {
-            if (at.x < yard.left || at.x > yard.right || at.y < yard.top || at.y > yard.bottom ||
-                !GeometryWalkable(w.layoutId, Scene::Overworld, at, Weather::Clear, false, coastalDike, w.seed))
-              base[size_t(y * cols + x)] = true;
-          }
-        }
+      for (int n = 0; n < capacity; ++n) {
+        const Vec2 at = site(n);
+        base[size_t(n)] = SharedBuildingContains(at, 4.f, w.layoutId) ||
+            (coastal && (at.x < yard.left || at.x > yard.right || at.y < yard.top || at.y > yard.bottom ||
+                         !GeometryWalkable(w.layoutId, Scene::Overworld, at, Weather::Clear, false, coastalDike, w.seed)));
+      }
       for (const Place& p : {HomeRect(w.layoutId), ShopRect(w.layoutId), SaloonRect(w.layoutId), CoopRect(w.layoutId), BarnRect(w.layoutId),
                              SmithRect(w.layoutId), CarpenterRect(w.layoutId), HallRect(w.layoutId), MuseumRect(w.layoutId), GreenhouseRect(w.layoutId),
                              MineEntrance(w.layoutId), QuestBoardPlace(w.layoutId), ShippingBinPlace(w.layoutId), BoatDock(w.layoutId)})
-        reserveOn(base, p.pos, p.radius + 6.f);
+        reserveOn(base, p.pos, p.radius + (coastal ? 0.f : 6.f));
       if (w.layoutId == LayoutId::Coastal)
         reserveOn(base, FishPondPlace(w.layoutId).pos, FishPondPlace(w.layoutId).radius + 6.f);
       for (const auto& p : FishSpots(w.layoutId))
@@ -2971,10 +2983,24 @@ void VisitAnimalPresences(const World& w, Fn&& visitor) {
       sBlockedCache.grid = base;
     }
     blocked = sBlockedCache.grid;
-    for (const auto& tree : w.fruitTrees) reserveOn(blocked, tree.pos, 10.f);
-    for (const auto& machine : w.machines) reserveOn(blocked, machine.pos, 10.f);
+    for (const auto& tree : w.fruitTrees) reserveOn(blocked, tree.pos, 10.f, true);
+    for (const auto& machine : w.machines) reserveOn(blocked, machine.pos, 10.f, true);
     for (const auto& chest : w.chests)
-      if (chest.scene == Scene::Overworld) reserveOn(blocked, chest.pos, 10.f);
+      if (chest.scene == Scene::Overworld) reserveOn(blocked, chest.pos, 10.f, true);
+    if (coastal) {
+      // Reserve returning animals' usual spots before looking for spares.
+      // A hatch in the coop must not move an entire row of cattle.
+      for (int area = 0; area < 2; ++area) {
+        const auto& herd = area == 0 ? w.coopAnimals : w.barnAnimals;
+        for (int i = 0; i < std::min(int(herd.size()), kYardPerHouse); ++i) {
+          const int n = area * kYardPerHouse + i;
+          if (herd[size_t(i)].outside && herd[size_t(i)].CanCare() && !blocked[size_t(n)]) {
+            favorite[size_t(n)] = n;
+            blocked[size_t(n)] = true;
+          }
+        }
+      }
+    }
   }
 
   int next = 0;
@@ -2983,6 +3009,7 @@ void VisitAnimalPresences(const World& w, Fn&& visitor) {
     for (int i = 0; i < int(herd.size()); ++i) {
       const auto& animal = herd[size_t(i)];
       AnimalPresence p{{area, i}, area == 0 ? Scene::Coop : Scene::Barn, animal.pos, 12.f};
+      if (coastal) p.pos = HousePresence(herd, area, i);
       const bool validRoom = std::isfinite(p.pos.x) && std::isfinite(p.pos.y) &&
           p.pos.x >= 16.f && p.pos.x <= kRoomW - 16.f && p.pos.y >= 24.f && p.pos.y <= kRoomH - 16.f;
       // Large old herds are clustered into reachable groups. The original
@@ -2992,18 +3019,89 @@ void VisitAnimalPresences(const World& w, Fn&& visitor) {
         p.pos = {32.f + 16.f * float(i % 7), 32.f + 16.f * float((i / 7) % 2)};
       }
       if (anyOutdoor && animal.CanCare() && animal.outside) {
-        while (next < cols * rows && blocked[size_t(next)]) ++next;
-        if (next < cols * rows) {
+        int n = coastal && i < kYardPerHouse ? favorite[size_t(area * kYardPerHouse + i)] : -1;
+        if (n < 0) {
+          while (next < capacity && blocked[size_t(next)]) ++next;
+          if (next < capacity) n = next++;
+        }
+        if (n >= 0) {
           p.scene = Scene::Overworld;
-          p.pos = {x0 + spacing * float(next % cols), ys[size_t(next / cols)]};
-          ++next;
+          p.pos = site(n);
         }
       }
       if (!visitor(p)) return;
     }
   }
 }
+
+// The saved outside bit is a request. Full or obstructed fields leave
+// some animals inside. Replay the same bounded placement at settlement,
+// even after sunset or a change in weather at the start of the next day.
+std::vector<bool> PastureMeals(const World& w, bool eligible) {
+  std::vector<bool> meals(w.coopAnimals.size() + w.barnAnimals.size(), false);
+  if (eligible) {
+    VisitAnimalPresences(w, [&](const AnimalPresence& p) {
+      const size_t start = p.ref.area == 0 ? 0 : w.coopAnimals.size();
+      meals[start + size_t(p.ref.index)] = p.scene == Scene::Overworld;
+      return true;
+    }, true);
+  }
+  return meals;
+}
 }  // namespace
+
+bool World::TryBringInAnimals(std::string* msg) {
+  const auto meals = PastureMeals(*this, clock.minute >= 360.f &&
+      GetSeason(clock.day) != Season::Winter && !IsRainWeather(forecast.weather));
+  size_t index = 0;
+  bool changed = false;
+  auto bringIn = [&](Animal& a) {
+    // Keep today's meal across recall, including save/load. The extra
+    // unhurried grazing bonus only applies when left out until dusk.
+    if (meals[index++]) a.fed = true;
+    if (a.CanCare() && a.outside) { a.outside = false; changed = true; }
+  };
+  for (auto& a : coopAnimals) bringIn(a);
+  for (auto& a : barnAnimals) bringIn(a);
+  if (msg) *msg = changed ? "两处棚舍的动物今天回棚了。" : "没有需要收回的动物。";
+  return changed;
+}
+
+void World::TickAnimalsDaily() {
+  const Season s = GetSeason(clock.day);
+  TickAnimalsDaily(s != Season::Winter && !IsRainWeather(forecast.weather));
+}
+
+void World::TickAnimalsDaily(bool yesterdayGrazeOk) {
+  const Season s = GetSeason(clock.day);
+  const bool todayGrazeOk = s != Season::Winter && !IsRainWeather(forecast.weather);
+  const auto meals = PastureMeals(*this, yesterdayGrazeOk);
+  size_t index = 0;
+  auto tick = [&](Animal& a) {
+    const bool grazed = meals[index++];
+    if (a.incubating) {
+      a.produceReady = false;
+      a.outside = false;
+      return;
+    }
+    if (grazed) a.fed = true;
+    if (HasFlag(flags, Flag::HasAutoFeed) || autoCollect) a.fed = true;
+    a.outside = todayGrazeOk;
+    a.mood = ClampInt(a.mood + AnimalMoodDelta(a.fed, a.petted, grazed), 0, 100);
+    const bool pigOk = (a.kind != AnimalKind::Pig) || yesterdayGrazeOk;
+    if (a.fed && a.mood >= 20 && pigOk) a.produceReady = true;
+    else if (!a.fed && a.mood < 50) a.produceReady = false;
+    if (autoCollect && a.produceReady) {
+      const uint8_t q = Animal::QualityAt(a.mood);
+      if (AddItem(AnimalProduct(a.kind), 1, AbsDay(), q) >= 1) a.produceReady = false;
+    }
+    a.fed = false;
+    a.petted = false;
+  };
+  for (auto& a : coopAnimals) tick(a);
+  for (auto& a : barnAnimals) tick(a);
+  if (hutchCritter != ItemId::None) hutchReady = true;
+}
 
 std::vector<AnimalPresence> World::AnimalPresences() const {
   std::vector<AnimalPresence> result;
@@ -3279,14 +3377,15 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
       const auto& animal = list[size_t(presence.ref.index)];
       bestD2 = d2;
       best = {InteractKind::Animal, presence.pos, presence.radius,
-              !animal.CanCare() ? "查看" : animal.CanCollect() ? "收" : "喂",
+              animal.CareVerb(presence.scene == Scene::Overworld),
               AnimalName(animal.kind), presence.ref.index, presence.ref.area};
       return true;
     });
     if (scene == Scene::Coop) {
       for (const auto kind : {InteractKind::Incubator, InteractKind::AutoFeeder}) {
         const Place p = PlayPlace(kind);
-        tryHit(kind, p.pos, p.radius, "互动", p.name, 0);
+        const char* action = kind == InteractKind::Incubator ? (IncubatingEgg() ? "查看" : "放蛋") : "互动";
+        tryHit(kind, p.pos, p.radius, action, p.name, 0);
       }
     }
     {
@@ -3647,10 +3746,12 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
       }
     }
   }
-  // Preserve all pre-existing overworld interactions, including a held chest
-  // kit. An explicit nearby target list can select an overlapping animal.
-  if (scene == Scene::Overworld && best.kind == InteractKind::None &&
-      pos.x >= 116.f && pos.x <= 620.f && pos.y >= 236.f && pos.y <= 356.f) {
+  // Keep terrain, machines and the held chest kit authoritative. A
+  // passing villager competes on distance, keeping a tie for conversation.
+  if (scene == Scene::Overworld &&
+      (best.kind == InteractKind::None || best.kind == InteractKind::Npc) &&
+      pos.y >= 236.f && pos.y <= kWorldH &&
+      (layoutId == LayoutId::Coastal ? (pos.x >= 4.f && pos.x <= 252.f) : (pos.x >= 116.f && pos.x <= 620.f))) {
     VisitAnimalPresences(*this, [&](const AnimalPresence& presence) {
       if (presence.scene != scene) return true;
       const float dx = pos.x - presence.pos.x, dy = pos.y - presence.pos.y, d2 = dx * dx + dy * dy;
@@ -3659,7 +3760,7 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
       const auto& animal = herd[size_t(presence.ref.index)];
       bestD2 = d2;
       best = {InteractKind::Animal, presence.pos, presence.radius,
-              animal.CanCollect() ? "收" : "喂", AnimalName(animal.kind),
+              animal.CareVerb(presence.scene == Scene::Overworld), AnimalName(animal.kind),
               presence.ref.index, presence.ref.area};
       return true;
     });
@@ -3867,19 +3968,27 @@ std::string World::ActAnimalAt(AnimalRef ref, Vec2 actor, std::string* dialogSpe
   if (!a.CanCare()) return "孵化中，还需" + std::to_string(a.incubateDays) + "天。";
   if (a.CanCollect()) {
     const ItemId got = AnimalProduct(a.kind);
-    const uint8_t q = a.mood >= 80 ? 2 : (a.mood >= 50 ? 1 : 0);
+    const uint8_t q = Animal::QualityAt(a.mood);
     if (AddItem(got, 1, AbsDay(), q) < 1) return "背包满了，产物还留着。";
     a.produceReady = false;
     a.fed = true;
     if (!a.petted) a.mood = ClampInt(a.mood + 8, 0, 100);
     a.petted = true;
+    if (a.kind == AnimalKind::Dinosaur) CheckSeasonAchievements();
     AddSkillXp(SkillId::Farming, 6);
     return std::string("收了：") + ItemName(got) + "。";
   }
-  if (a.fed && a.petted) return "今天已经照料过了。";
+  const bool grazing = presence.scene == Scene::Overworld;
+  if (!a.NeedsCare(grazing)) return "今天已经照料过了。";
+  if (a.fed || grazing) {
+    std::string reply;
+    TryPetAnimal(ref.area, ref.index, &reply);
+    return reply;
+  }
   a.fed = true;
   if (!a.petted) a.mood = ClampInt(a.mood + 10, 0, 100);
   a.petted = true;
+  if (a.kind == AnimalKind::Dinosaur) CheckSeasonAchievements();
   return "喂过了。明天再来。";
 }
 
@@ -5176,16 +5285,15 @@ void World::CheckSeasonAchievements() {
   if (needAch(32)) unlock(32, CountItem(ItemId::SlimeBall) > 0);
   if (needAch(33)) unlock(33, weaponEq == ItemId::GalaxyBlade || CountItem(ItemId::GalaxyBlade) > 0);
   if (needAch(34)) {
-    bool hasDinosaur = CountItem(ItemId::DinoEgg) > 0;
-    if (!hasDinosaur) {
-      for (const auto& a : coopAnimals)
-        if (a.kind == AnimalKind::Dinosaur) { hasDinosaur = true; break; }
-    }
-    if (!hasDinosaur) {
-      for (const auto& a : barnAnimals)
-        if (a.kind == AnimalKind::Dinosaur) { hasDinosaur = true; break; }
-    }
-    unlock(34, hasDinosaur);
+    // The starter barn already has a dinosaur. Merely walking into town
+    // must not reveal it. Keep the old bit and accept earned eggs, active
+    // incubation or hands-on care (including that recorded in older saves).
+    const auto discovered = [](const Animal& animal) {
+      return animal.kind == AnimalKind::Dinosaur && (animal.petted || animal.incubating);
+    };
+    unlock(34, CountItem(ItemId::DinoEgg) > 0 ||
+                   std::any_of(barnAnimals.begin(), barnAnimals.end(), discovered) ||
+                   std::any_of(coopAnimals.begin(), coopAnimals.end(), discovered));
   }
   if (needAch(35))
     unlock(35, (flags2 & SeasonCropSeenBit(CropId::Ancient)) != 0 ||

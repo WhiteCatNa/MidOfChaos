@@ -46,27 +46,36 @@ func run() -> void:
   if wood_count()>=2: break
   var snap: Dictionary=bridge.snapshot()
   for d: Dictionary in snap.get("drift",[]):
-   if bool(d.get("taken",false)) or int(d.get("icon",-1))!=4: continue
+   # Older packs used the wood icon. The current bridge distinguishes
+   # driftwood in the inventory, while the beach has its own sprite.
+   if bool(d.get("taken",false)) or int(d.get("icon",-1)) not in [4,7023]: continue
    var pos: Vector2=d.pos
    var tag:=str(snap.get("day"))+str(pos)
    if scanned.has(tag): continue
    scanned[tag]=true
    if not bridge.can_walk(pos+Vector2(0,5)): continue
    if walk(pos+Vector2(0,5)):
+    var previous:=wood_count()
     var result: Dictionary=bridge.interact()
+    if not check(result.get("ok",false) and wood_count()==previous+1,"picked up one piece of driftwood"):quit(1);return
     print("DRIFT_PICK pos=",pos," result=",result," wood=",wood_count())
    if wood_count()>=2: break
   if wood_count()<2: bridge.tick(0.05)
  if not check(wood_count()>=2,"two naturally collected driftwood"): quit(1);return
  var n:=person(3)
+ if not check(not n.is_empty(),"boatwright visible"):quit(1);return
  var goal: Vector2=n.pos
- if not walk(goal+Vector2(0,5)): quit(1);return
+ # The lane five units below his workplace is shared with passing NPCs.
+ # Walk up to the boatwright and keep the identity assertion below.
+ if not walk(goal+Vector2(0,2)): quit(1);return
  var talk: Dictionary=bridge.interact()
  if not check(int(talk.get("npc_id",-1))==3,"Qiang selected"):quit(1);return
  var i:=int(talk.npc)
  for gift_no in range(2):
+  var held:=wood_count()
   var gift: Dictionary=bridge.gift(i)
   check(bool(gift.get("ok",false)),"driftwood gift accepted %d" % gift_no)
+  check(wood_count()==held-1,"one piece of driftwood delivered")
   print("QIANG_GIFT ",gift," wood=",wood_count())
  var day:=int(bridge.snapshot().get("day"))
  for t in range(10000):

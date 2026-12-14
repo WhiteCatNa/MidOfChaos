@@ -112,6 +112,7 @@ const InteriorProps := preload("res://InteriorProps.gd")
 const FarmHouses := preload("res://FarmHouses.gd")
 const HarborHouses := preload("res://HarborHouses.gd")
 const CivicHouses := preload("res://CivicHouses.gd")
+const Aquaculture := preload("res://TidalPlots.gd")
 const Shore := preload("res://Littoral.gd")
 const Keeper := preload("res://TideKeeper.gd")
 var _livestock_animal_by_kind: Dictionary = {}
@@ -155,10 +156,9 @@ var _dike_last_village: float = NAN
 var _dike_last_width: float = -1.0
 var _dike_last_season: int = -1
 var _dike_last_entry: Dictionary = {}
-var _flats_reef_outer: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
-var _flats_reef_inner: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
-var _pond_fish_body: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
-var _pond_fish_tail: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+var shore_marks := preload("res://TideWrack.gd").new()
+var pools := preload("res://PondBanks.gd").new()
+
 var _harbor_net_poly: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 var _palette: Array[Color] = []
 var _pal_packed: PackedInt32Array = PackedInt32Array()
@@ -1048,6 +1048,15 @@ func notice_board() -> Texture2D:
 func lamp_post() -> Texture2D:
 	return _street_prop("lamp")
 
+func machine_plan(kind: int) -> Texture2D:
+	if kind<0 or kind>=VillageProps.PLANS.size(): return null
+	var key := "machine-plan-%d" % kind
+	if not _season_tex_cache.has(key):
+		var kit := VillageProps.new()
+		kit.season = _season
+		_season_tex_cache[key] = ImageTexture.create_from_image(kit.plan(kind))
+	return _season_tex_cache[key]
+
 func road_signpost(lane: String="market") -> Texture2D:
 	match lane:
 		"foundry": return _street_prop("sign_foundry")
@@ -1063,16 +1072,16 @@ func road_planter() -> Texture2D:
 func mooring_bollard() -> Texture2D:
 	return _street_prop("bollard")
 
-func _hillside(key: String, winter := false) -> Texture2D:
-	var id := "hillside:"+key+("-ice" if winter else "")
+func _hillside(key: String) -> Texture2D:
+	var id := "hillside:"+key
 	if not _season_tex_cache.has(id):
 		var paint := Hillside.new()
-		paint.season = 3 if winter else _season
+		paint.season = _season
 		_season_tex_cache[id] = ImageTexture.create_from_image(paint.make(key))
 	return _season_tex_cache[id] as Texture2D
 
 func community_pond_tex(winter: bool = false) -> Texture2D:
-	return _hillside("pool",winter)
+	return pools.basin(3 if winter else _season)
 
 func moored_boat() -> Texture2D:
 	if _resolved_tex_cache.has("moored_boat"):
@@ -1147,11 +1156,17 @@ func tidal_rock(flipped: bool = false, variant: int = 0) -> Texture2D:
 	return _resolved_tex_cache[key]
 
 func kelp_rack(stage: int = 0, frame: int = 0) -> Texture2D:
+	return tidal_plot(Aquaculture.Gear.WEED,stage,0,frame)
+
+func tidal_plot(kind: int, stage: int, variant: int, frame: int) -> Texture2D:
+	if kind<0 or kind>Aquaculture.Gear.LONGLINE: return null
 	var growth := clampi(stage,0,3)
-	var phase := posmod(frame,6) if growth else 0
-	var key := "kelp-%d-%d" % [growth,phase]
+	var phase := posmod(frame,6) if growth>0 and kind==Aquaculture.Gear.WEED else 0
+	var cut := posmod(variant,4) if kind<Aquaculture.Gear.POT else 0
+	var key := "plot-%d-%d-%d-%d" % [kind,growth,cut,phase]
 	if not _resolved_tex_cache.has(key):
-		_resolved_tex_cache[key] = ImageTexture.create_from_image(Shore.rack(growth,phase))
+		var ink := Aquaculture.new()
+		_resolved_tex_cache[key] = ImageTexture.create_from_image(ink.make(kind,growth,cut,phase))
 	return _resolved_tex_cache[key]
 
 func furniture(id: int) -> Texture2D:
@@ -1495,14 +1510,13 @@ func coastal_flats_patches(samples: Array, fallback: float, seed: int, dike_y: f
 	for i: int in range(24):
 		var x := 12.0 + float(posmod(i*137 + seed*17, maxi(1,int(width)-24)))
 		var water := coastal_waterline_at(samples,fallback,x,width)
-		var low := maxf(0.0,water+9.0)
-		var high := dike_y-9.0
-		if high-low < 4.0: continue
-		var y := low + float(posmod(i*47 + seed*7,1000))/1000.0*(high-low)
-		var kind := i%4
-		var bounds := Rect2(Vector2(x-4.0,y-2.0),Vector2(8.0,4.0))
+		# The tide reveals sand features. It never translates them inland.
+		var y := dike_y-9.-float(posmod(i*47+seed*7,181))*.5
+		if y<maxf(2.,water+3.): continue
+		var bounds := Rect2(Vector2(x-4.,y-2.),Vector2(8,4))
 		if not _coastal_blocked(bounds,relevant):
-			patches.append({"pos":Vector2(x,y),"kind":kind})
+			patches.append({"pos":Vector2(x,y),"kind":i%4,"cut":(i/4)%4,
+				"opacity":.73*smoothstep(3.,8.,y-water)})
 	return patches
 
 # Decorative depth bands are clipped inside the supplied water extent. They
@@ -1744,19 +1758,6 @@ const FLATS_WET := Color("bbaa82")
 const FLATS_WET_HI := Color("ddd0a4")
 const FLATS_FOOT_HI := Color("aa9e7e")
 const FLATS_FOOT_LO := Color("958e76")
-const FLATS_P0_A := Color("d5c393")
-const FLATS_P0_B := Color("e8d7aa")
-const FLATS_P1_A := Color("66605a")
-const FLATS_P1_B := Color("aba38c")
-const FLATS_P1_C := Color("cec4a8")
-const FLATS_P1_D := Color("8a8170")
-const FLATS_P2_A := Color("81916a")
-const FLATS_P2_B := Color("516f50")
-const FLATS_P2_C := Color("5a7954")
-const FLATS_P2_D := Color("a4ae80")
-const FLATS_P3_A := Color("b5c5a4")
-const FLATS_P3_B := Color("d9d7b0")
-
 func draw_coastal_flats(canvas: CanvasItem, samples: Array, fallback: float, seed: int, dike_y: float, width: float, exclusions: Array, mask_valid: bool = false, vis_override: Variant = null) -> void:
 	var s_count: int = samples.size()
 	if canvas == null or not mask_valid or s_count < 2 or s_count > 1025 or not is_finite(fallback) or not is_finite(width) or width <= 0.0 or not is_finite(dike_y): return
@@ -1808,34 +1809,8 @@ func draw_coastal_flats(canvas: CanvasItem, samples: Array, fallback: float, see
 		var p: Vector2 = patch["pos"]
 		if has_vis and not vis_rect.has_point(p):
 			continue
-		match int(patch["kind"]):
-			0: # Shallow reflective wet sand; no dark deep-hole silhouette.
-				canvas.draw_rect(Rect2(p + Vector2(-3, 0), Vector2(6, 0.5)), FLATS_P0_A)
-				canvas.draw_rect(Rect2(p + Vector2(-1, -0.5), Vector2(2, 0.5)), FLATS_P0_B)
-			1: # Varied, low reef cluster, within the checked 8x4 footprint.
-				_flats_reef_outer[0] = p + Vector2(-3.5, 1.0)
-				_flats_reef_outer[1] = p + Vector2(-3.0, -1.0)
-				_flats_reef_outer[2] = p + Vector2(-1.5, -2.0)
-				_flats_reef_outer[3] = p + Vector2(0.0, -1.0)
-				_flats_reef_outer[4] = p + Vector2(0.5, 1.0)
-				canvas.draw_colored_polygon(_flats_reef_outer, FLATS_P1_A)
-				_flats_reef_inner[0] = p + Vector2(-2.8, -0.5)
-				_flats_reef_inner[1] = p + Vector2(-1.5, -1.5)
-				_flats_reef_inner[2] = p + Vector2(-0.5, -0.5)
-				_flats_reef_inner[3] = p + Vector2(-1.0, 0.5)
-				canvas.draw_colored_polygon(_flats_reef_inner, FLATS_P1_B)
-				canvas.draw_rect(Rect2(p + Vector2(-2.5, -1), Vector2(1, 0.5)), FLATS_P1_C)
-				canvas.draw_rect(Rect2(p + Vector2(1, 0), Vector2(2, 1)), FLATS_P1_D)
-				canvas.draw_rect(Rect2(p + Vector2(1.5, -0.5), Vector2(1, 0.5)), FLATS_P1_C)
-			2: # A loose, asymmetrical seaweed group, not a harvestable item.
-				canvas.draw_rect(Rect2(p + Vector2(-3, 0.5), Vector2(6, 0.5)), FLATS_P2_A)
-				canvas.draw_line(p + Vector2(-2, 1), p + Vector2(-2.5, -1), FLATS_P2_B, 0.5)
-				canvas.draw_line(p + Vector2(-1, 1), p + Vector2(-0.5, -2), FLATS_P2_B, 0.5)
-				canvas.draw_line(p + Vector2(1, 1), p + Vector2(2, -0.5), FLATS_P2_C, 0.5)
-				canvas.draw_rect(Rect2(p + Vector2(2.5, 0), Vector2(1, 0.5)), FLATS_P2_D)
-			3: # A pale, shallow tide-pool sheen, not a deep obstacle.
-				canvas.draw_rect(Rect2(p + Vector2(-2, -0.5), Vector2(4, 1)), FLATS_P3_A)
-				canvas.draw_rect(Rect2(p + Vector2(-1, -1), Vector2(2, 0.5)), FLATS_P3_B)
+		canvas.draw_texture_rect(shore_marks.fragment(patch.kind,patch.cut),
+			Rect2(p-Vector2(4,2),Vector2(8,4)),false,Color(1.,1.,1.,patch.opacity))
 
 func _dike_fill_rect(data: PackedByteArray, tex_w: int, tex_h: int, origin_y: float, rect: Rect2, col: Color) -> void:
 	var x0 := clampi(roundi(rect.position.x * 4.0), 0, tex_w)
@@ -2096,10 +2071,6 @@ const COMM_STONE_MID := Color("8a8170")
 const COMM_STONE_DARK := Color("66605a")
 const COMM_STONE_LIGHT := Color("aba38c")
 const COMM_STONE_CREAM := Color("eee2c1")
-const COMM_POND_SHADOW := Color(0.14, 0.20, 0.12, 0.22)
-const COMM_POND_UPGRADED_TINT := Color("f5fbfd")
-const COMM_POND_FISH_BODY := Color("fff0bb")
-const COMM_POND_FISH_EYE := Color("214354")
 const COMM_MINECART_STRUT_XS: Array[float] = [-4.0, 3.5]
 const COMM_MINECART_WHEEL_XS: Array[float] = [-4.5, 2.5]
 const COMM_HARBOR_SHADOW := Color(0.14, 0.18, 0.12, 0.22)
@@ -2185,88 +2156,8 @@ func draw_community_quarry(canvas: CanvasItem, anchor: Vector2, unlocked: bool) 
 	canvas.draw_line(p+Vector2(7.5,-5.5),p+Vector2(8,-6.5),COMM_STONE_CREAM,0.5)
 	if not unlocked: canvas.draw_line(p+Vector2(-8,-1),p+Vector2(-6,-5),COMM_SEAL_GOLD,0.5)
 
-func draw_community_pond(canvas: CanvasItem, anchor: Vector2, fish_id: int, ready: bool, upgraded: bool) -> void:
-	var p := anchor
-	var pond_tex := community_pond_tex(_season == 3)
-	if pond_tex != null:
-		var pw := float(pond_tex.get_width()) * 0.5
-		var ph := float(pond_tex.get_height()) * 0.5
-		canvas.draw_rect(Rect2(p + Vector2(-pw * 0.44, -1.5), Vector2(pw * 0.88, 2.0)), COMM_POND_SHADOW)
-		var pond_tint := COMM_POND_UPGRADED_TINT if upgraded and _season != 3 else Color.WHITE
-		canvas.draw_texture_rect(pond_tex, Rect2(p + Vector2(-pw * 0.5, -ph + 2.0), Vector2(pw, ph)), false, pond_tint)
-		if fish_id > 0:
-			_pond_fish_body[0] = p + Vector2(-6.5, -5.5)
-			_pond_fish_body[1] = p + Vector2(-5.5, -6.2)
-			_pond_fish_body[2] = p + Vector2(-3.5, -6.2)
-			_pond_fish_body[3] = p + Vector2(-2.5, -5.2)
-			_pond_fish_body[4] = p + Vector2(-3.5, -4.2)
-			_pond_fish_body[5] = p + Vector2(-5.5, -4.2)
-			canvas.draw_colored_polygon(_pond_fish_body, COMM_POND_FISH_BODY)
-			_pond_fish_tail[0] = p + Vector2(-6.5, -5.2)
-			_pond_fish_tail[1] = p + Vector2(-7.5, -6.0)
-			_pond_fish_tail[2] = p + Vector2(-7.5, -4.4)
-			canvas.draw_colored_polygon(_pond_fish_tail, COMM_SEAL_GOLD)
-			canvas.draw_rect(Rect2(p + Vector2(-3.5, -5.7), Vector2(0.5, 0.5)), COMM_POND_FISH_EYE)
-		if ready:
-			canvas.draw_rect(Rect2(p + Vector2(6.5, -5.5), Vector2(1.5, 1.5)), COMM_SEAL_GOLD)
-			canvas.draw_rect(Rect2(p + Vector2(7.0, -5.5), Vector2(0.5, 0.5)), COMM_SEAL_HI)
-		return
-	# Soft outer ground shadow & weathered rounded granite/mossy stone rim.
-	canvas.draw_colored_polygon(PackedVector2Array([
-		p+Vector2(-15.5,-5.5), p+Vector2(-12.5,-9.5), p+Vector2(-2.5,-10.0), p+Vector2(6.5,-8.5),
-		p+Vector2(13.0,-5.5), p+Vector2(14.0,-1.5), p+Vector2(10.5,1.0), p+Vector2(-11.5,1.0), p+Vector2(-15.5,-1.5)
-	]), Color(0.14, 0.20, 0.12, 0.25))
-	var rim_dark := Color("5f5a53") if upgraded else Color("6a5b4a")
-	var rim_mid := Color("a8a08a") if upgraded else Color("988e78")
-	var rim_hi := Color("dcd4b8") if upgraded else Color("cfc6ab")
-	canvas.draw_colored_polygon(PackedVector2Array([
-		p+Vector2(-15.0,-6.0), p+Vector2(-12.0,-9.5), p+Vector2(-2.0,-10.0), p+Vector2(6.0,-8.5),
-		p+Vector2(12.5,-5.5), p+Vector2(13.5,-2.0), p+Vector2(10.0,0.5), p+Vector2(-11.0,0.5), p+Vector2(-15.0,-2.0)
-	]), rim_dark)
-	# Individual rounded rim stones around the basin.
-	for stone: Array in [
-		[Vector2(-14.5,-5.5), Vector2(3.5,2.5), true], [Vector2(-11.0,-9.0), Vector2(4.5,2.5), true],
-		[Vector2(-6.0,-9.5), Vector2(4.5,2.0), false], [Vector2(-1.0,-9.5), Vector2(5.0,2.0), true],
-		[Vector2(4.5,-8.0), Vector2(4.5,2.0), false], [Vector2(9.0,-6.0), Vector2(4.0,2.5), true],
-		[Vector2(9.5,-2.5), Vector2(3.5,2.5), false], [Vector2(5.0,-1.5), Vector2(4.5,2.0), true],
-		[Vector2(0.0,-1.5), Vector2(4.5,2.0), false], [Vector2(-5.5,-1.5), Vector2(5.0,2.0), true],
-		[Vector2(-11.0,-1.5), Vector2(5.0,2.0), false], [Vector2(-14.5,-3.0), Vector2(3.0,2.0), true]
-	]:
-		var sp: Vector2 = p + stone[0]
-		var ss: Vector2 = stone[1]
-		canvas.draw_rect(Rect2(sp, ss), rim_mid)
-		canvas.draw_rect(Rect2(sp, Vector2(ss.x, 0.5)), rim_hi if stone[2] else rim_mid.lightened(0.12))
-	# Mossy edge accents on 2 rim boulders.
-	canvas.draw_rect(Rect2(p + Vector2(-10.5, -8.5), Vector2(2.0, 1.0)), Color("587d44"))
-	canvas.draw_rect(Rect2(p + Vector2(5.5, -1.5), Vector2(2.0, 0.5)), Color("587d44"))
-	# Layered coastal teal & translucent shallow aqua water basin.
-	canvas.draw_colored_polygon(PackedVector2Array([
-		p+Vector2(-13.0,-5.5), p+Vector2(-10.5,-8.0), p+Vector2(-2.0,-8.5), p+Vector2(5.5,-7.0),
-		p+Vector2(11.0,-4.5), p+Vector2(11.5,-2.5), p+Vector2(9.0,-1.5), p+Vector2(-10.0,-1.5), p+Vector2(-13.0,-2.5)
-	]), Color("255468"))
-	canvas.draw_colored_polygon(PackedVector2Array([
-		p+Vector2(-11.5,-5.0), p+Vector2(-9.5,-7.0), p+Vector2(-2.5,-7.5), p+Vector2(4.5,-6.2),
-		p+Vector2(9.5,-4.0), p+Vector2(9.5,-2.5), p+Vector2(-9.0,-2.0), p+Vector2(-11.5,-3.0)
-	]), Color("3d8699"))
-	canvas.draw_colored_polygon(PackedVector2Array([
-		p+Vector2(-9.5,-4.5), p+Vector2(-7.5,-6.0), p+Vector2(-2.0,-6.5), p+Vector2(3.5,-5.5),
-		p+Vector2(6.5,-3.8), p+Vector2(6.0,-2.8), p+Vector2(-8.0,-2.8)
-	]), Color("63adba"))
-	# Two small pixel lily pads (one with pink lotus blossom) + water glints.
-	canvas.draw_rect(Rect2(p + Vector2(-2.5, -6.0), Vector2(3.0, 2.0)), Color("3d803d"))
-	canvas.draw_rect(Rect2(p + Vector2(-2.0, -6.0), Vector2(2.0, 1.0)), Color("7cb83e"))
-	canvas.draw_rect(Rect2(p + Vector2(-1.5, -5.5), Vector2(1.0, 0.5)), Color("f2c2ac"))
-	canvas.draw_rect(Rect2(p + Vector2(4.0, -4.5), Vector2(2.5, 1.5)), Color("3d803d"))
-	canvas.draw_rect(Rect2(p + Vector2(4.5, -4.5), Vector2(1.5, 0.5)), Color("7cb83e"))
-	canvas.draw_line(p + Vector2(-8.0, -6.5), p + Vector2(-5.0, -6.5), Color("c4e6e3"), 0.5)
-	canvas.draw_rect(Rect2(p + Vector2(1.5, -3.5), Vector2(2.5, 0.5)), Color("c4e6e3"))
-	if fish_id > 0:
-		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-8.5,-4.5),p+Vector2(-7.5,-5.2),p+Vector2(-5.5,-5.2),p+Vector2(-4.5,-4.2),p+Vector2(-5.5,-3.2),p+Vector2(-7.5,-3.2)]),Color("fff0bb"))
-		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-8.5,-4.2),p+Vector2(-9.5,-5.0),p+Vector2(-9.5,-3.4)]),Color("f4c66a"))
-		canvas.draw_rect(Rect2(p+Vector2(-5.5,-4.7),Vector2(0.5,0.5)),Color("214354"))
-	if ready:
-		canvas.draw_rect(Rect2(p+Vector2(7.5,-4.0),Vector2(1.5,1.5)),Color("f4c66a"))
-		canvas.draw_rect(Rect2(p+Vector2(8.0,-4.0),Vector2(0.5,0.5)),Color("fff5d8"))
+func draw_community_pond(canvas: CanvasItem, anchor: Vector2, fish_id: int, ready: bool, upgraded: bool, elapsed := 0.) -> void:
+	pools.paint_basin(canvas,_season,anchor,fish_id>0,ready,upgraded,elapsed)
 
 # Paint all road surfaces first. Caller supplies only union-exterior edge segments
 # after excluding intersections with other roads; roads remain Core-owned geometry.

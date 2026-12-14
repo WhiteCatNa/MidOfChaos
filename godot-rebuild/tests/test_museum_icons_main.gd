@@ -1,7 +1,7 @@
 extends "test_fishing_main.gd"
 const RefArt = preload("museum_reference.gd")
-## Actual Main + frozen Bridge/fixture; validates UI icon projection, not art
-## identity for each artifact. All 53 modern artifacts use one category tag.
+## Keep the historical category keys, then check every modern illustration
+## as it appears in the full list and on a carried item.
 
 func digest(texture: Texture2D) -> String:
 	var hash := HashingContext.new()
@@ -31,10 +31,15 @@ func run() -> void:
 	var category_hash := digest(shared)
 	for code in range(161, 214):
 		var icon: Texture2D = art.item(code)
-		check(icon != null and digest(icon) == category_hash, "modern artifact icon is the common category tag: " + str(code))
+		check(icon != null and digest(icon) == category_hash, "archived artifact icon is the common category tag: " + str(code))
 	check(art.item(160) == null and art.item(214) == null and art.item(999) == null, "unmapped codes outside range stay unmapped")
 	var bait: Texture2D = art.item(1)
 	check(bait != null and digest(bait) == RefArt.BAIT, "current bait matches the inventory reference")
+	var titles := {}
+	var notes := {}
+	var full := {}
+	var tiny := {}
+	var mineral_seen := 0
 	var rows_seen := 0
 	var artifact_seen := 0
 	for spec: Array in [[0, 0], [5, 1]]:
@@ -56,11 +61,31 @@ func run() -> void:
 			if not check(icon != null and expected != null, "actual UI row and art provider have icon"): continue
 			check(digest(icon) == digest(expected), "UI row uses provider pixels")
 			rows_seen += 1
-			if row.category == "artifact":
-				artifact_seen += 1
-				check(digest(icon) == category_hash, "artifact row presents category icon")
+			if row.category not in ["artifact","mineral"]: continue
+			var relic: bool = row.category == "artifact"
+			if relic: artifact_seen += 1
+			else: mineral_seen += 1
+			var number := int(row.item_id) - (141 if relic else 194)
+			var label := str(row.name)
+			var text := str(row.description)
+			var tag := str(row.item_id)+" "+label
+			check(number>=0 and number<53 and int(row.icon)==(10000 if relic else 10100)+number,"catalogue key "+tag)
+			check(not label.is_empty() and not label.begins_with("文物") and not label.begins_with("矿物") and not titles.has(label),"named "+tag)
+			check(not notes.has(text) and text.length()>=12,"distinct observation "+tag)
+			titles[label]=true
+			notes[text]=true
+			var large := digest(icon)
+			var small := art.item_small(int(row.icon),10)
+			check(large!=category_hash and large!=RefArt.CATALOGUE[5] and not full.has(large),"individual picture "+tag)
+			check(icon.get_size()==Vector2(24,24) and icon.get_image().get_used_rect().has_area(),"24px illustration "+tag)
+			full[large]=true
+			if not check(small!=null and small.get_height()==10 and small.get_image().get_used_rect().has_area(),"carried "+tag): continue
+			var thumb := digest(small)
+			check(not tiny.has(thumb),"distinct held pixels "+tag)
+			tiny[thumb]=true
 		await tap(KEY_ESCAPE)
 		check(not game.ui.is_modal_open(), "close cabinet normally")
 	check(rows_seen == 108 and artifact_seen == 53, "all 108 rows and 53 artifact rows verified")
-	print("MUSEUM_ICONS_ROWS total=", rows_seen, " artifacts=", artifact_seen, " shared_rgba=", category_hash)
+	check(mineral_seen==53 and titles.size()==106 and notes.size()==106 and full.size()==106 and tiny.size()==106,"two complete cabinets")
+	print("MUSEUM_ICONS_ROWS total=", rows_seen, " artifacts=", artifact_seen, " minerals=",mineral_seen," full=",full.size()," carried=",tiny.size()," archive=", category_hash)
 	await finish()

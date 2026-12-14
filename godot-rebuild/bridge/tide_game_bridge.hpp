@@ -45,6 +45,10 @@ class TideGameBridge : public godot::RefCounted {
   int64_t workshop_sequence_ = 0, workshop_token_ = 0;
   int workshop_day_ = -1, workshop_gold_ = 0, workshop_wood_ = 0;
   godot::Dictionary workshop_offer(int index);
+  int64_t movie_sequence_ = 0, movie_token_ = 0;
+  int movie_offer_day_ = -1;
+  bool movie_guest_allowed(tide::NpcId id) const;
+  godot::Dictionary movie_offer();
   int museum_cabinet_ = -1;
   int64_t museum_selected_item_ = -1;
   bool geode_open_ = false;
@@ -357,6 +361,7 @@ class TideGameBridge : public godot::RefCounted {
   mutable bool cached_prompt_valid_ = false;
   mutable tide::InteractKind cached_prompt_kind_ = tide::InteractKind::None;
   mutable int cached_prompt_index_ = -1;
+  mutable int cached_prompt_animal_area_ = -1;
   mutable tide::Vec2 cached_prompt_pos_{};
   mutable std::string cached_prompt_title_;
   mutable std::string cached_prompt_verb_;
@@ -483,6 +488,7 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary shipping_book();
   godot::Dictionary transfer_shipping(int64_t token, bool from_bin, int64_t slot, int64_t quantity);
   godot::Dictionary confirm_workshop(int64_t token, int64_t quantity);
+  godot::Dictionary confirm_movie(int64_t token, int64_t guest_id);
   godot::Dictionary museum_data(int64_t selected_item_id);
   godot::Dictionary museum_donate(int64_t item_id, int64_t revision);
   godot::Dictionary museum_inspect_explicit(int64_t item_id, int64_t revision, int64_t event_seq);

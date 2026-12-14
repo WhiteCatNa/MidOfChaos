@@ -163,50 +163,177 @@ func _bench() -> void:
 		r(4,0,16,1,SNOW)
 		r(8,9,7,1,FROST)
 
-# No localised text shrunk down to five pixels. The same trade marks
-# appear on the signboards above the doors at the end of each lane.
+# A sign is a carved silhouette and a painted destination. Make the point
+# with the plank itself, leaving all of the inlay for the shop emblem.
 const MARKS := {
-	"bowl":["..#.#.#..","...#.#...","#########",".#######.","...###..."],
-	"fish":["...####..","#.######.","#####.###","#.######.","...####.."],
-	"hammer":["..######.","..#####.#","....##...","...##....","..##....."],
-	"clock":["...###...","..#.###..","..#...#..","..#####..","...###..."],
-	"bus":[".#######.","##.#.#.##","##.#.#.##","#########",".##...##."],
-	"crate":[".#######.",".#..#..#.",".#######.",".#..#..#.",".#######."]
+	"bowl":["..#.#.#..",".#.#.#...","#########",".#######.","..#####..","...###..."],
+	"fish":["....###..","#.######.","#####.#.#","#########","#.######.","....###.."],
+	"hammer":["..#####..",".#######.",".##.####.","...##.##.","..##.....",".##......"],
+	"clock":["..#####..",".##.#.##.",".#..#..#.",".#..##.#.",".##...##.","..#####.."],
+	"bus":[".#######.","##..#..##","##..#..##","#########","#.#.#.#.#",".##...##."],
+	"crate":["#########","#.#...#.#","#..#.#..#","#...#...#","#.##.##.#","#########"]
 }
+
 func _fingerpost(key: String) -> void:
 	canvas(21,24,87)
-	timber(8,1,5,22,true)
-	foundation(6,19,9,5)
-	r(7,1,7,2,LINE)
+	timber(8,1,5,23,true)
+	r(7,1,7,2,BARK)
 	r(8,0,5,2,HONEY)
+	r(8,0,4,1,SNOW if season==3 else BUTTER)
 	var symbols: Array=["bowl","fish"]
-	var panels: Array=[TERRA,OCEAN]
+	var panels: Array=[RUST,TEAL]
 	if key=="sign_foundry":
 		symbols=["hammer","clock"]
-		panels=[PEWTER,JUNIPER]
+		panels=[STONE,TEAL]
 	elif key=="sign_bus":
 		symbols=["bus","crate"]
-		panels=[JUNIPER,WHEAT]
-	for i: int in range(2):
-		var y:=3+8*i
+		panels=[TEAL,WOOD]
+	for i: int in 2:
+		var y:=2+i*9
 		var dx:=1 if i==0 else -1
-		var colors: Array=panels[i]
-		for xx: int in range(19):
-			var x:=10+dx*(xx-9)
-			var d:=maxi(0,xx-15)
-			r(x,y+d,1,8-d*2,INK)
-			r(x,y+d+1,1,6-d*2,colors[3])
-			if xx<16: dot(x,y+1,colors[4])
-		for j: int in range(3):
-			dot(10+dx*(4+j),y+1+j,LIME)
-			dot(10+dx*(4+j),y+6-j,LIME)
-		dot(10-dx*8,y+2,colors[5])
-		dot(10-dx*8,y+5,LINE)
+		for j: int in 21:
+			var x:=10+dx*(j-10)
+			var d:=maxi(0,j-16)
+			r(x,y+d,1,9-d*2,LINE)
+			if j==0 or j==20: continue
+			r(x,y+d+1,1,7-d*2,OAK)
+			if j>=15:
+				r(x,y+d+1,1,6-d*2,STRAW)
+				dot(x,y+d+1,LIME)
+			elif j>1:
+				r(x,y+1,1,7,panels[i])
+			dot(x,y+d,SNOW if season==3 and i==0 else LIGHT if j<16 else BARK)
 		var pattern: Array=MARKS[symbols[i]]
-		for row: int in range(5):
-			for col: int in range(9):
-				if pattern[row][col]=="#":
-					dot(6+col-dx*2,y+row+1,WHITE if row<4 else BUTTER)
+		for row: int in range(pattern.size()):
+			for col: int in 9:
+				if pattern[row][col]=="#": dot(6+col-dx*2,y+row+1,WHITE if row<4 else BUTTER)
+		dot(10-dx*8,y+4,GOLD)
+		dot(10-dx*8,y+5,LINE)
+		for step: int in 3:
+			dot(10+dx*(5+step),y+2+step,BARK)
+			dot(10+dx*(5+step),y+6-step,BARK)
+	r(7,22,8,2,COAL)
+	r(8,21,5,2,WOOD)
+	r(9,20,1,3,HONEY)
+	r(5,23,4,1,GREY)
+	r(5,22,3,1,FROST if season==3 else SHELL)
+	r(12,23,5,1,ROOT if season<2 else GREY)
+	r(13,22,3,1,[GREEN,LEAF,CLAY,HAZE][season])
+	r(15,21,2,1,[TIP,SPRIG,STRAW,SNOW][season])
+
+# Emblems fit inside the existing eight-world-unit click region. Each
+# maker left tools, a stone or some clover at the foot of the marker.
+const PLANS := [
+	["..#####..",".##.#.##.","#########","#.#...#.#","#.#...#.#","#########",".##.#.##.","..#####.."],
+	[".#######.","..#####..","..#...#..",".#######.",".#######.",".#######.",".#######.","..#####.."],
+	["...###...","..#####..",".#######.",".........",".#######.","#########","###...###","###...###"],
+	["....#....","...###...","...###...","..#####..",".##.####.",".##.####.","..#####..","...###..."],
+	["...###...","..#####..",".#######.","#########","#########","...###...","...###...","..#####.."],
+	["...###...",".#######.",".##...##.","###...###","###...###",".##...##.",".#######.","...###..."]
+]
+func plan(kind: int) -> Image:
+	if kind<0 or kind>=PLANS.size(): return null
+	canvas(26,16,kind)
+	# Built from offcuts. A low sign sits on a pair of rails, a high one
+	# is pegged into a log. The stone and wood supplies stay at the site.
+	var x: int=[1,9,5,2,8,1][kind]
+	var y: int=[3,0,2,0,1,3][kind]
+	var face: Color=[BARK,TEAL,WOOD,DEEP,ROOT,STONE][kind]
+	var letter: Color=[GOLD,IVORY,STRAW,MINT,STUCCO,FOAM][kind]
+	for post: int in [x+3,x+11]:
+		r(post,8,3,8,LINE)
+		r(post+1,9,1,6,OAK)
+		r(post,13,3,1,CLAY)
+	if kind in [1,3]:
+		r(x+4,12,8,3,WOOD)
+		r(x+5,13,6,1,HONEY)
+	if kind==2:
+		r(x-2,1,20,3,LINE)
+		r(x-1,0,18,3,OAK)
+		r(x+1,0,14,1,GOLD)
+		r(x,2,16,1,HONEY)
+	r(x+1,y,14,12,LINE)
+	r(x,y+1,16,10,LINE)
+	r(x+1,y+1,14,9,CLAY)
+	r(x+2,y+1,12,9,face)
+	r(x+1,y,14,1,OAK)
+	r(x+1,y,8,1,LIGHT)
+	r(x+1,y+10,14,1,WOOD)
+	r(x+2,y+10,7,1,OAK)
+	if season==3:
+		r(x+1,y,12,1,FROST)
+		r(x+2,y,7,1,SNOW)
+	for bolt: int in [x+1,x+14]:
+		r(bolt,y+5,1,2,LINE)
+		dot(bolt,y+4,GOLD)
+	for j: int in 8:
+		var pattern: String=PLANS[kind][j]
+		for i: int in 9:
+			if pattern[i]=="#":
+				var tone := letter if j>3 else IVORY
+				if kind==4 and j<5: tone=EMBER if j<4 else VERMILION
+				if kind==1 and j in [4,5,6]: tone=RUST
+				dot(x+3+i,y+1+j,tone)
+	if kind==4:
+		for spot: Vector2i in [Vector2i(5,3),Vector2i(8,2),Vector2i(9,4)]:
+			dot(x+spot.x,y+spot.y,WHITE)
+	elif kind==1:
+		r(x+5,y+5,5,2,BUTTER)
+		r(x+6,y+5,3,2,IVORY)
+		r(x+5,y+1,5,1,STRAW)
+	elif kind==5:
+		r(x+7,y+4,2,2,FOG)
+	match kind:
+		0:
+			# Staves, bound with a loose hoop.
+			for k: int in 4:
+				var yy := 6+k%3
+				r(15+2*k,yy,3,16-yy,BARK)
+				r(15+2*k,yy,1,15-yy,HONEY if k%2 else OAK)
+				dot(15+2*k,yy,BUTTER)
+			r(14,11,10,3,COAL)
+			r(15,11,8,1,SLATE)
+			r(16,11,3,1,HAZE)
+		1,3:
+			# Low clay jars and copper sap cans waiting to be filled.
+			var pos := 5 if kind==1 else 21
+			oval(pos,12,4,3,LINE)
+			oval(pos,12,3,3,RUST if kind==1 else OAK)
+			r(pos-2,10,2,4,EMBER if kind==1 else HONEY)
+			r(pos-2,11,1,2,LIGHT)
+			r(pos-3,7,7,3,BARK)
+			r(pos-2,8,5,1,INK)
+			r(pos-2,7,5,1,TAN)
+			if kind==3:
+				r(pos-1,3,2,5,WOOD)
+				r(pos-1,3,1,4,HONEY)
+		2:
+			for j: int in [1,4,21,24]:
+				r(j,10+j%3,1,4,GREEN)
+				r(j-1,9+j%3,3,2,IVORY if season!=3 else FROST)
+				dot(j,10+j%3,STRAW)
+		4:
+			for log_pos: Vector2i in [Vector2i(4,13),Vector2i(10,13),Vector2i(7,9)]:
+				oval(log_pos.x,log_pos.y,3,2,LINE)
+				oval(log_pos.x,log_pos.y,2,2,CLAY)
+				oval(log_pos.x-1,log_pos.y,1,1,LIGHT)
+				dot(log_pos.x-1,log_pos.y,TAN)
+		5:
+			oval(20,11,4,4,COAL)
+			oval(20,11,3,3,SLATE)
+			oval(20,11,2,2,DEEP)
+			r(18,8,3,1,HAZE)
+			line(19,13,23,9,FOG)
+			timber(14,12,11,4)
+			r(16,12,8,1,TAN)
+	var clump := 22 if kind in [1,4] else 3
+	var green := FROST if season==3 else SPRIG if season!=2 else STRAW
+	r(clump-2,15,5,1,ROOT)
+	r(clump-1,14,3,1,LEAF)
+	r(clump,12+kind%2,1,3-kind%2,green)
+	dot(clump+1,13,green)
+	dot(clump-2,13,green)
+	return img
 
 func _cleat() -> void:
 	canvas(15,15,46)

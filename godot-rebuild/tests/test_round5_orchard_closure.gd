@@ -263,11 +263,11 @@ func run() -> void:
 	var obj_texts1: Array[String] = _visible_objective_texts()
 	var obj_joined1 := " | ".join(obj_texts1)
 	print("R5_STEP1 obj_text=", obj_joined1)
-	check("5处" in obj_joined1 and "按E" in obj_joined1 and "M海图" in obj_joined1 and "· " in obj_joined1,
-		"01 objective contains 5处 + dynamic relative landmark + 按E + M海图")
+	check("4 棵" in obj_joined1 and "可采 5 次" in obj_joined1 and "4 碗树液" in obj_joined1 and "按E" in obj_joined1 and "M海图" in obj_joined1 and "· " in obj_joined1,
+		"01 objective distinguishes 4 trees and 5 harvests + dynamic relative landmark + 按E + M海图")
 	var chips1: Array[String] = _visible_chip_texts()
 	print("R5_STEP1 chips=", chips1)
-	check("果树 5 处可收" in chips1, "01 status chip shows 果树 5 处可收")
+	check("去果树 · 可采 5 次" in chips1, "01 status chip shows 去果树 · 可采 5 次")
 	var a01: Dictionary = _audit_ui("01_r5_new_game")
 	check(int(a01["oob"]) == 0 and int(a01["clipped"]) == 0, "01 UI audit clean")
 	await _capture("01_r5_new_game_objective_1280x720.png")
@@ -344,14 +344,14 @@ func run() -> void:
 	var chips4: Array[String] = _visible_chip_texts()
 	var obj4 := " | ".join(_visible_objective_texts())
 	print("R5_STEP4 chips=", chips4, " obj=", obj4, " obj_size=", game.ui._objective_panel.size)
-	check("果树 4 处可收" in chips4, "04 status chip updated immediately to 果树 4 处可收")
-	check("4处" in obj4, "04 objective bullet updated immediately to 4处")
+	check("去果树 · 可采 4 次" in chips4, "04 status chip updated immediately to 去果树 · 可采 4 次")
+	check("4 碗树液" in obj4, "04 objective bullet updated immediately to 4 碗树液")
 	check(game.ui._objective_panel.size.y < 140.0, "04 _objective_panel still compact (<140px)")
 	var a04: Dictionary = _audit_ui("04_r5_after_harvest")
 	check(int(a04["oob"]) == 0 and int(a04["clipped"]) == 0, "04 UI audit clean")
 	await _capture("04_r5_after_harvest_sync_1280x720.png")
 
-	# Step 5A: Save after 1st harvest -> destroy -> reopen -> continue -> verify +1 item & 4处 persisted (Shot 05).
+	# Step 5A: Save after 1st harvest -> destroy -> reopen -> continue -> verify +1 item & 4 碗树液 persisted (Shot 05).
 	game._command("save", {})
 	await _wait_frames(4)
 	check(FileAccess.file_exists(save_path), "05A synthetic save written")
@@ -374,8 +374,8 @@ func run() -> void:
 		check(not sr_rel1, "05A reloaded tree[tree_idx].sap_ready stays false (no duplicate sap)")
 	var chips5: Array[String] = _visible_chip_texts()
 	var obj5 := " | ".join(_visible_objective_texts())
-	check("果树 4 处可收" in chips5, "05A reloaded HUD chip stays 果树 4 处可收")
-	check("4处" in obj5, "05A reloaded objective stays 4处")
+	check("去果树 · 可采 4 次" in chips5, "05A reloaded HUD chip stays 去果树 · 可采 4 次")
+	check("4 碗树液" in obj5, "05A reloaded objective stays 4 碗树液")
 	check(game.ui._objective_panel.size.y < 140.0, "05A reloaded _objective_panel compact (<140px)")
 	var a05: Dictionary = _audit_ui("05_r5_reloaded")
 	check(int(a05["oob"]) == 0 and int(a05["clipped"]) == 0, "05A reloaded UI audit clean")

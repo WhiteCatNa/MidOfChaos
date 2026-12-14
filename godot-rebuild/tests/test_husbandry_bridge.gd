@@ -23,12 +23,24 @@ func check(ok: bool, label: String) -> bool:
 			printerr("  scene=", s.scene_key, " pos=", s.player, " prompt=", s.prompt)
 	return ok
 
-func state() -> String:
+# The selection epoch is a transient handle. Check it independently and
+# compare all persistent fields without editing the Bridge's shared cache.
+func saved_herd() -> Dictionary:
+	var result: Dictionary = bridge.husbandry_data().duplicate(true)
+	var generation: int = result.epoch
+	for animal: Dictionary in result.animals:
+		check(animal.epoch == generation, "every animal has a fresh selection handle")
+		animal.erase("epoch")
+	result.erase("epoch")
+	return result
+
+func state(for_save := false) -> String:
 	# Toasts are allowed feedback on rejected Core actions; gameplay must remain.
 	var s: Dictionary = bridge.snapshot()
 	var result := {}
 	for key in ["day", "minute", "money", "stamina", "hp", "scene_key", "player", "hotbar", "inventory", "shipping_count", "husbandry"]:
 		result[key] = s[key]
+	if for_save: result.husbandry = saved_herd()
 	return JSON.stringify(result)
 
 func reject(method: String, arguments: Array, label: String) -> void:
@@ -141,11 +153,13 @@ func verify_area(area: String) -> void:
 		reject("pet_animal", [index], "invalid index " + str(index))
 
 func roundtrip(label: String) -> void:
-	var before := state()
+	var before := state(true)
+	var epoch: int = bridge.husbandry_data().epoch
 	check(bridge.save_game().ok, label + " saves")
 	check(walk(Vector2(24, 32), label + " move away"), label + " can move after save")
 	check(bridge.load_game().ok, label + " loads supported room")
-	check(state() == before, label + " exact gameplay roundtrip")
+	check(bridge.husbandry_data().epoch != epoch, label + " invalidates old selections")
+	check(state(true) == before, label + " exact gameplay roundtrip")
 
 func normal_loop() -> void:
 	bridge.new_game(20261106)
@@ -258,8 +272,12 @@ func fixture_cases() -> void:
 		check(walk(Vector2(80, 88), "pasture door"), "walk to pasture door")
 		var result: Dictionary = bridge.let_out_animals()
 		check(result.ok and result.action == "pasture", "pasture at actual door")
-		for a in bridge.husbandry_data().animals:
-			check(a.outside, "clear weather animals go outside")
+		check(bridge.husbandry_data().animals.is_empty(), "no released adults left behind indoors")
+		if leave():
+			var outside: Array = bridge.husbandry_data().animals
+			check(not outside.is_empty(), "release fixture has outdoor adults")
+			for a: Dictionary in outside:
+				check(a.outside and a.actual_scene == "overworld", "clear weather animals go outside")
 	if load_fixture("rain"):
 		bridge.let_out_animals()
 		for a in bridge.husbandry_data().animals:

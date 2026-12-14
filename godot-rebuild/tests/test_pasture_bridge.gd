@@ -43,7 +43,11 @@ func normal_public_loop() -> void:
 		return
 	check(b.let_out_animals().ok, "public release both herds")
 	var data: Dictionary = b.husbandry_data()
-	check(data.total_animals > 0, "released animals visible outside")
+	check(data.total_animals == 10 and data.animals.size() == 10, "both complete starter herds visible outside")
+	for animal: Dictionary in data.animals:
+		check(animal.outside and animal.actual_scene == "overworld", "released animal really outdoors")
+		var hit: Dictionary = b.query_at(animal.actual_pos)
+		check(hit.index == animal.index and hit.animal_area == animal.area_id, "unambiguous outdoor target " + animal.name)
 	if data.animals.is_empty():
 		return
 	var target: Dictionary = data.animals[0]

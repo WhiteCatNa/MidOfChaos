@@ -398,6 +398,17 @@ func paint(img: Image, clearance: Image, segments: Array[Dictionary], points: Di
 		if _field[idx] <= 1.:
 			clearance.set_pixel(idx%_size.x,idx/_size.x,Color.WHITE)
 	_paint(img,_paving())
+	# The normal calculation reserves a one-pixel border. At the coach
+	# exit carry each paving course and its footstep material right through.
+	if points.get("bus") is Vector2:
+		var stop_y := roundi(points.bus.y*2.)
+		for y: int in range(maxi(_start,stop_y-16),mini(_size.y,stop_y+16)):
+			var last := (y+1)*_size.x-1
+			var prev := last-1
+			if not (paved_pixels[prev>>3] & (1<<(prev&7))): continue
+			img.set_pixel(_size.x-1,y,img.get_pixel(_size.x-2,y))
+			clearance.set_pixel(_size.x-1,y,Color.WHITE)
+			paved_pixels[last>>3] |= 1<<(last&7)
 	_stepping_stones(img,segments)
 	_verges(img)
 	if points.get("boatyard") is Vector2 and points.get("dock") is Vector2:

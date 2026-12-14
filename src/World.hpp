@@ -290,6 +290,16 @@ struct Animal {
 
   bool CanCare() const { return !incubating; }
   bool CanCollect() const { return CanCare() && produceReady; }
+  bool NeedsCare(bool grazing) const {
+    return CanCare() && (produceReady || (!fed && !grazing) || !petted);
+  }
+  int MoodAfterPet() const { return !CanCare() || petted ? mood : ClampInt(mood + 12, 0, 100); }
+  static uint8_t QualityAt(int value) { return value >= 80 ? 2 : (value >= 50 ? 1 : 0); }
+  const char* CareVerb(bool grazing) const {
+    if (!NeedsCare(grazing)) return "查看";
+    if (CanCollect()) return "收";
+    return fed || grazing ? "摸" : "喂";
+  }
 };
 
 struct Machine {
@@ -754,6 +764,7 @@ struct World {
   bool TryDouseLava(std::string* msg);
   bool TryPlaceMachine(MachineKind kind, std::string* msg);
   bool TryHarvestMachine(int index, std::string* msg);
+  const Animal* IncubatingEgg() const;
   bool TryIncubate(std::string* msg);
   bool TryPetAnimal(int barn, int index, std::string* msg);
   bool TryLetOutAnimals(std::string* msg);

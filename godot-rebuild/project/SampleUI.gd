@@ -41,6 +41,7 @@ const ORCHARD_LANDMARK_NAMES: Dictionary = {
 
 var _root: Control
 var _hud: Control
+const NORMAL_SHADE:=Color(0.048, 0.102, 0.167, 0.66)
 var _shade: ColorRect
 var _modal_layer: Control
 var _notice: PanelContainer
@@ -107,6 +108,7 @@ var _status_chips_row: HBoxContainer
 var _status_chip_panels: Array[PanelContainer] = []
 var _status_chip_labels: Array[Label] = []
 var _status_chips_sig := ""
+var _first_steps: Control
 var _prompt: PanelContainer
 var _prompt_text: Label
 var _shipping_hint: Label
@@ -116,6 +118,7 @@ var _precast_effect: Label
 var _precast_signature := ""
 var _hotbar: Array[Button] = []
 var _hotbar_names: Label
+var _south_hud := preload("res://SouthHud.gd").new()
 var _dialog: Dictionary = {}
 var _dialog_line := 0
 var _dialog_text: Label
@@ -157,6 +160,14 @@ var _trade_goods_button: Button
 var _trade_back_button: Button
 var _bag_sell_fish: Button
 var _bag_sell_goods: Button
+const CabinetAlbum = preload("res://CabinetAlbum.gd")
+const CabinetStories = preload("res://CabinetStories.gd")
+var _museum_album: CabinetAlbum
+var _museum_toggle: Button
+var _museum_jump: Button
+var _museum_picture: TextureRect
+var _museum_plate: Panel
+var _museum_number: Label
 var _museum_list: ItemList
 var _museum_details_scroll: ScrollContainer
 var _museum_details: Label
@@ -220,8 +231,15 @@ var _fish_error_text: Label
 var _fish_result_scroll: ScrollContainer
 var _fish_result_text: Label
 var _husbandry_panel: PanelContainer
+var _herd_portrait: Control
+var _livestock: Callable
 var _husbandry_lines: Array[Label] = []
 var _pasture_entry: Button
+const PastureBook = preload("res://PastureBook.gd")
+var _pasture_book: PastureBook
+var _animal_autopick := false
+var _animal_next_stop: Button
+var _animal_back: Button
 var _animal_rows: VBoxContainer
 var _animal_message: Label
 var _animal_count_label: Label
@@ -353,6 +371,8 @@ var _shipping_quantity := 1
 var _shipping_controls: Array[Button] = []
 var _cast_controls: Array[Button] = []
 var _workshop_controls: Array[Button] = []
+var _cinema_visit:RefCounted
+var _screening:Control
 var _shipping_amount: Label
 var _shipping_keep: Label
 var _shipping_income: Label
@@ -635,7 +655,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_root.add_child(_hud)
 	_build_hud()
 	_shade = ColorRect.new()
-	_shade.color = Color(0.048, 0.102, 0.167, 0.66)
+	_shade.color = NORMAL_SHADE
 	_shade.size = DESIGN
 	_shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_shade.visible = false
@@ -779,6 +799,7 @@ func _toggle_note_feedback() -> void:
 		if is_instance_valid(_note_feedback_shade):
 			_note_feedback_shade.visible = true
 		_note_feedback_panel.visible = true
+		_hide_objectives()
 		_note_feedback_scroll.grab_focus()
 
 func _can_restore_focus(ctrl: Control) -> bool:
@@ -795,7 +816,9 @@ func _close_note_feedback(restore_focus: bool = true) -> void:
 	var focus_in_panel := is_instance_valid(focus) and _note_feedback_panel.is_ancestor_of(focus)
 	if is_instance_valid(_note_feedback_shade):
 		_note_feedback_shade.visible = false
+	var was_open := _note_feedback_panel.visible
 	_note_feedback_panel.visible = false
+	if was_open: _refresh_objectives(_state)
 	if restore_focus and focus_in_panel and _modal == _note_feedback_origin_modal and _progress_guard_kind.is_empty() and _can_restore_focus(_note_feedback_previous_focus):
 		_note_feedback_previous_focus.grab_focus()
 	_note_feedback_previous_focus = null
@@ -839,6 +862,8 @@ func _resize() -> void:
 	_root.scale = Vector2(factor, factor)
 	_root.position = (viewport_size - DESIGN * factor) * 0.5
 	_fit_window_backdrops()
+	if is_instance_valid(_husbandry_panel): _position_herd_card(_state.get("scene_key") == "overworld")
+	_south_hud.follow(self, _state)
 	_layout_fine_print()
 	_position_world_prompt(_state)
 	if is_instance_valid(_notice) and _notice.visible:
@@ -938,10 +963,10 @@ func _process(delta: float) -> void:
 		var battle_y := 320.0
 		if is_instance_valid(_farm_panel) and _farm_panel.visible:
 			battle_y = maxf(battle_y, _farm_panel.position.y + _farm_panel.size.y + 8.0)
-		if is_instance_valid(_husbandry_panel) and _husbandry_panel.visible:
+		if is_instance_valid(_husbandry_panel) and _husbandry_panel.visible and _husbandry_panel.position.x < 320.:
 			battle_y = maxf(battle_y, _husbandry_panel.position.y + _husbandry_panel.size.y + 8.0)
 		var bottom_limit := 496.0 + _hud.size.y - DESIGN.y
-		if is_instance_valid(_pasture_entry) and _pasture_entry.visible:
+		if not _south_hud.raised and is_instance_valid(_pasture_entry) and _pasture_entry.visible:
 			bottom_limit = minf(bottom_limit, _pasture_entry.position.y - 8.0)
 		elif is_instance_valid(_skills_badge) and _skills_badge.visible:
 			bottom_limit = minf(bottom_limit, _skills_badge.position.y - 8.0)
@@ -964,11 +989,14 @@ func _process(delta: float) -> void:
 				sum_y = maxf(sum_y, _celebration_panel.position.y + _celebration_panel.size.y + 8.0)
 			_day_summary_panel.position.y = sum_y
 			_day_summary_panel.modulate.a = minf(1.0, (_day_summary_duration - _day_summary_age) / 0.6)
-	_message_age += delta
-	_notice.visible = _message_age < _message_duration
+	# The stock book has its own result strip. Hold unrelated world
+	# notices (e.g. an orchard hint) until the player closes the book.
+	if _modal != "animals": _message_age += delta
+	_notice.visible = _message_age < _message_duration and _modal != "animals"
 	if _notice.visible:
 		_apply_notice_layout(modal_open)
 		_notice.modulate.a = minf(1.0, (_message_duration - _message_age) / 0.45)
+	if _south_hud.raised: _south_hud.follow(self, _state)
 	if _money_pulsing and is_instance_valid(_money):
 		if _money_pulse_age < 0.45:
 			_money_pulse_age += delta
@@ -1622,13 +1650,34 @@ func _build_hud() -> void:
 		var chip := PanelContainer.new()
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chip.visible = false
+		var route_button := Button.new()
+		route_button.name = "WalkToOrchard"
+		route_button.focus_mode = Control.FOCUS_NONE
+		route_button.custom_minimum_size = Vector2(164,38)
+		route_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		route_button.tooltip_text = "走到最近的果树旁，再按 E 采集。也能按 M 在海图选树。"
+		route_button.add_theme_stylebox_override("normal",_island.frame("nav",8,3))
+		route_button.add_theme_stylebox_override("hover",_island.frame("hover",8,3))
+		route_button.add_theme_stylebox_override("pressed",_island.frame("message",8,3))
+		route_button.pressed.connect(_walk_to_orchard)
+		route_button.visible = false
+		chip.add_child(route_button)
 		var chip_lbl := _label("", 13, IslandUI.SKY)
 		_body_copy(chip_lbl)
+		chip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		chip_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		chip.add_child(chip_lbl)
 		_status_chips_row.add_child(chip)
 		_status_chip_panels.append(chip)
 		_status_chip_labels.append(chip_lbl)
 	_status_chips_row.visible = false
+	_first_steps = preload("res://FirstSteps.gd").new()
+	_hud.add_child(_first_steps)
+	var marker := _label("你",16,Color("1b3545"))
+	_body_copy(marker,18)
+	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(marker,_first_steps,Vector2(0,1),Vector2(40,26))
 	var controls_pill := PanelContainer.new()
 	controls_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	controls_pill.add_theme_stylebox_override("panel", _hud_pill_style())
@@ -1898,6 +1947,7 @@ func _build_hud() -> void:
 		c.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	for c: Control in [_controls_pill, _precast_panel]:
 		c.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_south_hud.setup(dock, hotbar_wrap, journal_button, map_button)
 
 func _refresh_precast(state: Dictionary) -> void:
 	if not is_instance_valid(_precast_panel): return
@@ -1915,6 +1965,9 @@ func _refresh_precast(state: Dictionary) -> void:
 	_precast_effect.text = fish.prepared_bait_effect_text
 
 # Read-only: the animal index comes from the same Core query as E interaction.
+func set_livestock_provider(provider: Callable) -> void:
+	_livestock = provider
+
 func _build_husbandry_hud() -> void:
 	_husbandry_panel = _paper(Vector2(24,116), Vector2(300,140), PAPER_LIGHT)
 	_husbandry_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1924,29 +1977,62 @@ func _build_husbandry_hud() -> void:
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.custom_minimum_size = Vector2(276, 120)
 	_husbandry_panel.add_child(content)
+	_herd_portrait = preload("res://HerdPortrait.gd").new()
+	_herd_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_herd_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_place(_herd_portrait, content, Vector2.ZERO, content.custom_minimum_size)
 	_husbandry_lines.clear()
 	for i: int in range(6):
-		var line := _label("", 24 if i == 0 else 12, IslandUI.HONEY if i == 0 else (IslandUI.SKY if i == 3 else IslandUI.CREAM))
+		var line := _label("", 24 if i == 0 else 16, IslandUI.HONEY if i == 0 else (IslandUI.SKY if i == 3 else IslandUI.CREAM))
+		if i != 0: _body_copy(line)
 		line.clip_text = true
+		line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_place(line, content, Vector2(4, i * 24 + (0 if i == 0 else 12)), Vector2(268, 32 if i == 0 else 24))
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place(line, content, Vector2(4, 66 if i == 1 else 92), Vector2(268, 26))
 		_husbandry_lines.append(line)
 	_husbandry_panel.visible = false
 
+func _position_herd_card(outdoors: bool) -> void:
+	_husbandry_panel.position = _hud.size - Vector2(324,308) if outdoors else Vector2(24,116)
+
 func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
 	var area := str(data.get("area", ""))
-	_husbandry_panel.visible = _as_bool(data.get("available")) and area in ["coop", "barn"] and not other_context_visible and not is_modal_open()
-	if not _husbandry_panel.visible:
-		return
+	var focused_index := _as_int(data.get("focused_index"), -1)
+	var focused_area := _as_int(data.get("focused_area"), -1)
+	var grazing: bool = _state.get("scene_key") == "overworld" and focused_area in [0,1] and focused_index >= 0
+	_husbandry_panel.visible = _as_bool(data.get("available")) and (area in ["coop", "barn"] or grazing) and not other_context_visible and not is_modal_open()
+	if not _husbandry_panel.visible: return
 	var next_lines: Array[String] = ["", "", "", "", "", ""]
 	var animals: Array = _as_array(data.get("animals"))
-	var focused_index: int = _as_int(data.get("focused_index"), -1)
 	var animal: Dictionary = {}
 	if focused_index >= 0:
 		for row: Variant in animals:
-			if row is Dictionary and _as_int((row as Dictionary).get("index"), -1) == focused_index:
-				animal = row as Dictionary
-				break
+			if not row is Dictionary or _as_int(row.get("index"), -1) != focused_index: continue
+			if focused_area >= 0 and _as_int(row.get("area_id"), -1) != focused_area: continue
+			animal = row
+			break
+	if grazing and animal.is_empty():
+		_husbandry_panel.visible = false
+		return
+	_position_herd_card(grazing)
+	var at_machine := false
+	if area == "coop" and animal.is_empty():
+		for fixture: Variant in _as_array(data.get("facilities")):
+			if fixture is Dictionary and fixture.get("key")=="incubator" and _as_bool(fixture.get("nearby")):
+				at_machine = true
+	var left := _as_int(data.get("incubation_days"),0)
+	if at_machine and left>0:
+		animal = {"name":data.get("incubation_name","蛋"),"incubating":true,"incubate_days":left,
+			"incubation_icon":_as_int(data.get("incubation_icon"),71)}
+	var is_egg := _as_bool(animal.get("incubating"))
+	var portrait: Texture2D = _livestock.call(animal) if _livestock.is_valid() and not animal.is_empty() else null
+	_herd_portrait.set_animal(portrait, animal.mood if animal.get("mood") is int and _as_bool(animal.get("can_care")) and animal.get("incubating") is bool else -1, is_egg)
+	var tx := 86. if portrait != null else 4.
+	_husbandry_lines[0].position = Vector2(tx,0)
+	_husbandry_lines[0].size = Vector2(272. - tx,34)
+	_husbandry_lines[2].position = Vector2(tx,33)
+	_husbandry_lines[2].size = Vector2(86. if portrait != null else 268.,26)
 	if animal.is_empty():
 		next_lines[0] = "鸡舍" if area == "coop" else "畜棚"
 		next_lines[1] = "暂无动物" if animals.is_empty() else "靠近动物，查看照料状态"
@@ -1967,6 +2053,7 @@ func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
 				var fed: Variant = animal.get("fed")
 				var petted: Variant = animal.get("petted")
 				var fed_text := ("今日已喂食" if fed else "今日未喂食") if fed is bool else "喂食状态未知"
+				if grazing and fed is bool and not fed: fed_text = "正在吃草"
 				var petted_text := ("已抚摸" if petted else "未抚摸") if petted is bool else "抚摸状态未知"
 				next_lines[1] = fed_text + "  ·  " + petted_text
 				var mood: Variant = animal.get("mood")
@@ -1983,6 +2070,14 @@ func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
 					var raw_product: Variant = animal.get("product_name")
 					var product: String = raw_product if raw_product is String else ""
 					next_lines[3] = "产物已准备" + ("：" + product if not product.is_empty() else "")
+	if at_machine:
+		if left>0:
+			if next_lines[0]=="蛋": next_lines[0] = "孵化器"
+			next_lines[3] = "破壳后住在牲口棚" if _as_bool(data.get("hatch_in_barn")) else "破壳后住在鸡舍"
+		else:
+			next_lines[0] = "孵化器"
+			next_lines[1] = "拿着一枚蛋，靠近放入。"
+			next_lines[3] = "两天后破壳"
 	for i: int in range(_husbandry_lines.size()):
 		_set_label_text(_husbandry_lines[i], next_lines[i])
 
@@ -2121,8 +2216,30 @@ func _scan_orchard_summary(state: Dictionary) -> Dictionary:
 		"ready_fruit": ready_fruit,
 		"ready_sap": ready_sap,
 		"ready_items": ready_items,
+		"nearest": nearest_pos if has_nearest else Vector2.INF,
 		"hint": hint,
 	}
+
+func _walk_to_orchard() -> void:
+	if is_modal_open() or _state.get("scene_key") != "overworld" or not _root.visible: return
+	if _as_bool(_state.get("sitting")) or _as_bool(_state.get("in_boat")): return
+	# A chip can keep its caption while the nearest tree changes. Resolve
+	# it again on release instead of saving a stale position in the button.
+	var nearest: Vector2 = _scan_orchard_summary(_state).nearest
+	if not nearest.is_finite(): return
+	var current := _as_dict(_state.get("prompt"))
+	if current.get("kind") == 41 and current.get("pos") == nearest:
+		show_message(OrchardPick.hint(_state,current),true)
+		return
+	command.emit("map_walk", {"pos":nearest,"label":"可收果树"})
+
+func mark_start() -> void:
+	var foot: Variant = _state.get("player")
+	if foot is Vector2 and _state.get("scene_key")=="overworld":
+		_first_steps.begin(foot)
+
+func dismiss_start() -> void:
+	if is_instance_valid(_first_steps): _first_steps.dismiss()
 
 func _count_ready_orchard_trees(state: Dictionary) -> int:
 	return _as_int(_scan_orchard_summary(state).get("ready_trees"), 0)
@@ -2262,7 +2379,9 @@ func _collect_status_chips(state: Dictionary, summary: Dictionary = {}) -> Array
 		chips.append({"text": "成品 %d 件" % m_ready, "stroke": Color("4a8a44")})
 	var orchard_ready_items := _as_int(scan.get("orchard_ready_items"), _as_int(scan.get("orchard_ready"), 0))
 	if orchard_ready_items > 0 and chips.size() < 2:
-		chips.append({"text": "果树 %d 处可收" % orchard_ready_items, "stroke": Color("d67a32")})
+		var walkable := not _as_bool(state.get("in_boat"))
+		var caption := "去果树 · 可采 %d 次" if walkable else "果树可采 %d 次"
+		chips.append({"text": caption % orchard_ready_items, "orchard": walkable, "stroke": Color("d67a32")})
 	if _as_bool(scan.get("pond_ready")) and chips.size() < 2:
 		chips.append({"text": "鱼塘可收", "stroke": Color("3b8ea5")})
 	return chips
@@ -2324,6 +2443,7 @@ func refresh(state: Dictionary) -> void:
 	_state = state
 	if not is_instance_valid(_root):
 		return
+	if _first_steps.visible: _first_steps.follow(state)
 	var farm: Dictionary = _as_dict(state.get("farm_focus"))
 	var machine: Dictionary = _as_dict(state.get("machine_focus"))
 	var mine: Dictionary = _as_dict(state.get("mine"))
@@ -2332,7 +2452,7 @@ func refresh(state: Dictionary) -> void:
 		var layout_count := _farm_layout_entries().size()
 		if layout_count > 0:
 			_farm_layout_choice = clampi(_as_int(state.get("farm_layout"), _farm_layout_choice), 0, layout_count - 1)
-	_pasture_entry.visible = (_as_bool(herd.get("available")) or _as_bool(herd.get("can_release_animals")) or _as_bool(herd.get("can_bring_in_animals"))) and not is_modal_open()
+	_pasture_entry.visible = (_as_bool(herd.get("near_gate")) or _as_bool(herd.get("available")) or _as_bool(herd.get("can_release_animals")) or _as_bool(herd.get("can_bring_in_animals"))) and not is_modal_open()
 	if is_instance_valid(_skills_badge):
 		var p_skill: int = _as_int(state.get("pending_profession_skill"), -1)
 		var p_tier: int = _as_int(state.get("pending_profession_tier"), 0)
@@ -2498,45 +2618,6 @@ func refresh(state: Dictionary) -> void:
 	var need_world_scan := (not modal_open and _progress_guard_kind.is_empty()) and (is_instance_valid(_status_chips_row) or (_objective_enabled and is_instance_valid(_objective_panel)))
 	if need_world_scan:
 		world_summary = _scan_world_hud_summary(state)
-	if is_instance_valid(_status_chips_row):
-		var show_chips := not modal_open and _progress_guard_kind.is_empty() and not _as_bool(state.get("sitting"))
-		var chips: Array[Dictionary] = []
-		if show_chips:
-			chips = _collect_status_chips(state, world_summary)
-		if chips.is_empty():
-			_status_chips_row.visible = false
-		else:
-			var buff_w := maxf(_buff_pill.size.x, _buff_pill.get_combined_minimum_size().x) if is_instance_valid(_buff_pill) and _buff_pill.visible else 0.0
-			var bx := HUD_SCENE_X + (buff_w + 8.0 if buff_w > 0.0 else 0.0)
-			_status_chips_row.position = Vector2(bx, 64.0)
-			var sig_parts := PackedStringArray()
-			for c: Dictionary in chips:
-				sig_parts.append(str(c["text"]))
-			var sig := "%d|%s" % [int(roundf(bx)), "|".join(sig_parts)]
-			if sig != _status_chips_sig:
-				_status_chips_sig = sig
-				var cur_x := bx
-				var max_chip_x := 960.0
-				for ci: int in range(_status_chip_panels.size()):
-					var chip: PanelContainer = _status_chip_panels[ci]
-					var chip_lbl: Label = _status_chip_labels[ci]
-					if ci < chips.size():
-						var c: Dictionary = chips[ci]
-						chip.add_theme_stylebox_override("panel", _island.frame("quiet", 10,5))
-						_set_label_text(chip_lbl, str(c["text"]))
-						chip.reset_size()
-						var est_w := maxf(chip.get_combined_minimum_size().x, 96.0)
-						if cur_x + est_w <= max_chip_x:
-							chip.visible = true
-							cur_x += est_w + 6.0
-						else:
-							chip.visible = false
-					else:
-						_set_label_text(chip_lbl, "")
-						chip.visible = false
-			_status_chips_row.visible = bx < 900.0
-			if _status_chips_row.visible:
-				_status_chips_row.reset_size()
 	var prompt: Dictionary = _as_dict(state.get("prompt"))
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not modal_open
@@ -2588,6 +2669,7 @@ func refresh(state: Dictionary) -> void:
 	_set_label_text(_prompt_text, action_hint)
 	_refresh_precast(state)
 	_refresh_objectives(state, world_summary)
+	_south_hud.follow(self, state)
 	_position_world_prompt(state)
 	var inventory: Array = _as_array(state.get("inventory"))
 	var hotbar_sel: int = _as_int(state.get("hotbar"), 0)
@@ -3234,12 +3316,58 @@ func _room_guide(state: Dictionary) -> Array[String]:
 		"museum": guide.append("正中是文物柜 · 右边是矿物柜")
 		"smith": guide.append("到铁砧旁按 E，看看能敲开什么")
 		"hall": guide.append("公所木牌上写着全村一起凑的东西")
+		"movie":
+			guide.append("今日放映《%s》" % str(state.get("movie_title","")))
+			guide.append("沿过道向前，再按 E 重看" if state.get("movie_today")==true else "沿过道向前，按 E 邀一位街坊")
 		"joja": guide.append("前方柜台可看会费和修复项目")
 		"coop", "barn": guide.append("靠近动物按 E 照料或收取产物")
 		"greenhouse": guide.append("四季都能种 · 选种子后靠近菜畦")
 	return guide
 
+func _show_status_chips(state: Dictionary, world_summary: Dictionary) -> void:
+	if is_instance_valid(_status_chips_row):
+		var chips := _collect_status_chips(state, world_summary)
+		if chips.is_empty():
+			_status_chips_row.visible = false
+		else:
+			var buff_w := maxf(_buff_pill.size.x, _buff_pill.get_combined_minimum_size().x) if is_instance_valid(_buff_pill) and _buff_pill.visible else 0.0
+			var bx := HUD_SCENE_X + (buff_w + 8.0 if buff_w > 0.0 else 0.0)
+			_status_chips_row.position = Vector2(bx, 64.0)
+			var sig_parts := PackedStringArray()
+			for c: Dictionary in chips:
+				sig_parts.append(str(c["text"]))
+			var sig := "%d|%s" % [int(roundf(bx)), "|".join(sig_parts)]
+			if sig != _status_chips_sig:
+				_status_chips_sig = sig
+				var cur_x := bx
+				var max_chip_x := 960.0
+				for ci: int in range(_status_chip_panels.size()):
+					var chip: PanelContainer = _status_chip_panels[ci]
+					var chip_lbl: Label = _status_chip_labels[ci]
+					if ci < chips.size():
+						var c: Dictionary = chips[ci]
+						var active := _as_bool(c.get("orchard"))
+						chip.get_node("WalkToOrchard").visible = active
+						chip.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if active else _island.frame("quiet",10,5))
+						chip_lbl.add_theme_color_override("font_color", IslandUI.HONEY if active else IslandUI.SKY)
+						_set_label_text(chip_lbl, str(c["text"]))
+						chip.reset_size()
+						var est_w := maxf(chip.get_combined_minimum_size().x, 96.0)
+						if cur_x + est_w <= max_chip_x:
+							chip.visible = true
+							cur_x += est_w + 6.0
+						else:
+							chip.visible = false
+					else:
+						_set_label_text(chip_lbl, "")
+						chip.visible = false
+			_status_chips_row.visible = bx < 900.0
+			if _status_chips_row.visible:
+				_status_chips_row.reset_size()
+
 func _hide_objectives() -> void:
+	dismiss_start()
+	if is_instance_valid(_status_chips_row): _status_chips_row.visible = false
 	if is_instance_valid(_objective_panel): _objective_panel.visible = false
 	if is_instance_valid(_objective_toggle): _objective_toggle.visible = false
 
@@ -3253,13 +3381,14 @@ func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
 	if is_modal_open() or not _progress_guard_kind.is_empty() or _as_bool(state.get("sitting")):
 		_hide_objectives()
 		return
+	var scan: Dictionary = summary if not summary.is_empty() else _scan_world_hud_summary(state)
+	_show_status_chips(state,scan)
 	_objective_toggle.visible = true
 	var caption := "O  隐藏" if _objective_enabled else "O  目标"
 	if _objective_toggle.text != caption: _objective_toggle.text = caption
 	if not _objective_enabled:
 		_objective_panel.visible = false
 		return
-	var scan: Dictionary = summary if not summary.is_empty() else _scan_world_hud_summary(state)
 	var tips: Array[String] = []
 	var feast := str(state.get("festival_name",""))
 	if not feast.is_empty() and not _as_bool(state.get("festival_claimed")):
@@ -3321,14 +3450,14 @@ func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
 		if not orchard_hint.is_empty():
 			var fruit := _as_int(scan.get("orchard_fruit"))
 			var sap := _as_int(scan.get("orchard_sap"))
-			var line := "果树 %d 棵 · %d处可收" % [orchard_trees, orchard_items]
+			var line := "果树 %d 棵 · 可采 %d 次" % [orchard_trees, orchard_items]
 			if fruit>0 and sap>0 and tips.size()<2:
 				line += "\n%d 棵有熟果，%d 碗树液已满" % [fruit,sap]
 			elif fruit==0 and sap>0:
-				line = "果树 %d 棵 · 树液 %d处可收" % [orchard_trees,sap]
+				line = "果树 %d 棵 · 可收 %d 碗树液" % [orchard_trees,sap]
 			tips.append(line+"\n%s · 按E采集，M海图" % orchard_hint)
 		else:
-			tips.append("果树 %d 棵(%d处)可收 · 靠近按E / M海图导航" % [orchard_trees, orchard_items])
+			tips.append("果树 %d 棵，可采 %d 次 · 靠近按E / M海图导航" % [orchard_trees, orchard_items])
 	if _as_bool(scan.get("pond_ready")):
 		tips.append("鱼塘已有鱼籽产物可收取")
 	if tips.is_empty():
@@ -3440,6 +3569,7 @@ func _apply_notice_layout(modal_open: bool, force_style: bool = false) -> void:
 		_notice.position.y = _hud.position.y + minf(ny, 530.0)
 
 func set_viewfinder(active: bool, guide: bool = true) -> void:
+	if active: dismiss_start()
 	_root.visible = not active
 	_photo_guide.visible = active and guide
 	_guide_age = 0.0
@@ -3763,6 +3893,7 @@ func close_progress_guard() -> void:
 		_progress_guard_previous_focus.grab_focus()
 	_progress_guard_previous_focus = null
 	_refresh_precast(_state)
+	_refresh_objectives(_state)
 	if is_instance_valid(_notice) and _notice.visible:
 		_apply_notice_layout(is_modal_open())
 
@@ -3793,6 +3924,12 @@ func close_modal() -> void:
 	_geode_smith_hint = null
 	_hall_select_buttons.clear()
 	_museum_controls.clear()
+	_museum_album=null
+	_museum_toggle=null
+	_museum_jump=null
+	_museum_picture=null
+	_museum_plate=null
+	_museum_number=null
 	_fish_controls.clear()
 	_fish_detail_sig = ""
 	_fish_bin_button = null
@@ -3834,6 +3971,8 @@ func close_modal() -> void:
 	_skills_controls.clear()
 	_cast_controls.clear()
 	_workshop_controls.clear()
+	_cinema_visit=null
+	_screening=null
 	_kitchen = null
 	_shipping_book = null
 	_shipping_slip.clear()
@@ -3872,6 +4011,7 @@ func close_modal() -> void:
 		_clear_children(_modal_layer)
 		_modal_layer.modulate.a = 1.0
 	if is_instance_valid(_shade):
+		_shade.color = NORMAL_SHADE
 		_shade.visible = false
 		_shade.modulate.a = 1.0
 	if is_instance_valid(_root):
@@ -3884,6 +4024,7 @@ func close_modal() -> void:
 		_apply_notice_layout(is_modal_open())
 
 func _start_modal(kind: String) -> void:
+	dismiss_start()
 	close_modal()
 	_modal = kind
 	if is_instance_valid(_note_feedback_button): _note_feedback_button.disabled = kind == "fishing"
@@ -3905,7 +4046,7 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 	content.custom_minimum_size = dimensions - Vector2(24, 16)
 	panel.add_child(content)
 	var mark: String = {
-		"tide_notes":"tide","bag":"basket","trade":"coin","map":"compass","shipping":"basket","shipping_book":"book","cast_space":"basket","workshop":"book",
+		"tide_notes":"tide","bag":"basket","trade":"coin","map":"compass","shipping":"basket","shipping_book":"book","cast_space":"basket","workshop":"book","movie_offer":"moon",
 		"sleep":"moon","pause":"moon","animals":"paw","journal":"book",
 		"museum":"compass","quests":"book","hall":"book","craft":"basket",
 		"cook":"book","seeds":"basket","joja":"coin","skills":"compass",
@@ -3927,6 +4068,7 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_place(heading, content, Vector2(18+indent, 12), Vector2(dimensions.x - 100 - indent, 48))
+	if _modal == "animals": heading.size.x = 620.
 	var sub := _label(subtitle, 16, MUTED)
 	sub.clip_text = true
 	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -4478,6 +4620,31 @@ func show_cast_space(offer: Dictionary) -> void:
 	if not _progress_guard_kind.is_empty(): return
 	_start_modal("cast_space")
 	_cast_controls = preload("res://CastSpace.gd").layout(self, offer, _state.inventory)
+
+func show_movie(ticket:Dictionary)->void:
+	if not _progress_guard_kind.is_empty() or ticket.get("ok")!=true:return
+	if not ticket.get("season") is int or ticket.season<0 or ticket.season>3:return
+	if not ticket.get("guest_id") is int or ticket.guest_id<0 or ticket.guest_id>=28:return
+	if not ticket.get("title") is String or not ticket.get("guest_name") is String:return
+	if not ticket.get("replay") is bool or not ticket.get("gain") is int:return
+	_start_modal("movie_show")
+	_shade.color=Color("100f1b")
+	_message_age=_message_duration
+	_notice.visible=false
+	_screening=preload("res://CinemaScreen.gd").new()
+	_screening.open(self,ticket)
+
+func show_movie_offer(offer:Dictionary)->void:
+	if not _progress_guard_kind.is_empty() or offer.get("ok")!=true:return
+	if not offer.get("guests") is Array or offer.guests.is_empty() or offer.guests.size()>18:return
+	if not offer.get("season") is int or offer.season<0 or offer.season>3:return
+	if not offer.get("token") is int or not offer.get("replay") is bool or not offer.get("title") is String:return
+	for person:Variant in offer.guests:
+		if not person is Dictionary or not person.get("name") is String or not person.get("id") is int or not person.get("role") is String:return
+		if not person.get("known") is bool or not person.get("hearts") is int:return
+	_start_modal("movie_offer")
+	_cinema_visit=preload("res://CinemaVisit.gd").new()
+	_cinema_visit.open(self,offer)
 
 func show_workshop(offer: Dictionary, art: Texture2D = null) -> void:
 	if not _progress_guard_kind.is_empty(): return
@@ -5338,36 +5505,74 @@ func open_museum(data: Dictionary) -> void:
 	_museum_selected_id = -1
 	_museum_pending = false
 	_museum_new_book_key = ""
-	var frame := _modal_frame("标本屋", "选择标本，了解收藏与捐赠", Vector2(90, 40), Vector2(1100, 640), _close_museum)
+	var origin := "收网时，留意跟鱼一起带上岸的旧物。" if data.get("cabinet")==0 else "带潮石到铁匠铺，敲开后再来认石头。"
+	var frame := _modal_frame("标本屋", origin+"   ↑↓ 选取   Tab 切换   E 确定", Vector2(90, 40), Vector2(1100, 640), _close_museum)
+	_museum_jump = _button("N 看随身", _next_museum_item)
+	_museum_jump.tooltip_text="只选中随身带着、尚未入柜的下一件"
+	_place(_museum_jump,frame,Vector2(579,10),Vector2(220,48))
+	_museum_toggle = _button("G 看图录", _toggle_museum_album)
+	_museum_toggle.tooltip_text="在清单和展柜图录间切换，保留当前标本"
+	_place(_museum_toggle,frame,Vector2(813,10),Vector2(196,48))
 	_museum_counts = _label("正在读取收藏资料…", 18, INK)
+	_body_copy(_museum_counts,20)
 	_museum_counts.clip_text = true
 	_museum_counts.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_museum_counts, frame, Vector2(24, 103), Vector2(720, 30))
 	_museum_progress_bar = ProgressBar.new()
 	_museum_progress_bar.show_percentage = false
 	_museum_progress_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_museum_progress_bar.max_value = 106.0
+	_museum_progress_bar.max_value = 108.0
 	_museum_progress_bar.value = 0.0
 	_museum_progress_bar.add_theme_stylebox_override("fill", _box(GOLD))
 	_place(_museum_progress_bar, frame, Vector2(764, 108), Vector2(272, 16))
-	_museum_rewards = _label("", 12, MUTED)
+	_museum_rewards = _label("", 12, Color("653b28"))
 	_museum_rewards.clip_text = true
 	_museum_rewards.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_place(_museum_rewards, frame, Vector2(24, 137), Vector2(1010, 20))
+	_body_copy(_museum_rewards,17)
+	_place(_museum_rewards,frame,Vector2(24,131),Vector2(1014,27))
 	_museum_list = ItemList.new()
 	_museum_list.name = "MuseumItems"
 	_museum_list.focus_mode = Control.FOCUS_ALL
-	_museum_list.add_theme_font_size_override("font_size", 18)
+	_body_copy(_museum_list,18)
+	_museum_list.add_theme_stylebox_override("panel",_box(Color("193846")))
+	_museum_list.add_theme_stylebox_override("selected",_box(Color("99562c")))
+	_museum_list.add_theme_stylebox_override("selected_focus",_box(Color("8f4f27")))
+	_museum_list.add_theme_stylebox_override("hovered",_box(Color("346760")))
+	_museum_list.add_theme_stylebox_override("hovered_selected",_box(Color("8f4f27")))
+	_museum_list.add_theme_stylebox_override("hovered_selected_focus",_box(Color("8f4f27")))
+	_museum_list.add_theme_color_override("font_color",Color("fff4d8"))
+	_museum_list.add_theme_color_override("font_selected_color",Color("fff8e7"))
+	_museum_list.add_theme_color_override("font_hovered_color",Color.WHITE)
+	_museum_list.add_theme_color_override("guide_color",Color("395c64"))
+	_museum_list.add_theme_constant_override("icon_margin",10)
+	_museum_list.add_theme_constant_override("v_separation",5)
 	_museum_list.item_selected.connect(_select_museum_item)
 	_museum_list.item_clicked.connect(_click_museum_item)
 	_place(_museum_list, frame, Vector2(24, 165), Vector2(380, 272))
+	_museum_album=CabinetAlbum.new()
+	_museum_album.name="CabinetAlbum"
+	_museum_album.picked.connect(_choose_museum_id)
+	_place(_museum_album,frame,Vector2(24,165),Vector2(380,272))
 	var museum_detail_card := _paper(Vector2(414, 160), Vector2(632, 282), PAPER_LIGHT)
 	museum_detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(museum_detail_card)
+	_museum_plate=Panel.new()
+	_museum_plate.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_museum_plate.add_theme_stylebox_override("panel",_box(Color("234553"),Color("aa713b"),2))
+	_place(_museum_plate,frame,Vector2(429,178),Vector2(114,146))
+	_museum_picture=TextureRect.new()
+	_museum_picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_museum_picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	_museum_picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_museum_picture.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	_place(_museum_picture,_museum_plate,Vector2(9,8),Vector2(96,96))
+	_museum_number=_label("",18,Color("fff1c4"))
+	_museum_number.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	_place(_museum_number,_museum_plate,Vector2(3,105),Vector2(108,32))
 	_museum_details_scroll = ScrollContainer.new()
 	_museum_details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_museum_details_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_museum_details_scroll, frame, Vector2(420, 165), Vector2(620, 272))
+	_place(_museum_details_scroll,frame,Vector2(556,174),Vector2(477,254))
 	_museum_details = _label("", 18, INK)
 	_museum_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_museum_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5398,10 +5603,47 @@ func open_museum(data: Dictionary) -> void:
 	_place(_museum_read, frame, Vector2(366, 558), Vector2(310, 48))
 	_museum_read.visible = false
 	_museum_read.focus_mode = Control.FOCUS_NONE
-	_museum_controls = [_museum_list, _museum_details_scroll, _museum_status_scroll, _museum_donate, _museum_read, _museum_close]
+	_museum_controls = [_museum_list,_museum_album,_museum_donate,_museum_details_scroll,_museum_status_scroll,_museum_read,_museum_close,_museum_jump,_museum_toggle]
 	update_museum(data)
 	if _modal != "museum": return
 	_museum_list.grab_focus()
+
+func _focus_museum_items() -> void:
+	if not is_instance_valid(_museum_album): return
+	if _museum_album.visible:
+		_museum_album.grab_focus()
+	else:
+		_museum_list.grab_focus()
+		_museum_list.ensure_current_is_visible.call_deferred()
+
+func _toggle_museum_album() -> void:
+	if _modal!="museum" or _museum_pending or not _progress_guard_kind.is_empty() or _museum_toggle.disabled: return
+	var show_album:=not _museum_album.visible
+	_museum_list.visible=not show_album
+	_museum_list.focus_mode=Control.FOCUS_NONE if show_album else Control.FOCUS_ALL
+	_museum_album.visible=show_album
+	_museum_album.focus_mode=Control.FOCUS_ALL if show_album else Control.FOCUS_NONE
+	_museum_toggle.text="G 看清单" if show_album else "G 看图录"
+	_focus_museum_items()
+
+func _choose_museum_id(item_id:int) -> void:
+	if _modal!="museum" or _museum_pending or not _progress_guard_kind.is_empty(): return
+	for i:int in _museum_list.item_count:
+		if _museum_list.get_item_metadata(i)!=item_id: continue
+		_museum_list.select(i)
+		_select_museum_item(i)
+		if _modal=="museum" and _museum_selected_id==item_id and not _museum_pending and _progress_guard_kind.is_empty():
+			_focus_museum_items()
+			command.emit("museum_inspect_explicit",{"item_id":item_id})
+		return
+
+func _next_museum_item() -> void:
+	if _modal!="museum" or _museum_pending or not _progress_guard_kind.is_empty() or _museum_jump.disabled: return
+	var ids:Array[int]=[]
+	for entry:Dictionary in _museum_album.rows:
+		if entry.get("owned_count") is int and entry.owned_count>0 and entry.get("donated")==false:
+			ids.append(entry.item_id)
+	if not ids.is_empty(): _choose_museum_id(ids[(ids.find(_museum_selected_id)+1)%ids.size()])
 
 func _close_museum() -> void:
 	if _modal != "museum": return
@@ -5475,9 +5717,12 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 		var dc: Variant = data.get("donated_count")
 		var tc: Variant = data.get("total_count")
 		if ac is int and atot is int and mc is int and mtot is int and (atot + mtot) > 0:
-			var total_v := float(atot + mtot)
-			_museum_progress_bar.max_value = total_v
-			_museum_progress_bar.value = clampf(float(ac + mc), 0.0, total_v)
+			# The two beach finds live in the artifact case but only count
+			# toward the combined total, including all five reward thresholds.
+			var include_beach:bool=tc is int and tc>=ac+mc and tc<=ac+mc+2
+			var total_v:=float(atot+mtot)+(2.0 if include_beach else 0.0)
+			_museum_progress_bar.max_value=total_v
+			_museum_progress_bar.value=clampf(float(tc if include_beach else ac+mc),0.0,total_v)
 			_museum_progress_bar.visible = true
 		elif dc is int and tc is int and tc > 0:
 			_museum_progress_bar.max_value = float(tc)
@@ -5486,13 +5731,22 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 		else:
 			_museum_progress_bar.visible = false
 	_museum_counts.text = "%s    文物 %s / %s    矿物 %s / %s    总捐数 %s" % [str(data.get("cabinet_name", "标本柜")), str(data.get("artifact_count", "—")), str(data.get("artifact_total", "—")), str(data.get("mineral_count", "—")), str(data.get("mineral_total", "—")), str(data.get("total_count", "—"))]
+	var shore_count:Variant=data.get("total_count")
+	if shore_count is int and data.get("artifact_count") is int and data.get("mineral_count") is int:
+		var shore:int=shore_count-data.artifact_count-data.mineral_count
+		if shore>=0 and shore<=2:
+			_museum_counts.text=_museum_counts.text.replace("总捐数","海边 %d / 2    总捐数" % shore)
 	var milestones: Array[String] = []
 	for raw_milestone: Variant in _as_array(data.get("milestones")):
 		if raw_milestone is Dictionary:
 			var milestone: Dictionary = raw_milestone as Dictionary
 			if milestone.get("threshold") is int and milestone.get("reached") is bool:
 				milestones.append("%d %s" % [_as_int(milestone.get("threshold"), 0), "已达" if _as_bool(milestone.get("reached")) else "未达"])
-	_museum_rewards.text = "奖励节点：" + "  ·  ".join(milestones) if not milestones.is_empty() else ""
+	_museum_rewards.text = "入柜奖励    " + "  ·  ".join(milestones) if not milestones.is_empty() else ""
+	for raw:Variant in _as_array(data.get("milestones")):
+		if raw is Dictionary and raw.get("reached")==false and raw.get("reward_name") is String and raw.get("reward_count") is int:
+			_museum_rewards.text += "      下次赠礼    %s × %d" % [raw.reward_name,raw.reward_count]
+			break
 	var focused := get_viewport().gui_get_focus_owner()
 	var old_scroll := _museum_list.get_v_scroll_bar().value
 	_museum_list.clear()
@@ -5507,6 +5761,17 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 			owned_uncollected.append(entry)
 		else:
 			remaining.append(entry)
+	_museum_album.populate(_as_array(data.get("entries")),_museum_selected_id,_icons)
+	_museum_jump.disabled=owned_uncollected.is_empty()
+	_museum_jump.text="N 看随身 · %d" % owned_uncollected.size() if not _museum_jump.disabled else "没有新标本"
+	_museum_toggle.disabled=_museum_album.rows.is_empty() or _museum_album.rows.size()>56
+	if _museum_toggle.disabled and _museum_album.visible:
+		_museum_album.hide()
+		_museum_album.focus_mode=Control.FOCUS_NONE
+		_museum_list.show()
+		_museum_list.focus_mode=Control.FOCUS_ALL
+		_museum_toggle.text="G 看图录"
+		_focus_museum_items()
 	var ordered_entries: Array[Dictionary] = []
 	ordered_entries.append_array(owned_uncollected)
 	ordered_entries.append_array(remaining)
@@ -5517,30 +5782,45 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 		var owned_text := "持有 %d" % (owned as int) if owned is int and (owned as int) >= 0 else "持有未知"
 		var ename: String = str(entry.get("name", ""))
 		var eid: int = _as_int(entry.get("item_id"), -1)
-		_museum_list.add_item(owned_text + " · " + ename + (" · 已藏" if entry.get("donated") == true else ""), icon)
+		var label:=owned_text if owned!=0 else "未收" if entry.get("donated")==false else "已藏" if entry.get("donated")==true else owned_text
+		_museum_list.add_item(" "+label+"  ·  "+ename+("  ·  已藏" if entry.get("donated")==true and label!="已藏" else ""),icon)
 		_museum_list.set_item_metadata(index, eid)
 		_museum_list.set_item_tooltip(index, owned_text + " · " + ename)
 		if eid == _museum_selected_id:
 			current = entry
 			_museum_list.select(index)
 	_museum_list.get_v_scroll_bar().value = old_scroll
-	if not current.is_empty(): _museum_list.call_deferred("ensure_current_is_visible")
+	if not current.is_empty() and _museum_list.visible: _museum_list.call_deferred("ensure_current_is_visible")
 	var selected: Variant = data.get("selected")
 	var selected_matches: bool = selected is Dictionary and selected.get("item_id") == _museum_selected_id and not current.is_empty()
 	var can_donate := false
 	if selected_matches:
 		can_donate = selected.get("can_donate") == true and selected.get("consume_slot") is int and selected.consume_slot >= 0 and selected.get("consume_count_before") is int and selected.consume_count_before > 0 and selected.get("consume_quality_name") is String and not selected.consume_quality_name.is_empty() and data.get("revision") is int
 	_museum_donate.disabled = not can_donate
-	_museum_details.text = "请选择一种标本。" if current.is_empty() else str(current.get("name", "")) + "\n" + str(current.get("description", ""))
+	var art:Texture2D=_icon(_as_int(current.get("icon"),-1))
+	_museum_picture.texture=art
+	_museum_plate.visible=art!=null
+	var number:int=_museum_selected_id-(193 if data.get("cabinet")==1 else 140)
+	var category:="矿物" if data.get("cabinet")==1 else "文物"
+	_museum_number.text=("%s %02d" % [category,number]) if number>0 and number<=53 else "海边"
+	_museum_details_scroll.position=Vector2(556,174) if art else Vector2(434,174)
+	_museum_details_scroll.size=Vector2(477,254) if art else Vector2(599,254)
+	if current.is_empty():
+		var nearby:=owned_uncollected.size()
+		_museum_details.text=("随身带着 %d 种新标本\n按 N 看第一件，也可以从左边挑。" % nearby) if nearby>0 else "随身没有可新捐的标本。\n选一件看看，或按 G 翻图录。"
+		_museum_details.text+="\n\n同一种只收一次。图录里每组都有\n一篇手记，集得越多，故事越长。"
+	else:
+		var observation:=str(current.get("description",""))
+		_museum_details.text=str(current.get("name",""))+"\n"+(CabinetStories.plate_text(observation) if art else observation)
 	if current.is_empty() and selected is Dictionary and selected.get("item_id") == _museum_selected_id and selected.get("reason_message") is String and not selected.reason_message.is_empty():
 		_museum_details.text = selected.reason_message
 	if not current.is_empty():
 		var owned: Variant = current.get("owned_count")
 		_museum_details.text += "\n" + ("随身持有：%d 份" % owned if owned is int and owned >= 0 else "持有数量暂不可用")
 		var donated: Variant = current.get("donated")
-		_museum_details.text += "\n" + ("已收藏" if donated == true else "尚未收藏" if donated == false else "收藏状态暂不可用")
+		_museum_details.text += "  ·  " + ("已收藏" if donated == true else "尚未收藏" if donated == false else "收藏状态暂不可用")
 		if selected_matches:
-			if selected.get("consume_slot") is int and selected.consume_slot >= 0:
+			if can_donate:
 				_museum_details.text += "\n将扣：背包第 %d 格 · %s · 1 份" % [selected.consume_slot + 1, str(selected.get("consume_quality_name", "品质未知"))]
 			if selected.get("reason_message") is String and not selected.reason_message.is_empty():
 				_museum_details.text += "\n" + selected.reason_message
@@ -5551,11 +5831,17 @@ func update_museum(data: Dictionary, message: String = "", new_books: Array = []
 		_museum_status.text = message
 		if not new_titles.is_empty():
 			_museum_status.text += ("\n" if not _museum_status.text.is_empty() else "") + "新发现：" + "、".join(new_titles)
+	else:
+		var log_text:=CabinetStories.caption(_museum_album.rows,current,_as_int(data.get("cabinet"),0))
+		if log_text.is_empty():
+			log_text="小林的图录    ·    ＋ 随身带着     ✓ 已经入柜\n按 G 切换清单与图录。选择标本只会查看详情，按捐赠按钮才会交出一份。"
+		_museum_status.text=log_text
+	_museum_status.add_theme_color_override("font_color",Color("853826") if has_new_result else Color("234853"))
 	if _museum_status.text != previous_status: _museum_status_scroll.scroll_vertical = 0
 	if focused == _museum_donate and _museum_donate.disabled:
-		_museum_list.grab_focus()
+		_focus_museum_items()
 	elif focused == _museum_read and not _museum_read.visible:
-		_museum_list.grab_focus()
+		_focus_museum_items()
 
 func _place_museum_footer(has_new_book: bool) -> void:
 	_museum_donate.position.x = 24
@@ -5566,8 +5852,14 @@ func _place_museum_footer(has_new_book: bool) -> void:
 func _handle_museum_key(key_event: InputEventKey, key: int) -> bool:
 	if key == KEY_ESCAPE:
 		_close_museum()
+	elif key==KEY_G:
+		_toggle_museum_album()
+	elif key==KEY_N:
+		_next_museum_item()
 	elif key == KEY_TAB:
 		_cycle_focus(_museum_controls, key_event.shift_pressed)
+	elif _museum_album.has_focus():
+		_museum_album.navigate(key)
 	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
 		if not _activate_focused_button(_museum_controls):
 			if get_viewport().gui_get_focus_owner() == _museum_list:
@@ -5826,72 +6118,113 @@ func _handle_geode_key(key_event: InputEventKey, key: int) -> bool:
 func _open_animals() -> void:
 	if is_modal_open(): return
 	show_animal_targets({})
+	_animal_autopick = true
 	command.emit("animal_targets", {"offset":0, "limit":ANIMAL_PAGE_SIZE})
 
 func show_animal_targets(data: Dictionary) -> void:
 	if not _progress_guard_kind.is_empty(): return
 	_start_modal("animals")
-	_animal_count_label = null
-	_animal_page_label = null
 	_animal_last_action = ""
-	_animal_page.clear()
-	_animal_selected.clear()
-	_animal_pending.clear()
+	_animal_autopick = false
+	_animal_page = {}
+	_animal_selected = {}
+	_animal_pending = {}
 	_animal_controls.clear()
-	var frame := _modal_frame("动物", "选择附近的动物，或在棚门旁放出和收回", Vector2(170, 35), Vector2(940, 650))
-	_animal_count_label = _header_pill(frame, Vector2(674, 22), "附近动物", 14, INK, WOOD)
-	var animal_list_card := _paper(Vector2(18, 96), Vector2(572, 336), PAPER_LIGHT)
-	animal_list_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(animal_list_card)
-	var animal_msg_card := _paper(Vector2(18, 502), Vector2(862, 62), PAPER_LIGHT)
-	animal_msg_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(animal_msg_card)
+	var frame := _modal_frame("牧场手记", "走到身边照料，在任一棚门安排放牧。", Vector2(128,35),Vector2(1024,650))
+	_notice.visible = false
+	_animal_count_label = _header_pill(frame,Vector2(744,22),"附近动物",16,INK,WOOD)
+	_body_copy(_animal_count_label)
+	_pasture_book = PastureBook.new()
+	_pasture_book.bind(self,frame)
 	_animal_rows = VBoxContainer.new()
-	_animal_rows.add_theme_constant_override("separation", 2)
-	_place(_animal_rows, frame, Vector2(24, 102), Vector2(560, 320))
-	_animal_prev = _button("上一页", func() -> void: _request_animal_page(maxi(0, _as_int(_animal_page.get("offset"), 0) - ANIMAL_PAGE_SIZE)))
-	_animal_next = _button("下一页", func() -> void: _request_animal_page(_as_int(_animal_page.get("next_offset"), -1)))
-	_place(_animal_prev, frame, Vector2(24, 448), Vector2(150, 48))
-	_place(_animal_next, frame, Vector2(190, 448), Vector2(150, 48))
-	_animal_page_label = _label("", 14, MUTED)
-	_animal_page_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_animal_page_label, frame, Vector2(356, 456), Vector2(228, 32))
-	_animal_care = _button("照料 / 查看", func() -> void: _animal_action("care"))
-	_animal_pet = _button("抚摸", func() -> void: _animal_action("pet"))
-	var action_card: PanelContainer = _paper(Vector2(600, 96), Vector2(280, 252), PAPER)
-	action_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(action_card)
-	_place(_animal_care, frame, Vector2(610, 108), Vector2(260, 48))
-	_place(_animal_pet, frame, Vector2(610, 166), Vector2(260, 48))
-	_animal_release = _button("放出动物", func() -> void: _animal_door_action("let_out_animals"))
-	_animal_recall = _button("今日收回", func() -> void: _animal_door_action("bring_in_animals"))
-	_place(_animal_release, frame, Vector2(610, 230), Vector2(260, 48))
-	_place(_animal_recall, frame, Vector2(610, 288), Vector2(260, 48))
+	_animal_rows.add_theme_constant_override("separation",2)
+	_place(_animal_rows,frame,Vector2(519,146),Vector2(440,300))
+	_animal_prev = _button("上一页",func() -> void: _request_animal_page(maxi(0,_as_int(_animal_page.get("offset"),0) - ANIMAL_PAGE_SIZE)))
+	_animal_next = _button("下一页",func() -> void: _request_animal_page(_as_int(_animal_page.get("next_offset"),-1)))
+	_place(_animal_prev,frame,Vector2(519,450),Vector2(128,48))
+	_place(_animal_next,frame,Vector2(831,450),Vector2(128,48))
+	_animal_page_label = _label("",16,MUTED)
+	_body_copy(_animal_page_label)
+	_animal_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_animal_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(_animal_page_label,frame,Vector2(650,450),Vector2(178,48))
+	_animal_care = _button("照料",func() -> void: _animal_action("care"),true)
+	_animal_pet = _button("抚摸",func() -> void: _animal_action("pet"))
+	_place(_animal_care,frame,Vector2(40,444),Vector2(207,48))
+	_place(_animal_pet,frame,Vector2(258,444),Vector2(200,48))
+	_animal_release = _button("放到草地上",func() -> void: _animal_door_action("let_out_animals"),true)
+	_animal_recall = _button("提前领回棚里",func() -> void: _animal_door_action("bring_in_animals"))
+	_place(_animal_release,frame,Vector2(519,446),Vector2(440,48))
+	_place(_animal_recall,frame,Vector2(519,446),Vector2(440,48))
+	_animal_next_stop = _button("去找下一只", _walk_to_animal)
+	_place(_animal_next_stop,frame,Vector2(519,385),Vector2(440,48))
+	for btn: Button in [_animal_care,_animal_pet,_animal_next_stop,_animal_release,_animal_recall,_animal_prev,_animal_next]:
+		_body_copy(btn,19)
 	_animal_scroll = ScrollContainer.new()
 	_animal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_animal_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_animal_scroll, frame, Vector2(24, 508), Vector2(850, 50))
-	var herd: Dictionary = _as_dict(_state.get("husbandry"))
-	_animal_message = _label(str(herd.get("pasture_reason", "")), 18, RUST)
+	_place(_animal_scroll,frame,Vector2(34,531),Vector2(930,36))
+	_animal_message = _label("",18,INK)
+	_body_copy(_animal_message,18)
 	_animal_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_animal_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_animal_message.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_animal_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_animal_scroll.add_child(_animal_message)
-	var back := _button("Esc  返回", close_modal)
-	back.custom_minimum_size = Vector2(250, 44)
-	_place(back, frame, Vector2(345, 582), Vector2(250, 44))
-	_animal_controls = [_animal_prev, _animal_next, _animal_care, _animal_pet, _animal_release, _animal_recall, _animal_scroll, back]
+	_animal_back = _button("Esc  返回",close_modal)
+	_place(_animal_back,frame,Vector2(375,582),Vector2(250,48))
+	_animal_controls = [_animal_care,_animal_pet,_animal_prev,_animal_next,_animal_next_stop,_animal_release,_animal_recall,_animal_scroll,_animal_back]
 	_update_animal_buttons()
-	back.grab_focus()
+	_animal_back.grab_focus()
 	if not data.is_empty(): update_animal_targets(data)
+
+func _walk_to_animal() -> void:
+	if _modal != "animals" or not _progress_guard_kind.is_empty() or _animal_next_stop.disabled: return
+	var hint := _as_dict(_as_dict(_animal_page.get("farm")).get("next"))
+	if not hint.is_empty():
+		command.emit("animal_walk",{"area":hint.area_id,"index":hint.index,"epoch":hint.epoch})
 
 func _update_animal_buttons() -> void:
 	var herd: Dictionary = _as_dict(_state.get("husbandry"))
 	_animal_release.disabled = herd.get("can_release_animals") != true
-	_animal_recall.disabled = herd.get("can_bring_in_animals") != true
-	_animal_prev.disabled = _as_int(_animal_page.get("offset"), 0) <= 0
-	_animal_next.disabled = _as_int(_animal_page.get("next_offset"), -1) < 0
-	_animal_care.disabled = _animal_selected.is_empty()
-	_animal_pet.disabled = _animal_selected.is_empty() or _animal_selected.get("incubating") != false or _animal_selected.get("can_care") != true or _as_bool(_animal_selected.get("petted"))
+	_animal_recall.disabled = herd.get("can_bring_in_animals") != true or _as_int(_state.get("minute"),360)>=1080
+	_animal_prev.disabled = _as_int(_animal_page.get("offset"),0) <= 0
+	_animal_next.disabled = _as_int(_animal_page.get("next_offset"),-1) < 0
+	var a := _animal_selected
+	var adult: bool = a.get("incubating") == false and a.get("can_care") == true
+	var meal: bool = a.get("fed") == true or a.get("actual_scene") == "overworld"
+	_animal_care.disabled = a.get("incubating") != true and (not adult or a.get("has_room") == false or (meal and a.get("can_collect") != true))
+	_animal_pet.disabled = not adult or _as_bool(a.get("petted"))
+	_pasture_book.paint()
+
+func _animal_hint() -> String:
+	if not _animal_selected.is_empty():
+		if _animal_selected.get("incubating") == true: return "孵化中的蛋不用喂，也不跟着大伙儿去草地。"
+		if _animal_selected.get("has_room") == false: return "先回到背包整理一格，再来收这份产物。"
+		if _animal_selected.get("needs_care") == false: return "按 H 合上手记，或去看看下一只。"
+		if _animal_selected.get("petted") == true: return "再收产物或喂食，今天的照料就完成了。"
+		if _animal_selected.get("can_collect") == true: return "心情满 50 能收银星，满 80 能收金星。"
+		return "每天第一次抚摸能让心情涨 12 点，最多到 100。"
+	if not _animal_recall.disabled and _as_int(_state.get("minute"),360)>=360:
+		return "现在领回也能吃饱。留到傍晚，心情会再涨 8 点。"
+	if not _animal_release.disabled: return "两处棚门都能放牧，傍晚六点它们会自己回来。"
+	if not _animal_next_stop.disabled: return "“去找”只会带你走到身边。到了再按 H 选择照料方式。"
+	return "按 Tab 切换，按 E 选中，按 Esc 回到村子。"
+
+func _animal_focus(prefer_action := false) -> void:
+	var visible: Array = []
+	if prefer_action:
+		var better := _as_int(_animal_selected.get("pet_quality"),-1)>_as_int(_animal_selected.get("quality"),-1)
+		if better and _animal_selected.get("room_after_pet") == true:
+			visible = [_animal_pet,_animal_care,_animal_next_stop,_animal_back]
+		else:
+			visible = [_animal_care,_animal_pet,_animal_next_stop,_animal_back]
+	else:
+		visible = _animal_rows.get_children() + [_animal_release,_animal_next_stop,_animal_recall,_animal_back]
+	for control: Control in visible:
+		if control.is_visible_in_tree() and control is Button and not (control as Button).disabled:
+			control.grab_focus()
+			return
 
 func _clear_animal_rows() -> void:
 	for control: Control in _animal_controls.duplicate():
@@ -5900,129 +6233,142 @@ func _clear_animal_rows() -> void:
 
 func _request_animal_page(offset: int) -> void:
 	if _modal != "animals" or not _progress_guard_kind.is_empty() or offset < 0: return
-	_animal_selected.clear()
-	_animal_pending.clear()
+	_animal_selected = {}
+	_animal_pending = {}
 	_clear_animal_rows()
-	_animal_page.clear()
+	_animal_page = {}
 	_update_animal_buttons()
 	command.emit("animal_targets", {"offset":offset, "limit":ANIMAL_PAGE_SIZE})
 
-func update_animal_targets(data: Dictionary) -> void:
+func _choose_animal(a: Dictionary) -> void:
+	if _modal != "animals" or not _progress_guard_kind.is_empty(): return
+	_animal_message.add_theme_color_override("font_color",INK)
+	_animal_scroll.scroll_vertical = 0
+	_animal_pending = a.duplicate(true)
+	_animal_selected = {}
+	_update_animal_buttons()
+	command.emit("animal_select",{"area":a.area_id,"index":a.index,"epoch":a.epoch})
+
+func _mark_selected_animal() -> void:
+	var a := _animal_selected
+	var key := "" if a.is_empty() else "%d:%d" % [a.area_id,a.index]
+	for btn: Button in _animal_rows.get_children():
+		var selected: bool = btn.get_meta("animal_key","") == key
+		btn.add_theme_stylebox_override("normal", _island.frame("focus" if selected else "key",10,5))
+
+func update_animal_targets(data: Dictionary, preserve: Dictionary = {}) -> void:
 	if _modal != "animals": return
+	var auto_pick := _animal_autopick
+	_animal_autopick = false
 	var ok: bool = _as_bool(data.get("ok"))
 	var epoch: Variant = data.get("epoch")
 	var rows: Variant = data.get("animals")
-	if not ok or not epoch is int or not rows is Array or rows.size() > ANIMAL_PAGE_SIZE:
-		_animal_selected.clear()
-		_animal_pending.clear()
-		_clear_animal_rows()
-		_animal_page.clear()
-		_animal_message.text = "动物列表暂不可用。" if ok else str(data.get("message", "无法读取附近动物。"))
-		if is_instance_valid(_animal_count_label):
-			_animal_count_label.text = "暂不可用"
-		if is_instance_valid(_animal_page_label):
-			_animal_page_label.text = ""
+	_animal_selected = {}
+	_animal_pending = {}
+	_clear_animal_rows()
+	_animal_page = {}
+	if not ok or not epoch is int or not rows is Array or rows.size()>ANIMAL_PAGE_SIZE:
+		_animal_message.text = "动物列表暂不可用。" if ok else str(data.get("message","无法读取附近动物。"))
+		_animal_count_label.text = "暂不可用"
+		_animal_page_label.text = ""
 		_update_animal_buttons()
 		return
 	_animal_page = data.duplicate(true)
-	_animal_selected.clear()
-	_animal_pending.clear()
-	_clear_animal_rows()
-	var row_index := 0
-	for row: Variant in rows:
-		if not row is Dictionary: continue
-		var area: Variant = row.get("area_id")
-		var index: Variant = row.get("index")
-		if not area is int or area not in [0, 1] or not index is int or index < 0 or row.get("epoch") != epoch: continue
-		var animal: Dictionary = row.duplicate(true)
-		var is_inc: bool = _as_bool((row as Dictionary).get("incubating"))
-		var suffix: String = " · 孵化剩余 %s 天" % str(row.get("incubate_days", "未知")) if is_inc else ""
-		var button: Button = _button("%s %d  %s%s" % ["鸡舍" if area == 0 else "畜棚", index + 1, str(row.get("name", "动物")), suffix], func() -> void:
-			if not _progress_guard_kind.is_empty(): return
-			_animal_pending = animal
-			_animal_selected.clear()
-			_update_animal_buttons()
-			command.emit("animal_select", {"area":area, "index":index, "epoch":epoch}))
-		button.set_meta("animal_key", "%d:%d" % [area, index])
-		button.custom_minimum_size.y = 38
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.clip_text = true
-		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_animal_rows.add_child(button)
-		_animal_controls.insert(row_index, button)
-		row_index += 1
-	if is_instance_valid(_animal_count_label):
-		_animal_count_label.text = "本页 %d 只" % row_index if row_index > 0 else "附近暂无"
-	if is_instance_valid(_animal_page_label):
-		var page_num: int = maxi(1, _as_int(data.get("offset"), 0) / ANIMAL_PAGE_SIZE + 1)
-		_animal_page_label.text = "第 %d 页 · 本页 %d 只" % [page_num, row_index]
+	var pick: Dictionary = {}
+	var prompt := _as_dict(_state.get("prompt"))
+	for raw: Variant in rows:
+		if not raw is Dictionary: continue
+		var area: Variant = raw.get("area_id")
+		var index: Variant = raw.get("index")
+		if not area is int or area not in [0,1] or not index is int or index<0 or index>=4096 or raw.get("epoch")!=epoch: continue
+		var animal: Dictionary = raw.duplicate(true)
+		if preserve.get("epoch")==epoch and preserve.get("area_id")==area and preserve.get("index")==index:
+			_animal_selected = animal.duplicate(true)
+		if auto_pick and data.has("farm") and (rows.size()==1 or (prompt.get("kind")==35 and prompt.get("animal_area")==area and prompt.get("index")==index)):
+			pick = animal
+		var btn := _button(PastureBook.row_name(animal),_choose_animal.bind(animal))
+		btn.set_meta("animal_key","%d:%d" % [area,index])
+		_body_copy(btn,18)
+		if _livestock.is_valid():
+			btn.icon = _livestock.call(animal) as Texture2D
+			btn.add_theme_constant_override("h_separation",12)
+			btn.add_theme_constant_override("icon_max_width",42)
+		btn.custom_minimum_size.y = 46
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_animal_controls.insert(_animal_rows.get_child_count(),btn)
+		_animal_rows.add_child(btn)
+	var count := _animal_rows.get_child_count()
+	_animal_count_label.text = "本页 %d 只" % count if count>0 else "附近暂无"
+	var page_number := maxi(1,_as_int(data.get("offset"),0)/ANIMAL_PAGE_SIZE+1)
+	var pages := maxi(1,ceili(_as_int(data.get("total"),count)/float(ANIMAL_PAGE_SIZE)))
+	_animal_page_label.text = "%d  /  %d 页" % [page_number,pages]
+	_mark_selected_animal()
 	_update_animal_buttons()
-	var focused_animal := get_viewport().gui_get_focus_owner()
-	if not is_instance_valid(focused_animal) or (focused_animal is BaseButton and (focused_animal as BaseButton).disabled):
-		for ctrl: Control in _animal_controls:
-			if is_instance_valid(ctrl) and ctrl.focus_mode != Control.FOCUS_NONE and (not (ctrl is BaseButton) or not (ctrl as BaseButton).disabled):
-				ctrl.grab_focus()
-				break
+	if _animal_message.text.is_empty(): _animal_message.text = _animal_hint()
+	if not pick.is_empty():
+		_choose_animal(pick)
+	else:
+		_animal_focus(not _animal_selected.is_empty())
 
 func update_animal_selection(result: Dictionary) -> void:
 	if _modal != "animals": return
 	var ok: bool = _as_bool(result.get("ok"))
-	if ok and not _animal_pending.is_empty() and result.get("area_id") == _animal_pending.get("area_id") and result.get("index") == _animal_pending.get("index") and result.get("epoch") == _animal_pending.get("epoch"):
+	if ok and not _animal_pending.is_empty() and result.get("area_id")==_animal_pending.get("area_id") and result.get("index")==_animal_pending.get("index") and result.get("epoch")==_animal_pending.get("epoch"):
 		_animal_selected = _animal_pending.duplicate(true)
-		_animal_message.text = "已选择 " + str(_animal_selected.get("name", "动物"))
+		_animal_pending = {}
+		_mark_selected_animal()
+		_update_animal_buttons()
+		_animal_message.text = _animal_hint()
+		_animal_focus(true)
 	else:
-		_animal_selected.clear()
-		_animal_message.text = str(result.get("message", "选择未完成。"))
-		var cur_offset: int = maxi(0, _as_int(_animal_page.get("offset"), 0))
-		command.emit("animal_targets", {"offset":cur_offset, "limit":ANIMAL_PAGE_SIZE})
-	var sel_key: String = "%s:%s" % [str(_animal_selected.get("area_id", "")), str(_animal_selected.get("index", ""))] if not _animal_selected.is_empty() else ""
-	for child: Node in _animal_rows.get_children():
-		if child is Button:
-			var btn: Button = child as Button
-			if not sel_key.is_empty() and btn.has_meta("animal_key") and str(btn.get_meta("animal_key")) == sel_key:
-				btn.add_theme_stylebox_override("normal", _box(SELECTED_FILL, GOLD, 2))
-			else:
-				btn.add_theme_stylebox_override("normal", _box(PAPER, WOOD, 1))
-	_animal_pending.clear()
-	_update_animal_buttons()
+		_animal_selected = {}
+		_animal_pending = {}
+		_animal_message.text = str(result.get("message","选择未完成。"))
+		_request_animal_page(maxi(0,_as_int(_animal_page.get("offset"),0)))
 
 func _animal_door_action(action: String) -> void:
 	if _modal != "animals" or not _progress_guard_kind.is_empty(): return
-	if action == "let_out_animals" and not _animal_release.disabled: command.emit(action, {})
-	elif action == "bring_in_animals" and not _animal_recall.disabled: command.emit(action, {})
+	if action == "let_out_animals" and not _animal_release.disabled: command.emit(action,{})
+	elif action == "bring_in_animals" and not _animal_recall.disabled: command.emit(action,{})
 
 func _animal_action(action: String) -> void:
 	if _modal != "animals" or not _progress_guard_kind.is_empty() or _animal_selected.is_empty(): return
 	if action == "pet" and _animal_pet.disabled: return
+	if action == "care" and _animal_care.disabled: return
 	_animal_last_action = action
-	command.emit("animal_action", {"area":_animal_selected.area_id, "index":_animal_selected.index, "epoch":_animal_selected.epoch, "action":action})
+	command.emit("animal_action", {"area":_animal_selected.area_id,"index":_animal_selected.index,"epoch":_animal_selected.epoch,"action":action})
 
-func update_animal_action(result: Dictionary) -> void:
+func animal_offset() -> int:
+	return maxi(0,_as_int(_animal_page.get("offset"),0))
+
+func update_animal_action(result: Dictionary, fresh: Dictionary = {}) -> void:
 	if _modal != "animals": return
-	_animal_message.text = str(result.get("message", ""))
-	if result.get("ok") != true:
-		_animal_selected.clear()
-		_animal_pending.clear()
+	var ok: bool = result.get("ok") == true
+	_animal_message.text = str(result.get("message",""))
+	_animal_message.add_theme_color_override("font_color",Color("24515b") if ok else Color("952e23"))
+	_animal_scroll.scroll_vertical = 0
+	if ok and result.get("action")=="collect" and result.has("quality_name"):
+		_animal_message.text = "%s%s × 1 放进了背包。" % [result.quality_name,result.product_name]
+	if ok and not fresh.is_empty():
+		var prior := _animal_selected if result.get("action") not in ["pasture","bring_in"] else {}
+		update_animal_targets(fresh,prior)
+		if prior.get("petted")==false and _animal_selected.get("petted")==true and result.get("action") in ["pet","care","collect"]:
+			if prior.get("index")==_animal_selected.get("index") and prior.get("area_id")==_animal_selected.get("area_id") and prior.get("epoch")==_animal_selected.get("epoch"):
+				_pasture_book._painting.nuzzle()
+		if result.get("action") in ["pasture","bring_in"]:
+			var totals := _as_dict(fresh.get("farm"))
+			var outside := _as_int(totals.get("outside"),0)
+			if result.action=="pasture":
+				_animal_message.text = "两处棚门都打开了，出去吃草的不用再喂。" if outside>0 else "草地没有空位，挪一挪棚外的机器或箱子吧。"
+			_animal_back.grab_focus()
+	elif not ok:
+		_request_animal_page(animal_offset())
+	elif _animal_last_action=="pet" and not _animal_selected.is_empty():
+		_animal_selected["petted"] = true
 		_update_animal_buttons()
-		var cur_offset: int = maxi(0, _as_int(_animal_page.get("offset"), 0))
-		command.emit("animal_targets", {"offset":cur_offset, "limit":ANIMAL_PAGE_SIZE})
-	else:
-		if not _animal_selected.is_empty():
-			var sel_area: int = _as_int(_animal_selected.get("area_id"), -1)
-			var sel_idx: int = _as_int(_animal_selected.get("index"), -1)
-			var herd: Dictionary = _as_dict(_state.get("husbandry"))
-			for a: Variant in _as_array(herd.get("animals")):
-				if a is Dictionary and _as_int((a as Dictionary).get("index"), -1) == sel_idx and _as_int((a as Dictionary).get("area_id"), sel_area) == sel_area:
-					for k: String in ["fed", "petted", "can_care", "can_collect", "incubating", "mood", "produce_ready"]:
-						if (a as Dictionary).has(k):
-							_animal_selected[k] = (a as Dictionary)[k]
-					break
-			if _animal_last_action == "pet" or _as_bool(result.get("petted")):
-				_animal_selected["petted"] = true
-			_update_animal_buttons()
-			if get_viewport().gui_get_focus_owner() == _animal_pet and _animal_pet.disabled:
-				_animal_care.grab_focus()
-		_animal_last_action = ""
+	_animal_last_action = ""
 
 # Presentation only: the live session, geometry and outcome come from Core.
 func show_fishing(state: Dictionary) -> void:
@@ -6561,6 +6907,12 @@ func handle_key(event: InputEvent) -> bool:
 			_cycle_focus(_cast_controls, key in [KEY_LEFT, KEY_UP] or (key == KEY_TAB and key_event.shift_pressed))
 		elif key in [KEY_ENTER, KEY_KP_ENTER]: _activate_focused_button(_cast_controls)
 		return true
+	if _modal=="movie_show":
+		if is_instance_valid(_screening):_screening.handle(key,key_event.shift_pressed)
+		return true
+	if _modal=="movie_offer":
+		if _cinema_visit!=null:_cinema_visit.handle(key,key_event.shift_pressed)
+		return true
 	if _modal == "workshop":
 		if key == KEY_ESCAPE: command.emit("workshop_close", {})
 		elif key in [KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
@@ -6634,12 +6986,22 @@ func handle_key(event: InputEvent) -> bool:
 			if not _activate_focused_button(_fish_controls): close_modal()
 		return true
 	if _modal == "animals":
-		if key == KEY_ESCAPE: close_modal()
-		elif key == KEY_TAB: _cycle_focus(_animal_controls, key_event.shift_pressed)
-		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_E]:
+		var focus := get_viewport().gui_get_focus_owner()
+		if key in [KEY_ESCAPE,KEY_H]: close_modal()
+		elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_E,KEY_SPACE]:
 			_activate_focused_button(_animal_controls)
-		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN] and get_viewport().gui_get_focus_owner() == _animal_scroll:
-			_scroll_by_key(_animal_scroll, key, 48)
+		elif key in [KEY_UP,KEY_DOWN,KEY_PAGEUP,KEY_PAGEDOWN] and focus == _animal_scroll and _animal_scroll.get_v_scroll_bar().visible:
+			_scroll_by_key(_animal_scroll,key,48)
+		elif key == KEY_PAGEUP and not _animal_prev.disabled:
+			_animal_prev.pressed.emit()
+		elif key == KEY_PAGEDOWN and not _animal_next.disabled:
+			_animal_next.pressed.emit()
+		elif key in [KEY_TAB,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
+			var choices: Array = []
+			for c: Control in _animal_controls:
+				if c == _animal_scroll and not _animal_scroll.get_v_scroll_bar().visible: continue
+				if c.is_visible_in_tree(): choices.append(c)
+			_cycle_focus(choices,key in [KEY_LEFT,KEY_UP] or (key==KEY_TAB and key_event.shift_pressed))
 		return true
 	if _modal == "sleep":
 		if key == KEY_ESCAPE:

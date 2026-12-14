@@ -1735,7 +1735,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 		{"key": "shop", "label": "渔具铺", "pref": Vector2(0.0, -15.0)},
 		{"key": "saloon", "label": "阿珍的餐厅", "pref": Vector2(0.0, 18.0)},
 		{"key": "hall", "label": "公所", "pref": Vector2(0.0, -15.0)},
-		{"key": "movie", "label": "影院(未开)", "pref": Vector2(0.0, 18.0)},
+		{"key": "movie", "label": "影院", "pref": Vector2(0.0, 18.0)},
 		{"key": "museum", "label": "标本屋", "pref": Vector2(0.0, 18.0)},
 		{"key": "smith", "label": "铁匠铺", "pref": Vector2(0.0, -15.0)},
 		{"key": "carpenter", "label": "木工棚", "pref": Vector2(0.0, 16.0)},
@@ -2012,7 +2012,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			icon_rects.append(Rect2(r_mp - Vector2(5.5, 5.5), Vector2(11.0, 11.0)))
 			var r_kind_txt: String = "果实与树液" if (r_fr and r_sr) else ("果实" if r_fr else "树液")
 			if is_prim:
-				var orchard_hint: String = "%s可收 · 共%d棵%d处 · 靠近按E" % [r_kind_txt, orchard_ready_trees, orchard_ready_items]
+				var orchard_hint: String = "%s可收 · 共%d棵，可采%d次 · 靠近按E" % [r_kind_txt, orchard_ready_trees, orchard_ready_items]
 				_targets.append({
 					"id": "orchard:ready",
 					"key": "orchard_ready",
