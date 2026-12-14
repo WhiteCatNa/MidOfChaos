@@ -42,6 +42,12 @@ func main_fixture_inputs(folder: String) -> void:
 		await tap(KEY_ESCAPE)
 		check(game.ui._modal == "trade" and game.ui.progress_guard_kind().is_empty(), name + " Cancel returns to actual trade")
 		check(JSON.stringify(game.ui._trade_result) == held_result, name + " Cancel retains actual transaction result")
+		# Match Main's real quit path without closing the test tree between
+		# cases. A frame is not enough for a just-started menu sound.
+		game.set_process(false)
+		game._shutdown_audio()
+		var deadline:=Time.get_ticks_usec()+500_000
+		while Time.get_ticks_usec()<deadline:await process_frame
 		game.free()
 		await process_frame
 func _initialize() -> void:

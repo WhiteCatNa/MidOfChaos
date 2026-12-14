@@ -1342,6 +1342,153 @@ bool World::TryIncubate(std::string* msg) {
   return true;
 }
 
+namespace {
+// The animal's disposition is read before petting. A greeting never
+// advances the simulation RNG and can't be rerolled by loading a save.
+struct PetVoice {
+  const char* shy[2];
+  const char* calm[3];
+  const char* close[3];
+  const char* drowsy[2];
+};
+
+const char* Greeting(const Animal& animal, int day, int slot, bool drowsy) {
+  // Same order as AnimalKind in saves.
+  static constexpr PetVoice voices[] = {
+      {  // Chicken
+          {"白鸡歪着头，拿一只眼睛看你的手。",
+           "白鸡向前挪了半步，鸡冠碰到你的指尖。"},
+          {"白鸡咯咯两声，把脖子缩成一团。",
+           "你刚摸到鸡冠，它就眯起了眼。",
+           "白羽毛在你手心里蓬松起来。"},
+          {"手一拿开，白鸡就把小脑袋塞了回来。",
+           "白鸡在你掌心里找了个最舒服的角度。",
+           "它踩上你的鞋尖，咯咯两声，不肯下去。"},
+          {"白鸡把头藏进翅膀，露出一点红鸡冠。",
+           "你摸到一小团热气。白鸡还闭着眼。"},
+      },
+      {  // Duck
+          {"小鸭把扁嘴搭上来，试了试你手心的温度。",
+           "它伸长脖子，又慢慢缩了回来。"},
+          {"小鸭眯起眼睛，扁嘴在你袖口压了一下。",
+           "你摸摸它的后脑勺，它轻快地应了两声。",
+           "它的脖子弯了个弧，正好够你挠挠。"},
+          {"小鸭把扁嘴藏进你手心，尾巴还在忙。",
+           "你换了一只手，它也换了一边脸。",
+           "它紧挨着你的脚。两只脚蹼也并到了一起。"},
+          {"扁嘴埋在肩头，轻轻地开合了一下。",
+           "小鸭还在打盹，脖子软软地靠着你。"},
+      },
+      {  // Cow
+          {"奶牛凑近闻了闻，鼻尖有点凉。",
+           "它停下咀嚼，耳朵转向了你。"},
+          {"奶牛一低头，颈下的铃铛也跟着响了。",
+           "挠到耳朵后面，奶牛长长地哞了一声。",
+           "你顺着额前的毛摸下去，牛鼻子暖烘烘的。"},
+          {"奶牛把额头交给你。好沉啊。",
+           "它把大脑袋往你怀里送，铃铛响个不停。",
+           "它侧过脸来，等你挠另一只耳朵。"},
+          {"铃铛轻轻一颤，又静了。奶牛还在打盹。",
+           "掌下的牛鼻子，一呼一吸都是热气。"},
+      },
+      {  // Goat
+          {"山羊抬头打量你，短胡子扫过手背。",
+           "它把角偏到一边，留了块地方给你摸。"},
+          {"你挠了挠下巴，山羊的胡子跟着颤。",
+           "两只角中间的毛，摸起来比想象中软。",
+           "山羊的耳朵一翘，挨着你的手叫了两声。"},
+          {"山羊把额头抵在你手上，轻轻使了点劲。",
+           "你往后退了半步，山羊也往前跟了半步。",
+           "山羊下巴一抬。嗯，还想再挠一会儿。"},
+          {"山羊闭着眼，胡子在你的指缝间轻轻晃。",
+           "它只动了一下耳朵，角尖也垂了下来。"},
+      },
+      {  // BrownChicken
+          {"棕鸡踮了踮脚，先看你手里有没有谷粒。",
+           "它小心地碰了碰你的手指，才肯把头低下。"},
+          {"棕鸡一连叫了三声，最后一声特别轻。",
+           "你把棕鸡头顶的一撮乱毛抚平了。",
+           "它的羽毛有股晒暖的谷壳味。"},
+          {"它把头埋进你手里，只剩一截翘起的尾巴。",
+           "掌心空空的。棕鸡还是陪你站了好一会儿。",
+           "你刚抚平那撮小卷毛，它又得意地竖起来。"},
+          {"棕鸡团成了一个褐色的小面包。",
+           "一片棕羽在你指下轻轻起伏。它睡熟了。"},
+      },
+      {  // VoidChicken
+          {"虚空鸡缩了缩脖子。翅膀底下传来一声清响。",
+           "紫黑的羽毛贴上来，竟然也是暖的。"},
+          {"你摸过它的头顶，耳边多了一声小小的回音。",
+           "它叫了两声。第二声像从很远的地方传来。",
+           "虚空鸡眯起眼。尾音亮得像一粒小铃铛。"},
+          {"它把额头贴上来。你听见了藏在叫声里的和声。",
+           "你松开手，它把那声清亮的尾音又送了回来。",
+           "一团紫黑色的暖意，稳稳落在你的掌心。"},
+          {"暗处响起极轻的一声，像星星掉进了水里。",
+           "虚空鸡闭着眼，只留一根翎毛在发颤。"},
+      },
+      {  // Rabbit
+          {"兔子先闻了闻你的指尖，胡须痒痒的。",
+           "一只耳朵朝你偏了偏，另一只还竖得笔直。"},
+          {"你顺着额头摸过去，两只长耳朵一起垂下来。",
+           "小鼻头动了动，兔子在你手底下松软下来。",
+           "长耳朵拂过你手背，像一把小刷子。"},
+          {"你刚收手，兔子就用鼻尖把你的手顶了回去。",
+           "它把下巴搁在你手腕上，连胡须也不动了。",
+           "兔子贴着你的鞋坐下，把两只前爪收了起来。"},
+          {"兔子做着梦，只有小鼻头还在动。",
+           "一只长耳朵轻轻盖住了你的手指。"},
+      },
+      {  // Sheep
+          {"指尖刚陷进羊毛里，一只耳朵就竖了起来。",
+           "绵羊转过头来，隔着一圈卷毛看你。"},
+          {"摸着摸着，你的手指全埋进了羊毛里。",
+           "它拖长声音叫了一声，卷毛也跟着抖。",
+           "你拨开蓬松的毛，找到一只暖乎乎的小耳朵。"},
+          {"绵羊整个儿靠了上来，像一床会呼吸的被子。",
+           "你停在哪一边，它就把哪一边的脸送过来。",
+           "它把脸贴在你手心。你的袖口也沾上了羊毛。"},
+          {"羊毛随着呼吸慢慢起伏，连耳尖也睡着了。",
+           "你轻轻碰了碰鼻尖。绵羊把脸埋得更深了。"},
+      },
+      {  // Pig
+          {"小猪嗅了两下，大概在猜你带了什么。",
+           "凉凉的鼻盘碰了碰你，又缩了回去。"},
+          {"小猪眯着眼睛，鼻子在你掌心里哼了两声。",
+           "耳后有一小块地方，一挠它就哼哼。",
+           "小猪先嗅嗅你的手，再把脑袋凑了过来。"},
+          {"一只湿鼻子在你手心盖了个圆圆的印。",
+           "小猪拱了拱你的袖口，非要你再摸一下。",
+           "你朝它伸出手，它把整张脸都挤了进来。"},
+          {"小猪睡得很香，鼻子里冒出一声短短的哼。",
+           "你摸摸它的耳朵，呼吸声慢了半拍。"},
+      },
+      {  // Dinosaur
+          {"小恐龙歪着头，脖子一点一点伸过来。",
+           "指尖碰到一片小鳞，凉凉的。它没躲开。"},
+          {"小恐龙闭上眼，喉咙里滚出两个圆圆的音。",
+           "你顺着小恐龙的背摸过去，鳞片光滑得像卵石。",
+           "它抬头呜了一声，又拐了个弯才停。"},
+          {"它把下巴搁在你掌心，尾巴尖也放松了。",
+           "小恐龙用额头推着你的手，催你从头再摸一遍。",
+           "它认得你的手。没等碰到，眼睛已经闭上了。"},
+          {"小恐龙把尾巴圈好，梦里也在轻轻哼着。",
+           "你摸到一排安静的小鳞片。小恐龙睡着了。"},
+      },
+  };
+  constexpr int count = sizeof(voices) / sizeof(voices[0]);
+  static_assert(count == int(AnimalKind::Dinosaur) + 1);
+  const int kind = int(animal.kind);
+  if (kind < 0 || kind >= count) return "它靠过来。";
+  const PetVoice& voice = voices[kind];
+  const auto n = static_cast<unsigned>(day) + static_cast<unsigned>(slot);
+  if (drowsy) return voice.drowsy[n % 2];
+  if (animal.mood < 50) return voice.shy[n % 2];
+  if (animal.mood < 80) return voice.calm[n % 3];
+  return voice.close[n % 3];
+}
+}  // namespace
+
 bool World::TryPetAnimal(int barn, int index, std::string* msg) {
   auto& list = barn ? barnAnimals : coopAnimals;
   if (index < 0 || index >= (int)list.size()) return false;
@@ -1360,10 +1507,13 @@ bool World::TryPetAnimal(int barn, int index, std::string* msg) {
     AnimalPresence p;
     if (AnimalPresenceAt({barn, index}, &p) && p.scene == Scene::Overworld) a.fed = true;
   }
+  if (msg) {
+    const bool drowsy = (scene == Scene::Barn || scene == Scene::Coop) && clock.minute >= 21.f * 60.f;
+    *msg = Greeting(a, AbsDay(), index, drowsy);
+  }
   a.mood = a.MoodAfterPet();
   a.petted = true;
   if (a.kind == AnimalKind::Dinosaur) CheckSeasonAchievements();
-  if (msg) *msg = "它靠过来。";
   return true;
 }
 
@@ -1763,7 +1913,7 @@ bool World::HasPendingMeteorShard() const { return (flags2 & kPendingMeteorShard
 bool World::TryCollectMeteorShard(std::string* msg) {
   if (!HasPendingMeteorShard()) return false;
   if (AddItem(ItemId::PrismShard, 1, AbsDay()) < 1) {
-    if (msg) *msg = "手账旁有陨石碎片，先腾出位置。";
+    if (msg) *msg = "手账旁有棱镜碎片，先腾出位置。";
     return false;
   }
   flags2 &= ~kPendingMeteorShard;

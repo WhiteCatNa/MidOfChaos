@@ -181,6 +181,8 @@ func _overview(farm: Dictionary, count: int) -> void:
 	if _egg.text.is_empty():
 		if herd.get("auto_collect") == true: _egg.text = "自动收集已开，产物会放进背包。"
 		elif herd.get("auto_feed") == true: _egg.text = "自动喂食已开，别忘了来摸摸它们。"
+		elif _int(farm,"blocked_pickups")>0: _egg.text = "有 %d 份产物装不下，先给背包腾个位置吧。" % _int(farm,"blocked_pickups")
+		elif ready>0 and _int(farm,"petted")==adult and _int(farm,"hungry")==0: _egg.text = "现在收取不会再改变它们的心情。"
 		elif out>0: _egg.text = "吃草到傍晚，心情最多涨 8 点。"
 		else: _egg.text = "鸡舍的孵化器一次能暖一枚蛋。"
 	_egg.visible = count <= 3
@@ -197,6 +199,11 @@ func _overview(farm: Dictionary, count: int) -> void:
 	route.disabled = not route.visible
 	if route.visible:
 		route.text = "去找" + str(hint.get("name","下一只"))
+		if hint.has("petted"):
+			var todo := "还没摸过"
+			if hint.petted:
+				todo = "可收" + str(hint.product_name) if hint.has("product_name") else "还没喂过"
+			route.text += "    ·    " + todo
 		route.tooltip_text = "走到" + tag(hint) + "旁边，到了再决定怎么照料。"
 		route.position = Vector2(519,391 if count <= 2 else 443)
 		if count == 3 and gate:
@@ -214,9 +221,11 @@ func _overview(farm: Dictionary, count: int) -> void:
 	else:
 		_ui._animal_release.size.x = 440
 	if not farm.is_empty():
-		_ui._animal_count_label.text = "已完成   %d / %d" % [adult-left,adult]
-		_ui._animal_count_label.tooltip_text = "喂饱、摸过、收完产物，算完成一只。"
-		_ui._modal_caption.text = "%s    ·    草地 %d 只    ·    棚里 %d 只    ·    可收 %d 份%s" % [str(_ui._state.get("clock","")),out,adult-out,ready, "    ·    孵化 %d 枚" % _int(farm,"eggs") if _int(farm,"eggs")>0 else ""]
+		_ui._animal_count_label.text = "摸过  %d / %d" % [_int(farm,"petted"),adult] if adult>0 else "孵化中" if _int(farm,"eggs")>0 else "空棚"
+		_ui._animal_count_label.tooltip_text = "每天第一次抚摸才计数。直接收取或喂食时也会摸摸它。"
+		var meals := "    ·    要喂 %d 只" % _int(farm,"hungry") if farm.has("hungry") else ""
+		var hatch := "    ·    孵化 %d 枚" % _int(farm,"eggs") if _int(farm,"eggs")>0 else ""
+		_ui._modal_caption.text = "%s    ·    草地 %d 只    ·    棚里 %d 只%s    ·    可收 %d 份%s" % [str(_ui._state.get("clock","")),out,adult-out,meals,ready,hatch]
 		_ui._modal_caption.tooltip_text = _ui._modal_caption.text
 
 func _detail(row: Dictionary, farm: Dictionary, count: int) -> void:
@@ -256,8 +265,13 @@ func _detail(row: Dictionary, farm: Dictionary, count: int) -> void:
 		_food.text = "今天摸过 %d 只，喂过 %d 只。" % [_int(farm,"petted"),_int(farm,"fed")]
 		if _int(farm,"outside")>0: _food.text = "今天摸过 %d 只，%d 只在吃草。" % [_int(farm,"petted"),_int(farm,"outside")]
 		_yield.text = "还有 %d 只可以照料" % _int(farm,"left")
+		if _int(farm,"petted")==total and _int(farm,"hungry")==0 and _int(farm,"ready")>0:
+			_yield.text = "只差收走 %d 份产物了" % _int(farm,"ready")
 		_tip.text = "在它身边按 H，能看心情和产物品质。"
-		_finished.text = "按 E 直接收取或喂食"
+		var prompt: Dictionary = _ui._as_dict(_ui._state.get("prompt"))
+		_finished.text = "走到动物身边，再按 E 照料。"
+		if prompt.get("verb")=="进去" and prompt.get("title") in ["鸡舍","牲口棚"]:
+			_finished.text = "合上手记，按 E 进" + str(prompt.title) + "。"
 		if count > 0:
 			_tip.text = "好几只站在一起时，先选想照看的那只。"
 			_finished.text = "在右页选一只动物。"
@@ -269,9 +283,13 @@ func _detail(row: Dictionary, farm: Dictionary, count: int) -> void:
 			_yield.text = "今天都照料好了"
 			_tip.text = "今天吃饱了，明天再来看看它们。"
 			_finished.text = ""
+		if _int(farm,"blocked_pickups")>0 and _int(farm,"blocked_pickups")==_int(farm,"left"):
+			_tip.text = "给背包腾个位置，再回来收吧。"
+			_finished.text = "产物还在它们身边。"
 		if farm.is_empty():
 			_food.text = ""
 			_yield.text = ""
+			_finished.text = ""
 		return
 	if egg:
 		_name.text += "的蛋"
@@ -287,6 +305,8 @@ func _detail(row: Dictionary, farm: Dictionary, count: int) -> void:
 	_ui._animal_care.text = "收" + product if ready else ("喂食" if pet else "喂食和抚摸")
 	if full:
 		_tip.text = "背包放不下，%s会留在这里。" % product
+		if not pet and row.get("room_after_pet")==true:
+			_tip.text = "先摸摸它，%s产物能在背包里叠放。" % str(row.get("pet_quality_name",""))
 		_finished.text = "先去背包里腾一格。"
 	elif ready and not pet and row.get("pet_quality") != row.get("quality"):
 		_tip.text = "先摸一摸，心情升到 %d，能收%s。" % [_int(row,"pet_mood"),str(row.get("pet_quality_name","更好的产物"))]

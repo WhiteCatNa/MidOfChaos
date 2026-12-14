@@ -42,3 +42,4 @@ godot-rebuild/verification/
 .deps/
 godot-rebuild/tools/__pycache__/
 assets/art/__pycache__/
+*.bak

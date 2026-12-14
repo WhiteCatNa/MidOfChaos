@@ -19,7 +19,7 @@ const CINEMA_SCORES:=["spring","summer","autumn","winter"]
 const SILENT_SCENES := {"mine": true, "desert": true, "skull": true}
 const MINE_SCENES := {"mine": true, "skull": true}
 const FARM_SCENES := {"overworld": true, "greenhouse": true}
-const COUNTER_MODALS := {"joja": true, "hall": true, "shipping": true, "shipping_book": true, "cast_space": true, "workshop": true, "movie_offer": true}
+const COUNTER_MODALS := {"joja": true, "hall": true, "shipping": true, "shipping_book": true, "cast_space": true, "workshop": true, "movie_offer": true, "night_watch": true}
 const MOVE_ACTIONS: PackedStringArray = ["left", "right", "up", "down"]
 const CLICK_ENTITY_GROUPS: PackedStringArray = ["rocks", "bubbles", "drift", "plots", "npcs", "machines", "machine_sites", "fruit_trees"]
 const MINE_ENTITY_KEYS: PackedStringArray = ["rocks", "mobs"]
@@ -69,6 +69,10 @@ const CELEBRATION_GAP_SEC: float = 0.35
 var _framing := false
 var _shutter_pending := false
 var _photo_epoch := 0
+const AnimalLens = preload("res://AnimalLens.gd")
+const AnimalPrints = preload("res://AnimalPrints.gd")
+const GatherRibbon = preload("res://GatherRibbon.gd")
+var _animal_lens: AnimalLens
 var bridge: TideGameBridge
 var world_view: SampleWorldView
 var ui: SampleUI
@@ -150,6 +154,7 @@ var _cam_shake_phase: float = 0.0
 var _cam_last_player_pos: Vector2 = Vector2.INF
 var _hitstop_timer: float = 0.0
 var _suppress_next_pickup_fx := false
+var _first_care_sound := false
 # A chart pin guides the player beside a resident. It never opens a
 # conversation, even when the final step overlaps another interaction.
 var _chart_resident: Dictionary = {}
@@ -274,6 +279,7 @@ func _ready() -> void:
 	ui.build_ui(font, world_view.icon)
 	ui.shipping_quantity_available = bridge.has_method("interact_player")
 	ui.shipping_book_available = bridge.has_method("shipping_book") and bridge.has_method("transfer_shipping")
+	ui.telescope_available=bridge.has_method("night_watch") and bridge.has_method("begin_night_watch") and bridge.has_method("watch_bearing")
 	ui.set_portrait_provider(world_view.portrait)
 	ui.set_livestock_provider(world_view.herd_portrait)
 	ui.command.connect(_command)
@@ -446,6 +452,8 @@ func _setup_audio() -> void:
 		"fish_escaped":"fishing-v1/escaped.wav",
 		"fish_cancel":"fishing-v1/cancel.wav"
 	}
+	for reply:String in AudioSource.HERD_CALLS+AudioSource.HERD_STATIONS:
+		resources[reply]="herd-v1/"+reply+".wav"
 	for score:String in CINEMA_SCORES:
 		resources["film_"+score]="cinema-v1/"+score+".wav"
 	for key: String in resources:
@@ -616,6 +624,25 @@ func _interact_with_audio() -> Dictionary:
 		_audio_door_serial += 1
 		_audio_director.handle_event("door", true, "door:" + str(_audio_door_serial))
 	return response
+
+# Only a committed action can start a voice. Inspecting an egg,
+# selecting a different herd member or restoring a save is silent.
+func _herd_reply(result: Dictionary) -> bool:
+	if result.get("kind")!="husbandry_action" or result.get("ok")!=true or not is_instance_valid(_audio_director): return false
+	var sound := ""
+	match result.get("action"):
+		"incubate": sound="herd_warm"
+		"pasture": sound="herd_open"
+		"bring_in": sound="herd_close"
+		"care","pet","collect":
+			var kind := _int_or(result.get("animal_kind"),-1)
+			if result.get("first_care")==true and kind>=0 and kind<AudioSource.HERD_CALLS.size():
+				sound=AudioSource.HERD_CALLS[kind]
+	if sound.is_empty(): return false
+	var resting: bool = state.get("scene_key") in ["barn","coop"] and _float_or(state.get("minute"),0.0)>=1260.0
+	if resting and AudioSource.HERD_CALLS.has(sound):
+		return _audio_director.handle_event(sound,true,"",0.94,-6.0)
+	return _audio_director.handle_event(sound,true)
 
 func _persist_audio_settings(levels: Dictionary) -> bool:
 	var path := _configured_audio_settings_path()
@@ -2016,13 +2043,13 @@ func _play_sfx(event_key: String, pitch: float = 1.0) -> void:
 		_fx_frame_sfx[event_key] = true
 	_audio_director.handle_event(event_key, true, "", pitch)
 
-func _bump_combo(world_pos: Vector2, label: String = "") -> float:
+func _bump_combo(world_pos: Vector2, label: String = "", on_receipt:=false) -> float:
 	_action_combo = mini(12, _action_combo + 1)
 	_action_combo_timer = 0.0
 	var valid_pos: bool = is_finite(world_pos.x) and is_finite(world_pos.y)
 	if _action_combo >= 3 and not label.is_empty() and world_view != null and valid_pos:
 		var tier_col := Color("fff3b0") if _action_combo >= 9 else (Color("ff9e44") if _action_combo >= 6 else Color("ffe27a"))
-		_spawn_player_popup(world_pos, "%dx %s!" % [_action_combo, label], tier_col, true, -21.0)
+		if not on_receipt: _spawn_player_popup(world_pos, "%dx %s!" % [_action_combo, label], tier_col, true, -21.0)
 		if _action_combo == 6:
 			_spawn_fx_burst(world_pos + Vector2(0, -6), "coin")
 		elif _action_combo >= 9:
@@ -2030,18 +2057,7 @@ func _bump_combo(world_pos: Vector2, label: String = "") -> float:
 	return 1.0 + float(mini(_action_combo - 1, 7)) * 0.055
 
 func _snapshot_inv_map(inv: Array) -> Dictionary:
-	var counts: Dictionary = {}
-	for row: Variant in inv:
-		if not row is Dictionary: continue
-		var row_dict: Dictionary = row as Dictionary
-		var cnt := _int_or(row_dict.get("count"), 0)
-		var iid := _int_or(row_dict.get("id"), 0)
-		if cnt <= 0 or iid <= 0: continue
-		if counts.has(iid):
-			counts[iid]["count"] = _int_or(counts[iid]["count"], 0) + cnt
-		else:
-			counts[iid] = {"count": cnt, "name": str(row_dict.get("name", "")), "icon": _int_or(row_dict.get("icon"), -1)}
-	return counts
+	return GatherRibbon.basket(inv)
 
 func _snapshot_farm_map(s: Dictionary, scene: String) -> Dictionary:
 	if scene != "overworld" and scene != "greenhouse":
@@ -2184,7 +2200,7 @@ func _enqueue_toast(msg: String) -> void:
 	_toast_queue.append(clean)
 
 func _pump_toast_queue() -> void:
-	if ui == null or _toast_queue.is_empty() or not _progress_kind.is_empty() or ui.modal_kind()=="movie_show":
+	if ui == null or _toast_queue.is_empty() or not _progress_kind.is_empty() or ui.modal_kind() in ["movie_show","night_watch"]:
 		return
 	if _toast_cooldown > 0.0 or not _is_notice_idle():
 		return
@@ -2310,6 +2326,8 @@ func _process_state_feedback(s: Dictionary) -> void:
 	var day_changed := cur_day != _fx_day
 	_fx_day = cur_day
 	if fx_loc != _fx_scene or day_changed:
+		_action_combo = 0
+		_action_combo_timer = 0.
 		_fx_scene = fx_loc
 		_fx_farm = _snapshot_farm_map(s, scene)
 		var farm_key_reset := "greenhouse_farm" if scene == "greenhouse" else ("farm" if scene == "overworld" else "")
@@ -2344,7 +2362,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 					if (prev_crop > 0 and cur_crop == 0) or (prev_crop > 0 and prev_crop == cur_crop and _int_or(cur.get("stage"), 0) < _int_or(prev.get("stage"), 0)):
 						farm_harvested = true
 						farm_acted = true
-						_play_sfx("harvest", _bump_combo(pos, "丰收"))
+						_play_sfx("harvest", _bump_combo(pos, "丰收", true))
 						_spawn_fx_burst(pos, "harvest")
 						if _as_bool(prev.get("giant", false)) and cur_crop == 0:
 							_spawn_fx_burst(pos + Vector2(0.0, -6.0), "harvest", true)
@@ -2390,7 +2408,7 @@ func _process_state_feedback(s: Dictionary) -> void:
 							burst_pos = _finite_vec2((trees_arr[ti] as Dictionary).get("pos"), player)
 							break
 					orchard_harvested = true
-					_play_sfx("harvest", _bump_combo(burst_pos, "采果"))
+					_play_sfx("harvest", _bump_combo(burst_pos, "采果", true))
 					_spawn_fx_burst(burst_pos + Vector2(0.0, -10.0), "harvest")
 					world_view.trigger_action_lunge(facing)
 					_trigger_camera_impulse(Vector2(0.0, -1.0), 0.45, 0.08)
@@ -2465,29 +2483,18 @@ func _process_state_feedback(s: Dictionary) -> void:
 	var inv_same: bool = raw_inv is Array and _fx_inv_ref is Array and is_same(raw_inv, _fx_inv_ref)
 	if not inv_same:
 		var cur_inv := _snapshot_inv_map(_as_array(raw_inv))
-		var gained_items: Array[String] = []
-		var first_gained_icon := -1
-		for iid: Variant in cur_inv:
-			var prev_cnt := _int_or((_fx_inv[iid] as Dictionary).get("count"), 0) if _fx_inv.has(iid) else 0
-			var diff := _int_or((cur_inv[iid] as Dictionary).get("count"), 0) - prev_cnt
-			if diff > 0:
-				var iname := str(cur_inv[iid].get("name", ""))
-				if first_gained_icon < 0:
-					first_gained_icon = _int_or(cur_inv[iid].get("icon"), -1)
-				if not iname.is_empty():
-					gained_items.append("+%d %s" % [diff, iname])
+		var gains:=GatherRibbon.incoming(_fx_inv,cur_inv)
 		_fx_inv = cur_inv
 		_fx_inv_ref = raw_inv if raw_inv is Array else null
-		if not gained_items.is_empty():
-			var shown := mini(2, gained_items.size())
-			for i: int in range(shown):
-				_spawn_player_popup(player, gained_items[i], Color("f6f1d1"), false, -14.0)
-			if first_gained_icon >= 0:
-				world_view.show_held_item(first_gained_icon)
+		if not gains.is_empty():
+			var chain:=_action_combo if farm_harvested or orchard_harvested else 0
 			var modal_open_fx: bool = ui != null and ui.is_modal_open()
 			if not farm_harvested and not orchard_harvested and not mine_acted and not gained_money and not suppress_pickup and not modal_open_fx:
-				_play_sfx("pickup", _bump_combo(player, "连拾"))
+				var lift := _bump_combo(player, "连拾", true)
+				chain=_action_combo
+				if not _first_care_sound: _play_sfx("pickup",lift)
 				_spawn_fx_burst(player + Vector2(0, -6), "pickup")
+			world_view.show_pickups(gains,chain,GatherRibbon.protected_hud(ui._hud))
 
 func _process(delta: float) -> void:
 	var dt: float = clampf(delta, 0.0, 0.1) if is_finite(delta) else 0.0
@@ -2547,8 +2554,12 @@ func _process(delta: float) -> void:
 			if _hitstop_timer > 0.0:
 				_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
 				visual_dt = 0.0
-			world_view.advance_time(visual_dt)
-			_advance_camera_choreography(dt)
+			if _animal_lens:
+				if not _animal_lens.held(): world_view.advance_time(visual_dt)
+				_animal_lens.advance()
+			else:
+				world_view.advance_time(visual_dt)
+				_advance_camera_choreography(dt)
 
 func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	# Some commands close a modal and refresh immediately (for example load).
@@ -2649,10 +2660,50 @@ func _queue_mine_story_pages(pages: Array, fresh: int) -> void:
 func _photo_dir() -> String:
 	return photo_directory_override if photo_directory_override.is_absolute_path() else ProjectSettings.globalize_path("user://photos")
 
+func _show_album(nearby: Dictionary, developed: Dictionary = {}, direct := false) -> void:
+	var store := AnimalPrints.new(_photo_dir())
+	store.scan()
+	ui.show_animal_album(store,nearby,developed,direct)
+
+func _portrait_subject(nearby: Dictionary) -> Dictionary:
+	if nearby.is_empty() or nearby.get("incubating")!=false: return {}
+	var group := _as_dict(state.get("husbandry"))
+	if group.get("epoch")!=nearby.get("epoch"): return {}
+	for a: Dictionary in group.get("animals",[]):
+		if a.get("area_id")!=nearby.get("area_id") or a.get("index")!=nearby.get("index"): continue
+		if a.get("kind")!=nearby.get("kind") or a.get("incubating")!=false or a.get("group_count",1)!=1: return {}
+		if bridge.animal_select(a.area_id,a.index,a.epoch).get("ok")==true:
+			return a
+	return {}
+
+func _open_animal_lens(nearby: Dictionary) -> void:
+	if _framing or _fish_active or not _window_focused or ui.modal_kind() not in ["animals","animal_album"]: return
+	var resident := _portrait_subject(nearby)
+	if resident.is_empty():
+		ui.return_to_herd({},"再走近一些，选好要拍的那只。")
+		return
+	var store := AnimalPrints.new(_photo_dir())
+	store.scan(resident.kind)
+	ui.close_modal()
+	_set_viewfinder(true)
+	if not _framing: return
+	_animal_lens=AnimalLens.new()
+	_animal_lens.open(self,resident,store)
+
+func _leave_animal_lens(message := "") -> void:
+	if not _animal_lens: return
+	var who := _animal_lens.subject
+	_set_viewfinder(false)
+	if _window_focused and _session_started and not _quitting and _progress_kind.is_empty():
+		ui.return_to_herd(who,message)
+
 func _set_viewfinder(opened: bool) -> void:
 	if _framing == opened: return
 	if opened and (not _session_started or _quitting or _fish_active or not _progress_kind.is_empty() or ui.is_modal_open()):
 		return
+	if not opened and _animal_lens:
+		_animal_lens.finish()
+		_animal_lens=null
 	_framing = opened
 	_photo_epoch += 1
 	_shutter_pending = false
@@ -2669,6 +2720,7 @@ func _save_photo() -> void:
 		return
 	_shutter_pending = true
 	var epoch := _photo_epoch
+	if _animal_lens: _animal_lens.begin_exposure()
 	ui.set_viewfinder(true,false)
 	# The request may arrive during a UI frame. Wait for a complete clean
 	# draw and discard it if focus, mode or the active scene has changed.
@@ -2679,6 +2731,20 @@ func _save_photo() -> void:
 		_set_viewfinder(false)
 		return
 	var image := get_viewport().get_texture().get_image()
+	if _animal_lens:
+		var animal := _animal_lens.subject
+		var found := _portrait_subject(animal)
+		var saved := {}
+		if not found.is_empty():
+			var store := AnimalPrints.new(_photo_dir())
+			saved=store.keep(_animal_lens.negative(image),animal.kind,_animal_lens.pose(),state)
+		if saved.is_empty():
+			_leave_animal_lens("没有保存。请检查相册目录与磁盘空间，再拍一次。")
+		else:
+			_set_viewfinder(false)
+			_play_sfx("herd_shutter")
+			_show_album(animal,saved)
+		return
 	var folder := _photo_dir()
 	var ok := image != null and not image.is_empty() and not FileAccess.file_exists(folder) and DirAccess.make_dir_recursive_absolute(folder) == OK and DirAccess.dir_exists_absolute(folder)
 	if ok:
@@ -2693,6 +2759,7 @@ func _save_photo() -> void:
 	ui.show_message("留影已保存  ·  Shift + V 打开相册" if ok else "照片没有保存，请检查相册目录和磁盘空间。",true)
 
 func _viewfinder_input(event: InputEvent) -> bool:
+	if _animal_lens: return _animal_lens.hand(event)
 	if event is InputEventKey and event.pressed and not event.echo and not _has_modifier(event):
 		var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
 		if _framing:
@@ -2768,6 +2835,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _framing: return
 	if _quitting or not _window_focused or ui == null or _fish_active or ui.is_modal_open() or not _session_started or not _progress_kind.is_empty():
 		return
 	if event is InputEventMouseButton:
@@ -2867,8 +2935,13 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 	var message: String = str(result.get("message",""))
 	if result.get("kind") == "shipped":
 		message = "%s × %d 已放入出货箱，次日结账。" % [result.name, result.count]
+	var replied := _herd_reply(result)
 	if refresh_state:
+		# Keep the item, popup and combo while the first greeting replaces
+		# just this collection's generic pickup sound.
+		_first_care_sound = replied and result.get("action")=="collect"
 		_refresh(true, not message.is_empty() or result.get("kind")=="movie_show")
+		_first_care_sound = false
 	if not message.is_empty():
 		ui.show_message(message,str(result.get("kind",""))=="farm_action")
 		if not _as_bool(result.get("ok", false)) and not message.begins_with("附近没有可交互的对象"):
@@ -2960,7 +3033,9 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 	if _as_bool(result.get("ok", false)):
 		var rkind := str(result.get("kind", ""))
 		var rmsg := str(result.get("message", ""))
-		if rkind == "festival" or rmsg.contains("纪念") or rmsg.contains("蹭") or rmsg.contains("呼噜") or rmsg.contains("喉咙里响"):
+		# Livestock already has its own response, even if dialogue shares
+		# a word with a household pet.
+		if rkind != "husbandry_action" and (rkind == "festival" or rmsg.contains("纪念") or rmsg.contains("蹭") or rmsg.contains("呼噜") or rmsg.contains("喉咙里响")):
 			var p_pos: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 			if rmsg.contains("蹭") or rmsg.contains("呼噜") or rmsg.contains("喉咙里响"):
 				_spawn_fx_burst(p_pos + Vector2(0, -6), "heart")
@@ -3247,6 +3322,43 @@ func _chart_route(target: Vector2) -> Array:
 				return approach
 	return bridge.path_to(target)
 
+func _night_command(action:String,payload:Dictionary)->void:
+	if not ui.telescope_available or _fish_active or _framing or not _window_focused:return
+	if action=="night_watch":
+		if ui.is_modal_open() and ui.modal_kind()!="journal":return
+		var from_book:bool=ui.modal_kind()=="journal"
+		var book:Dictionary=bridge.night_watch()
+		if not book.get("ok",false):return
+		_end_journal()
+		_clear_route()
+		_clear_input_buffers()
+		_hold_interact_armed=false
+		ui.show_night_watch(book,from_book)
+		return
+	if ui.modal_kind()!="night_watch" or not is_instance_valid(ui._lookout):return
+	match action:
+		"night_begin":
+			if not payload.get("page") is int:return
+			ui._lookout.receive(bridge.begin_night_watch(payload.page))
+		"night_look":
+			for k:String in ["token","step","bearing"]:
+				if not payload.get(k) is int:return
+			var reply:Dictionary=bridge.watch_bearing(payload.token,payload.step,payload.bearing)
+			if reply.get("code")=="seen":
+				_refresh(false,true)
+			ui._lookout.receive(reply)
+		"night_end":
+			bridge.close_interaction()
+		"night_close":
+			bridge.close_interaction()
+			if payload.get("journal")==true:_show_journal()
+			else:ui.close_modal()
+		"night_walk":
+			var fresh:Dictionary=bridge.night_watch()
+			if fresh.get("outdoors")!=true or fresh.get("at_seat")==true:return
+			bridge.close_interaction()
+			_command("map_walk",{"pos":fresh.seat,"label":"堤上座位"})
+
 func _command(action: String,payload: Dictionary) -> void:
 	if _quitting: return
 	if action == "viewfinder":
@@ -3261,6 +3373,9 @@ func _command(action: String,payload: Dictionary) -> void:
 	if not _session_started or not _progress_kind.is_empty(): return
 	var result: Dictionary = {}
 	match action:
+		"night_watch","night_begin","night_look","night_end","night_close","night_walk":
+			_night_command(action,payload)
+			return
 		"cast_confirm":
 			if not _window_focused or ui.modal_kind() != "cast_space" or not bridge.has_method("confirm_cast"): return
 			if not payload.get("token") is int: return
@@ -3622,6 +3737,19 @@ func _command(action: String,payload: Dictionary) -> void:
 			ui.update_dialog_social(result)
 			# A moved NPC may invalidate further actions; keep unread dialogue visible.
 			return
+		"animal_lens":
+			_open_animal_lens(ui.photo_subject())
+			return
+		"animal_album":
+			if not _window_focused or _fish_active or _framing: return
+			if ui.modal_kind()=="animals":
+				_show_album(ui.photo_subject())
+			elif not ui.is_modal_open():
+				_show_album({}, {}, true)
+			return
+		"animal_return":
+			if ui.modal_kind()=="animal_album": ui.return_to_herd(ui.photo_subject())
+			return
 		"animal_targets":
 			result = bridge.nearby_animal_targets(_int_or(payload.get("offset"), -1), _int_or(payload.get("limit"), 0))
 			ui.update_animal_targets(result)
@@ -3655,9 +3783,7 @@ func _command(action: String,payload: Dictionary) -> void:
 		"animal_action":
 			result = bridge.animal_action(_int_or(payload.get("area"), -1), _int_or(payload.get("index"), -1), _int_or(payload.get("epoch"), -1), str(payload.get("action", "")))
 			_refresh()
-			if _as_bool(result.get("ok", false)) and world_view != null and result.get("action") != "inspect_incubation":
-				# The individual responds on its first care transition. Repeated
-				# inspections and later pickups must not replay a player's heart.
+			if not _herd_reply(result) and result.get("ok")==true and result.get("action")!="inspect_incubation":
 				_play_sfx("pickup")
 			var fresh: Dictionary = bridge.nearby_animal_targets(ui.animal_offset(),ui.ANIMAL_PAGE_SIZE) if result.get("ok") == true else {}
 			ui.update_animal_action(result,fresh)
@@ -3665,6 +3791,7 @@ func _command(action: String,payload: Dictionary) -> void:
 			return
 		"let_out_animals", "bring_in_animals":
 			result = bridge.let_out_animals() if action == "let_out_animals" else bridge.bring_in_animals()
+			_herd_reply(result)
 			_refresh()
 			var fresh: Dictionary = bridge.nearby_animal_targets(0,ui.ANIMAL_PAGE_SIZE) if result.get("ok") == true else {}
 			ui.update_animal_action(result,fresh)

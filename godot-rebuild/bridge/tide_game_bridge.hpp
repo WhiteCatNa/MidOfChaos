@@ -1,5 +1,6 @@
 #pragma once
 #include "World.hpp"
+#include "NightWatch.hpp"
 #include "village_walks.hpp"
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -58,6 +59,9 @@ class TideGameBridge : public godot::RefCounted {
   int museum_count_ = 0;
   bool museum_fingerprint_valid_ = false;
   int64_t museum_event_seq_ = 0;
+  tide::night::Session scope_;
+  int64_t scope_sequence_ = 0;
+  godot::Dictionary night_clue() const;
   int64_t journal_epoch_sequence_ = 0, journal_epoch_ = 0, journal_event_seq_ = 0;
   tide::Scene journal_scene_ = tide::Scene::Overworld;
   bool joja_open_ = false, joja_fingerprint_valid_ = false;
@@ -534,6 +538,9 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary eat_slot(int64_t slot);
   godot::Array quest_list() const;
   godot::Dictionary journal_data() const;
+  godot::Dictionary night_watch() const;
+  godot::Dictionary begin_night_watch(int64_t page);
+  godot::Dictionary watch_bearing(int64_t token,int64_t step,int64_t bearing);
   godot::Dictionary journal_begin();
   godot::Dictionary journal_end(int64_t epoch);
   godot::Dictionary journal_read_explicit(const godot::String& content_key, int64_t epoch, int64_t event_seq);

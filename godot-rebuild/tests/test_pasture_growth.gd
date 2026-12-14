@@ -43,6 +43,12 @@ func inspect(house: String, newborn_index: int, stage: int, kind: int) -> bool:
 	if not check(not row.is_empty(), "real new slot " + house): return false
 	if not check(row.kind == kind and row.incubating == (stage > 0) and row.incubate_days == stage, "hatch stage " + str(stage)): return false
 	check(snap().husbandry.get("incubation_days",-1)==stage, "shared indicator follows the egg, including after sleep")
+	var spots:=0
+	for bed:Dictionary in snap().husbandry.beds:
+		if bed.index==newborn_index:
+			spots+=1
+			check(bed.kind==kind and bed.pos==row.pos,"adult straw lies at the projected place")
+	check(spots==int(stage==0),"one nest until hatching, then one adult bed")
 	var q := walk(row.pos)
 	if not check(q.kind == 35 and q.index == newborn_index, "exact new herd member"): return false
 	if stage > 0:

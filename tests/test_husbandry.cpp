@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdio>
+#include <set>
 #include <string>
 
 using namespace tide;
@@ -231,6 +232,39 @@ void SpeciesAndProducts() {
     CHECK(w.skillXp == paid.skillXp);
     CHECK(SameAnimal(Animals(w, s.barn)[0], Animals(paid, s.barn)[0]));
   }
+}
+
+// Reactions use the disposition before the touch. Each row of this table
+// exercises one period (cautious / at ease / close / after lights out).
+void SmallGreetings() {
+  std::set<std::string> voices;
+  const int mood[]{49, 50, 80, 50};
+  const int period[]{2, 3, 3, 2};
+  for (const auto& s : species) {
+    currentCase = std::string("greeting:") + s.name;
+    for (int type = 0; type < 4; ++type) {
+      std::string first;
+      for (int n = 0; n <= period[type]; ++n) {
+        World w = Fixture(s);
+        Animal& a = Animals(w, s.barn).front();
+        a.mood = mood[type];
+        w.clock.day += n;
+        w.clock.minute = type == 3 ? 1260.f : 1259.f;
+        World copy = w;
+        const int newMood = a.MoodAfterPet();
+        std::string text, repeated;
+        CHECK(w.TryPetAnimal(s.barn, 0, &text));
+        CHECK(!text.empty() && text.size() <= 3 * 32);
+        CHECK(a.mood == newMood && a.petted);
+        CHECK(copy.TryPetAnimal(s.barn, 0, &repeated) && text == repeated);
+        CHECK(!w.TryPetAnimal(s.barn, 0, &repeated) && text != repeated);
+        if (n == 0) first = text;
+        if (n < period[type]) CHECK(voices.insert(text).second);
+        else CHECK(text == first);
+      }
+    }
+  }
+  CHECK(voices.size() == 100);
 }
 
 void CareIdempotency() {
@@ -519,6 +553,7 @@ void ProduceShippingDay() {
 int main() {
   EarnDinosaur();
   SpeciesAndProducts();
+  SmallGreetings();
   CareIdempotency();
   FullBackpack();
   DailyAndSavedCare();

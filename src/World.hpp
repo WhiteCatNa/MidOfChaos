@@ -220,6 +220,7 @@ struct AnimalPresence {
   Scene scene = Scene::Coop;
   Vec2 pos{};
   float radius = 12.f;
+  Vec2 indoors{};  // Projected stall, including while grazing. Never serialized.
 };
 
 struct BuildingBase {

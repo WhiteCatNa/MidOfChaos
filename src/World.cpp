@@ -3018,6 +3018,7 @@ void VisitAnimalPresences(const World& w, Fn&& visitor, bool settleDaylight = fa
       if (!validRoom || herd.size() > 128) {
         p.pos = {32.f + 16.f * float(i % 7), 32.f + 16.f * float((i / 7) % 2)};
       }
+      p.indoors = p.pos;
       if (anyOutdoor && animal.CanCare() && animal.outside) {
         int n = coastal && i < kYardPerHouse ? favorite[size_t(area * kYardPerHouse + i)] : -1;
         if (n < 0) {
@@ -3297,7 +3298,7 @@ Interactable World::Query(Vec2 pos, bool skipOverworldNpcs) const {
     tryHit(InteractKind::Stove, InteriorStove().pos, 12.f, "烹饪", "灶台", 0);
     tryHit(InteractKind::Journal, InteriorJournal().pos, 12.f,
            HasPendingMeteorShard() ? "领取" : "翻开",
-           HasPendingMeteorShard() ? "陨石碎片" : "外婆的手账", 0);
+           HasPendingMeteorShard() ? "棱镜碎片" : "外婆的手账", 0);
     tryHit(InteractKind::Journal, {108.f, 40.f}, 10.f, "看", "电视机", 1);
     tryHit(InteractKind::Craft, InteriorCraft().pos, 12.f, "做", "工作台", 0);
     tryHit(InteractKind::Chest, InteriorChest().pos, 12.f, "开", "木箱", 0);

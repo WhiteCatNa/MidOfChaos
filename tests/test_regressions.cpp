@@ -1309,7 +1309,7 @@ int main() {
     loaded.player = InteriorJournal().pos;
     const auto claim = loaded.Query(loaded.player);
     CHECK(claim.kind == InteractKind::Journal && claim.index == 0);
-    CHECK(std::strcmp(claim.title, "陨石碎片") == 0);
+    CHECK(std::strcmp(claim.title, "棱镜碎片") == 0);
     loaded.Act(claim, nullptr);  // Still full: the reward remains available.
     CHECK(loaded.HasPendingMeteorShard() && loaded.CountItem(ItemId::PrismShard) == 0);
     loaded.hotbarSel = 0;

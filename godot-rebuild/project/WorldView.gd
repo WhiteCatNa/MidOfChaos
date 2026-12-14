@@ -14,10 +14,13 @@ var _workshop := preload("res://CoastWorkshop.gd").new()
 var _touch := preload("res://VillageTouch.gd").new()
 var _invitations := preload("res://TalkMarks.gd").new()
 var _seat := preload("res://DikeSeat.gd").new()
+var _parcel := preload("res://NightParcel.gd").new()
 var _festival := preload("res://FestivalPier.gd").new()
 const SeaLight = preload("res://SeaLight.gd")
 var _light: SeaLight
 var _framing := false
+var _through_lens := false
+var _print_shadows := preload("res://PrintShadows.gd").new()
 const CoastWater = preload("res://CoastWater.gd")
 var _shelf: CoastWater
 const VillageMotion := preload("res://VillageMotion.gd")
@@ -423,6 +426,8 @@ var _last_hp := 100.0
 var _hurt_age := 1.0
 const NestShelf = preload("res://NestShelf.gd")
 var _nursery := NestShelf.new()
+var _hay := preload("res://HayBeds.gd").new()
+var _produce_tag := preload("res://ProduceTag.gd").new()
 var _herd_stage := preload("res://HerdStage.gd").new()
 var _animal_positions: Dictionary = {}
 var _animal_moving: Dictionary = {}
@@ -443,6 +448,7 @@ var _world_hints: Dictionary = {}
 var _mob_flash: Dictionary = {}
 var _action_pose_age: float = 1.0
 var _action_pose_dir: Vector2 = Vector2.DOWN
+var _pickups:=preload("res://GatherRibbon.gd").new()
 var _hold_item_icon: int = -1
 var _hold_item_age: float = 1.0
 var _dash_ratio := 1.0
@@ -533,6 +539,12 @@ func _ensure_popup_layer() -> _PopupOverlayCanvas:
 	_popup_node.visible = false
 	add_child(_popup_node)
 	return _popup_node
+
+func portrait_mode(active: bool) -> void:
+	_through_lens=active
+	_herd_stage.set_portrait(active)
+	if not active: _print_shadows.reset()
+	_request_redraw()
 
 func set_viewfinder(opened: bool) -> void:
 	_framing = opened
@@ -875,6 +887,7 @@ func advance_time(delta: float) -> void:
 	_mine_effect_age += dt
 	_hurt_age += dt
 	_action_pose_age += dt
+	_pickups.advance(dt)
 	_hold_item_age += dt
 	if _hold_item_age >= 0.72:
 		_hold_item_icon = -1
@@ -983,6 +996,7 @@ func clear_transient_fx() -> void:
 	_objects.clear()
 	_particles.clear()
 	_popups.clear()
+	_pickups.clear()
 	if is_instance_valid(_popup_node):
 		_popup_node.visible = false
 		_popup_node.queue_redraw()
@@ -1015,6 +1029,7 @@ func update_state(state: Dictionary, delta: float) -> void:
 		_animal_moving.clear()
 	var husbandry_var: Variant = state.get("husbandry")
 	var animals_var: Variant = (husbandry_var as Dictionary).get("animals") if husbandry_var is Dictionary else null
+	if _state.get("day")!=state.get("day"):_pickups.clear()
 	_herd_stage.observe(_art,scene_key,state,husbandry_var if husbandry_var is Dictionary else {})
 	_herd_stage.advance(delta)
 	if animals_var is Array and not (animals_var as Array).is_empty():
@@ -1170,12 +1185,13 @@ func _draw() -> void:
 		_draw_desert()
 	else:
 		_draw_room(scene)
-	_draw_footsteps(scene)
+	if not _through_lens: _draw_footsteps(scene)
 	if not _framing: _draw_route_breadcrumbs(scene)
 	_draw_coastal_wildlife_ground(scene)
 	if not _framing: _draw_fishing_spots(scene)
 	_draw_people(scene)
 	_objects.sort_custom(_sort_objects_by_y)
+	if _through_lens: _print_shadows.draw(self,_objects,scene,_coast)
 	_coast.cast_shadows(self, _objects, scene)
 	var frame_player_pos: Vector2 = _finite_vec2(_state.get("player"), Vector2(-9999.0, -9999.0))
 	_drawn_people.clear()
@@ -3162,7 +3178,8 @@ func _clear_meadow_sightline(added: int) -> void:
 	for animal: Variant in herd.animals:
 		if not animal is Dictionary or not _is_finite_vec2(animal.get("pos")): continue
 		var pos: Vector2 = _herd_stage.feet(animal)
-		if pos.y <= depth and plant.rect.intersects(Rect2(pos - Vector2(6.,10.),Vector2(12.,10.))):
+		var animal_bounds := _herd_stage.body(animal) if _through_lens else Rect2(pos - Vector2(6.,10.),Vector2(12.,10.))
+		if pos.y <= depth and plant.rect.intersects(animal_bounds):
 			depth = pos.y - .5
 	if depth < feet.y: plant.meadow_depth = Vector2(feet.x,depth)
 
@@ -4069,7 +4086,9 @@ func _draw_room(scene: String) -> void:
 		# Television and stove have different prompts on adjacent tiles.
 		_fixture(_art.furniture(15),Vector2(99,44),Vector2(108,40))
 		_fixture(_art.furniture(1),Vector2(114,42),_place("stove",Vector2(112,40)))
-		_fixture(_art.furniture(2),Vector2(72,52),Vector2(72,52))
+		var desk:=_finite_vec2(_state.get("journal_desk"),Vector2(72,52))
+		var held:Variant=_state.get("pending_meteor_icon",-1)
+		_fixture(_parcel.desk(_art,held if held is int else -1),desk,desk)
 		_fixture(_art.furniture(3),Vector2(128,64),_place("chest",Vector2(128,64)))
 		_furniture(4,Vector2(60,36),18,22)
 		_furniture(6,Vector2(65,64),9,12)
@@ -4161,8 +4180,18 @@ func _draw_husbandry_contents() -> void:
 	var animals: Array = animals_var if animals_var is Array else []
 	if not animals.is_empty() and _state.get("scene_key") == "overworld":
 		for plant: Dictionary in _objects:
-			if plant.has("garden") and plant.size.y < 13.:
+			if plant.has("garden") and (_through_lens or plant.size.y < 13.):
 				_clear_meadow_sightline(plant.seq)
+	# Beds belong to the ground. They have no depth, selection,
+	# collision or camera-dependent offset of their own.
+	if _state.get("scene_key") in ["coop","barn"] and data.get("beds") is Array:
+		for bed: Variant in data.beds:
+			if not bed is Dictionary or not _is_finite_vec2(bed.get("pos")): continue
+			if not bed.get("kind") is int or not bed.get("index") is int: continue
+			var straw := _hay.texture(bed.kind,bed.index)
+			if straw:
+				var corner := _snap_point(Vector2(bed.pos)-Vector2(14,8.5))
+				draw_texture_rect(straw,Rect2(corner,Vector2(28,14)),false)
 	var has_incubating := data.get("incubation_days") is int and int(data.incubation_days)>0
 	for raw_animal: Variant in animals:
 		if raw_animal is Dictionary and _as_bool((raw_animal as Dictionary).get("incubating")):
@@ -4252,23 +4281,22 @@ func _draw_husbandry_badges() -> void:
 			if icon != null:
 				var bubble := _herd_stage.badge(animal,_time)
 				if not bubble.has_area(): continue
-				draw_rect(bubble.grow_individual(-.5,.5,-.5,.5), Color("223448"))
-				draw_rect(bubble.grow_individual(.5,-.5,.5,-.5), Color("223448"))
-				draw_rect(bubble, Color("c8894e"))
-				draw_rect(Rect2(bubble.position+Vector2(3.5,8.),Vector2(1,.5)),Color("ffcf71"))
-				draw_rect(Rect2(bubble.position + Vector2(.5,.5), Vector2(7.0, 7.0)), Color("fff0bb"))
+				var grade := clampi(animal.quality,0,2) if animal.get("quality") is int else 0
+				var card := Rect2(bubble.position-Vector2(.5,.5),Vector2(9,9))
+				draw_texture_rect(_produce_tag.paper(grade),card,false)
 				var scale := minf(6.0 / icon.get_width(), 6.0 / icon.get_height())
 				var size := Vector2(maxf(PIXEL, _snap(icon.get_width() * scale)), maxf(PIXEL, _snap(icon.get_height() * scale)))
 				draw_texture_rect(icon, Rect2(_snap_point(bubble.get_center() - size * .5), size), false)
+				var seal := _produce_tag.seal(grade)
+				if seal: draw_texture_rect(seal,Rect2(card.position+Vector2(5.5,0.),Vector2(3.5,3.5)),false)
 		if int(animal.get("index",-1)) != int(data.get("focused_index",-1)) or int(animal.get("area_id",-1)) != int(data.get("focused_area",-1)) or _font == null: continue
 		var fed: bool = animal.get("fed") is bool and animal.get("fed") == true
 		var petted: bool = animal.get("petted") is bool and animal.get("petted") == true
 		# Keep the full status on the card. Labels above one resident used
 		# to cover another resident's face or point at the wrong animal.
 		var tint := Color("7ef1ca") if fed and petted else Color("ffe586")
-		var spread := 7. if is_inc else minf(canvas.x*.25+1.,11.)
 		for direction: float in [-1., 1.]:
-			var edge := _snap_point(p + Vector2(direction*spread,0.))
+			var edge := _herd_stage.focus_edge(animal,direction)
 			var corner := Rect2(edge - Vector2(1.5 if direction > 0 else 0.,0.),Vector2(2.5,1.))
 			var stem := Rect2(edge - Vector2(0,1.5), Vector2(1.,2.5))
 			draw_rect(corner.grow(.5),Color("192e36"))
@@ -4279,11 +4307,7 @@ func _draw_husbandry_badges() -> void:
 func _herd_heart(a: Dictionary, feet: Vector2, since: float) -> void:
 	var alpha := smoothstep(0.,.12,since)*(1.-smoothstep(.96,1.51,since))
 	if alpha<=0.: return
-	var direction := 1. if preload("res://HerdFrames.gd").leans_right(a.kind,a.index) else -1.
-	var span: Rect2 = _herd_stage.body(a)
-	var pos := _snap_point(feet+Vector2(direction*(span.size.x*.42), -span.size.y-1.-3.*smoothstep(0.,1.,since)))
-	var badge := _herd_stage.badge(a,_time)
-	if badge.has_area() and badge.grow(3.).has_point(pos): pos.x = badge.get_center().x+direction*7.5
+	var pos := _herd_stage.heart_tip(a,since)
 	for i: int in 2:
 		var tint := Color("6d303e" if i==0 else "f45e6a",alpha)
 		var expand := .5 if i==0 else 0.
@@ -4653,6 +4677,7 @@ func _draw_people(scene: String) -> void:
 				_objects[before]["step"]=step
 				_objects[before]["gesture"]=gesture
 				_objects[before]["face"]=face
+	if _through_lens: return
 	for gh: Dictionary in _dash_ghosts:
 		var k := clampf(float(gh.get("age", 0.0)) / 0.24, 0.0, 1.0)
 		var gframe: int = int(gh.get("frame", 2))
@@ -4677,6 +4702,15 @@ func _draw_people(scene: String) -> void:
 		if _objects.size() > prev_count:
 			_objects[prev_count]["hurt"] = _hurt_age < 0.25
 			_objects[prev_count]["rim"] = sprite.get("rim")
+			# A sleeping animal stays in its own straw. At the very same
+			# foot pixel let the keeper stand behind it, face still visible.
+			if _herd_stage._night:
+				var behind := player_draw_pos
+				for row: Dictionary in _herd_stage._rows:
+					var bed := _herd_stage.feet(row)
+					if absf(player_draw_pos.x-bed.x)<8. and absf(player_draw_pos.y-bed.y)<=3.:
+						behind.y=minf(behind.y,bed.y-.5)
+				_objects[prev_count].meadow_depth=behind
 
 enum Contact { NORMAL, ROOTS, BAKED }
 func _add_object(texture: Texture2D, feet: Vector2, max_width: float, max_height: float, anchor: float = 0.5, occludes: bool = false, mirror: bool = false, opacity: float = 1.0, tint: Color = Color.WHITE, lift_y: float = 0.0, contact := Contact.NORMAL) -> void:
@@ -5653,6 +5687,12 @@ func trigger_action_lunge(facing_rad: float) -> void:
 	var dir := Vector2(cos(facing_rad), sin(facing_rad))
 	_action_pose_dir = dir.normalized() if dir.length_squared() > 0.001 else Vector2.DOWN
 
+func show_pickups(gains:Array[Dictionary],chain:int,panels:Array[Rect2])->void:
+	_pickups.receive(gains,chain,panels)
+
+func receipt_layout()->Dictionary:
+	return _pickups.layout()
+
 func show_held_item(icon_id: int) -> void:
 	if icon_id < 0:
 		return
@@ -6146,6 +6186,9 @@ func _draw_popups() -> void:
 	_draw_popups_on(self)
 
 func _draw_popups_on(canvas: CanvasItem) -> void:
+	if not _framing and not _pickups.lines.is_empty():
+		var feet:=_finite_vec2(_state.get("player"),Vector2.INF)
+		_pickups.draw(canvas,_art,feet,_state,_herd_stage,not _popups.is_empty())
 	if _font == null or _popups.is_empty():
 		return
 	var vis_rect: Rect2 = _visible_world_rect(48.0)

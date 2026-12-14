@@ -50,6 +50,17 @@ void Collection(const fs::path& dir) {
     for (int i = 0; i < kInvSlots - spare; ++i) Give(w, ItemId(int(ItemId::ArtFirst) + i));
     Save(w, dir / (spare ? "one-space.txt" : "full-bag.txt"));
   }
+  // No empty slot. Only one of the two possible void egg grades
+  // can stack here, and a pat can move the egg across that boundary.
+  for (int silver : {0, 1}) {
+    World w = Room();
+    const auto& hen = w.coopAnimals.at(4);
+    Require(hen.kind == AnimalKind::VoidChicken && hen.CanCollect() && hen.mood == 40, "grade threshold");
+    w.player = hen.pos;
+    for (int i = 0; i < kInvSlots - 1; ++i) Give(w, ItemId(int(ItemId::ArtFirst) + i));
+    Require(w.AddItem(ItemId::VoidEgg, 1, w.AbsDay(), silver) == 1, "void egg stack");
+    Save(w, dir / (silver ? "silver-stack.txt" : "plain-stack.txt"));
+  }
   for (std::string mode : {"incubate", "capacity", "wrong-input", "feeder"}) {
     World w = Room();
     w.player = w.PlayPlace(mode == "feeder" ? InteractKind::AutoFeeder : InteractKind::Incubator).pos;

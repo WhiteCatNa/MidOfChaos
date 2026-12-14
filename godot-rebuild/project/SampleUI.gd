@@ -237,6 +237,15 @@ var _husbandry_lines: Array[Label] = []
 var _pasture_entry: Button
 const PastureBook = preload("res://PastureBook.gd")
 var _pasture_book: PastureBook
+const PastureAlbum = preload("res://PastureAlbum.gd")
+var _animal_album: PastureAlbum
+const NightLookout=preload("res://NightLookout.gd")
+var _lookout: NightLookout
+var _book_night: Button
+var night_still:=false
+var telescope_available:=false
+var _animal_photo: Button
+var _animal_browse: Button
 var _animal_autopick := false
 var _animal_next_stop: Button
 var _animal_back: Button
@@ -991,8 +1000,8 @@ func _process(delta: float) -> void:
 			_day_summary_panel.modulate.a = minf(1.0, (_day_summary_duration - _day_summary_age) / 0.6)
 	# The stock book has its own result strip. Hold unrelated world
 	# notices (e.g. an orchard hint) until the player closes the book.
-	if _modal != "animals": _message_age += delta
-	_notice.visible = _message_age < _message_duration and _modal != "animals"
+	if _modal not in ["animals","animal_album"]: _message_age += delta
+	_notice.visible = _message_age < _message_duration and _modal not in ["animals","animal_album","night_watch"]
 	if _notice.visible:
 		_apply_notice_layout(modal_open)
 		_notice.modulate.a = minf(1.0, (_message_duration - _message_age) / 0.45)
@@ -1845,7 +1854,7 @@ func _build_hud() -> void:
 		if not is_modal_open(): command.emit("viewfinder",{}))
 	_camera_button.name = "Viewfinder"
 	_camera_button.focus_mode = Control.FOCUS_NONE
-	_camera_button.tooltip_text = "V  留影     回车或左键拍照     Shift + V  打开相册"
+	_camera_button.tooltip_text = "V  留影     回车或左键拍照     G  牧场相册     Shift + V  照片文件夹"
 	_island.nav_button(_camera_button,"camera")
 	_body_copy(_camera_button)
 	_camera_button.add_theme_constant_override("h_separation", 4)
@@ -2070,6 +2079,11 @@ func _refresh_husbandry(data: Dictionary, other_context_visible: bool) -> void:
 					var raw_product: Variant = animal.get("product_name")
 					var product: String = raw_product if raw_product is String else ""
 					next_lines[3] = "产物已准备" + ("：" + product if not product.is_empty() else "")
+					if animal.get("quality_name") is String and not product.is_empty():
+						var grade := str(animal.quality_name)
+						next_lines[3] = "产物已准备　%s%s" % [grade,product]
+						if animal.get("pet_quality_name") is String and petted==false:
+							next_lines[3] = "%s%s  ·  H 摸摸可升%s" % [grade,product,str(animal.pet_quality_name)]
 	if at_machine:
 		if left>0:
 			if next_lines[0]=="蛋": next_lines[0] = "孵化器"
@@ -2648,6 +2662,7 @@ func refresh(state: Dictionary) -> void:
 			_set_label_text(_shipping_hint, "B 理货  ·  已用 %d / %d 格" % [used, capacity])
 	elif prompt.get("kind") == 9 and _as_bool(state.get("sitting")):
 		action_hint = "E 起身  ·  V 留影"
+		if telescope_available: action_hint="E 起身  ·  V 留影  ·  Y 望远镜"
 	elif prompt.get("kind") == 22:
 		var missing := _as_int(state.get("festival_missing_slots"))
 		if _as_bool(state.get("festival_claimed")): action_hint = prompt_title + " · 节礼已收下"
@@ -3939,6 +3954,9 @@ func close_modal() -> void:
 	_fish_detail = null
 	_fish_state = {}
 	_animal_controls.clear()
+	_animal_album=null
+	_lookout=null
+	_book_night=null
 	_supply_buttons.clear()
 	_supply_labels.clear()
 	_supply_icons.clear()
@@ -4047,7 +4065,7 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 	panel.add_child(content)
 	var mark: String = {
 		"tide_notes":"tide","bag":"basket","trade":"coin","map":"compass","shipping":"basket","shipping_book":"book","cast_space":"basket","workshop":"book","movie_offer":"moon",
-		"sleep":"moon","pause":"moon","animals":"paw","journal":"book",
+		"sleep":"moon","pause":"moon","animals":"paw","animal_album":"paw","journal":"book",
 		"museum":"compass","quests":"book","hall":"book","craft":"basket",
 		"cook":"book","seeds":"basket","joja":"coin","skills":"compass",
 		"fishing":"ship","fishing_result":"ship","audio":"bell"
@@ -6115,6 +6133,45 @@ func _handle_geode_key(key_event: InputEventKey, key: int) -> bool:
 	return true
 
 # Main forwards real Bridge results; no animal references are inferred from grouped HUD rows.
+func photo_subject() -> Dictionary:
+	if _modal=="animal_album" and _animal_album: return _animal_album.nearby
+	if _modal=="animals": return _animal_selected
+	return {}
+
+func show_night_watch(book:Dictionary,from_journal:bool)->void:
+	if not telescope_available or not _progress_guard_kind.is_empty():return
+	_start_modal("night_watch")
+	_notice.visible=false
+	_lookout=NightLookout.new()
+	_place(_lookout,_modal_layer,Vector2(32,20),Vector2(1216,680))
+	_lookout.setup(self,book,from_journal,night_still)
+
+func show_animal_album(store: RefCounted, nearby: Dictionary, developed: Dictionary, direct := false) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("animal_album")
+	_notice.visible=false
+	var panel := _modal_frame("牧场相册", "小动作、认出我、晚安，各留一张，读外婆的小笺。随拍另存。", Vector2(68,20),Vector2(1144,680),_album_back)
+	_body_copy(_modal_caption,16)
+	_modal_caption.position.y=55.
+	_animal_album=PastureAlbum.new()
+	_animal_album.bind(self,panel,store,nearby,developed,direct)
+
+func _album_back() -> void:
+	if _modal!="animal_album": return
+	if _animal_album and _animal_album.direct: close_modal()
+	else: command.emit("animal_return",{})
+
+func return_to_herd(nearby: Dictionary, message := "") -> void:
+	close_modal()
+	_open_animals()
+	if _modal!="animals": return
+	if not nearby.is_empty():
+		for row: Dictionary in _animal_page.get("animals",[]):
+			if row.get("epoch")==nearby.get("epoch") and row.get("area_id")==nearby.get("area_id") and row.get("index")==nearby.get("index"):
+				_choose_animal(row)
+				break
+	if not message.is_empty(): _animal_message.text=message
+
 func _open_animals() -> void:
 	if is_modal_open(): return
 	show_animal_targets({})
@@ -6132,6 +6189,7 @@ func show_animal_targets(data: Dictionary) -> void:
 	_animal_controls.clear()
 	var frame := _modal_frame("牧场手记", "走到身边照料，在任一棚门安排放牧。", Vector2(128,35),Vector2(1024,650))
 	_notice.visible = false
+	_body_copy(_modal_caption,16)
 	_animal_count_label = _header_pill(frame,Vector2(744,22),"附近动物",16,INK,WOOD)
 	_body_copy(_animal_count_label)
 	_pasture_book = PastureBook.new()
@@ -6171,9 +6229,14 @@ func show_animal_targets(data: Dictionary) -> void:
 	_animal_message.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_animal_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_animal_scroll.add_child(_animal_message)
+	_animal_browse = _button("G   翻相册",func() -> void: command.emit("animal_album",{}))
+	_animal_photo = _button("V   给它拍照",func() -> void: command.emit("animal_lens",{}))
+	_place(_animal_browse,frame,Vector2(24,582),Vector2(246,48))
+	_place(_animal_photo,frame,Vector2(730,582),Vector2(246,48))
+	for c: Button in [_animal_browse,_animal_photo]: _body_copy(c,19)
 	_animal_back = _button("Esc  返回",close_modal)
 	_place(_animal_back,frame,Vector2(375,582),Vector2(250,48))
-	_animal_controls = [_animal_care,_animal_pet,_animal_prev,_animal_next,_animal_next_stop,_animal_release,_animal_recall,_animal_scroll,_animal_back]
+	_animal_controls = [_animal_care,_animal_pet,_animal_prev,_animal_next,_animal_next_stop,_animal_release,_animal_recall,_animal_photo,_animal_browse,_animal_scroll,_animal_back]
 	_update_animal_buttons()
 	_animal_back.grab_focus()
 	if not data.is_empty(): update_animal_targets(data)
@@ -6195,20 +6258,27 @@ func _update_animal_buttons() -> void:
 	var meal: bool = a.get("fed") == true or a.get("actual_scene") == "overworld"
 	_animal_care.disabled = a.get("incubating") != true and (not adult or a.get("has_room") == false or (meal and a.get("can_collect") != true))
 	_animal_pet.disabled = not adult or _as_bool(a.get("petted"))
+	_animal_photo.disabled=a.get("incubating")!=false or not a.get("kind") is int
+	_animal_photo.text="走近它再拍照" if _animal_photo.disabled else "V   给%s拍照"%str(a.get("name","它"))
 	_pasture_book.paint()
 
 func _animal_hint() -> String:
 	if not _animal_selected.is_empty():
 		if _animal_selected.get("incubating") == true: return "孵化中的蛋不用喂，也不跟着大伙儿去草地。"
-		if _animal_selected.get("has_room") == false: return "先回到背包整理一格，再来收这份产物。"
+		if _animal_selected.get("has_room") == false:
+			if _animal_selected.get("petted")==false and _animal_selected.get("room_after_pet")==true:
+				return "背包里已有%s%s。摸摸它，品质就一样了，可以一起放。" % [str(_animal_selected.get("pet_quality_name","")),str(_animal_selected.get("product_name",""))]
+			return "先回到背包整理一格，再来收这份产物。"
 		if _animal_selected.get("needs_care") == false: return "按 H 合上手记，或去看看下一只。"
 		if _animal_selected.get("petted") == true: return "再收产物或喂食，今天的照料就完成了。"
 		if _animal_selected.get("can_collect") == true: return "心情满 50 能收银星，满 80 能收金星。"
 		return "每天第一次抚摸能让心情涨 12 点，最多到 100。"
 	if not _animal_recall.disabled and _as_int(_state.get("minute"),360)>=360:
-		return "现在领回也能吃饱。留到傍晚，心情会再涨 8 点。"
+		return "现在领回也能吃饱。留到傍晚，心情最多再涨 8 点。"
 	if not _animal_release.disabled: return "两处棚门都能放牧，傍晚六点它们会自己回来。"
-	if not _animal_next_stop.disabled: return "“去找”只会带你走到身边。到了再按 H 选择照料方式。"
+	if not _animal_next_stop.disabled: return "“去找”先带你去看还没摸过的动物。到了再按 H 选择照料方式。"
+	if _as_int(_as_dict(_animal_page.get("farm")).get("blocked_pickups"),0)>0:
+		return "余下的产物放不进背包。腾个位置再来，它们还在。"
 	return "按 Tab 切换，按 E 选中，按 Esc 回到村子。"
 
 func _animal_focus(prefer_action := false) -> void:
@@ -6321,6 +6391,7 @@ func update_animal_selection(result: Dictionary) -> void:
 		_mark_selected_animal()
 		_update_animal_buttons()
 		_animal_message.text = _animal_hint()
+		_animal_message.add_theme_color_override("font_color",INK)
 		_animal_focus(true)
 	else:
 		_animal_selected = {}
@@ -6985,8 +7056,19 @@ func handle_key(event: InputEvent) -> bool:
 		elif key in [KEY_ENTER, KEY_KP_ENTER]:
 			if not _activate_focused_button(_fish_controls): close_modal()
 		return true
+	if _modal=="night_watch" and _lookout:
+		_lookout.handle(key,key_event.shift_pressed)
+		return true
+	if key==KEY_Y and telescope_available and (_modal=="journal" or not is_modal_open()):
+		command.emit("night_watch",{})
+		return true
+	if _modal=="animal_album" and _animal_album:
+		_animal_album.handle(key,key_event.shift_pressed)
+		return true
 	if _modal == "animals":
 		var focus := get_viewport().gui_get_focus_owner()
+		if key==KEY_G: _animal_browse.pressed.emit(); return true
+		if key==KEY_V and not key_event.shift_pressed and not _animal_photo.disabled: _animal_photo.pressed.emit(); return true
 		if key in [KEY_ESCAPE,KEY_H]: close_modal()
 		elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_E,KEY_SPACE]:
 			_activate_focused_button(_animal_controls)
@@ -7314,6 +7396,9 @@ func handle_key(event: InputEvent) -> bool:
 		return true
 	if key == KEY_B and shipping_book_available and _as_dict(_state.get("prompt")).get("kind") == 21:
 		command.emit("shipping_book", {})
+		return true
+	if key==KEY_G:
+		command.emit("animal_album",{})
 		return true
 	if key == KEY_H and is_instance_valid(_pasture_entry) and _pasture_entry.visible:
 		_open_animals()
@@ -7738,6 +7823,11 @@ func show_journal(data: Dictionary, portraits: Callable = Callable(), initial_ke
 		subtitle += "  ·  秘密纸条 %d / %d" % [data.notes_unlocked, data.notes_total]
 	if data.get("chapter") is String and not data.chapter.is_empty(): subtitle += "  ·  " + data.chapter
 	_book_frame = _modal_frame("外婆的手账",subtitle,Vector2(90,52),Vector2(1100,612))
+	if telescope_available:
+		_book_night=_button("Y  堤上望远镜",func()->void:command.emit("night_watch",{}))
+		_body_copy(_book_night,18)
+		_book_night.tooltip_text="每季多一条线索。19:00 后，到海堤坐下看。"
+		_place(_book_night,_book_frame,Vector2(800,10),Vector2(210,48))
 	_book_tabs.clear()
 	for index: int in range(3):
 		var button := _button(["1  手账与信","2  乡邻的故事","3  委托进展"][index],func() -> void: _select_book_tab(index))

@@ -41,10 +41,10 @@ func sample(n: int, mode: int) -> void:
 	scene.husbandry.can_release_animals = mode==0
 	scene.husbandry.can_bring_in_animals = mode in [0,1]
 	var data := {"ok":true,"offset":0,"animals":[],"epoch":41,"total":n,"next_offset":-1}
-	var farm := {"near_gate":mode in [0,1],"outside":3,"adults":15,"fed":6,"petted":8,"ready":6,"left":10,"eggs":1,
+	var farm := {"near_gate":mode in [0,1],"outside":3,"adults":15,"fed":6,"petted":8,"ready":6,"left":10,"hungry":6,"eggs":1,
 		"coop":{"adults":7,"fed":6,"petted":6,"ready":5},"barn":{"adults":8,"fed":0,"petted":2,"ready":1},
 		"hatch":{"name":"虚空鸡","area_id":0,"incubate_days":2},"pasture_kinds":[0,4,6],
-		"next":{"area_id":1,"index":3,"kind":5,"epoch":41,"name":"虚空鸡"}}
+		"next":{"area_id":1,"index":3,"kind":5,"epoch":41,"name":"虚空鸡","petted":true,"product_name":"虚空蛋"}}
 	data.farm = farm
 	if n>=5:
 		data.offset = 4086

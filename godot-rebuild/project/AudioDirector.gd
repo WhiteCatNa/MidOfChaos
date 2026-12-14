@@ -7,6 +7,10 @@ const EVENT_KEYS := {"tide_bell":"tide_bell", "pickup":"pickup", "door":"door", 
 	"hit":"hit", "hurt":"hurt", "levelup":"levelup", "ui_tick":"ui_tick",
 	"fish_cast_water":"fish_cast_water", "fish_caught":"fish_caught",
 	"fish_escaped":"fish_escaped", "fish_cancel":"fish_cancel"}
+# The first ten entries follow the saved AnimalKind order.
+const HERD_CALLS := ["herd_hen","herd_duck","herd_cow","herd_goat","herd_brown",
+	"herd_void","herd_rabbit","herd_sheep","herd_pig","herd_dino"]
+const HERD_STATIONS := ["herd_open","herd_close","herd_warm","herd_shutter"]
 enum FishingSound { CAST_WATER, CAUGHT, ESCAPED, CANCEL }
 const FISHING_KEYS := {FishingSound.CAST_WATER:"fish_cast_water", FishingSound.CAUGHT:"fish_caught",
 	FishingSound.ESCAPED:"fish_escaped", FishingSound.CANCEL:"fish_cancel"}
@@ -43,6 +47,11 @@ const EVENT_TRIM_OFFSET_DB := {
 	"fish_caught": 5.5,
 	"fish_escaped": 4.0,
 	"fish_cancel": 2.5,
+	"herd_hen": 0.6,
+	"herd_pig": -1.1,
+	"herd_sheep": -0.6,
+	"herd_void": 1.2,
+	"herd_dino": 1.2,
 }
 const MICRO_PITCH_EVENTS := {
 	"pickup": 0.034,
@@ -350,8 +359,8 @@ func _select_voice_index(event: String = "") -> int:
 
 func _compute_event_pitch(event: String, pitch: float) -> float:
 	var base_pitch: float = clampf(pitch, 0.75, 1.55) if is_finite(pitch) else 1.0
-	if MICRO_PITCH_EVENTS.has(event):
-		var span: float = float(MICRO_PITCH_EVENTS[event])
+	if MICRO_PITCH_EVENTS.has(event) or HERD_CALLS.has(event):
+		var span: float = float(MICRO_PITCH_EVENTS.get(event,.042))
 		var pat_len: int = PITCH_JITTER_PATTERN.size()
 		if pat_len > 0 and is_finite(span) and span > 0.0:
 			var step: int = int(_event_pitch_steps.get(event, 0))
@@ -388,10 +397,11 @@ func _compute_event_volume_db(event: String, chosen_idx: int, pitch: float = 1.0
 	var total_db: float = SFX_TRIM_DB + event_trim + micro_gain + combo_lift + poly_trim
 	return clampf(total_db, SILENCE_DB, -2.0) if is_finite(total_db) else SFX_TRIM_DB
 
-func handle_event(event: String, succeeded: bool, event_id: String = "", pitch: float = 1.0) -> bool:
-	if _closed or not _configured or not succeeded or not EVENT_KEYS.has(event): return false
+func handle_event(event: String, succeeded: bool, event_id: String = "", pitch: float = 1.0, attenuation_db: float = 0.0) -> bool:
+	if _closed or not _configured or not succeeded: return false
 	if not event_id.is_empty() and _recent_events.has(event_id): return false
-	var stream: Variant = _streams.get(EVENT_KEYS[event])
+	if not EVENT_KEYS.has(event) and not HERD_CALLS.has(event) and not HERD_STATIONS.has(event): return false
+	var stream: Variant = _streams.get(EVENT_KEYS.get(event,event))
 	if not stream is AudioStream: return false
 	var chosen: int = _select_voice_index(event)
 	if chosen < 0: return false
@@ -413,7 +423,8 @@ func handle_event(event: String, succeeded: bool, event_id: String = "", pitch: 
 	player.stop()
 	player.stream_paused = false
 	player.stream = stream as AudioStream
-	player.volume_db = _compute_event_volume_db(event, chosen, pitch)
+	var trim := clampf(attenuation_db,-24.0,0.0) if is_finite(attenuation_db) else 0.0
+	player.volume_db = maxf(SILENCE_DB,_compute_event_volume_db(event, chosen, pitch)+trim)
 	player.pitch_scale = _compute_event_pitch(event, pitch)
 	player.play()
 	if _paused:
@@ -421,6 +432,13 @@ func handle_event(event: String, succeeded: bool, event_id: String = "", pitch: 
 	if DUCKING_EVENTS.has(event):
 		var duck_cfg: Vector2 = DUCKING_EVENTS[event]
 		duck_music(duck_cfg.x, duck_cfg.y)
+	elif HERD_CALLS.has(event):
+		# The sea and guitar briefly make room for quieter calls. Scale
+		# the dip with player volume. Muting effects leaves music alone.
+		var bus := AudioServer.get_bus_index(BUS_NAMES.sfx)
+		if bus >= 0 and not AudioServer.is_bus_mute(bus):
+			var gain := clampf(db_to_linear(AudioServer.get_bus_volume_db(bus)), 0.0, 1.0)
+			duck_music(-2.2 * gain * db_to_linear(trim), clampf(player.stream.get_length() - 0.12, 0.38, 0.9))
 	return true
 
 # Call only for a validated Bridge transition, not UI text or frame updates.

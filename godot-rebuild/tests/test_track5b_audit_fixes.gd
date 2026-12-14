@@ -247,8 +247,17 @@ func run() -> void:
 	game.world_view.update_state(s_null, 0.016)
 	var _hard: Variant = game.world_view.is_hard_surface(Vector2(120, 220))
 	var _opt: Variant = game.world_view._optional_place("nonexistent_landmark")
-	game.world_view._wildlife_ready = false
+	# Force a rebuild even if the current seed was cached before the map
+	# became unavailable. The wildlife cache now uses a seed and arrays.
+	game.world_view._crabs.clear()
+	game.world_view._butterflies.clear()
 	game.world_view._ensure_wildlife()
+	check(not game.world_view._crabs.is_empty() and not game.world_view._butterflies.is_empty(),
+		"both coastal populations recover without layout geometry")
+	for crab: Dictionary in game.world_view._crabs:
+		check(Vector2(crab.x,crab.y).is_finite(),"crab has finite fallback position")
+	for butterfly: Dictionary in game.world_view._butterflies:
+		check(butterfly.pos.is_finite(),"butterfly has finite fallback position")
 	check(_hard is bool and _opt == null, "WorldView survives null layout_geometry and null mine without script error")
 	# Restore valid state
 	game.world_view.update_state(s_ow, 0.016)

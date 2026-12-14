@@ -204,6 +204,11 @@ void coastal_flock() {
   CHECK(inside.AnimalPresenceAt({1, 6}, &custom) && Dist(custom.pos, inside.barnAnimals[6].pos) < .01f);
   const auto full = w.AnimalPresences();
   CHECK(full.size() == 16);
+  for (size_t i = 0; i < full.size() && i < indoor.size(); ++i) {
+    CHECK(Dist(full[i].indoors, indoor[i].pos) < .01f);
+    CHECK(Dist(indoor[i].indoors, indoor[i].pos) < .01f);
+    CHECK(Dist(full[i].pos, full[i].indoors) > 100.f);
+  }
   for (const auto& p : original) {
     AnimalPresence same;
     CHECK(w.AnimalPresenceAt(p.ref, &same) && same.scene == p.scene && Dist(p.pos, same.pos) < .01f);
