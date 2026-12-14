@@ -112,6 +112,16 @@ int main(){
     const int chen=npcIndex(NpcId::Chen),lin=npcIndex(NpcId::Lin);CHECK(chen>=0&&lin>=0);
     town.player=DikeSit(town.layoutId).pos;CHECK(town.CanWalk(town.player));
     CHECK(town.Query(town.player).kind==InteractKind::SitDike);
+    {
+      World seated = town;
+      seated.Act(seated.Query(seated.player),nullptr);
+      CHECK(seated.sitting && !seated.moving && seated.facing < -1.5f);
+      seated.npcs[0].pos = seated.player;
+      const auto stand = seated.Query(seated.player);
+      CHECK(stand.kind==InteractKind::SitDike && std::string(stand.verb)=="起身");
+      seated.Act(stand,nullptr);
+      CHECK(!seated.sitting && seated.Query(seated.player).kind==InteractKind::Npc);
+    }
     town.player=town.npcs[size_t(chen)].pos;auto q=town.Query(town.player);
     CHECK(town.CanWalk(town.player));CHECK(q.kind==InteractKind::Npc&&q.index==chen);
     CHECK(Dist(town.player,DikeSit(town.layoutId).pos)==16);
@@ -177,6 +187,10 @@ int main(){
     for(size_t n=0;n<fest.npcs.size();++n){
       const auto& npc=fest.npcs[n];if(npc.pos.x<0||!NpcInTown(npc.id,GetSeason(fest.clock.day)))continue;
       CHECK(fest.CanWalk(npc.pos));CHECK(!GeometryBuildingContains(fest.layoutId,npc.pos));
+      CHECK(Dist(npc.pos,FestivalStallPlace(fest.layoutId).pos)>15.f);
+      CHECK(npc.pos.x<233 || npc.pos.x>277 || npc.pos.y>212);
+      for(size_t j=0;j<n;++j) if(fest.npcs[j].pos.x>=0)
+        CHECK(Dist(npc.pos,fest.npcs[j].pos)>9.f);
       const auto person=fest.Query(npc.pos);CHECK(person.kind==InteractKind::Npc&&person.index==int(n));
       const auto route=FindPath(fest,Geometry(fest.layoutId).playerSpawn,npc.pos,0);CHECK(!route.empty());
       fest.player=Geometry(fest.layoutId).playerSpawn;

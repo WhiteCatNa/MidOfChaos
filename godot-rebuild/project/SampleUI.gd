@@ -5,10 +5,19 @@ class_name SampleUI
 
 signal command(action: String, payload: Dictionary)
 
+const CatchLabel = preload("res://CatchLabel.gd")
+const IslandUI = preload("res://IslandUI.gd")
+var _island := IslandUI.new()
+var _camera_button: Button
+var _photo_guide: PanelContainer
+var _guide_age := 0.0
+const TideNotes = preload("res://TideNotes.gd")
+const OrchardPick = preload("res://OrchardPick.gd")
+const TidePostcard = preload("res://TidePostcard.gd")
 const DESIGN := Vector2(1280, 720)
 const CoastalMapSource = preload("res://CoastalMapView.gd")
-const INK := Color("512e1c")
-const MUTED := Color("956443")
+const INK := Color("472d29")
+const MUTED := Color("835637")
 const PAPER := Color("f6d79b")
 const PAPER_LIGHT := Color("ffedbf")
 const PAPER_DARK := Color("eabd7e")
@@ -63,6 +72,7 @@ var _hall_close: Button
 var _hall_select_buttons: Array[Button] = []
 var _hall_restore_key := ""
 var _font: Font
+var _body_font: Font
 var _icons: Callable
 var _theme: Theme
 var _state: Dictionary = {}
@@ -75,6 +85,10 @@ var _bag_detail_widgets: Dictionary = {}
 var _swap_button: Button
 var _date: Label
 var _weather: Label
+var _tide_actions: Array[Button] = []
+var _tide_shortcut: Label
+var _tide_bell: Button
+var _tide_bell_hint: Label
 var _tide_sign: PanelContainer
 var _tide: Label
 var _tide_bar: ProgressBar
@@ -95,6 +109,7 @@ var _status_chip_labels: Array[Label] = []
 var _status_chips_sig := ""
 var _prompt: PanelContainer
 var _prompt_text: Label
+var _shipping_hint: Label
 var _precast_panel: PanelContainer
 var _precast_title: Label
 var _precast_effect: Label
@@ -121,6 +136,7 @@ var _dialog_social_message: Label
 var _dialog_social_date: Button
 var _dialog_social_propose: Button
 var _message_age := 99.0
+var _route_message := false
 var _message_duration := 5.0
 var _notice_compact := false
 var _notice_modal_mode := false
@@ -324,9 +340,26 @@ var _skills_data: Dictionary = {}
 var _skills_controls: Array[Control] = []
 var _map_view: CoastalMapSource
 var _map_legend: Label
+var _modal_caption: Label
+var _modal_caption_width := 0.0
+var shipping_quantity_available := false
+var shipping_book_available := false
+const KitchenBook := preload("res://KitchenBook.gd")
+var _kitchen: KitchenBook
+const ShippingBook := preload("res://ShippingBook.gd")
+var _shipping_book: ShippingBook
+var _shipping_slip := {}
+var _shipping_quantity := 1
+var _shipping_controls: Array[Button] = []
+var _cast_controls: Array[Button] = []
+var _workshop_controls: Array[Button] = []
+var _shipping_amount: Label
+var _shipping_keep: Label
+var _shipping_income: Label
 var _objective_panel: PanelContainer
 var _objective_lines: Array[Label] = []
 var _objective_enabled := true
+var _objective_toggle: Button
 var _objective_quests: Array = []
 var _objective_sig := ""
 var _celebration_panel: PanelContainer
@@ -338,8 +371,10 @@ var _money_pulsing := false
 var _money_pulse_gold := false
 var _fish_zone_tint := -1
 var _fish_progress_gold := -1
-var _fish_icon_badge: TextureRect
-var _fish_last_pos := 0.5
+var _fish_bin_button: Button
+var _fish_water: Control
+var _fish_score: Label
+var _fish_help: Label
 var _day_summary_panel: PanelContainer
 var _day_summary_title: Label
 var _day_summary_meta_label: Label
@@ -398,7 +433,8 @@ var _guard_fade_age := 99.0
 const MODAL_FADE_DURATION := 0.12
 const SEPIA_SHADOW := Color(0.20, 0.11, 0.05, 0.34)
 const NAUTICAL_SLATE := Color("3b6a82")
-const RETRY_CONTROLS_TEXT := "WASD/左键 移动  E/右键 互动  滚轮 切换\nShift 冲刺  F 进食  Tab 竹筐  J 手账  M 海图  P 技能"
+const RETRY_CONTROLS_TEXT := "WASD / 左键移动   E / 右键互动   滚轮换格\nShift 冲刺    F 进食    Tab 竹筐    P 技能"
+const HUD_SCENE_X := 292.0
 const AUDIO_CHANNELS := ["master", "music", "ambience", "sfx"]
 const DEFAULT_FARM_LAYOUTS: Array = [
 	{"id":0,"name":"标准农场","allows_sprinkler":true,"desc":"地势平展，耕作均衡，适合稳妥经营菜畦与潮灌。"},
@@ -432,6 +468,7 @@ func _as_dict(v: Variant) -> Dictionary:
 	return v as Dictionary if v is Dictionary else {}
 
 func _exit_tree() -> void:
+	_island.clear()
 	_box_cache.clear()
 	_flat_box_cache.clear()
 	_quality_pill_styles.clear()
@@ -578,6 +615,18 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_root.size = DESIGN
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.theme = _theme
+	if is_instance_valid(_photo_guide): _photo_guide.queue_free()
+	_photo_guide = PanelContainer.new()
+	_photo_guide.name = "PhotoHelp"
+	_photo_guide.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_photo_guide.add_theme_stylebox_override("panel",_island.frame("message",16,10))
+	_photo_guide.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_photo_guide.theme = _theme
+	_photo_guide.visible = false
+	var hints := _label("留影    回车 / 左键拍照      V / Esc 返回",12,IslandUI.CREAM)
+	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_photo_guide.add_child(hints)
+	add_child(_photo_guide)
 	_root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(_root)
 	_hud = Control.new()
@@ -586,7 +635,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_root.add_child(_hud)
 	_build_hud()
 	_shade = ColorRect.new()
-	_shade.color = Color(0.14, 0.08, 0.04, 0.61)
+	_shade.color = Color(0.048, 0.102, 0.167, 0.66)
 	_shade.size = DESIGN
 	_shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_shade.visible = false
@@ -623,6 +672,7 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	_root.add_child(_progress_guard_layer)
 	_battle_panel = _paper(Vector2(24,320),Vector2(300,160),PAPER_LIGHT)
 	_battle_panel.custom_minimum_size = Vector2(300, 0)
+	_battle_panel.add_theme_stylebox_override("panel", _island.frame("message",12,12))
 	_hud.add_child(_battle_panel)
 	var battle_rows := VBoxContainer.new()
 	battle_rows.custom_minimum_size = Vector2(276, 0)
@@ -630,18 +680,18 @@ func build_ui(font: Font, icon_provider: Callable) -> void:
 	battle_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	battle_rows.add_theme_constant_override("separation",6)
 	_battle_panel.add_child(battle_rows)
-	_battle_title = _label("",18,ACCENT)
+	_battle_title = _label("",18,IslandUI.HONEY)
 	_battle_title.custom_minimum_size = Vector2(276, 0)
 	_battle_title.clip_text = true
 	_battle_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	battle_rows.add_child(_battle_title)
-	_battle_text = _label("",16,INK)
+	_battle_text = _label("",16,IslandUI.CREAM)
 	_battle_text.custom_minimum_size = Vector2(276, 0)
 	_battle_text.size = Vector2(276, 0)
 	_battle_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_battle_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	battle_rows.add_child(_battle_text)
-	var battle_hint := _label("J  在手账中重读", 12, MUTED)
+	var battle_hint := _label("J  在手账中重读", 12, IslandUI.SKY)
 	battle_rows.add_child(battle_hint)
 	_battle_panel.visible = false
 	_battle_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -660,7 +710,7 @@ func _build_note_feedback() -> void:
 	_note_feedback_button.visible = false
 	_note_feedback_shade = ColorRect.new()
 	_note_feedback_shade.name = "NoteFeedbackShade"
-	_note_feedback_shade.color = Color(0.14, 0.08, 0.04, 0.45)
+	_note_feedback_shade.color = Color(0.048, 0.102, 0.167, 0.5)
 	_note_feedback_shade.size = DESIGN
 	_note_feedback_shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_note_feedback_shade.visible = false
@@ -762,6 +812,21 @@ func clear_note_feedback() -> void:
 	if is_instance_valid(_controls_pill): _controls_pill.visible = true
 	_note_feedback_previous_focus = null
 
+# The camera and edge controls fill the window. Menus keep the centred
+# reference layout so their focus targets and artwork stay together.
+func _fit_window_backdrops() -> void:
+	var top_left := -_root.position / _root.scale
+	var span := get_viewport().get_visible_rect().size / _root.scale
+	_hud.position = top_left
+	_hud.size = span
+	_note_feedback_button.position = Vector2(1010,650) - top_left
+	for plane: Control in [_shade, _note_feedback_shade,
+			_progress_guard_layer.get_node_or_null("TitleHarborBackdrop"),
+			_progress_guard_layer.get_node_or_null("ProgressGuardShade")]:
+		if not is_instance_valid(plane): continue
+		plane.position = top_left
+		plane.size = span
+
 func _resize() -> void:
 	if not is_instance_valid(_root):
 		return
@@ -773,6 +838,8 @@ func _resize() -> void:
 		return
 	_root.scale = Vector2(factor, factor)
 	_root.position = (viewport_size - DESIGN * factor) * 0.5
+	_fit_window_backdrops()
+	_layout_fine_print()
 	_position_world_prompt(_state)
 	if is_instance_valid(_notice) and _notice.visible:
 		_apply_notice_layout(is_modal_open())
@@ -783,12 +850,16 @@ func _prompt_safe_position(points: Array[Vector2]) -> Vector2:
 	if is_instance_valid(_objective_panel) and _objective_panel.visible:
 		obj_clear_y = maxf(obj_clear_y, _objective_panel.position.y + _objective_panel.size.y + 12.0)
 	var precast_visible := is_instance_valid(_precast_panel) and _precast_panel.visible
-	var precast_clear_y := 566.0
+	var edge := _hud.size - DESIGN
+	var precast_clear_y := 566.0 + edge.y
 	var precast_rect := Rect2()
 	if precast_visible:
 		precast_clear_y = maxf(precast_clear_y, _precast_panel.position.y + _precast_panel.size.y + 12.0)
 		precast_rect = Rect2(_precast_panel.position, _precast_panel.size).grow(8.0)
-	var candidates: Array[Vector2] = [Vector2(950.0, precast_clear_y), Vector2(950.0, obj_clear_y), Vector2(372.0, 520.0)]
+	var candidates: Array[Vector2] = [
+		Vector2(950.0 + edge.x, precast_clear_y),
+		Vector2(950.0 + edge.x, obj_clear_y),
+		Vector2(372.0 + .5 * edge.x, 520.0 + edge.y)]
 	for candidate: Vector2 in candidates:
 		var prompt_rect := Rect2(candidate, Vector2(306.0, 62.0))
 		if precast_visible and prompt_rect.intersects(precast_rect):
@@ -803,23 +874,52 @@ func _prompt_safe_position(points: Array[Vector2]) -> Vector2:
 			return candidate
 	return candidates[0]
 
+func _shipping_prompt_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if shipping_book_available and not is_modal_open() and _as_dict(_state.get("prompt")).get("kind") == 21:
+			_prompt.accept_event()
+			command.emit("shipping_book", {})
+
 func _position_world_prompt(state: Dictionary) -> void:
 	if not is_instance_valid(_prompt) or not is_instance_valid(_root): return
+	# Only the shipping-book prompt is a button. A plain E hint must not
+	# swallow clicks on a neighbour, a building or a path behind it.
+	var book: bool=shipping_book_available and _as_dict(state.get("prompt")).get("kind")==21
+	_prompt.mouse_filter=Control.MOUSE_FILTER_STOP if book else Control.MOUSE_FILTER_IGNORE
+	_prompt.modulate.a=1.
 	var scene := str(state.get("scene_key", ""))
 	if scene != "overworld":
-		_prompt.position = Vector2(950,566)
+		_prompt.position = Vector2(950,566) + _hud.size - DESIGN
 		return
 	var points: Array[Vector2] = []
 	var prompt: Variant = state.get("prompt", {})
 	var world_to_screen := get_viewport().get_canvas_transform()
-	var screen_to_design := _root.get_global_transform_with_canvas().affine_inverse()
+	var screen_to_hud := _hud.get_global_transform_with_canvas().affine_inverse()
 	if prompt is Dictionary and prompt.get("pos") is Vector2:
-		points.append(screen_to_design * (world_to_screen * prompt.pos))
+		points.append(screen_to_hud * (world_to_screen * prompt.pos))
 	if state.get("player") is Vector2:
-		points.append(screen_to_design * (world_to_screen * state.player))
+		points.append(screen_to_hud * (world_to_screen * state.player))
 	_prompt.position = _prompt_safe_position(points)
+	# Keep the hint anchored as a passer-by crosses it. Peel back the
+	# background near a face, and the text only if the pointer is there.
+	if book or not _prompt.visible: return
+	var box := Rect2(_prompt.position,_prompt.size)
+	var pointer := _hud.get_local_mouse_position()
+	var opacity := 1.
+	for row: Variant in _as_array(state.get("npcs")):
+		if not row is Dictionary or not row.get("pos") is Vector2: continue
+		var face: Vector2=screen_to_hud*(world_to_screen*(row.pos-Vector2(0,9.)))
+		var nearest := face.clamp(box.position,box.end)
+		var incoming := 1.-smoothstep(0.,36.,face.distance_to(nearest))
+		var focus := 1.-smoothstep(18.,67.,face.distance_to(pointer))
+		opacity=minf(opacity,1.-incoming*(.26+.61*focus))
+	_prompt.modulate.a=opacity
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_photo_guide) and _photo_guide.visible:
+		_guide_age += clampf(delta,0.0,0.1)
+		_align_photo_guide()
+		if _guide_age > 2.0: _photo_guide.visible = false
 	if not is_instance_valid(_notice) or not is_finite(delta) or delta <= 0.0:
 		return
 	var modal_open := is_modal_open()
@@ -840,7 +940,7 @@ func _process(delta: float) -> void:
 			battle_y = maxf(battle_y, _farm_panel.position.y + _farm_panel.size.y + 8.0)
 		if is_instance_valid(_husbandry_panel) and _husbandry_panel.visible:
 			battle_y = maxf(battle_y, _husbandry_panel.position.y + _husbandry_panel.size.y + 8.0)
-		var bottom_limit := 496.0
+		var bottom_limit := 496.0 + _hud.size.y - DESIGN.y
 		if is_instance_valid(_pasture_entry) and _pasture_entry.visible:
 			bottom_limit = minf(bottom_limit, _pasture_entry.position.y - 8.0)
 		elif is_instance_valid(_skills_badge) and _skills_badge.visible:
@@ -875,11 +975,11 @@ func _process(delta: float) -> void:
 			var want_gold := _money_pulse_age < 0.30
 			if want_gold != _money_pulse_gold:
 				_money_pulse_gold = want_gold
-				_money.add_theme_color_override("font_color", GOLD.darkened(0.05) if want_gold else INK)
+				_money.add_theme_color_override("font_color", IslandUI.CREAM if want_gold else IslandUI.HONEY)
 		else:
 			_money_pulsing = false
 			_money_pulse_gold = false
-			_money.add_theme_color_override("font_color", INK)
+			_money.add_theme_color_override("font_color", IslandUI.HONEY)
 	if is_instance_valid(_money_delta_label):
 		if _money_delta_age < MONEY_DELTA_DURATION and not modal_open and _progress_guard_kind.is_empty():
 			_money_delta_age += delta
@@ -984,17 +1084,15 @@ func _make_theme() -> Theme:
 	result.default_font_size = 24
 	result.set_color("font_color", "Label", INK)
 	result.set_color("font_color", "Button", INK)
-	result.set_color("font_hover_color", "Button", ACCENT)
-	result.set_color("font_pressed_color", "Button", PAPER_LIGHT)
-	result.set_color("font_focus_color", "Button", ACCENT)
-	result.set_color("font_disabled_color", "Button", Color("76583d"))
-	result.set_stylebox("normal", "Button", _flat_box(PAPER_DARK, WOOD, 2, 3, 5, 3, Vector2(1, 2), SEPIA_SHADOW, 12, 8, 12, 8))
-	result.set_stylebox("hover", "Button", _flat_box(SELECTED_FILL, GOLD.lightened(0.08), 2, 3, 5, 4, Vector2(0, 2), Color(0.52, 0.31, 0.08, 0.36), 12, 8, 12, 8))
-	result.set_stylebox("pressed", "Button", _flat_box(ACCENT, INK, 3, 1, 5, 1, Vector2(0, 1), SEPIA_SHADOW, 12, 9, 12, 7))
-	var focus_box := _flat_box(Color(1.0, 0.93, 0.68, 0.08), GOLD.lightened(0.22), 2, 2, 6, 4, Vector2.ZERO, Color(0.95, 0.72, 0.22, 0.45), 0, 0, 0, 0).duplicate() as StyleBoxFlat
-	focus_box.set_expand_margin_all(1)
-	result.set_stylebox("focus", "Button", focus_box)
-	result.set_stylebox("disabled", "Button", _flat_box(Color("cbb694"), Color("8a7558"), 1, 1, 5, 0, Vector2.ZERO, Color.TRANSPARENT, 12, 8, 12, 8))
+	result.set_color("font_hover_color", "Button", Color("692e23"))
+	result.set_color("font_pressed_color", "Button", IslandUI.CREAM)
+	result.set_color("font_focus_color", "Button", Color("472825"))
+	result.set_color("font_disabled_color", "Button", Color("725f4e"))
+	result.set_stylebox("normal", "Button", _island.frame("key"))
+	result.set_stylebox("hover", "Button", _island.frame("key_glow"))
+	result.set_stylebox("pressed", "Button", _island.frame("press"))
+	result.set_stylebox("focus", "Button", _island.ring())
+	result.set_stylebox("disabled", "Button", _island.frame("off"))
 	result.set_stylebox("panel", "TooltipPanel", _flat_box(PAPER_LIGHT, WOOD, 2, 3, 5, 5, Vector2(2, 3), SEPIA_SHADOW, 12, 8, 12, 8))
 	result.set_color("font_color", "TooltipLabel", INK)
 	result.set_font_size("font_size", "TooltipLabel", 24)
@@ -1039,7 +1137,8 @@ func _flat_box(
 	flat.border_width_top = border_top_left
 	flat.border_width_right = border_bottom_right
 	flat.border_width_bottom = border_bottom_right
-	flat.border_blend = border_top_left > 0 and border_bottom_right > 0
+	flat.border_blend = false
+	flat.anti_aliasing = false
 	flat.set_corner_radius_all(radius)
 	flat.content_margin_left = pad_l
 	flat.content_margin_top = pad_t
@@ -1079,7 +1178,8 @@ func _box(fill: Color, stroke: Color = Color.TRANSPARENT, thickness: int = 0) ->
 	flat.border_width_top = tl
 	flat.border_width_right = br
 	flat.border_width_bottom = br
-	flat.border_blend = true
+	flat.border_blend = false
+	flat.anti_aliasing = false
 	flat.set_corner_radius_all(radius)
 	flat.content_margin_left = 12
 	flat.content_margin_right = 12
@@ -1104,8 +1204,9 @@ func _hud_pill_style() -> StyleBoxFlat:
 	if _hud_pill_style_cache != null:
 		return _hud_pill_style_cache
 	var pill := StyleBoxFlat.new()
-	pill.bg_color = Color(0.14, 0.09, 0.05, 0.84)
-	pill.border_color = Color(0.76, 0.54, 0.28, 0.90)
+	pill.bg_color = Color("122937da")
+	pill.border_color = Color("72998bc8")
+	pill.anti_aliasing = false
 	pill.border_width_left = 1
 	pill.border_width_top = 1
 	pill.border_width_right = 1
@@ -1256,6 +1357,16 @@ func _label(text: String, font_size: int = 24, color: Color = INK) -> Label:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
+# Fusion Pixel is for 12/24/36px UI. A 16px paragraph shrunk to 75%
+# loses whole strokes with nearest filtering. Only small paragraphs get
+# the bundled outline face and linear sampling, never the art or headings.
+func _body_copy(label: Control, size: int = 16) -> void:
+	const FACE := "res://assets/fonts/NotoSansSC-Regular.otf"
+	if _body_font == null and ResourceLoader.exists(FACE): _body_font = load(FACE) as Font
+	if _body_font: label.add_theme_font_override("font", _body_font)
+	label.add_theme_font_size_override("font_size", size)
+	label.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+
 func _button(text: String, action: Callable, primary: bool = false) -> Button:
 	var button := Button.new()
 	button.text = text
@@ -1263,13 +1374,13 @@ func _button(text: String, action: Callable, primary: bool = false) -> Button:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.pressed.connect(action)
 	if primary:
-		button.add_theme_stylebox_override("normal", _flat_box(ACCENT, INK, 2, 3, 5, 4, Vector2(1, 2), SEPIA_SHADOW, 12, 8, 12, 8))
-		button.add_theme_stylebox_override("hover", _flat_box(GOLD, ACCENT.darkened(0.25), 2, 3, 5, 4, Vector2(0, 2), Color(0.58, 0.36, 0.08, 0.42), 12, 8, 12, 8))
-		button.add_theme_stylebox_override("pressed", _flat_box(ACCENT.darkened(0.20), INK, 3, 1, 5, 1, Vector2(0, 1), SEPIA_SHADOW, 12, 9, 12, 7))
-		button.add_theme_color_override("font_color", PAPER_LIGHT)
-		button.add_theme_color_override("font_focus_color", PAPER_LIGHT)
-		button.add_theme_color_override("font_hover_color", INK)
-		button.add_theme_color_override("font_pressed_color", PAPER_LIGHT)
+		button.add_theme_stylebox_override("normal", _island.frame("primary"))
+		button.add_theme_stylebox_override("hover", _island.frame("primary_glow"))
+		button.add_theme_stylebox_override("pressed", _island.frame("press"))
+		button.add_theme_color_override("font_color", IslandUI.CREAM)
+		button.add_theme_color_override("font_focus_color", IslandUI.CREAM)
+		button.add_theme_color_override("font_hover_color", Color("fffad4"))
+		button.add_theme_color_override("font_pressed_color", IslandUI.HONEY)
 	return button
 
 func _place(node: Control, parent: Node, at: Vector2, dimensions: Vector2) -> void:
@@ -1318,20 +1429,23 @@ func _maritime_rule(parent: Node, at: Vector2, width: float) -> void:
 func _build_hud() -> void:
 	_build_husbandry_hud()
 	_pasture_entry = _button("H  动物", _open_animals)
+	_island.nav_button(_pasture_entry,"paw")
+	_body_copy(_pasture_entry)
 	_place(_pasture_entry, _hud, Vector2(24, 504), Vector2(180, 48))
 	_pasture_entry.visible = false
 	_farm_panel = _paper(Vector2(24,112),Vector2(288,0),PAPER_LIGHT)
 	_farm_panel.custom_minimum_size = Vector2(288, 0)
+	_farm_panel.add_theme_stylebox_override("panel", _island.frame("message",14,12))
 	_hud.add_child(_farm_panel)
 	var farm_rows := VBoxContainer.new()
 	farm_rows.custom_minimum_size = Vector2(256, 0)
 	farm_rows.add_theme_constant_override("separation",6)
 	_farm_panel.add_child(farm_rows)
-	_farm_name = _label("",24)
+	_farm_name = _label("",24,IslandUI.CREAM)
 	_farm_name.custom_minimum_size.x = 256.0
 	_farm_name.clip_text = true
 	farm_rows.add_child(_farm_name)
-	_farm_growth = _label("",24,ACCENT)
+	_farm_growth = _label("",24,IslandUI.HONEY)
 	farm_rows.add_child(_farm_growth)
 	_farm_progress = ProgressBar.new()
 	_farm_progress.custom_minimum_size = Vector2(256, 10)
@@ -1342,32 +1456,47 @@ func _build_hud() -> void:
 	_hp_lerp_overlay.color = Color(1.0, 0.72, 0.58, 0.78)
 	_hp_lerp_overlay.visible = false
 	_farm_progress.add_child(_hp_lerp_overlay)
-	_farm_hint = _label("",12,MUTED)
+	_farm_hint = _label("",12,IslandUI.CREAM)
+	_body_copy(_farm_hint)
 	_farm_hint.custom_minimum_size = Vector2(256, 0)
 	_farm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	farm_rows.add_child(_farm_hint)
 	_farm_panel.visible = false
-	_tide_sign = _paper(Vector2(24, 22), Vector2(236, 84))
+	_tide_sign = _paper(Vector2(24, 22), Vector2(260, 84))
+	_tide_sign.add_theme_stylebox_override("panel", _island.frame("nav",12,6))
+	_tide_sign.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tide_sign.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_tide_sign.gui_input.connect(_tide_sign_input)
 	_hud.add_child(_tide_sign)
 	_tide_accent_stripe = ColorRect.new()
-	_tide_accent_stripe.color = Color("5b9ab3")
+	_tide_accent_stripe.visible = false
 	_tide_accent_stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_tide_accent_stripe, _hud, Vector2(28, 28), Vector2(4, 72))
 	var tide_rows := VBoxContainer.new()
 	tide_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tide_rows.add_theme_constant_override("separation", 4)
+	tide_rows.add_theme_constant_override("separation", 2)
 	_tide_sign.add_child(tide_rows)
-	_tide = _label("", 18)
-	_tide.custom_minimum_size.x = 212
+	var tide_head := HBoxContainer.new()
+	tide_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tide_head.add_theme_constant_override("separation", 6)
+	tide_rows.add_child(tide_head)
+	var crest := TextureRect.new()
+	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crest.texture = _island.icon("tide")
+	tide_head.add_child(crest)
+	_tide = _label("", 18, IslandUI.CREAM)
+	_tide.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_tide.custom_minimum_size.x = 104
 	_tide.clip_text = true
 	_tide.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	tide_rows.add_child(_tide)
+	tide_head.add_child(_tide)
 	_tide_bar = ProgressBar.new()
 	_tide_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tide_bar.show_percentage = false
 	_tide_bar.max_value = 1.0
 	_tide_bar.custom_minimum_size = Vector2(212, 10)
-	_tide_bar.add_theme_stylebox_override("fill", _box(Color("5b9ab3")))
+	_tide_bar.add_theme_stylebox_override("background", _box(IslandUI.DEEP))
+	_tide_bar.add_theme_stylebox_override("fill", _box(Color("56b9c1")))
 	_tide_bar_style = 0
 	tide_rows.add_child(_tide_bar)
 	_tide_bar_sheen = ColorRect.new()
@@ -1378,20 +1507,27 @@ func _build_hud() -> void:
 	_tide_walkable_tick = ColorRect.new()
 	_tide_walkable_tick.color = Color(1.0, 0.95, 0.78, 0.72)
 	_tide_walkable_tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_tide_walkable_tick, _tide_bar, Vector2(80, 0), Vector2(2, 10))
+	_place(_tide_walkable_tick, _tide_bar, Vector2(111, 0), Vector2(2, 10))
+	_tide_shortcut = _label("T 看潮笺", 12, IslandUI.HONEY)
+	_tide_shortcut.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_body_copy(_tide_shortcut)
+	_tide_shortcut.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(_tide_shortcut, _hud, Vector2(179, 30), Vector2(91, 26))
 	_tide_meta = _label("", 12, MUTED)
-	_tide_meta.custom_minimum_size = Vector2(212, 16)
+	_body_copy(_tide_meta)
+	_tide_meta.custom_minimum_size = Vector2(236, 21)
 	_tide_meta.clip_text = true
 	_tide_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tide_rows.add_child(_tide_meta)
 
-	var calendar := _paper(Vector2(972, 20), Vector2(284, 128))
+	var calendar := _paper(Vector2(1012, 22), Vector2(244, 98))
+	calendar.add_theme_stylebox_override("panel", _island.frame("nav",12,6))
 	_hud.add_child(calendar)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 5)
+	rows.add_theme_constant_override("separation", 2)
 	calendar.add_child(rows)
-	_date = _label("", 21)
-	_date.custom_minimum_size.x = 226.0
+	_date = _label("", 21, IslandUI.CREAM)
+	_date.custom_minimum_size.x = 193.0
 	_date.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_date.clip_text = true
 	_date.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1414,8 +1550,18 @@ func _build_hud() -> void:
 	_place(_money_delta_label, _hud, Vector2(818, 30), Vector2(146, 26))
 	var money_row := HBoxContainer.new()
 	rows.add_child(money_row)
-	_money = _label("", 22)
+	var coin := TextureRect.new()
+	coin.texture = _island.icon("coin")
+	coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin.custom_minimum_size = Vector2(20, 20)
+	money_row.add_child(coin)
+	_money = _label("", 12, IslandUI.HONEY)
+	_body_copy(_money)
+	_money.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_money.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_money.clip_text = true
+	_money.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	money_row.add_child(_money)
 	_weather_crest = TextureRect.new()
 	_weather_crest.custom_minimum_size = Vector2(20, 20)
@@ -1426,19 +1572,22 @@ func _build_hud() -> void:
 	_weather_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_weather_crest.visible = false
 	money_row.add_child(_weather_crest)
-	_weather = _label("", 18, MUTED)
+	_weather = _label("", 12, IslandUI.CREAM)
+	_body_copy(_weather)
 	_weather.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	money_row.add_child(_weather)
 	var energy_row := HBoxContainer.new()
 	energy_row.add_theme_constant_override("separation", 12)
 	rows.add_child(energy_row)
-	_energy = _label("", 24)
-	_energy.custom_minimum_size.x = 108
+	_energy = _label("", 12, IslandUI.CREAM)
+	_body_copy(_energy)
+	_energy.custom_minimum_size.x = 72
 	energy_row.add_child(_energy)
 	_energy_bar = ProgressBar.new()
 	_energy_bar.show_percentage = false
 	_energy_bar.max_value = 100.0
-	_energy_bar.custom_minimum_size = Vector2(136, 12)
+	_energy_bar.custom_minimum_size = Vector2(136, 10)
+	_energy_bar.add_theme_stylebox_override("background", _box(IslandUI.DEEP))
 	_energy_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	energy_row.add_child(_energy_bar)
 	_stamina_lerp_overlay = ColorRect.new()
@@ -1447,30 +1596,34 @@ func _build_hud() -> void:
 	_stamina_lerp_overlay.visible = false
 	_energy_bar.add_child(_stamina_lerp_overlay)
 
-	_scene_pill = _paper(Vector2(266, 22), Vector2(0, 38), PAPER_LIGHT)
+	_scene_pill = _paper(Vector2(HUD_SCENE_X, 22), Vector2(0, 38), PAPER_LIGHT)
 	_scene_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_scene_pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	_scene_pill.add_theme_stylebox_override("panel", _island.frame("quiet", 12,6))
 	_hud.add_child(_scene_pill)
-	_scene_name = _label("", 18, INK)
+	_scene_name = _label("", 12, IslandUI.CREAM)
+	_body_copy(_scene_name)
+	_scene_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_scene_pill.add_child(_scene_name)
-	_buff_pill = _paper(Vector2(266, 64), Vector2(0, 32), PAPER_LIGHT)
+	_buff_pill = _paper(Vector2(HUD_SCENE_X, 64), Vector2(0, 32), PAPER_LIGHT)
 	_buff_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_buff_pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 2))
 	_hud.add_child(_buff_pill)
 	_buff_label = _label("", 14, ACCENT)
+	_body_copy(_buff_label)
 	_buff_pill.add_child(_buff_label)
 	_buff_pill.visible = false
 	_status_chips_row = HBoxContainer.new()
 	_status_chips_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_chips_row.add_theme_constant_override("separation", 6)
-	_place(_status_chips_row, _hud, Vector2(266, 64), Vector2(0, 32))
+	_place(_status_chips_row, _hud, Vector2(HUD_SCENE_X, 64), Vector2(0, 32))
 	_status_chip_panels.clear()
 	_status_chip_labels.clear()
 	for _ci: int in range(2):
 		var chip := PanelContainer.new()
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chip.visible = false
-		var chip_lbl := _label("", 13, INK)
+		var chip_lbl := _label("", 13, IslandUI.SKY)
+		_body_copy(chip_lbl)
 		chip.add_child(chip_lbl)
 		_status_chips_row.add_child(chip)
 		_status_chip_panels.append(chip)
@@ -1483,33 +1636,51 @@ func _build_hud() -> void:
 	_place(controls_pill, _hud, Vector2(920, 646), Vector2(336, 0))
 	_controls_pill = controls_pill
 	var controls := _label(RETRY_CONTROLS_TEXT, 12, PAPER_LIGHT)
+	_body_copy(controls)
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.custom_minimum_size = Vector2(312, 0)
 	controls.size = Vector2(312, 0)
 	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls_pill.add_child(controls)
-	_objective_panel = _paper(Vector2(972, 158), Vector2(284, 0), PAPER_LIGHT)
-	_objective_panel.custom_minimum_size = Vector2(284, 0)
+	_objective_panel = _paper(Vector2(944, 130), Vector2(312, 0), PAPER_LIGHT)
+	_objective_panel.custom_minimum_size = Vector2(312, 0)
 	_objective_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_objective_panel.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
+	_objective_panel.add_theme_stylebox_override("panel", _island.frame("quiet"))
 	_hud.add_child(_objective_panel)
 	var obj_rows := VBoxContainer.new()
 	obj_rows.custom_minimum_size = Vector2(260, 0)
 	obj_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	obj_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	obj_rows.add_theme_constant_override("separation", 4)
+	obj_rows.add_theme_constant_override("separation", 2)
 	_objective_panel.add_child(obj_rows)
-	var obj_head := _label("今日目标  (O 隐藏)", 16, ACCENT)
-	obj_head.custom_minimum_size = Vector2(260, 0)
-	obj_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var obj_head := _label("今日目标", 16, IslandUI.HONEY)
+	_body_copy(obj_head, 17)
+	obj_head.custom_minimum_size.y = 32
+	obj_head.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	obj_rows.add_child(obj_head)
+	# Only the visible control intercepts clicks. The larger information
+	# panel stays transparent to interactions with people in the world.
+	_objective_toggle = _button("O  隐藏", _toggle_objectives)
+	_objective_toggle.name = "ToggleObjectives"
+	_objective_toggle.custom_minimum_size = Vector2(92,36)
+	_objective_toggle.focus_mode = Control.FOCUS_NONE
+	_body_copy(_objective_toggle)
+	_objective_toggle.add_theme_stylebox_override("normal", _island.frame("nav",8,4))
+	_objective_toggle.add_theme_stylebox_override("hover", _island.frame("hover",8,4))
+	_objective_toggle.add_theme_stylebox_override("pressed", _island.frame("message",8,4))
+	_objective_toggle.add_theme_color_override("font_color", IslandUI.SKY)
+	_objective_toggle.add_theme_color_override("font_hover_color", IslandUI.HONEY)
+	_objective_toggle.add_theme_color_override("font_pressed_color", IslandUI.CREAM)
+	_objective_toggle.visible = false
+	_place(_objective_toggle, _hud, Vector2(1159,134), Vector2(92,36))
 	_objective_lines.clear()
 	for i: int in range(3):
-		var line := _label("", 12, INK)
-		line.custom_minimum_size = Vector2(260, 0)
+		var line := _label("", 12, IslandUI.CREAM)
+		_body_copy(line)
+		line.custom_minimum_size = Vector2(288, 0)
 		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.size = Vector2(260, 0)
+		line.size = Vector2(288, 0)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		obj_rows.add_child(line)
@@ -1517,7 +1688,7 @@ func _build_hud() -> void:
 	_objective_panel.visible = false
 	_celebration_panel = _paper(Vector2(360, 108), Vector2(560, 70), PAPER_LIGHT)
 	_celebration_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_celebration_panel.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD, 3))
+	_celebration_panel.add_theme_stylebox_override("panel", _island.frame("book"))
 	_hud.add_child(_celebration_panel)
 	var cel_rows := VBoxContainer.new()
 	cel_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1600,23 +1771,36 @@ func _build_hud() -> void:
 	sum_rows.add_child(sum_close)
 	_day_summary_panel.visible = false
 	var dock := _paper(Vector2(372, 628), Vector2(536, 78), WOOD)
-	dock.add_theme_stylebox_override("panel", _dock_style())
+	dock.add_theme_stylebox_override("panel", _island.frame("dock"))
 	_skills_badge = _button("P  选择专精", func() -> void:
 		if not is_modal_open():
 			command.emit("skills", {}), true)
 	_skills_badge.focus_mode = Control.FOCUS_NONE
 	_place(_skills_badge, _hud, Vector2(24, 566), Vector2(216, 48))
 	_skills_badge.visible = false
-	var journal_button := _button("J  外婆手账", func() -> void:
+	var journal_button := _button("J  手账", func() -> void:
 		if not is_modal_open():
 			command.emit("journal", {}))
 	journal_button.focus_mode = Control.FOCUS_NONE
-	_place(journal_button,_hud,Vector2(24,622),Vector2(216,48))
+	_island.nav_button(journal_button, "book")
+	_body_copy(journal_button)
+	_place(journal_button,_hud,Vector2(24,646),Vector2(123,52))
 	var map_button := _button("M  海图", func() -> void:
 		if not is_modal_open():
 			show_map())
 	map_button.focus_mode = Control.FOCUS_NONE
-	_place(map_button, _hud, Vector2(248, 622), Vector2(114, 48))
+	_island.nav_button(map_button, "map")
+	_body_copy(map_button)
+	_place(map_button, _hud, Vector2(155,646),Vector2(123,52))
+	_camera_button = _button("V", func() -> void:
+		if not is_modal_open(): command.emit("viewfinder",{}))
+	_camera_button.name = "Viewfinder"
+	_camera_button.focus_mode = Control.FOCUS_NONE
+	_camera_button.tooltip_text = "V  留影     回车或左键拍照     Shift + V  打开相册"
+	_island.nav_button(_camera_button,"camera")
+	_body_copy(_camera_button)
+	_camera_button.add_theme_constant_override("h_separation", 4)
+	_place(_camera_button,_hud,Vector2(286,646),Vector2(78,52))
 	_hud.add_child(dock)
 	var slots := HBoxContainer.new()
 	slots.add_theme_constant_override("separation", 6)
@@ -1634,28 +1818,38 @@ func _build_hud() -> void:
 		_hotbar.append(button)
 	var hotbar_wrap := CenterContainer.new()
 	hotbar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(hotbar_wrap, _hud, Vector2(372, 596), Vector2(536, 26))
+	_place(hotbar_wrap, _hud, Vector2(372, 590), Vector2(536, 32))
 	var hotbar_pill := PanelContainer.new()
 	hotbar_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hotbar_pill.add_theme_stylebox_override("panel", _hud_pill_style())
 	hotbar_wrap.add_child(hotbar_pill)
 	_hotbar_names = _label("", 16, PAPER_LIGHT)
+	_body_copy(_hotbar_names)
 	_hotbar_names.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hotbar_pill.add_child(_hotbar_names)
 	_prompt = _paper(Vector2(950, 566), Vector2(306, 56), PAPER_LIGHT)
 	_prompt.custom_minimum_size = Vector2(306, 56)
+	_prompt.add_theme_stylebox_override("panel",_island.frame("message"))
+	_prompt.gui_input.connect(_shipping_prompt_input)
 	_hud.add_child(_prompt)
 	var prompt_box := Control.new()
 	prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prompt_box.custom_minimum_size = Vector2(282, 40)
 	_prompt.add_child(prompt_box)
-	_prompt_text = _label("", 16)
-	_prompt_text.add_theme_font_size_override("font_size", 16)
+	_prompt_text = _label("", 16, IslandUI.CREAM)
+	_prompt_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt_text.add_theme_constant_override("line_spacing", -1)
 	_prompt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prompt_text.clip_text = true
 	_prompt_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	prompt_box.add_child(_prompt_text)
-	_prompt_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_prompt_text.size = Vector2(282, 40)
+	_shipping_hint = _label("", 12, IslandUI.HONEY)
+	_shipping_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_shipping_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_shipping_hint.clip_text = true
+	_shipping_hint.visible = false
+	prompt_box.add_child(_shipping_hint)
 	_prompt.visible = false
 	_precast_panel = _paper(Vector2(830, 350), Vector2(426, 190), PAPER_LIGHT)
 	_precast_panel.custom_minimum_size = Vector2(426, 0)
@@ -1676,14 +1870,14 @@ func _build_hud() -> void:
 	_precast_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	precast_rows.add_child(_precast_title)
 	_precast_effect = _label("", 16, INK)
-	_precast_effect.add_theme_font_size_override("font_size", 16)
+	_body_copy(_precast_effect)
 	_precast_effect.custom_minimum_size = Vector2(402, 0)
 	_precast_effect.size = Vector2(402, 0)
 	_precast_effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_precast_effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	precast_rows.add_child(_precast_effect)
-	var precast_help := _label("Tab 打开背包：选鱼饵按 E；后排先交换到快捷栏。\n关闭背包后按对应数字选中快捷栏。", 16, MUTED)
-	precast_help.add_theme_font_size_override("font_size", 16)
+	var precast_help := _label("Tab 打开竹筐，选鱼饵按 E 放到快捷栏。\n用数字键换饵，回到钓点按 E 抛竿。", 16, MUTED)
+	_body_copy(precast_help)
 	precast_help.custom_minimum_size = Vector2(402, 0)
 	precast_help.size = Vector2(402, 0)
 	precast_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1691,6 +1885,19 @@ func _build_hud() -> void:
 	precast_rows.add_child(precast_help)
 	_precast_signature = ""
 	_precast_panel.visible = false
+
+	# Set anchors once at design size. Changing _hud.size will move both
+	# the artwork and the hit targets, with no cumulative resize drift.
+	for c: Control in [calendar, _season_crest, _money_delta_label, _objective_panel, _objective_toggle]:
+		c.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	for c: Control in [_celebration_panel, _day_summary_panel]:
+		c.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	for c: Control in [_pasture_entry, _skills_badge, journal_button, map_button, _camera_button]:
+		c.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	for c: Control in [dock, hotbar_wrap]:
+		c.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	for c: Control in [_controls_pill, _precast_panel]:
+		c.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 
 func _refresh_precast(state: Dictionary) -> void:
 	if not is_instance_valid(_precast_panel): return
@@ -1704,24 +1911,25 @@ func _refresh_precast(state: Dictionary) -> void:
 	var signature := "%s|%d|%s" % [fish.prepared_bait_name, fish.prepared_bait_count, fish.prepared_bait_effect_text]
 	if signature == _precast_signature: return
 	_precast_signature = signature
-	_precast_title.text = "下一杆：%s（本格 %d 份）" % [fish.prepared_bait_name, fish.prepared_bait_count]
+	_precast_title.text = "下一竿：%s（本格 %d 份）" % [fish.prepared_bait_name, fish.prepared_bait_count]
 	_precast_effect.text = fish.prepared_bait_effect_text
 
 # Read-only: the animal index comes from the same Core query as E interaction.
 func _build_husbandry_hud() -> void:
-	_husbandry_panel = _paper(Vector2(24,128), Vector2(300,176), PAPER_LIGHT)
+	_husbandry_panel = _paper(Vector2(24,116), Vector2(300,140), PAPER_LIGHT)
 	_husbandry_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_husbandry_panel.add_theme_stylebox_override("panel", _island.frame("message",12,10))
 	_hud.add_child(_husbandry_panel)
 	var content := Control.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.custom_minimum_size = Vector2(276, 152)
+	content.custom_minimum_size = Vector2(276, 120)
 	_husbandry_panel.add_child(content)
 	_husbandry_lines.clear()
 	for i: int in range(6):
-		var line := _label("", 24 if i == 0 else 12, INK if i == 0 else MUTED)
+		var line := _label("", 24 if i == 0 else 12, IslandUI.HONEY if i == 0 else (IslandUI.SKY if i == 3 else IslandUI.CREAM))
 		line.clip_text = true
 		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_place(line, content, Vector2(0, i * 24), Vector2(276, 24))
+		_place(line, content, Vector2(4, i * 24 + (0 if i == 0 else 12)), Vector2(268, 32 if i == 0 else 24))
 		_husbandry_lines.append(line)
 	_husbandry_panel.visible = false
 
@@ -2011,6 +2219,8 @@ func _scan_world_hud_summary(state: Dictionary) -> Dictionary:
 		"orchard_ready_trees": orchard_ready_trees,
 		"orchard_ready_items": orchard_ready_items,
 		"orchard_hint": orchard_hint,
+		"orchard_fruit": _as_int(orchard.get("ready_fruit")),
+		"orchard_sap": _as_int(orchard.get("ready_sap")),
 		"pond_ready": pond_ready,
 	}
 	_world_scan_valid = true
@@ -2035,10 +2245,16 @@ func _collect_status_chips(state: Dictionary, summary: Dictionary = {}) -> Array
 	var chips: Array[Dictionary] = []
 	if str(state.get("scene_key", "")) != "overworld":
 		return chips
-	if _as_bool(state.get("cart_today")):
+	var feast := str(state.get("festival_name",""))
+	if not feast.is_empty():
+		var opening := "已领节礼" if _as_bool(state.get("festival_claimed")) else "可领节礼" if _as_bool(state.get("festival_open")) else "16:00 开场"
+		var missing := _as_int(state.get("festival_missing_slots"))
+		if missing > 0: opening = "还缺 %d 格" % missing
+		chips.append({"text":feast+" · "+opening,"stroke":GOLD})
+	if _as_bool(state.get("cart_today")) and chips.size() < 2:
 		chips.append({"text": "货郎在村口", "stroke": RUST})
 	var ship_cnt := _as_int(state.get("shipping_count"), 0)
-	if ship_cnt > 0:
+	if ship_cnt > 0 and chips.size() < 2:
 		chips.append({"text": "出货箱 %d 件" % ship_cnt, "stroke": GOLD})
 	var scan: Dictionary = summary if not summary.is_empty() else _scan_world_hud_summary(state)
 	var m_ready := _as_int(scan.get("m_ready"), 0)
@@ -2051,12 +2267,42 @@ func _collect_status_chips(state: Dictionary, summary: Dictionary = {}) -> Array
 		chips.append({"text": "鱼塘可收", "stroke": Color("3b8ea5")})
 	return chips
 
+# Use the core's full serving plus the live gauges. The inventory can be
+# cached across many stamina changes, so don't cache the possible gain on it.
+func _food_gain(hand: Dictionary) -> String:
+	var energy := mini(_as_int(hand.get("stamina")), 100)
+	var life := _as_int(hand.get("hp"))
+	var extra := _as_int(hand.get("max_hp_gain"))
+	var now := _as_float(_state.get("stamina"), 0.0)
+	var current := _as_float(_state.get("hp"), 100.0)
+	var ceiling := _as_float(_state.get("hp_max"), 100.0)
+	var gain := minf(energy, maxf(0, 100.0 - now))
+	var healed := minf(life, maxf(0, ceiling + extra - current))
+	var lines := PackedStringArray()
+	if gain > 0: lines.append("力气" + _serving_amount(gain))
+	if healed > 0: lines.append("气血" + _serving_amount(healed))
+	if extra > 0: lines.append("气血上限 +%d" % extra)
+	var effect := _as_int(hand.get("food_buff"))
+	var days := _as_int(hand.get("food_buff_days"))
+	if effect > 0 and days > 0:
+		var old := _as_int(_state.get("food_buff"))
+		if effect != old or days > _as_int(_state.get("food_buff_days")):
+			var change := "改为" if old > 0 and old != effect else ""
+			lines.append("%s%s %d天" % [change, hand.get("food_buff_name", "食效"), days])
+	return "  ·  ".join(lines)
+
+func _serving_amount(value: float) -> String:
+	if value < 0.1: return "恢复不足 0.1"
+	return " +%d" % roundi(value) if is_equal_approx(roundf(value), value) else " +%.1f" % value
+
 func _format_hotbar_hand(hand: Dictionary) -> String:
 	var cnt := _as_int(hand.get("count"), 0)
 	if cnt <= 0: return "手中空着"
 	var n := str(hand.get("name", ""))
 	var stam := _as_int(hand.get("stamina"), 0)
-	if stam > 0: return "%s  ·  F 食用 (+%d力气)" % [n, stam]
+	if stam > 0:
+		var gain := _food_gain(hand)
+		return n + "  ·  留着路上吃" if gain.is_empty() else "%s  ·  F 食用  ·  %s" % [n, gain]
 	var val := _as_int(hand.get("value"), 0)
 	if val > 0: return "%s  ·  单价 %d金" % [n, val]
 	if cnt > 1: return "%s  × %d" % [n, cnt]
@@ -2114,7 +2360,7 @@ func refresh(state: Dictionary) -> void:
 	if mine_style != _farm_progress_mine_style:
 		_farm_progress_mine_style = mine_style
 		_farm_name.add_theme_font_size_override("font_size", 24 if mine.is_empty() else 16)
-		var bar_col := Color("6b923a") if mine_style == 0 else (Color("5b9c54") if mine_style == 1 else (Color("d69436") if mine_style == 2 else RUST))
+		var bar_col := IslandUI.MINT if mine_style == 0 else (Color("85dabb") if mine_style == 1 else (IslandUI.HONEY if mine_style == 2 else Color("ff8762")))
 		_farm_progress.add_theme_stylebox_override("fill", _box(bar_col))
 	if not farm.is_empty():
 		var crop_id: int = _as_int(farm.get("crop"), 0)
@@ -2213,11 +2459,8 @@ func refresh(state: Dictionary) -> void:
 			var wtex: Texture2D = _polish_tex(w_key, 20)
 			_weather_crest.texture = wtex
 			_weather_crest.visible = wtex != null
-	var tide_name := str(state.get("tide_phase", ""))
-	if tide_name.is_empty():
-		tide_name = str(state.get("tide_name", ""))
-	var flats_ok := _as_bool(state.get("flats_walkable"))
-	_set_label_text(_tide, tide_name + ("·可赶海" if flats_ok else ""))
+	var flats_ok := _as_bool(state.get("flats_walkable")) and not TideNotes.surge(state)
+	_set_label_text(_tide, TideNotes.phase(state))
 	_tide_bar.value = clampf(_as_float(state.get("tide_height"), 0.0), 0.0, 1.0)
 	_refresh_tide_meta(state, flats_ok)
 	var money_val: int = _as_int(state.get("money"), 0)
@@ -2227,7 +2470,7 @@ func refresh(state: Dictionary) -> void:
 			_trigger_money_delta(diff_m)
 		_last_money = money_val
 		_money_initialized = true
-	_set_label_text(_money, "零钱  %d 金" % money_val)
+	_set_label_text(_money, ("零钱  %d 金" if money_val < 100000 else "%d 金") % money_val)
 	var stamina: float = clampf(_as_float(state.get("stamina"), 0.0), 0.0, 100.0)
 	_set_label_text(_energy, "力气  %d" % roundi(stamina))
 	_energy_bar.value = stamina
@@ -2237,7 +2480,7 @@ func refresh(state: Dictionary) -> void:
 	var tier := 2 if stamina < 25.0 else 1 if stamina < 55.0 else 0
 	if tier != _energy_bar_low_style:
 		_energy_bar_low_style = tier
-		_energy_bar.add_theme_stylebox_override("fill", _box(RUST if tier == 2 else Color("d69436") if tier == 1 else Color("65993b")))
+		_energy_bar.add_theme_stylebox_override("fill", _box(IslandUI.PEACH if tier == 2 else IslandUI.HONEY if tier == 1 else IslandUI.MINT))
 	var scene_label := str(state.get("scene_name", ""))
 	_set_label_text(_scene_name, scene_label)
 	if is_instance_valid(_scene_pill):
@@ -2256,7 +2499,7 @@ func refresh(state: Dictionary) -> void:
 	if need_world_scan:
 		world_summary = _scan_world_hud_summary(state)
 	if is_instance_valid(_status_chips_row):
-		var show_chips := not modal_open and _progress_guard_kind.is_empty()
+		var show_chips := not modal_open and _progress_guard_kind.is_empty() and not _as_bool(state.get("sitting"))
 		var chips: Array[Dictionary] = []
 		if show_chips:
 			chips = _collect_status_chips(state, world_summary)
@@ -2264,7 +2507,7 @@ func refresh(state: Dictionary) -> void:
 			_status_chips_row.visible = false
 		else:
 			var buff_w := maxf(_buff_pill.size.x, _buff_pill.get_combined_minimum_size().x) if is_instance_valid(_buff_pill) and _buff_pill.visible else 0.0
-			var bx := 266.0 + (buff_w + 8.0 if buff_w > 0.0 else 0.0)
+			var bx := HUD_SCENE_X + (buff_w + 8.0 if buff_w > 0.0 else 0.0)
 			_status_chips_row.position = Vector2(bx, 64.0)
 			var sig_parts := PackedStringArray()
 			for c: Dictionary in chips:
@@ -2279,7 +2522,7 @@ func refresh(state: Dictionary) -> void:
 					var chip_lbl: Label = _status_chip_labels[ci]
 					if ci < chips.size():
 						var c: Dictionary = chips[ci]
-						chip.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, c["stroke"] as Color, 2))
+						chip.add_theme_stylebox_override("panel", _island.frame("quiet", 10,5))
 						_set_label_text(chip_lbl, str(c["text"]))
 						chip.reset_size()
 						var est_w := maxf(chip.get_combined_minimum_size().x, 96.0)
@@ -2297,7 +2540,52 @@ func refresh(state: Dictionary) -> void:
 	var prompt: Dictionary = _as_dict(state.get("prompt"))
 	var prompt_title := str(prompt.get("title", ""))
 	_prompt.visible = not prompt_title.is_empty() and not modal_open
-	_set_label_text(_prompt_text, "E %s · %s" % [str(prompt.get("verb", "互动")), prompt_title])
+	var at_bin: bool = prompt.get("kind") == 21 and shipping_book_available
+	if _shipping_hint.visible != at_bin:
+		_shipping_hint.visible = at_bin
+		_layout_prompt_text()
+	_prompt.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if at_bin else Control.CURSOR_ARROW
+	_prompt.tooltip_text = "点击打开出货簿，装箱或取回" if at_bin else ""
+	var action_hint := "E %s · %s" % [str(prompt.get("verb", "互动")), prompt_title]
+	if prompt.get("kind") == 21:  # ShippingBin
+		var held := _as_array(state.get("inventory"))
+		var selection := _as_int(state.get("hotbar"), -1)
+		var item := _as_dict(held[selection]) if selection >= 0 and selection < held.size() else {}
+		var count := _as_int(item.get("count"))
+		if count <= 0:
+			action_hint = "出货箱 · Tab 选手持物品"
+		elif count == 1:
+			action_hint = "E 出货 · %s × 1" % item.get("name", "")
+		else:
+			var verb := "选数量" if shipping_quantity_available else "整组出货"
+			action_hint = "E %s · %s × %d" % [verb, item.get("name", ""), count]
+		if at_bin:
+			var used := _as_int(state.get("shipping_used"))
+			var capacity := _as_int(state.get("shipping_capacity"))
+			if count <= 0: action_hint = "E 打开出货簿"
+			if used >= capacity: action_hint = "出货箱已满 · 可取回或叠放"
+			_set_label_text(_shipping_hint, "B 理货  ·  已用 %d / %d 格" % [used, capacity])
+	elif prompt.get("kind") == 9 and _as_bool(state.get("sitting")):
+		action_hint = "E 起身  ·  V 留影"
+	elif prompt.get("kind") == 22:
+		var missing := _as_int(state.get("festival_missing_slots"))
+		if _as_bool(state.get("festival_claimed")): action_hint = prompt_title + " · 节礼已收下"
+		elif missing > 0: action_hint = "%s · 先腾 %d 格" % [prompt_title, missing]
+		elif _as_bool(state.get("festival_open")): action_hint = "E 领节礼 · " + prompt_title
+		else: action_hint = prompt_title + " · 16:00 开场"
+	elif prompt.get("kind") == 41:
+		action_hint = OrchardPick.hint(state,prompt)
+	elif prompt.get("kind") == 47:  # CarpenterDesk
+		action_hint = "E 选木材 · 木料架" if prompt.get("index") == 1 else "E 看图纸 · 木工桌"
+	elif prompt.get("kind") == 20 and prompt_title == "门":
+		action_hint = "E 出门"
+	elif prompt.get("kind") == 13:
+		action_hint = "E 看收购价 · 渔具铺"
+	elif prompt.get("kind") == 48:
+		action_hint = "E 看鲜货收购价"
+	elif prompt.get("kind") == TideNotes.ROCK and str(prompt.get("verb", "")) == "已找过":
+		action_hint = "礁石已归位 · T 看潮笺"
+	_set_label_text(_prompt_text, action_hint)
 	_refresh_precast(state)
 	_refresh_objectives(state, world_summary)
 	_position_world_prompt(state)
@@ -2407,22 +2695,23 @@ func _clear_children(parent: Node) -> void:
 		child.queue_free()
 
 func _create_slot_widgets(button: Button, index: int, compact: bool) -> Dictionary:
-	button.add_theme_stylebox_override("hover", _flat_box(Color("ffe1a1"), GOLD, 2, 2, 4, 3, Vector2(0, 1), Color(0.55, 0.34, 0.08, 0.35), 4, 4, 4, 4))
-	button.add_theme_stylebox_override("pressed", _flat_box(PAPER_DARK, RUST, 2, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 4, 5, 4, 3))
+	button.add_theme_stylebox_override("hover", _island.frame("key_glow",4,4))
+	button.add_theme_stylebox_override("pressed", _island.frame("focus",4,4))
 	var picture := TextureRect.new()
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	picture.visible = false
 	_place(picture, button, Vector2(7, 10) if compact else Vector2(15, 9), Vector2(36, 36) if compact else Vector2(56, 49))
-	var count := _label("", 24, INK)
+	var count := _label("", 12, INK)
 	count.add_theme_color_override("font_shadow_color", PAPER_LIGHT)
 	count.add_theme_constant_override("shadow_offset_x", 1)
 	count.add_theme_constant_override("shadow_offset_y", 1)
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	count.visible = false
-	_place(count, button, Vector2(17, 26) if compact else Vector2(39, 52), Vector2(28, 32) if compact else Vector2(38, 32))
+	if compact: _body_copy(count, 15)
+	_place(count, button, Vector2(8, 33) if compact else Vector2(39, 52), Vector2(36, 21) if compact else Vector2(38, 32))
 	var quality := _label("★", 12 if compact else 16, GOLD)
 	quality.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	quality.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2437,13 +2726,19 @@ func _create_slot_widgets(button: Button, index: int, compact: bool) -> Dictiona
 		accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		accent.add_theme_stylebox_override("panel", _flat_box(GOLD.lightened(0.24), INK, 1, 1, 2, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0, 0, 0))
 		accent.visible = false
-		_place(accent, button, Vector2(14, 1), Vector2(22, 5))
+		_place(accent, button, Vector2(16, 1), Vector2(18, 5))
 	var number: Label = null
+	if not compact:
+		_body_copy(quality)
+		quality.position = Vector2(6,57)
+		quality.size = Vector2(24,23)
 	if index < 9:
 		number = _label(str(index + 1), 11 if compact else 13, MUTED)
-		_place(number, button, Vector2(5, 2), Vector2(16, 16))
+		_body_copy(number, 14)
+		_place(number, button, Vector2(5, 0), Vector2(16, 20))
 	var widgets: Dictionary = {
 		"icon": picture,
+		"date": null if compact else CatchLabel.make(self,button,23,1,59),
 		"count": count,
 		"quality": quality,
 		"accent": accent,
@@ -2469,6 +2764,8 @@ func _format_slot_tooltip(item: Dictionary, filled: bool) -> String:
 	if cnt > 1:
 		headline += " × %d" % cnt
 	var details: Array[String] = []
+	var when := CatchLabel.date(item)
+	if not when.is_empty(): headline += "  ·  " + when
 	var unit_val := _as_int(item.get("value"), 0)
 	if unit_val > 0:
 		details.append("单价 %d 金" % unit_val)
@@ -2477,9 +2774,10 @@ func _format_slot_tooltip(item: Dictionary, filled: bool) -> String:
 	var stam := _as_int(item.get("stamina"), 0)
 	if stam > 0:
 		details.append("恢复 +%d 力气" % stam)
-	if details.is_empty():
-		return headline
-	return headline + "\n" + " · ".join(details)
+	var tip := headline if details.is_empty() else headline + "\n" + " · ".join(details)
+	var forecast := CatchLabel.forecast(item)
+	if not forecast.is_empty(): tip += "\n" + forecast
+	return tip
 
 func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, compact: bool) -> void:
 	var widgets: Dictionary = button.get_meta("slot_widgets") as Dictionary if button.has_meta("slot_widgets") and button.get_meta("slot_widgets") is Dictionary else _create_slot_widgets(button, index, compact)
@@ -2493,15 +2791,13 @@ func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, co
 	var stam := _as_int(item.get("stamina"), 0)
 	var sel_i := 1 if selected else 0
 	var sig := "%d|%d|%d|%d|%d|%s|%s|%d|%d" % [sel_i, 1 if filled else 0, cnt, icon_id, q, item_name, qname, unit_val, stam]
+	if item.has("catch_age"): sig += "|%d|%d" % [item.catch_age,item.get("kept_value",0)]
 	if str(widgets.get("sig", "")) == sig:
 		return
 	widgets["sig"] = sig
 	if sel_i != _as_int(widgets.get("selected"), -1):
 		widgets["selected"] = sel_i
-		if selected:
-			button.add_theme_stylebox_override("normal", _flat_box(SELECTED_FILL, GOLD.lightened(0.10), 2, 2, 4, 4, Vector2.ZERO, Color(0.95, 0.72, 0.22, 0.48), 4, 4, 4, 4))
-		else:
-			button.add_theme_stylebox_override("normal", _flat_box(Color("dfb278"), Color("8f5a2c"), 2, 1, 4, 0, Vector2.ZERO, Color.TRANSPARENT, 4, 4, 4, 4))
+		button.add_theme_stylebox_override("normal", _island.frame("focus" if selected else ("slot" if compact else "tile"),4,4))
 		var accent_v: Variant = widgets.get("accent")
 		if accent_v is Control:
 			(accent_v as Control).visible = selected and compact
@@ -2510,6 +2806,10 @@ func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, co
 			(number_v as Label).add_theme_color_override("font_color", ACCENT if selected else MUTED)
 	button.tooltip_text = _format_slot_tooltip(item, filled)
 	var picture: TextureRect = widgets["icon"] as TextureRect
+	if not compact:
+		CatchLabel.fill(widgets.date, item)
+		picture.position.y = 22 if widgets.date.visible else 9
+		picture.size.y = 39 if widgets.date.visible else 49
 	var count_lbl: Label = widgets["count"] as Label
 	var quality_lbl: Label = widgets["quality"] as Label
 	if filled:
@@ -2517,16 +2817,17 @@ func _fill_slot(button: Button, item: Dictionary, index: int, selected: bool, co
 		picture.texture = texture
 		picture.visible = texture != null
 		var count_text := str(cnt)
-		var count_size := 12 if count_text.length() > (2 if compact else 3) else 24
+		var count_size := 12 if compact or count_text.length() > 3 else 24
 		if count_size != _as_int(widgets.get("count_size"), -1):
 			widgets["count_size"] = count_size
-			count_lbl.add_theme_font_size_override("font_size", _pixel_font_size(count_size))
+			count_lbl.add_theme_font_size_override("font_size", 15 if compact else _pixel_font_size(count_size))
 		_set_label_text(count_lbl, count_text)
 		count_lbl.visible = true
 		if q > 0:
 			if q != _as_int(widgets.get("quality_tier"), -1):
 				widgets["quality_tier"] = q
 				quality_lbl.add_theme_color_override("font_color", Color("e6f0f8") if q == 1 else Color("d8b2ff") if q == 3 else Color("ffd866"))
+				if not compact: CatchLabel.grade(quality_lbl,q)
 				quality_lbl.add_theme_stylebox_override("normal", _quality_pill_style(q))
 			quality_lbl.visible = true
 		else:
@@ -2567,7 +2868,7 @@ func show_celebration(title: String, detail: String = "") -> void:
 func _low_tide_countdown_minutes(state: Dictionary) -> int:
 	if not state.has("next_low_tide_minute") or not state.has("minute"):
 		return -1
-	var next_low: int = _as_int(state.get("next_low_tide_minute"), -1)
+	var next_low: int = TideNotes.next_minute(state)
 	if next_low < 0 or next_low >= 1440:
 		return -1
 	var cur_min: float = _as_float(state.get("minute"), -1.0)
@@ -2597,13 +2898,13 @@ func _format_low_tide_countdown(diff_min: int, verbose: bool = false) -> String:
 
 func _format_tide_tooltip(state: Dictionary) -> String:
 	var lines: Array[String] = []
-	var hint := str(state.get("tide_hint", ""))
+	var hint := TideNotes.hint(state)
 	if not hint.is_empty():
 		lines.append(hint)
 	if state.has("tide_height"):
 		var th_pct: int = roundi(clampf(_as_float(state.get("tide_height"), 0.0), 0.0, 1.0) * 100.0)
 		lines.append("当前潮位：%d%%" % th_pct)
-	if not _as_bool(state.get("flats_walkable")) and not _as_bool(state.get("tide_typhoon_surge")):
+	if not _as_bool(state.get("flats_walkable")) and not TideNotes.surge(state):
 		var cd_verbose: String = _format_low_tide_countdown(_low_tide_countdown_minutes(state), true)
 		if not cd_verbose.is_empty():
 			lines.append("距离下次低潮：%s" % cd_verbose)
@@ -2622,101 +2923,118 @@ func _format_tide_tooltip(state: Dictionary) -> String:
 			if lbl.is_empty():
 				lbl = str(item.get("time_text", ""))
 			if not lbl.is_empty():
-				lines.append("  · %s%s" % [lbl, "  ★天文大潮" if _as_bool(item.get("is_spring_tide")) else ""])
+				var suffix := "  ★天文大潮" if _as_bool(item.get("is_spring_tide")) else ""
+				if TideNotes.elapsed(item, state): suffix += "  已过"
+				lines.append("  · " + lbl + suffix)
 	return "\n".join(lines)
 
 func _format_map_tide_legend(state: Dictionary) -> String:
-	var parts: Array[String] = []
-	var fc := _as_array(state.get("tide_forecast"))
-	var day_tags: Array[String] = ["今", "明", "后"]
-	var fparts: Array[String] = []
-	for i: int in range(mini(3, fc.size())):
-		if not (fc[i] is Dictionary):
-			continue
-		var entry := fc[i] as Dictionary
-		var ttxt := str(entry.get("time_text", ""))
-		if ttxt.is_empty():
-			continue
-		var tag: String = day_tags[i] if i < day_tags.size() else ("+%d日" % i)
-		fparts.append("%s %s%s" % [tag, ttxt, "(大潮)" if _as_bool(entry.get("is_spring_tide")) else ""])
-	if not fparts.is_empty():
-		parts.append("三日低潮：" + " · ".join(fparts))
+	# Show the next accessible time below the chart. Three daily minima
+	# remain on the map itself, including a clearly marked elapsed ebb.
+	var parts := PackedStringArray()
+	var days := _as_array(state.get("tide_forecast"))
+	if not days.is_empty() and days[0] is Dictionary:
+		var passed := TideNotes.elapsed(days[0],state)
+		var next := TideNotes.next_low(state)
+		var forecast := "三日低潮各标一场"
+		if passed: forecast += "  ·  今日已过"
+		if not next.is_empty(): forecast += "  ·  下次低潮 " + next
+		parts.append(forecast)
 	if state.has("ecology_percent") or state.has("ecology"):
-		var eco_pct := _as_int(state.get("ecology_percent"), roundi(clampf(_as_float(state.get("ecology"), 0.72), 0.0, 1.0) * 100.0))
-		var eco_grade := str(state.get("ecology_grade", ""))
-		parts.append("滩涂生态 %d%%%s（翻礁放回可养海）" % [eco_pct, ("(" + eco_grade + ")") if not eco_grade.is_empty() else ""])
-	if parts.is_empty():
-		return "海岸潮线与路网随潮汐实时变化，显示村中重要地标与此刻乡邻所在。"
-	return "  |  ".join(parts)
+		var eco := _as_int(state.get("ecology_percent"), roundi(clampf(_as_float(state.get("ecology"), 0.72),0.0,1.0)*100.0))
+		parts.append("滩涂生态 %d%%" % eco)
+	if TideNotes.surge(state):
+		parts.append("风浪太大，留在岸上")
+	elif TideNotes.rising(state) and not TideNotes.early_rise(state):
+		parts.append("潮水回来了，往岸边走")
+	elif TideNotes.ready(state):
+		var stones := 0
+		var open := 0
+		for r: Variant in _as_array(state.get("rocks")):
+			if not r is Dictionary or not r.get("pos") is Vector2 or not TideNotes.rock_exposed(state,r.pos): continue
+			if _as_bool(r.get("flipped")): open += 1
+			elif not _as_bool(r.get("looted")): stones += 1
+		if open>0: parts.append("还有 %d 块礁石要放回" % open)
+		elif TideNotes.early_rise(state): parts.append("刚开始涨潮，留在近岸")
+		elif stones>0: parts.append("可翻 %d 块礁石  ·  记得放回" % stones)
+		else: parts.append("找找浅水里的气泡")
+	else:
+		parts.append("等潮水退去再去翻礁")
+	return "   |   ".join(parts)
 
 func _refresh_tide_meta(state: Dictionary, flats_ok: bool) -> void:
 	if not is_instance_valid(_tide_meta):
 		return
-	var typhoon := _as_bool(state.get("tide_typhoon_surge"))
+	var typhoon := TideNotes.surge(state)
 	var spring := _as_bool(state.get("is_spring_tide"))
 	var has_eco := state.has("ecology_percent") or state.has("ecology")
 	var eco_pct := _as_int(state.get("ecology_percent"), roundi(clampf(_as_float(state.get("ecology"), 0.72), 0.0, 1.0) * 100.0))
 	var eco_grade := str(state.get("ecology_grade", ""))
-	var tide_hint := str(state.get("tide_hint", ""))
+	var tide_hint := TideNotes.hint(state)
 	var fc := _as_array(state.get("tide_forecast"))
 	var fc_parts := PackedStringArray()
-	var low_time := ""
+	var low_time := TideNotes.next_low(state)
 	for i: int in range(mini(3, fc.size())):
 		if not (fc[i] is Dictionary):
 			continue
 		var entry := fc[i] as Dictionary
 		var ttxt := str(entry.get("time_text", ""))
-		if i == 0:
-			low_time = ttxt
 		fc_parts.append("%s:%s:%d" % [str(entry.get("label", "")), ttxt, 1 if _as_bool(entry.get("is_spring_tide")) else 0])
 	var cd_min: int = -1 if (typhoon or flats_ok) else _low_tide_countdown_minutes(state)
-	var cd_bucket: int = (cd_min / 10) if cd_min > 0 else -1
 	var sig := "%d|%d|%d|%d|%d|%d|%s|%s|%s" % [
 		1 if typhoon else 0,
 		1 if spring else 0,
 		1 if flats_ok else 0,
 		1 if has_eco else 0,
 		eco_pct,
-		cd_bucket,
+		cd_min,
 		eco_grade,
-		tide_hint,
+		tide_hint + low_time + str(roundi(_tide_bar.value * 100.0)),
 		";".join(fc_parts),
 	]
 	if sig == _tide_meta_sig:
 		return
 	_tide_meta_sig = sig
-	var cd_short: String = _format_low_tide_countdown(cd_min, false)
 	var eco_short := "生态 %d%%" % eco_pct
-	var eco_full := "生态 %d%%%s" % [eco_pct, ("(" + eco_grade + ")") if not eco_grade.is_empty() else ""]
 	var bar_style := 3 if typhoon else 2 if spring else 1 if flats_ok else 0
 	if bar_style != _tide_bar_style and is_instance_valid(_tide_bar):
 		_tide_bar_style = bar_style
-		var bar_col := RUST if bar_style == 3 else Color("d68a2c") if bar_style == 2 else Color("4a9980") if bar_style == 1 else Color("5b9ab3")
+		var bar_col := IslandUI.PEACH if bar_style == 3 else Color("f2ba62") if bar_style == 2 else Color("6ed2b5") if bar_style == 1 else Color("56b9c1")
 		_tide_bar.add_theme_stylebox_override("fill", _box(bar_col))
 		if is_instance_valid(_tide_accent_stripe):
 			_tide_accent_stripe.color = bar_col
 	var meta := ""
 	var meta_col := MUTED
 	if typhoon:
-		meta = "台风禁滩" + (" · " + eco_full if has_eco else "")
+		meta = "台风禁滩" + (" · " + eco_short if has_eco else "")
 		meta_col = RUST
+	elif TideNotes.early_rise(state):
+		meta = "初涨 · 近岸可赶海" + (" · " + eco_short if has_eco else "")
+		meta_col = ACCENT
+	elif flats_ok and TideNotes.rising(state):
+		meta = "涨潮中 · 留意回程" + (" · " + eco_short if has_eco else "")
+		meta_col = RUST
+	elif not flats_ok and low_time.begins_with("明日"):
+		meta = "明日低潮 " + low_time.trim_prefix("明日 ") + (" · " + eco_short if has_eco else "")
 	elif spring:
-		var lead := "★大潮可赶海" if flats_ok else (("★大潮 " + low_time + ("(" + cd_short + ")" if not cd_short.is_empty() else "")) if not low_time.is_empty() else "★天文大潮")
+		var lead := "★大潮可赶海" if flats_ok else "★大潮"
+		if not flats_ok and not low_time.is_empty(): lead += " 低潮 " + low_time
 		meta = lead + (" · " + eco_short if has_eco else "")
 		meta_col = ACCENT
 	elif flats_ok:
-		meta = "可下滩赶海" + (" · " + eco_full if has_eco else "")
+		meta = "可下滩赶海" + (" · " + eco_short if has_eco else "")
 		meta_col = Color("3b7534")
 	else:
-		var lead := (("低潮 " + low_time + ("(" + cd_short + ")" if not cd_short.is_empty() else "")) if not low_time.is_empty() else "待退潮")
-		meta = lead + (" · " + (eco_short if not cd_short.is_empty() else eco_full) if has_eco else "")
+		var lead := "低潮 " + low_time if not low_time.is_empty() else "等潮退去"
+		meta = lead + (" · " + eco_short if has_eco else "")
 		meta_col = MUTED
 	_set_label_text(_tide_meta, meta)
+	meta_col = IslandUI.PEACH if meta_col == RUST else IslandUI.HONEY if meta_col == ACCENT else IslandUI.SKY
 	if meta_col != _tide_meta_col:
 		_tide_meta_col = meta_col
 		_tide_meta.add_theme_color_override("font_color", meta_col)
 	if is_instance_valid(_tide_sign):
-		_tide_sign.tooltip_text = _format_tide_tooltip(state)
+		_tide_sign.tooltip_text = "按 T 或点击查看潮笺\n" + _format_tide_tooltip(state)
 
 func show_day_summary(summary: Dictionary) -> void:
 	if not is_instance_valid(_day_summary_panel):
@@ -2804,6 +3122,7 @@ func dismiss_day_summary() -> void:
 		_day_summary_panel.visible = false
 
 func reset_session_ui() -> void:
+	set_tide_bell(false)
 	_book_tab = 0
 	_book_page = 0
 	_book_selected_key = ""
@@ -2840,7 +3159,7 @@ func reset_session_ui() -> void:
 	if is_instance_valid(_farm_progress):
 		_farm_progress.modulate = Color.WHITE
 	if is_instance_valid(_money):
-		_money.add_theme_color_override("font_color", INK)
+		_money.add_theme_color_override("font_color", IslandUI.HONEY)
 	_inventory_signature = ""
 	_last_inv_ref = []
 	_last_inv_hotbar = -1
@@ -2866,8 +3185,7 @@ func reset_session_ui() -> void:
 	dismiss_day_summary()
 	_objective_quests.clear()
 	_objective_sig = ""
-	if is_instance_valid(_objective_panel):
-		_objective_panel.visible = false
+	_hide_objectives()
 	if is_instance_valid(_notice_text):
 		_notice_text.text = ""
 	if is_instance_valid(_notice):
@@ -2901,14 +3219,58 @@ func set_quests_summary(quests: Array) -> void:
 	if not _state.is_empty():
 		_refresh_objectives(_state)
 
+func _room_guide(state: Dictionary) -> Array[String]:
+	var guide: Array[String] = []
+	match str(state.get("scene_key", "")):
+		"home":
+			guide.append("左上是床 · 右上是灶和工作台")
+			if _as_int(state.get("shipping_count")) > 0: guide.append("床边按 E 睡到明早看出货账单")
+			elif not _as_bool(state.get("flats_walkable")): guide.append("床边按 E 选 2，歇到下一次退潮")
+		"carpenter":
+			guide.append("正中看图纸 · 右边选木材")
+			if _as_bool(state.get("has_greenhouse")): guide.append("暖棚已建好 · 出门按 M 找它")
+		"shop": guide.append("正前方的柜台收购物资 · 按 E 看清单")
+		"saloon": guide.append("新鲜渔获可以在前面的酒柜换钱")
+		"museum": guide.append("正中是文物柜 · 右边是矿物柜")
+		"smith": guide.append("到铁砧旁按 E，看看能敲开什么")
+		"hall": guide.append("公所木牌上写着全村一起凑的东西")
+		"joja": guide.append("前方柜台可看会费和修复项目")
+		"coop", "barn": guide.append("靠近动物按 E 照料或收取产物")
+		"greenhouse": guide.append("四季都能种 · 选种子后靠近菜畦")
+	return guide
+
+func _hide_objectives() -> void:
+	if is_instance_valid(_objective_panel): _objective_panel.visible = false
+	if is_instance_valid(_objective_toggle): _objective_toggle.visible = false
+
+func _toggle_objectives() -> void:
+	if is_modal_open() or not _progress_guard_kind.is_empty() or _as_bool(_state.get("sitting")): return
+	_objective_enabled = not _objective_enabled
+	_refresh_objectives(_state)
+
 func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
-	if not is_instance_valid(_objective_panel):
+	if not is_instance_valid(_objective_panel): return
+	if is_modal_open() or not _progress_guard_kind.is_empty() or _as_bool(state.get("sitting")):
+		_hide_objectives()
 		return
-	if not _objective_enabled or is_modal_open() or not _progress_guard_kind.is_empty():
+	_objective_toggle.visible = true
+	var caption := "O  隐藏" if _objective_enabled else "O  目标"
+	if _objective_toggle.text != caption: _objective_toggle.text = caption
+	if not _objective_enabled:
 		_objective_panel.visible = false
 		return
 	var scan: Dictionary = summary if not summary.is_empty() else _scan_world_hud_summary(state)
 	var tips: Array[String] = []
+	var feast := str(state.get("festival_name",""))
+	if not feast.is_empty() and not _as_bool(state.get("festival_claimed")):
+		var hour := "已开场" if _as_bool(state.get("festival_open")) else "16:00 开场"
+		var missing := _as_int(state.get("festival_missing_slots"))
+		if missing > 0: tips.append("%s%s · 先腾 %d 格" % [feast,hour,missing])
+		else: tips.append("%s%s · M 找会场" % [feast,hour])
+	if feast in ["水母夜","灯会"] and _as_bool(state.get("festival_claimed")):
+		var sight := "水母" if feast == "水母夜" else "河灯"
+		var when := "天黑后" if _as_float(state.get("minute")) < 1080. else ""
+		tips.append("%s到堤上看%s · M 找座位" % [when,sight])
 	for q: Variant in _objective_quests:
 		if not q is Dictionary: continue
 		var qd := q as Dictionary
@@ -2918,8 +3280,17 @@ func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
 	var pending_skill: int = _as_int(state.get("pending_profession_skill"), -1)
 	if pending_skill >= 0:
 		tips.append("按 P 选择 %d 级海岸专精" % _as_int(state.get("pending_profession_tier"), 5))
-	if _as_bool(state.get("flats_walkable")):
-		tips.append("正在退潮 · 去北滩赶海拾贝")
+	if TideNotes.surge(state):
+		tips.append("台风禁滩 · 留在岸上")
+	elif _as_bool(state.get("flats_walkable")):
+		if TideNotes.rising(state) and not TideNotes.early_rise(state):
+			tips.append("潮水涨回来了 · 留意回程")
+		elif str(state.get("scene_key", "")) != "overworld" or _as_bool(state.get("in_boat")):
+			tips.append("北滩已露出 · 到岸上按 T 看潮笺")
+		elif not _as_array(state.get("rocks")).is_empty() and TideNotes.returned(state) == _as_array(state.get("rocks")).size():
+			tips.append("礁石都已归位 · 按 T 看小脚印")
+		else:
+			tips.append("北滩可赶海 · 按 T 寻找礁石")
 	if _as_bool(state.get("cart_today")):
 		tips.append("货郎今日到访村口（可购种/渔具）")
 	var raw_stamina: Variant = state.get("stamina")
@@ -2941,20 +3312,35 @@ func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
 	if hus_ready > 0:
 		tips.append("畜棚/鸡舍 %d 份产物待收取" % hus_ready)
 	var plot_ready := _as_int(scan.get("plot_ready"), 0)
-	if plot_ready > 0:
+	if plot_ready > 0 and not TideNotes.surge(state):
 		tips.append("潮间养殖架 %d 处已成熟" % plot_ready)
 	var orchard_trees := _as_int(scan.get("orchard_ready_trees"), _as_int(scan.get("orchard_ready"), 0))
 	var orchard_items := _as_int(scan.get("orchard_ready_items"), orchard_trees)
 	var orchard_hint := str(scan.get("orchard_hint", ""))
 	if orchard_items > 0:
 		if not orchard_hint.is_empty():
-			tips.append("果树 %d 棵(%d处)可收 · %s，靠近按E / M海图导航" % [orchard_trees, orchard_items, orchard_hint])
+			var fruit := _as_int(scan.get("orchard_fruit"))
+			var sap := _as_int(scan.get("orchard_sap"))
+			var line := "果树 %d 棵 · %d处可收" % [orchard_trees, orchard_items]
+			if fruit>0 and sap>0 and tips.size()<2:
+				line += "\n%d 棵有熟果，%d 碗树液已满" % [fruit,sap]
+			elif fruit==0 and sap>0:
+				line = "果树 %d 棵 · 树液 %d处可收" % [orchard_trees,sap]
+			tips.append(line+"\n%s · 按E采集，M海图" % orchard_hint)
 		else:
 			tips.append("果树 %d 棵(%d处)可收 · 靠近按E / M海图导航" % [orchard_trees, orchard_items])
 	if _as_bool(scan.get("pond_ready")):
 		tips.append("鱼塘已有鱼籽产物可收取")
 	if tips.is_empty():
 		tips.append("去主街告示板接委托，或西码头抛竿垂钓")
+	var guide := _room_guide(state)
+	if not guide.is_empty():
+		if TideNotes.surge(state): guide.append("台风禁滩 · 留在岸上")
+		elif _as_int(state.get("minute")) >= 1320: guide.append("夜深了，回小屋休息吧")
+		elif pending_skill >= 0: guide.append("按 P 选海岸专精")
+		elif TideNotes.ready(state):
+			guide.append("北滩已露出 · 出门按 T 看潮笺")
+		tips = guide
 	var shown: Array[String] = []
 	for i: int in range(mini(3, tips.size())):
 		shown.append("• " + tips[i])
@@ -2965,14 +3351,14 @@ func _refresh_objectives(state: Dictionary, summary: Dictionary = {}) -> void:
 		for i: int in range(_objective_lines.size()):
 			var lbl := _objective_lines[i]
 			if i < shown.size():
-				lbl.size.x = 260.0
+				lbl.size.x = 288.0
 				lbl.text = shown[i]
 				lbl.visible = true
 			else:
 				lbl.text = ""
 				lbl.visible = false
 		_objective_panel.visible = true
-		_objective_panel.size = Vector2(284.0, 0.0)
+		_objective_panel.size = Vector2(312.0, 0.0)
 		_objective_panel.reset_size()
 	else:
 		_objective_panel.visible = true
@@ -3019,12 +3405,12 @@ func _apply_notice_style(modal_open: bool, force: bool = false) -> void:
 			(_notice.get_child(0) as Control).custom_minimum_size.y = 24.0
 		_notice.size = Vector2(300.0, 32.0)
 	else:
-		_notice.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 3))
-		_notice_text.add_theme_color_override("font_color", INK)
+		_notice.add_theme_stylebox_override("panel", _island.frame("message", 12, 5))
+		_notice_text.add_theme_color_override("font_color", IslandUI.CREAM)
 		_notice_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if _notice.get_child_count() > 0:
 			(_notice.get_child(0) as Control).custom_minimum_size.y = 32.0
-		_notice.size = Vector2(620.0, 48.0)
+		_notice.size = Vector2(456.0, 42.0)
 
 func _apply_notice_layout(modal_open: bool, force_style: bool = false) -> void:
 	if not is_instance_valid(_notice):
@@ -3044,18 +3430,41 @@ func _apply_notice_layout(modal_open: bool, force_style: bool = false) -> void:
 		else:
 			_notice.position.y = 10.0
 	elif _notice_compact:
-		_notice.position.y = 20.0
+		_notice.position.y = _hud.position.y + 20.0
 	else:
-		var ny := 158.0
+		var ny := 20.0
 		if is_instance_valid(_day_summary_panel) and _day_summary_panel.visible:
 			ny = maxf(ny, _day_summary_panel.position.y + _day_summary_panel.size.y + 8.0)
 		elif is_instance_valid(_celebration_panel) and _celebration_panel.visible:
 			ny = maxf(ny, _celebration_panel.position.y + _celebration_panel.size.y + 8.0)
-		_notice.position.y = minf(ny, 530.0)
+		_notice.position.y = _hud.position.y + minf(ny, 530.0)
+
+func set_viewfinder(active: bool, guide: bool = true) -> void:
+	_root.visible = not active
+	_photo_guide.visible = active and guide
+	_guide_age = 0.0
+	if _photo_guide.visible: _align_photo_guide()
+
+func _align_photo_guide() -> void:
+	_photo_guide.scale = _root.scale
+	_photo_guide.size = Vector2(388,46)
+	var anchor := Vector2((_hud.size.x - _photo_guide.size.x) * .5, _hud.size.y - 90.0)
+	_photo_guide.position = (anchor * _root.scale).round()
+
+func show_route_message(destination: String) -> void:
+	show_message("正在前往：" + destination, true)
+	_route_message = true
+
+func finish_route_message() -> void:
+	if not _route_message: return
+	_route_message = false
+	_message_age = _message_duration
+	if is_instance_valid(_notice): _notice.visible = false
 
 func show_message(text: String, compact: bool = false) -> void:
 	if text.is_empty():
 		return
+	_route_message = false
 	_message_age = 0.0
 	_message_duration = 2.4 if compact else 5.0
 	_notice_compact = compact
@@ -3143,7 +3552,7 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 	_startup_layout_name = null
 	_startup_layout_desc = null
 	if is_instance_valid(_note_feedback_panel) and _note_feedback_panel.visible: _close_note_feedback(false)
-	if is_instance_valid(_objective_panel): _objective_panel.visible = false
+	_hide_objectives()
 	var selected_choice := ""
 	if _progress_guard_kind.is_empty():
 		_progress_guard_previous_focus = get_viewport().gui_get_focus_owner()
@@ -3187,6 +3596,7 @@ func show_progress_guard(kind: String, data: Dictionary = {}) -> void:
 		shade.size = DESIGN
 		shade.mouse_filter = Control.MOUSE_FILTER_STOP
 		_progress_guard_layer.add_child(shade)
+	_fit_window_backdrops()
 	var dimensions := Vector2(700, 580)
 	var panel := _paper(Vector2(290, 70), dimensions)
 	panel.name = "ProgressGuardPanel"
@@ -3385,12 +3795,19 @@ func close_modal() -> void:
 	_museum_controls.clear()
 	_fish_controls.clear()
 	_fish_detail_sig = ""
-	_fish_icon_badge = null
+	_fish_bin_button = null
+	_fish_water = null
+	_fish_score = null
+	_fish_help = null
+	_fish_detail = null
 	_fish_state = {}
 	_animal_controls.clear()
 	_supply_buttons.clear()
 	_supply_labels.clear()
 	_supply_icons.clear()
+	_tide_bell = null
+	_tide_bell_hint = null
+	_tide_actions.clear()
 	_book_tabs.clear()
 	_book_frame = null
 	_book_body = null
@@ -3415,8 +3832,18 @@ func close_modal() -> void:
 	_audio_error_heading = null
 	_audio_error_card = null
 	_skills_controls.clear()
+	_cast_controls.clear()
+	_workshop_controls.clear()
+	_kitchen = null
+	_shipping_book = null
+	_shipping_slip.clear()
+	_shipping_controls.clear()
+	_shipping_amount = null
+	_shipping_keep = null
+	_shipping_income = null
 	_map_view = null
 	_map_legend = null
+	_modal_caption = null
 	_restart_layout_name = null
 	_restart_layout_desc = null
 	_trade_summary = null
@@ -3468,30 +3895,53 @@ func _start_modal(kind: String) -> void:
 	_precast_panel.visible = false
 	if is_instance_valid(_money_delta_label):
 		_money_delta_label.visible = false
-	if is_instance_valid(_objective_panel):
-		_objective_panel.visible = false
+	_hide_objectives()
 
 func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64), dimensions: Vector2 = Vector2(1024, 588), close_action: Callable = Callable()) -> Control:
 	var panel := _paper(at, dimensions)
+	panel.add_theme_stylebox_override("panel", _island.frame("modal"))
 	_modal_layer.add_child(panel)
 	var content := Control.new()
 	content.custom_minimum_size = dimensions - Vector2(24, 16)
 	panel.add_child(content)
-	var heading := _label(title, 30, INK)
+	var mark: String = {
+		"tide_notes":"tide","bag":"basket","trade":"coin","map":"compass","shipping":"basket","shipping_book":"book","cast_space":"basket","workshop":"book",
+		"sleep":"moon","pause":"moon","animals":"paw","journal":"book",
+		"museum":"compass","quests":"book","hall":"book","craft":"basket",
+		"cook":"book","seeds":"basket","joja":"coin","skills":"compass",
+		"fishing":"ship","fishing_result":"ship","audio":"bell"
+	}.get(_modal,"")
+	var indent := 0.
+	if not mark.is_empty():
+		var seal := Panel.new()
+		seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seal.add_theme_stylebox_override("panel", _island.frame("seal",0,0))
+		_place(seal,content,Vector2(18,10),Vector2(52,52))
+		var glyph := TextureRect.new()
+		glyph.texture = _island.icon(mark)
+		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place(glyph,seal,Vector2(10,10),Vector2(32,32))
+		indent = 64.
+	var heading := _label(title, 30, Color("29394a"))
 	heading.clip_text = true
 	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_place(heading, content, Vector2(18, 12), Vector2(dimensions.x - 100, 48))
+	_place(heading, content, Vector2(18+indent, 12), Vector2(dimensions.x - 100 - indent, 48))
 	var sub := _label(subtitle, 16, MUTED)
 	sub.clip_text = true
 	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_place(sub, content, Vector2(20, 64), Vector2(dimensions.x - 110, 20))
+	_modal_caption = sub
+	_modal_caption_width = dimensions.x - 64
+	_place(sub, content, Vector2(20, 64), Vector2(_modal_caption_width, 20))
+	sub.tooltip_text = subtitle
+	sub.mouse_filter = Control.MOUSE_FILTER_PASS
+	_layout_fine_print()
 	var close := _button("×", close_action if close_action.is_valid() else close_modal)
 	close.add_theme_font_size_override("font_size", 24)
 	close.tooltip_text = "Esc 关闭"
 	_place(close, content, Vector2(dimensions.x - 76, 10), Vector2(48, 48))
-	_rule(content, Vector2(20, 91), dimensions.x - 64)
+	_maritime_rule(content, Vector2(20, 88), dimensions.x - 64)
 	if is_instance_valid(_notice) and _notice.visible:
 		_apply_notice_layout(true)
 	return content
@@ -3499,7 +3949,7 @@ func _modal_frame(title: String, subtitle: String, at: Vector2 = Vector2(128, 64
 func open_bag() -> void:
 	_start_modal("bag")
 	_selected = clampi(_selected, 0, 23)
-	var frame := _modal_frame("随身竹筐", "物品 · 工具 · 今日的收获")
+	var frame := _modal_frame("随身竹筐", "物品 · 工具 · 沿途的收获")
 	_bag_count = _label("", 24, ACCENT)
 	_bag_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_bag_count.clip_text = true
@@ -3536,7 +3986,10 @@ func open_bag() -> void:
 	_bag_sell_goods = _button("2  批量售卖可交易物品", func() -> void:
 		if _as_int(_state.get("trade_kind"), -1) == 1:
 			command.emit("sell", {"kind": 1}))
-	_bag_sell_goods.add_theme_font_size_override("font_size", 16)
+	for action: Button in [_bag_sell_fish, _bag_sell_goods]:
+		if _body_font: action.add_theme_font_override("font",_body_font)
+		action.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		action.add_theme_font_size_override("font_size", 18)
 	_bag_sell_goods.clip_text = true
 	_bag_sell_goods.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(_bag_sell_goods, frame, Vector2(304, 490), Vector2(284, 46))
@@ -3544,8 +3997,10 @@ func open_bag() -> void:
 	help_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
 	frame.add_child(help_bg)
-	var help := _label("方向键 / 点击选格\nE 选手持 · R 装备 · Tab 关闭\n装备后排物品会交换至快捷栏", 16, MUTED)
-	_place(help, frame, Vector2(618, 490), Vector2(350, 60))
+	var help := _label("方向键或点击选格   ·   Tab 关闭\nE 选为手持   ·   R 穿戴装备", 16, MUTED)
+	_body_copy(help)
+	help.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(help, frame, Vector2(626, 490), Vector2(342, 56))
 	_refresh_bag()
 
 func _build_bag_detail_pool() -> void:
@@ -3642,6 +4097,9 @@ func _build_bag_detail_pool() -> void:
 	_swap_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_swap_button.visible = false
 	_detail.add_child(_swap_button)
+	for label: Label in [category, quality_label, value_label, cap_label, fresh_label]:
+		_body_copy(label)
+		label.add_theme_font_size_override("font_size", 18)
 	_bag_detail_widgets = {
 		"empty_title": empty_title,
 		"empty_body": empty_body,
@@ -3785,7 +4243,10 @@ func _refresh_bag_detail(inventory: Array) -> void:
 	hero_row.visible = true
 	_set_label_text(name_label, str(item.get("name", "")))
 	name_label.visible = true
-	_set_label_text(quality_label, "%s  ·  %d 件" % [str(item.get("quality_name", "普通品质")), cnt])
+	var when := CatchLabel.date(item)
+	var quality_text := "%s  ·  %d 件" % [str(item.get("quality_name", "普通品质")), cnt]
+	if not when.is_empty(): quality_text += "  ·  " + when
+	_set_label_text(quality_label, quality_text)
 	quality_label.visible = true
 	var unit_val: int = _as_int(item.get("value"), 0)
 	if unit_val > 0:
@@ -3807,8 +4268,14 @@ func _refresh_bag_detail(inventory: Array) -> void:
 		cap_tag = "可装备（按 R 穿戴）"
 		cap_col = Color("4a7c7a")
 	elif is_edible:
-		cap_tag = "可食用（按 F 快速恢复）"
-		cap_col = Color("3f7a38")
+		var gain := _food_gain(item)
+		eat_btn.disabled = gain.is_empty()
+		eat_btn.text = "留着路上吃" if gain.is_empty() else "F  食用一份"
+		if not gain.is_empty(): cap_tag = "现在吃  ·  " + gain
+		elif _as_int(item.get("food_buff")) > 0: cap_tag = "已有同样的食效，暂时不用补充"
+		elif _as_int(item.get("hp")) > 0: cap_tag = "力气与气血已满"
+		else: cap_tag = "力气已满"
+		cap_col = MUTED if gain.is_empty() else Color("28643d")
 	if not cap_tag.is_empty():
 		_set_label_text(cap_label, cap_tag)
 		if cap_col != (_bag_detail_widgets["cap_col"] as Color):
@@ -3820,6 +4287,11 @@ func _refresh_bag_detail(inventory: Array) -> void:
 		cap_label.visible = false
 	var is_fresh: bool = _as_bool(item.get("fresh"))
 	var fresh_text: String = "新鲜渔获，适合尽早出售" if str(item.get("zhen_sale_status", "")) == "accepted" and is_fresh else ""
+	var kept := CatchLabel.forecast(item)
+	if not when.is_empty():
+		if str(item.get("zhen_sale_status","")) == "not_fresh":
+			fresh_text = "已过鲜货收购期，仍可装进出货箱。"
+		if not kept.is_empty(): fresh_text = kept if fresh_text.is_empty() else kept + "\n" + fresh_text
 	if not fresh_text.is_empty():
 		_set_label_text(fresh_label, fresh_text)
 		fresh_label.visible = true
@@ -3827,6 +4299,17 @@ func _refresh_bag_detail(inventory: Array) -> void:
 		_set_label_text(fresh_label, "")
 		fresh_label.visible = false
 	var growing_info := str(item.get("growing_info", ""))
+	if is_edible:
+		var capacity := "每份可补力气 %d" % _as_int(item.get("stamina"))
+		if _as_int(item.get("hp")) > 0: capacity += "、气血 %d" % _as_int(item.get("hp"))
+		var effect_name := str(item.get("food_buff_name", ""))
+		if not effect_name.is_empty():
+			var old_name := str(_state.get("food_buff_name", ""))
+			if old_name != "" and old_name != effect_name and _as_int(_state.get("food_buff_days")) > 0:
+				capacity += "。会替换现有食效「%s」。" % old_name
+			else:
+				capacity += "。%s持续 %d 天。" % [effect_name, _as_int(item.get("food_buff_days"))]
+		growing_info = capacity
 	if not growing_info.is_empty():
 		_set_label_text(growing_label, growing_info)
 		growing_label.visible = true
@@ -3853,13 +4336,251 @@ func _activate_selected() -> void:
 func set_portrait_provider(provider: Callable) -> void:
 	_portraits = provider
 
+func _tide_sign_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_tide_sign.accept_event()
+		if not is_modal_open(): command.emit("tide_notes", {})
+
+func _tide_line(frame: Control, text: String, at: Vector2, width: float, color: Color, font_size: int = 24) -> Label:
+	var line := _label(text, font_size, color)
+	line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(line, frame, at, Vector2(width, 32 if font_size >= 18 else 20))
+	return line
+
+func set_tide_bell(armed: bool) -> void:
+	if is_instance_valid(_tide_shortcut):
+		_tide_shortcut.text = "T 潮铃已挂" if armed else "T 看潮笺"
+	if not is_instance_valid(_tide_bell) or _tide_bell.disabled: return
+	_tide_bell.text = "R  摘下潮铃" if armed else "R  挂上潮铃"
+	_tide_bell_hint.text = "已挂好，能赶海时响一次 · 读档后取消" if armed else "本次游玩中，能赶海时提醒一次"
+
+func show_tide_notes(s: Dictionary, note: Dictionary, armed: bool) -> void:
+	if is_modal_open(): return
+	_start_modal("tide_notes")
+	var weather := TideNotes.weather_label(s)
+	var sub := "%s   ·   %s   ·   %s   ·   滩涂生态 %d%%" % [s.get("clock", ""), weather, TideNotes.phase(s), _as_int(s.get("ecology_percent"))]
+	var frame := _modal_frame("外婆的看潮笺", sub, Vector2(140, 60), Vector2(1000, 600))
+	frame.name = "TideNotes"
+	_tide_bell = _button("北滩已露出", func() -> void: command.emit("tide_bell", {}))
+	_tide_bell.icon = _island.icon("bell")
+	_tide_bell.disabled = not armed and TideNotes.ready(s)
+	_place(_tide_bell, frame, Vector2(665, 10), Vector2(210, 48))
+	_tide_bell_hint = _tide_line(frame, "涨潮后可再挂铃", Vector2(530, 64), 345, MUTED, 12)
+	_tide_bell_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	set_tide_bell(armed)
+	var edge := Panel.new()
+	edge.add_theme_stylebox_override("panel", _island.frame("nav",0,0))
+	_place(edge, frame, Vector2(20, 106), Vector2(500, 224))
+	var coast := TidePostcard.new()
+	coast.setup(s)
+	_place(coast, frame, Vector2(24, 110), Vector2(492, 216))
+
+	var sea_ink := Color("275d61")
+	_tide_line(frame, "三日低潮", Vector2(546, 103), 160, sea_ink)
+	_tide_line(frame, "每日选记一次", Vector2(787, 109), 164, MUTED, 12).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var entries := _as_array(s.get("tide_forecast"))
+	for i: int in range(3):
+		var day := _as_dict(entries[i]) if i < entries.size() else {}
+		var y := 148 + i * 44
+		var passed := TideNotes.elapsed(day, s)
+		var mark := str(day.get("time_text", "—"))
+		var stamp := "大潮" if _as_bool(day.get("is_spring_tide")) else "常潮"
+		if day.is_empty(): stamp = ""
+		if passed: stamp = "已过"
+		if i == 0 and TideNotes.surge(s): stamp = "禁滩"
+		var day_text: String = ["今日", "明日", "后日"][i]
+		if day.has("season_name") and day.has("season_day"):
+			day_text += "  %s%d日" % [day.season_name, _as_int(day.season_day)]
+		var print_ink := MUTED if passed else INK
+		_tide_line(frame, day_text, Vector2(546, y), 182, print_ink)
+		_tide_line(frame, mark, Vector2(738, y), 93, print_ink)
+		_tide_line(frame, stamp, Vector2(858, y), 94, ACCENT if stamp in ["大潮","禁滩"] else MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_rule(frame, Vector2(546, y + 36), 405)
+	var upcoming := TideNotes.next_low(s)
+	var status := "下次低潮约 " + upcoming if not upcoming.is_empty() else "看潮线，等水退"
+	if TideNotes.surge(s): status = "台风禁滩，留在岸上"
+	elif TideNotes.early_rise(s): status = "潮水初涨，留在近岸"
+	elif TideNotes.rising(s) and _as_bool(s.get("flats_walkable")): status = "正在涨潮，留意回程"
+	_tide_line(frame, status, Vector2(546, 292), 410, sea_ink)
+
+	var paper := Panel.new()
+	paper.add_theme_stylebox_override("panel", _island.frame("book"))
+	_place(paper, frame, Vector2(20, 346), Vector2(934, 132))
+	_tide_line(frame, str(note.title), Vector2(40, 356), 440, ACCENT)
+	var returned := TideNotes.returned(s)
+	if returned > 0:
+		var stamp := "礁石归位  %d / %d" % [returned, _as_array(s.get("rocks")).size()]
+		_tide_line(frame, stamp, Vector2(504, 362), 240, sea_ink, 12).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tide_line(frame, "——  外婆", Vector2(780, 362), 150, MUTED, 12).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var message := _label(str(note.lines), 24, INK)
+	message.add_theme_constant_override("line_spacing", 4)
+	_place(message, frame, Vector2(40, 396), Vector2(890, 72))
+
+	var target := _as_dict(note.get("target"))
+	var go := _button(str(note.action) if not target.is_empty() else "收好潮笺", func() -> void:
+		if _modal != "tide_notes" or not _progress_guard_kind.is_empty(): return
+		if target.is_empty(): close_modal()
+		else: command.emit("map_walk", target), true)
+	go.icon = _island.icon("ship")
+	var book := _button("翻开相关手账", func() -> void:
+		if _modal == "tide_notes": command.emit("tide_journal", {"key": note.page}))
+	book.icon = _island.icon("book")
+	var chart := _button("查看海图", show_map)
+	chart.icon = _island.icon("map")
+	_place(go, frame, Vector2(20, 494), Vector2(340, 50))
+	_place(book, frame, Vector2(376, 494), Vector2(308, 50))
+	_place(chart, frame, Vector2(700, 494), Vector2(254, 50))
+	_tide_actions = [go, book, chart, _tide_bell]
+	_tide_line(frame, "Tab / 左右键  选择      Enter  确定      T / Esc  收起      到达后按 E 互动", Vector2(20, 552), 934, MUTED, 12).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	go.grab_focus()
+
+func _layout_prompt_text() -> void:
+	if not is_instance_valid(_shipping_hint): return
+	var screen := get_viewport().get_stretch_transform() * _root.get_global_transform_with_canvas()
+	var ratio := clampf(screen.x.length(), 0.75, 1.0)
+	# A 12 px Fusion Pixel glyph occupies a 16 px line. Even a single
+	# missing pixel makes a wrapped Label silently hide the entire line.
+	var line_height := maxf(16.0, floorf(20.0 * ratio))
+	var width := floorf(282.0 * ratio)
+	_prompt_text.scale = Vector2.ONE / ratio
+	_prompt_text.position.y = 20.0 - line_height / ratio
+	_prompt_text.size = Vector2(width, line_height if _shipping_hint.visible else 2.0 * line_height)
+	_shipping_hint.position = Vector2(0, 20)
+	_shipping_hint.scale = _prompt_text.scale
+	_shipping_hint.size = Vector2(width, line_height)
+
+# At 960×540 a 12px glyph would lose three rows of strokes. Lay the chart
+# and fine print out in physical pixels, keeping the same screen footprint.
+func _layout_fine_print() -> void:
+	var to_screen := get_viewport().get_stretch_transform() * _root.get_global_transform_with_canvas()
+	var ratio := clampf(to_screen.x.length(), 0.75, 1.0)
+	_layout_prompt_text()
+	if is_instance_valid(_notice_text):
+		_notice_text.anchor_right = ratio
+		_notice_text.anchor_bottom = ratio
+		_notice_text.scale = Vector2.ONE / ratio
+	if is_instance_valid(_modal_caption):
+		_modal_caption.scale = Vector2.ONE / ratio
+		_modal_caption.size = Vector2(floorf(_modal_caption_width*ratio),maxf(16.0,floorf(20.0*ratio)))
+	if is_instance_valid(_fish_help) and is_instance_valid(_fish_detail):
+		_fish_help.scale = Vector2.ONE / ratio
+		_fish_help.size = (Vector2(828, 36) * ratio).floor()
+		_fish_detail.scale = _fish_help.scale
+		_fish_detail.size = (Vector2(792, 88) * ratio).floor()
+	if not is_instance_valid(_map_view) or not is_instance_valid(_map_legend):
+		return
+	_map_view.scale = Vector2.ONE / ratio
+	_map_view.size = (Vector2(928, 466) * ratio).floor()
+	_map_legend.scale = _map_view.scale
+	_map_legend.size = (Vector2(928, 24) * ratio).floor()
+
+func show_cast_space(offer: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("cast_space")
+	_cast_controls = preload("res://CastSpace.gd").layout(self, offer, _state.inventory)
+
+func show_workshop(offer: Dictionary, art: Texture2D = null) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("workshop")
+	var picture: Texture2D = art if art else _island.icon("bell")
+	_workshop_controls = preload("res://WorkshopSlip.gd").layout(self, offer, picture)
+
+func show_shipping_book(book: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	if _modal == "shipping_book" and _shipping_book != null:
+		_shipping_book.update(book)
+		return
+	_start_modal("shipping_book")
+	_shipping_book = ShippingBook.new()
+	_shipping_book.attach(self, book)
+
+func _shipping_step(quantity: int) -> void:
+	if _modal != "shipping": return
+	var count: int = _shipping_slip.count
+	var limit := int(_shipping_slip.get("limit", count))
+	_shipping_quantity = clampi(quantity, 1, limit)
+	_shipping_amount.text = str(_shipping_quantity)
+	_shipping_amount.add_theme_font_size_override("font_size", 24 if _shipping_quantity > 99999999 else 36)
+	_shipping_keep.text = "留在身上  %d 件" % (count - _shipping_quantity)
+	_shipping_income.text = "预计收入  %d 金" % (_shipping_quantity * int(_shipping_slip.unit_price))
+	for line: Label in [_shipping_keep, _shipping_income]:
+		var long_total := _font != null and _font.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x > line.size.x
+		line.add_theme_font_size_override("font_size", 12 if long_total else 24)
+	_shipping_controls[0].disabled = _shipping_quantity == 1
+	_shipping_controls[1].disabled = _shipping_quantity == limit
+	_shipping_controls[2].disabled = _shipping_quantity == limit
+	_shipping_controls[2].text = "最多" if limit < count else "全部"
+
+func _cancel_shipping() -> void:
+	if _modal == "shipping": command.emit("shipping_close", {})
+
+func _submit_shipping() -> void:
+	if _modal != "shipping" or not _progress_guard_kind.is_empty() or _shipping_slip.is_empty(): return
+	command.emit("ship_amount", {"token": _shipping_slip.token, "quantity": _shipping_quantity})
+
+func show_shipping(offer: Dictionary) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	_start_modal("shipping")
+	_shipping_slip = offer.duplicate()
+	var frame := _modal_frame("出货箱", "左右键选数量   Home 一件   End 全部   Enter 确定   Esc 取消", Vector2(280, 143), Vector2(720, 434), _cancel_shipping)
+	frame.name = "ShippingSlip"
+	var paper := Panel.new()
+	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	paper.add_theme_stylebox_override("panel", _island.frame("book"))
+	_place(paper, frame, Vector2(20, 104), Vector2(656, 114))
+	var icon := TextureRect.new()
+	icon.texture = _icon(int(offer.icon))
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(icon, paper, Vector2(18, 21), Vector2(72, 72))
+	var name_line := _tide_line(paper, str(offer.name), Vector2(108, 20), 254, INK)
+	name_line.clip_text = true
+	name_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_line.tooltip_text = str(offer.name)
+	name_line.mouse_filter = Control.MOUSE_FILTER_PASS
+	_tide_line(paper, "%s  ·  每件 %d 金" % [str(offer.quality_name), int(offer.unit_price)], Vector2(108, 61), 290, MUTED)
+	_shipping_income = _tide_line(paper, "", Vector2(314, 20), 320, Color("205052"))
+	_shipping_keep = _tide_line(paper, "", Vector2(324, 61), 310, INK)
+	for line: Label in [_shipping_income, _shipping_keep]:
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var decrease := _button("−", func() -> void: _shipping_step(_shipping_quantity - 1))
+	var increase := _button("+", func() -> void: _shipping_step(_shipping_quantity + 1))
+	var all := _button("全部", func() -> void: _shipping_step(int(_shipping_slip.count)))
+	_tide_line(frame, "装入数量", Vector2(30, 244), 128, INK)
+	_place(decrease, frame, Vector2(164, 232), Vector2(76, 56))
+	_shipping_amount = _label("", 28, INK)
+	_shipping_amount.clip_text = true
+	_shipping_amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_shipping_amount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(_shipping_amount, frame, Vector2(244, 231), Vector2(172, 56))
+	_place(increase, frame, Vector2(420, 232), Vector2(76, 56))
+	_place(all, frame, Vector2(514, 232), Vector2(162, 56))
+	if shipping_book_available and offer.has("shipping_capacity"):
+		var note := "已用 %d / %d 格  ·  次日结账前可取回" % [offer.shipping_used, offer.shipping_capacity]
+		_tide_line(frame, note, Vector2(30, 295), 483, Color("205052"))
+		var book := _button("B 理货", func() -> void: command.emit("shipping_book", {}))
+		book.custom_minimum_size.y = 36
+		_place(book, frame, Vector2(514, 292), Vector2(162, 40))
+	else:
+		_tide_line(frame, "次日自动结账。", Vector2(30, 295), 640, INK)
+	var cancel := _button("取消", _cancel_shipping)
+	var pack := _button("确定装箱", _submit_shipping, true)
+	_place(cancel, frame, Vector2(20, 338), Vector2(300, 58))
+	_place(pack, frame, Vector2(338, 338), Vector2(338, 58))
+	_shipping_controls.assign([decrease, increase, all, cancel, pack])
+	_shipping_step(1)
+	pack.grab_focus()
+
 func show_map() -> void:
 	if not _progress_guard_kind.is_empty(): return
 	_start_modal("map")
-	var frame := _modal_frame("潮间村海图", "红点：当前  ·  青点：乡邻  ·  点击地标或 Tab/方向键+Enter 导航  ·  M / Esc 返回", Vector2(140, 48), Vector2(1000, 628))
+	var frame := _modal_frame("潮间村海图", "点击地标或人名寻路  ·  Tab 或方向键切换  ·  Enter 出发  ·  M / Esc 返回", Vector2(140, 48), Vector2(1000, 628))
 	_map_view = CoastalMapSource.new()
 	_map_view.setup(_font)
 	_map_view.navigate_to.connect(func(wpos: Vector2, label: String) -> void: command.emit("map_walk", {"pos": wpos, "label": label}))
+	_map_view.visit_resident.connect(func(id: int, wpos: Vector2, label: String) -> void:
+		command.emit("map_walk", {"pos":wpos, "label":label, "resident":id}))
 	_map_view.map_blocked.connect(func(msg: String) -> void: show_message(msg))
 	_place(_map_view, frame, Vector2(24, 108), Vector2(928, 466))
 	_map_view.set_state(_state)
@@ -3869,6 +4590,7 @@ func show_map() -> void:
 	_map_legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_map_legend.tooltip_text = _format_tide_tooltip(_state)
 	_place(_map_legend, frame, Vector2(24, 582), Vector2(928, 24))
+	_layout_fine_print()
 
 func show_dialog(data: Dictionary) -> void:
 	_start_modal("dialog")
@@ -5317,95 +6039,67 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_pointer_axis = 0
 	_fish_focus_keys.clear()
 	_fish_axis = 0
-	var frame := _modal_frame("钓鱼", "稳住鱼影，让它留在绿条内", Vector2(150, 50), Vector2(980, 620), _cancel_fishing)
-	var detail_card := _paper(Vector2(28, 98), Vector2(864, 112), PAPER_LIGHT)
-	detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	detail_card.add_theme_stylebox_override("panel", _flat_box(PAPER_LIGHT, NAUTICAL_SLATE, 2, 3, 5, 3, Vector2(1, 2), SEPIA_SHADOW, 12, 8, 12, 8))
-	frame.add_child(detail_card)
-	_fish_detail = _label("", 16, MUTED)
-	_fish_detail.add_theme_font_size_override("font_size", 16)
-	_fish_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_fish_detail.clip_text = true
-	_place(_fish_detail, frame, Vector2(35, 103), Vector2(850, 105))
+	var water := _as_int(state.get("water"), -1)
+	var headings := ["海湾垂钓", "河畔垂钓", "湖边垂钓", "洞中垂钓", "水道垂钓", "荒滩垂钓"]
+	var heading: String = headings[water] if water >= 0 and water < headings.size() else "垂钓"
+	var frame := _modal_frame(heading, "移动绿框套住鱼影中间的金线，稳到 55% 后按 E 起网。", Vector2(150, 50), Vector2(980, 620), _cancel_fishing)
 	_fish_track = Control.new()
 	_fish_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_fish_track, frame, Vector2(55, 215), Vector2(820, 38))
+	_place(_fish_track, frame, Vector2(68, 111), Vector2(820, 144))
 	_fish_zone_tint = -1
 	_fish_progress_gold = -1
-	_fish_last_pos = 0.5
 	var rim := Panel.new()
+	rim.add_theme_stylebox_override("panel", _box(Color("c07b41"), Color("613c32"), 3))
 	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rim.add_theme_stylebox_override("panel", _flat_box(Color("4f3422"), GOLD, 2, 2, 5, 4, Vector2(0, 2), SEPIA_SHADOW, 0, 0, 0, 0))
-	_place(rim, _fish_track, Vector2(-5, -5), _fish_track.size + Vector2(10, 10))
-	var rivet_positions: Array[Vector2] = [Vector2(-3, -3), Vector2(_fish_track.size.x - 1, -3), Vector2(-3, _fish_track.size.y - 1), Vector2(_fish_track.size.x - 1, _fish_track.size.y - 1)]
-	for rivet_pos: Vector2 in rivet_positions:
-		var rivet := ColorRect.new()
-		rivet.color = GOLD.lightened(0.26)
-		rivet.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_place(rivet, _fish_track, rivet_pos, Vector2(4, 4))
-	var background := ColorRect.new()
-	background.color = Color("174b66")
+	_place(rim, _fish_track, Vector2(-7, -7), _fish_track.size + Vector2(14, 14))
+	var plate := preload("res://FishingPlate.gd").new()
+	var now := _as_int(_state.get("minute"), 720)
+	var background := TextureRect.new()
+	background.texture = plate.seabed(water, now < 315 or now >= 1150)
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(background, _fish_track, Vector2.ZERO, _fish_track.size)
-	var mid_band := ColorRect.new()
-	mid_band.color = Color("2b7794")
-	mid_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(mid_band, _fish_track, Vector2(0, 6), Vector2(_fish_track.size.x, 18))
-	var deep_band := ColorRect.new()
-	deep_band.color = Color("11394f")
-	deep_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(deep_band, _fish_track, Vector2(0, _fish_track.size.y - 7), Vector2(_fish_track.size.x, 7))
-	var surf_rim := ColorRect.new()
-	surf_rim.color = Color("86d0e0")
-	surf_rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(surf_rim, _fish_track, Vector2.ZERO, Vector2(_fish_track.size.x, 4))
-	var tick_fracs: Array[float] = [0.25, 0.50, 0.75]
-	for tick_frac: float in tick_fracs:
-		var tick := ColorRect.new()
-		tick.color = Color(0.82, 0.94, 0.98, 0.30)
-		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_place(tick, _fish_track, Vector2(_fish_track.size.x * tick_frac - 1.0, _fish_track.size.y - 9.0), Vector2(2.0, 9.0))
 	_fish_zone = ColorRect.new()
-	_fish_zone.color = Color("5dd174")
 	_fish_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(_fish_zone, _fish_track, Vector2.ZERO, Vector2.ZERO)
 	_fish_marker_outline = ColorRect.new()
-	_fish_marker_outline.color = Color("36271b")
+	_fish_marker_outline.color = Color("322730")
 	_fish_marker_outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_fish_marker_outline, _fish_track, Vector2.ZERO, Vector2(12, 38))
+	_place(_fish_marker_outline, _fish_track, Vector2.ZERO, Vector2(12, 144))
 	_fish_marker = ColorRect.new()
-	_fish_marker.color = Color("f4cf69")
+	_fish_marker.color = Color("ffd35c")
 	_fish_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_fish_marker, _fish_track, Vector2.ZERO, Vector2(8, 38))
-	_fish_icon_badge = null
-	var fish_tex: Texture2D = _icon(8)
-	if fish_tex != null:
-		_fish_icon_badge = TextureRect.new()
-		_fish_icon_badge.texture = fish_tex
-		_fish_icon_badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_fish_icon_badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_fish_icon_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_place(_fish_icon_badge, _fish_track, Vector2(0, 5), Vector2(28, 28))
+	_place(_fish_marker, _fish_track, Vector2.ZERO, Vector2(8, 144))
+	_fish_water = preload("res://FishingWater.gd").new()
+	_place(_fish_water, _fish_track, Vector2.ZERO, _fish_track.size)
+	_fish_water.setup(plate)
 	_fish_progress = ProgressBar.new()
 	_fish_progress.min_value = 0.0
 	_fish_progress.max_value = 1.0
-	_fish_progress.show_percentage = true
-	_place(_fish_progress, frame, Vector2(55, 260), Vector2(820, 24))
+	_fish_progress.step = 0.0
+	# Godot rounds 54.75% up to 55%. At that point Core will still
+	# release the fish. The number and the button share Core's decision.
+	_fish_progress.show_percentage = false
+	_fish_progress.add_theme_stylebox_override("background", _box(Color("433434")))
+	_place(_fish_progress, frame, Vector2(68, 274), Vector2(820, 22))
 	_fish_threshold_mark = ColorRect.new()
-	_fish_threshold_mark.color = Color("ffd86b")
+	_fish_threshold_mark.color = Color("ffe29a")
 	_fish_threshold_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_fish_threshold_mark, frame, Vector2(55.0 + 820.0 * 0.55 - 1.0, 258.0), Vector2(2.0, 28.0))
-	_fish_status_bg = _paper(Vector2(48, 288), Vector2(834, 34), PAPER_LIGHT)
+	_place(_fish_threshold_mark, _fish_progress, Vector2(449, -1), Vector2(4, 24))
+	_fish_status_bg = _paper(Vector2(60, 310), Vector2(836, 48), PAPER_LIGHT)
 	_fish_status_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_fish_status_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 2))
 	frame.add_child(_fish_status_bg)
 	_fish_status_tone = -1
-	_fish_status = _label("", 16, INK)
-	_fish_status.add_theme_font_size_override("font_size", 16)
+	_fish_status = _label("", 24, INK)
 	_fish_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_fish_status.clip_text = true
 	_fish_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_place(_fish_status, frame, Vector2(55, 290), Vector2(820, 30))
+	_place(_fish_status, frame, Vector2(82, 312), Vector2(644, 42))
+	_fish_score = _label("", 24, INK)
+	_fish_score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fish_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_place(_fish_score, frame, Vector2(722, 312), Vector2(148, 42))
 	_fish_up = _button("按住 → / D", func() -> void: pass)
 	_fish_down = _button("按住 ← / A", func() -> void: pass)
 	_fish_up.button_down.connect(func() -> void: _fishing_pointer(1))
@@ -5414,29 +6108,33 @@ func show_fishing(state: Dictionary) -> void:
 	_fish_down.button_up.connect(func() -> void: _fishing_pointer(0))
 	_fish_up.mouse_exited.connect(func() -> void: _fishing_pointer(0))
 	_fish_down.mouse_exited.connect(func() -> void: _fishing_pointer(0))
-	_place(_fish_down, frame, Vector2(55, 338), Vector2(250, 48))
-	_place(_fish_up, frame, Vector2(320, 338), Vector2(250, 48))
-	_fish_confirm = _button("E / Enter  起网", _confirm_fishing)
+	_place(_fish_down, frame, Vector2(66, 374), Vector2(190, 56))
+	_place(_fish_up, frame, Vector2(268, 374), Vector2(190, 56))
+	_fish_confirm = _button("E  起网", _confirm_fishing)
 	_fish_cancel = _button("Esc  收竿", _cancel_fishing)
-	_place(_fish_confirm, frame, Vector2(585, 338), Vector2(290, 48))
-	_place(_fish_cancel, frame, Vector2(55, 405), Vector2(820, 48))
-	var help_card := _paper(Vector2(48, 464), Vector2(834, 82), PAPER_LIGHT)
-	help_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
-	frame.add_child(help_card)
-	var help := _label("← / A 向左 · → / D 向右 · 黄线为鱼影\nE 起网 · Enter 操作焦点 · 未达 55% 逃鱼 · 满条自动", 16, MUTED)
-	help.name = "FishingHelp"
-	help.add_theme_font_size_override("font_size", 16)
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	help.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.clip_text = true
-	_place(help, frame, Vector2(55, 468), Vector2(820, 75))
+	_place(_fish_confirm, frame, Vector2(470, 374), Vector2(228, 56))
+	_place(_fish_cancel, frame, Vector2(710, 374), Vector2(180, 56))
+	_fish_help = _label("← / A 向左     → / D 向右      E 起网      Enter 操作焦点      满条自动收网", 12, MUTED)
+	_fish_help.name = "FishingHelp"
+	_fish_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fish_help.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fish_help.clip_text = true
+	_place(_fish_help, frame, Vector2(64, 438), Vector2(828, 36))
+	var detail_card := _paper(Vector2(60, 481), Vector2(836, 98), PAPER_LIGHT)
+	detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail_card.add_theme_stylebox_override("panel", _box(Color("f7d79e"), Color("be7d48"), 2))
+	frame.add_child(detail_card)
+	_fish_detail = _label("", 12, INK)
+	_fish_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fish_detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fish_detail.clip_text = true
+	_place(_fish_detail, frame, Vector2(82, 485), Vector2(792, 88))
+	_layout_fine_print()
 	_fish_error_scroll = ScrollContainer.new()
 	_fish_error_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_fish_error_scroll.focus_mode = Control.FOCUS_NONE
 	_fish_error_scroll.visible = false
-	_place(_fish_error_scroll, frame, Vector2(55, 548), Vector2(820, 38))
+	_place(_fish_error_scroll, frame, Vector2(68, 438), Vector2(820, 38))
 	_fish_error_text = _label("", 18, RUST)
 	_fish_error_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_fish_error_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5473,19 +6171,29 @@ func update_fishing_state(state: Dictionary) -> void:
 		_fish_marker.position = Vector2(clampf(float(fish) * width - 4.0, 0.0, width - 8.0), 0)
 		_fish_marker_outline.position = Vector2(clampf(_fish_marker.position.x - 2.0, 0.0, width - 12.0), 0)
 		_fish_progress.value = float(progress)
+		var permitted: Variant = _fish_number(state, "confirm_threshold")
+		var threshold := float(permitted) if permitted != null and permitted > 0.0 and permitted <= 1.0 else 0.55
+		_fish_threshold_mark.position.x = width * threshold - 2.0
+		var threshold_percent := roundi(threshold * 100.0)
+		var percent := floori(float(progress) * 100.0)
+		if state.get("can_confirm") is bool and state.get("paused") != true and state.get("active") == true:
+			percent = maxi(threshold_percent, percent) if can_confirm else mini(threshold_percent - 1, percent)
+		_set_label_text(_fish_score, "%d%%" % percent)
 		var inside_i := 1 if inside else 0
 		if inside_i != _fish_zone_tint:
 			_fish_zone_tint = inside_i
-			_fish_zone.color = Color("5dd174") if inside_i == 1 else Color("c78846")
+			_fish_zone.color = Color("56e99b73") if inside else Color("ff91403d")
 		var gold_i := 1 if can_confirm else 0
 		if gold_i != _fish_progress_gold:
 			_fish_progress_gold = gold_i
-			_fish_progress.add_theme_stylebox_override("fill", _box(GOLD if gold_i == 1 else Color("5b9c54")))
-		if is_instance_valid(_fish_icon_badge):
-			_fish_icon_badge.position = Vector2(clampf(_fish_marker.position.x - 10.0, 0.0, width - 28.0), 5.0)
-			if absf(float(fish) - _fish_last_pos) > 0.002:
-				_fish_icon_badge.flip_h = float(fish) < _fish_last_pos
-			_fish_last_pos = float(fish)
+			_fish_progress.add_theme_stylebox_override("fill", _box(Color("cb7927") if can_confirm else Color("227465")))
+			_fish_confirm.add_theme_stylebox_override("normal", _island.frame("primary" if can_confirm else "key"))
+			_fish_confirm.add_theme_stylebox_override("hover", _island.frame("primary_glow" if can_confirm else "key_glow"))
+			for tone_key: String in ["font_color", "font_focus_color", "font_hover_color"]:
+				_fish_confirm.add_theme_color_override(tone_key, IslandUI.CREAM if can_confirm else Color("732d20"))
+		_fish_water.show_swim(float(left)*width, float(right)*width, float(fish)*width, inside, can_confirm, state.get("paused")==true or state.get("active")!=true)
+	else:
+		_fish_score.text = ""
 	_fish_state = state
 	var paused: bool = _as_bool(state.get("paused"))
 	var active: bool = _as_bool(state.get("active"))
@@ -5494,14 +6202,31 @@ func update_fishing_state(state: Dictionary) -> void:
 		tone = 2 if can_confirm else 1 if inside else 0
 	if tone != _fish_status_tone and is_instance_valid(_fish_status_bg):
 		_fish_status_tone = tone
-		_fish_status_bg.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD if tone == 2 else Color("5dd174") if tone == 1 else WOOD, 2))
+		var border := Color("ad6727") if tone == 2 else Color("307360") if tone == 1 else Color("a15332")
+		var tint := Color("ffdc90") if tone == 2 else Color("ddedc7") if tone == 1 else Color("fbe4c6")
+		_fish_status_bg.add_theme_stylebox_override("panel", _box(tint, border, 2))
 	if paused or not valid or not active: release_fishing_controls()
 	_fish_up.disabled = paused or not valid or not active
 	_fish_down.disabled = paused or not valid or not active
 	_fish_confirm.disabled = paused or not valid or not active
-	var status_text := "钓鱼已暂停" if paused else "钓鱼状态暂不可用" if not valid or not active else "鱼影在绿条内" if inside else "让鱼影留在绿条内"
-	if active and valid and not paused and state.get("can_confirm") is bool:
-		status_text += " · 可起网" if _as_bool(state.get("can_confirm")) else " · 尚未稳住"
+	var status_text := "钓鱼已暂停" if paused else "钓鱼状态暂不可用"
+	var confirm_text := "E  起网"
+	if active and valid and not paused:
+		var movement := "鱼影在框内" if inside else "把框向左移" if fish < left else "把框向右移"
+		if can_confirm:
+			status_text = "可起网   ·   现在按 E，或等满条自动收网"
+			confirm_text = "E  现在起网"
+		else:
+			status_text = movement + "   ·   尚未稳住，提前起网鱼会跑"
+			confirm_text = "E  提前起网"
+		# Fish may leave at a scheduled time. This clock stops when paused
+		# and says nothing about the hidden species or any random rewards.
+		var seconds: Variant = _fish_number(state, "window_seconds")
+		if seconds != null and seconds > 0.0 and seconds <= 10.0:
+			var duration := "不到 1 秒就游远了" if seconds < 1.0 else "约 %d 秒后游远" % roundi(seconds)
+			var signal_text := "可起网，按 E" if can_confirm else movement
+			status_text = "%s   ·   鱼群%s" % [signal_text, duration]
+	if _fish_confirm.text != confirm_text: _fish_confirm.text = confirm_text
 	_set_label_text(_fish_status, status_text)
 	var rod: Variant = state.get("rod_name")
 	var bait: Variant = state.get("bait_text")
@@ -5551,7 +6276,10 @@ func update_fishing_state(state: Dictionary) -> void:
 						var hcnt: Variant = hd.get("count")
 						if hcnt is int and (hcnt as int) >= 0: hook_name += " × %d" % (hcnt as int)
 						names.append(hook_name)
-			if not names.is_empty(): parts.append("钓钩：" + "、".join(names))
+			if not names.is_empty():
+				# The bridge lists hooks in equipment priority order.
+				parts.append("本竿：" + names[0])
+				if names.size() > 1: parts.append("备用：" + "、".join(names.slice(1)))
 		var detail_text := "  ·  ".join(parts)
 		if effect is String and not (effect as String).is_empty():
 			detail_text += ("\n" if not detail_text.is_empty() else "") + (effect as String)
@@ -5630,6 +6358,7 @@ func update_fishing_result(result: Dictionary) -> void:
 		if result.get("ok") != true and result.get("message") is String:
 			_fish_error_text.text = result.message
 			_fish_error_scroll.visible = not result.message.is_empty()
+			_fish_help.visible = not _fish_error_scroll.visible
 			_fish_error_scroll.focus_mode = Control.FOCUS_ALL if _fish_error_scroll.visible else Control.FOCUS_NONE
 		return
 	if next_state.get("active") == true or next_state.get("paused") == true:
@@ -5637,48 +6366,15 @@ func update_fishing_result(result: Dictionary) -> void:
 		if result.get("ok") != true and result.get("message") is String:
 			_fish_error_text.text = result.message
 			_fish_error_scroll.visible = not result.message.is_empty()
+			_fish_help.visible = not _fish_error_scroll.visible
 			_fish_error_scroll.focus_mode = Control.FOCUS_ALL if _fish_error_scroll.visible else Control.FOCUS_NONE
 		return
 	if next_state.get("active") != false or next_state.get("paused") != false or next_state.get("phase") != "terminal": return
 	release_fishing_controls()
 	_start_modal("fishing_result")
-	var frame := _modal_frame("收竿", "这次垂钓的结果", Vector2(230, 105), Vector2(820, 510))
-	var is_caught: bool = _as_bool(result.get("ok")) and str(result.get("code", "")) == "caught"
-	var fish_card := _paper(Vector2(20, 106), Vector2(746, 254), PAPER_LIGHT)
-	fish_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fish_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, GOLD if is_caught else WOOD, 2))
-	frame.add_child(fish_card)
-	_fish_result_scroll = ScrollContainer.new()
-	_fish_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_fish_result_scroll.focus_mode = Control.FOCUS_ALL
-	_place(_fish_result_scroll, frame, Vector2(28, 112), Vector2(730, 242))
-	_fish_result_text = _label(str(result.get("message", "")), 18, INK)
-	_fish_result_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_fish_result_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_fish_result_scroll.add_child(_fish_result_text)
-	if result.get("ok") == true and result.get("code") == "caught" and result.get("awards") is Array:
-		var lines: Array[String] = []
-		for raw_award: Variant in result.get("awards") as Array:
-			if raw_award is Dictionary:
-				var award: Dictionary = raw_award as Dictionary
-				if award.get("name") is String and award.get("count") is int:
-					var description: String = str(award.get("name", ""))
-					var qname: String = str(award.get("quality_name", ""))
-					if award.get("quality_name") is String and not qname.is_empty(): description += "（" + qname + "）"
-					lines.append("%s × %d" % [description, _as_int(award.get("count"), 0)])
-		if not lines.is_empty(): _fish_result_text.text += "\n" + "\n".join(lines)
-	if result.get("bait_cost") is int and result.bait_cost >= 0:
-		_fish_result_text.text += "\n鱼饵消耗：%d" % result.bait_cost
-	if next_state.get("bait_effect_text") is String and next_state.get("bait_name") is String and next_state.get("bait_count") is int and next_state.bait_count >= 0:
-		_fish_result_text.text += "\n本杆鱼饵：%s（该格剩余 %d）" % [next_state.bait_name, next_state.bait_count]
-	if next_state.get("prepared_bait_name") is String and next_state.get("prepared_bait_count") is int and next_state.prepared_bait_count >= 0:
-		_fish_result_text.text += "\n下一杆预选：%s（该格 %d）" % [next_state.prepared_bait_name, next_state.prepared_bait_count]
-	if result.get("xp_delta") is int and result.xp_delta >= 0:
-		_fish_result_text.text += "\n钓鱼经验：+%d" % result.xp_delta
-	var done := _button("返回", close_modal)
-	_place(done, frame, Vector2(28, 380), Vector2(730, 48))
-	_fish_controls = [_fish_result_scroll, done]
-	done.grab_focus()
+	var can_ship: bool = _state.get("scene_key") == "overworld" and not _as_bool(_state.get("in_boat"))
+	can_ship = can_ship and (result.get("code") == "inventory_full" or (result.get("code") == "caught" and result.get("ok") == true))
+	preload("res://FishingReceipt.gd").show(self, result, next_state, can_ship)
 
 func show_sleep(previews: Array = [], sleep_error: String = "") -> void:
 	# A progress guard must retain its original sleep panel and focus.
@@ -5855,6 +6551,45 @@ func handle_key(event: InputEvent) -> bool:
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
 			_scroll_by_key(_note_feedback_scroll, key, 64)
 		return true
+	if _modal == "shipping_book":
+		_shipping_book.handle_key(key)
+		return true
+	if _modal == "cast_space":
+		if key == KEY_ESCAPE: command.emit("cast_space_close", {})
+		elif key == KEY_B and _cast_controls.size() == 4: command.emit("cast_bin", {})
+		elif key in [KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+			_cycle_focus(_cast_controls, key in [KEY_LEFT, KEY_UP] or (key == KEY_TAB and key_event.shift_pressed))
+		elif key in [KEY_ENTER, KEY_KP_ENTER]: _activate_focused_button(_cast_controls)
+		return true
+	if _modal == "workshop":
+		if key == KEY_ESCAPE: command.emit("workshop_close", {})
+		elif key in [KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+			_cycle_focus(_workshop_controls, key in [KEY_LEFT, KEY_UP] or (key == KEY_TAB and key_event.shift_pressed))
+		elif key in [KEY_ENTER, KEY_KP_ENTER]: _activate_focused_button(_workshop_controls)
+		return true
+	if _modal == "shipping":
+		if key == KEY_ESCAPE: _cancel_shipping()
+		elif key == KEY_B and shipping_book_available: command.emit("shipping_book", {})
+		elif key == KEY_TAB: _cycle_focus(_shipping_controls, key_event.shift_pressed)
+		elif key in [KEY_ENTER, KEY_KP_ENTER]: _activate_focused_button(_shipping_controls)
+		elif key in [KEY_LEFT, KEY_RIGHT, KEY_HOME, KEY_END]:
+			match key:
+				KEY_LEFT: _shipping_step(_shipping_quantity - 1)
+				KEY_RIGHT: _shipping_step(_shipping_quantity + 1)
+				KEY_HOME: _shipping_step(1)
+				KEY_END: _shipping_step(int(_shipping_slip.count))
+			_shipping_controls.back().grab_focus()
+		return true
+	if _modal == "tide_notes":
+		if key in [KEY_ESCAPE, KEY_T]: close_modal()
+		elif key in [KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+			_cycle_focus(_tide_actions, key in [KEY_LEFT, KEY_UP] or (key == KEY_TAB and key_event.shift_pressed))
+		elif key in [KEY_E, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+			_activate_focused_button(_tide_actions)
+		elif key == KEY_M: show_map()
+		elif key == KEY_J: _tide_actions[1].pressed.emit()
+		elif key == KEY_R and not _tide_bell.disabled: command.emit("tide_bell", {})
+		return true
 	if _modal == "hall":
 		if key == KEY_ESCAPE:
 			_close_hall()
@@ -5893,7 +6628,10 @@ func handle_key(event: InputEvent) -> bool:
 		elif key == KEY_ESCAPE: close_modal()
 		elif key == KEY_TAB: _cycle_focus(_fish_controls, key_event.shift_pressed)
 		elif key in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]: _scroll_by_key(_fish_result_scroll, key, 48)
-		elif key in [KEY_E, KEY_ENTER, KEY_KP_ENTER]: close_modal()
+		elif key == KEY_B and is_instance_valid(_fish_bin_button): _fish_bin_button.pressed.emit()
+		elif key == KEY_E: close_modal()
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			if not _activate_focused_button(_fish_controls): close_modal()
 		return true
 	if _modal == "animals":
 		if key == KEY_ESCAPE: close_modal()
@@ -6061,7 +6799,10 @@ func handle_key(event: InputEvent) -> bool:
 			_activate_focused_button(_restart_controls)
 		elif key == KEY_ESCAPE: close_modal()
 		return true
-	if _modal in ["cook", "craft"]:
+	if _modal == "cook" and _kitchen != null:
+		_kitchen.handle_key(key,key_event.shift_pressed)
+		return true
+	if _modal == "craft":
 		if key == KEY_ESCAPE:
 			close_modal()
 		elif key == KEY_TAB:
@@ -6149,6 +6890,9 @@ func handle_key(event: InputEvent) -> bool:
 		else:
 			show_pause()
 		return true
+	if key == KEY_T and not is_modal_open():
+		command.emit("tide_notes", {})
+		return true
 	if key == KEY_M:
 		if _modal == "map":
 			close_modal()
@@ -6170,8 +6914,7 @@ func handle_key(event: InputEvent) -> bool:
 			command.emit("journal",{})
 		return true
 	if key == KEY_O and not is_modal_open():
-		_objective_enabled = not _objective_enabled
-		_refresh_objectives(_state)
+		_toggle_objectives()
 		return true
 	if _modal == "bag":
 		if key == KEY_LEFT or key == KEY_A:
@@ -6207,6 +6950,9 @@ func handle_key(event: InputEvent) -> bool:
 		return true
 	if is_modal_open():
 		return true
+	if key == KEY_B and shipping_book_available and _as_dict(_state.get("prompt")).get("kind") == 21:
+		command.emit("shipping_book", {})
+		return true
 	if key == KEY_H and is_instance_valid(_pasture_entry) and _pasture_entry.visible:
 		_open_animals()
 		return true
@@ -6218,8 +6964,17 @@ func handle_key(event: InputEvent) -> bool:
 		return true
 	return false
 
-func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
-	_start_modal("craft" if craft_mode else "cook")
+func show_recipes(recipes: Array, craft_mode: bool = false, made: int = -1) -> void:
+	if not _progress_guard_kind.is_empty(): return
+	if not craft_mode:
+		if _modal == "cook" and _kitchen != null:
+			_kitchen.update(recipes,made)
+		else:
+			_start_modal("cook")
+			_kitchen = KitchenBook.new()
+			_kitchen.attach(self,recipes)
+		return
+	_start_modal("craft")
 	_recipe_controls.clear()
 	var available_count := 0
 	var ordered: Array[Dictionary] = []
@@ -6234,7 +6989,7 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 		else:
 			unavailable.append(recipe as Dictionary)
 	ordered.append_array(unavailable)
-	var frame := _modal_frame("家里的工作台" if craft_mode else "灶台里的烟火", "可制作 %d / %d 项  ·  备齐材料即可动手；做好后收进竹筐。" % [available_count, ordered.size()], Vector2(205, 86), Vector2(870, 550))
+	var frame := _modal_frame("家里的工作台", "可制作 %d / %d 项  ·  备齐材料即可动手，做好后收进竹筐。" % [available_count, ordered.size()], Vector2(205, 86), Vector2(870, 550))
 	var ready_pill := _paper(Vector2(634, 22), Vector2(150, 30), PAPER_LIGHT)
 	ready_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ready_pill.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, Color("5b9c54") if available_count > 0 else WOOD, 2))
@@ -6258,7 +7013,7 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 		empty_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		empty_card.add_theme_stylebox_override("panel", _box(PAPER_LIGHT, WOOD, 1))
 		rows.add_child(empty_card)
-		_book_text(empty_card, "暂时还没有可制作的%s，提升技能或与乡邻交流即可学会新图谱。" % ("机具图谱" if craft_mode else "料理食谱"), 18, MUTED)
+		_book_text(empty_card, "暂时还没有可制作的机具图谱，提升技能或与乡邻交流即可学会新图谱。", 18, MUTED)
 	for recipe: Dictionary in ordered:
 		var available: bool = _as_bool(recipe.get("available"))
 		var card := PanelContainer.new()
@@ -6269,7 +7024,7 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 		row.add_theme_constant_override("separation", 14)
 		card.add_child(row)
 		var icon := _icon(_as_int(recipe.get("icon"), -1))
-		if craft_mode or icon != null:
+		if icon != null:
 			var icon_frame := PanelContainer.new()
 			icon_frame.add_theme_stylebox_override("panel", _box(PAPER_DARK, WOOD, 1))
 			row.add_child(icon_frame)
@@ -6311,7 +7066,7 @@ func show_recipes(recipes: Array, craft_mode: bool = false) -> void:
 		ingredients.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		item.add_child(ingredients)
 		var index := _as_int(recipe.get("index"), 0)
-		var button: Button = _button("做 " + str(recipe.get("name", "")) if craft_mode else "做这一份", func() -> void: command.emit("craft" if craft_mode else "cook", {"index": index}), true)
+		var button: Button = _button("做 " + str(recipe.get("name", "")), func() -> void: command.emit("craft", {"index": index}), true)
 		button.custom_minimum_size = Vector2(176, 48)
 		button.add_theme_font_size_override("font_size", 16)
 		button.clip_text = true
@@ -6353,11 +7108,16 @@ func show_machine_plan(data: Dictionary) -> void:
 	_place(close,frame,Vector2(24,350),Vector2(668,48))
 	close.grab_focus()
 
+const SEED_ADVICE := "每周来一趟，先带你还缺的当季品种。每份一粒，买前留好竹筐位置。"
+const TACKLE_ADVICE := "鱼钩放进竹筐就能用，两种都有时先用精钩。每次成功起网有 20% 的机会损坏一只。"
+
 func show_seed_cart(data: Dictionary) -> void:
 	_start_modal("seeds")
-	var frame := _modal_frame("货郎的种苗担","每周来一趟，优先补齐你还缺少的当季品种。每份一粒，买前留好竹筐位置。",Vector2(90,52),Vector2(1100,612))
+	var frame := _modal_frame("货郎担", SEED_ADVICE, Vector2(90,52),Vector2(1100,612))
 	var money_now: int = _as_int(_state.get("money"), 0)
-	_seed_gold_pill = _header_pill(frame, Vector2(834, 22), "零钱 %d 金" % money_now, 14, ACCENT, GOLD)
+	_seed_gold_pill = _header_pill(frame, Vector2(834, 22), "零钱 %d 金" % money_now, 18, INK, GOLD)
+	_body_copy(_seed_gold_pill)
+	_seed_gold_pill.add_theme_font_size_override("font_size",18)
 	_supply_data.clear()
 	_supply_result_message = ""
 	_supply_reasons.clear()
@@ -6431,8 +7191,7 @@ func show_seed_cart(data: Dictionary) -> void:
 	_place(_supply_content, frame, Vector2.ZERO, frame.custom_minimum_size)
 	_supply_rows = VBoxContainer.new()
 	_supply_rows.add_theme_constant_override("separation", 8)
-	_place(_supply_rows, _supply_content, Vector2(24, 110), Vector2(1012, 235))
-	_place(_label("钓钩随身携带即可被动生效。", 18, MUTED), _supply_content, Vector2(24, 350), Vector2(1012, 30))
+	_place(_supply_rows, _supply_content, Vector2(24, 110), Vector2(1012, 264))
 	var supply_msg_card := _paper(Vector2(18, 389), Vector2(1024, 124), PAPER_LIGHT)
 	supply_msg_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_supply_content.add_child(supply_msg_card)
@@ -6441,6 +7200,10 @@ func show_seed_cart(data: Dictionary) -> void:
 	_supply_message_scroll.focus_mode = Control.FOCUS_ALL
 	_place(_supply_message_scroll, _supply_content, Vector2(24, 395), Vector2(1012, 112))
 	_supply_message = _label("", 18, RUST)
+	_body_copy(_supply_message)
+	_supply_message.add_theme_font_size_override("font_size", 18)
+	_supply_message.custom_minimum_size.y = 106
+	_supply_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_supply_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_supply_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_supply_message_scroll.add_child(_supply_message)
@@ -6464,6 +7227,8 @@ func _sync_seed_tab_styles() -> void:
 func _select_supply_tab(active: bool) -> void:
 	if _modal != "seeds" or not _progress_guard_kind.is_empty(): return
 	_supply_tab_active = active
+	_modal_caption.text = TACKLE_ADVICE if active else SEED_ADVICE
+	_modal_caption.tooltip_text = _modal_caption.text
 	_seed_content.visible = not active
 	_supply_content.visible = active
 	_sync_seed_tab_styles()
@@ -6520,7 +7285,10 @@ func update_fishing_supplies(data: Dictionary) -> void:
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			icon_frame.add_child(icon)
 			_supply_icons[id] = icon
-			var label := _label("", 18, INK)
+			var label := _label("", 20, INK)
+			_body_copy(label)
+			label.add_theme_font_size_override("font_size", 19)
+			label.custom_minimum_size.y = 68
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			label.clip_text = true
@@ -6550,6 +7318,8 @@ func update_fishing_supplies(data: Dictionary) -> void:
 		var lbl_ctrl: Label = _supply_labels[offer_id] as Label
 		var btn_ctrl: Button = _supply_buttons[offer_id] as Button
 		lbl_ctrl.text = "%s  ·  %d 金  ·  已有 %d" % [str(offer.get("name", "")), _as_int(offer.get("price"), 0), _as_int(offer.get("owned"), 0)] if valid else "渔具信息暂不可用"
+		if valid and offer.get("description") is String and not offer.description.is_empty():
+			lbl_ctrl.text += "\n" + offer.description
 		btn_ctrl.disabled = not valid or data.get("available") != true or offer.get("can_buy") != true
 		var reason: Variant = offer.get("reason_message")
 		btn_ctrl.tooltip_text = reason as String if reason is String else ""
@@ -6563,6 +7333,10 @@ func _update_supply_message() -> void:
 	var lines: Array[String] = []
 	if not _supply_result_message.is_empty(): lines.append(_supply_result_message)
 	lines.append_array(_supply_reasons)
+	_supply_message.add_theme_color_override("font_color", RUST if not lines.is_empty() else INK)
+	if lines.is_empty() and _supply_data.get("available") == true:
+		lines.append("出发前，把鱼饵放在快捷栏，用数字键选中再抛竿。不用饵也能钓鱼。")
+		lines.append("赶海捡到的沙虫也能做成鱼饵。")
 	var text := "\n".join(lines)
 	if _supply_message.text != text: _supply_message.text = text
 

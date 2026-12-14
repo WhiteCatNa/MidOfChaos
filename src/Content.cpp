@@ -38,7 +38,7 @@ constexpr ItemInfo kItems[] = {
     {ItemId::Plank, "带字木板", "字被水泡花了。", 2},
     {ItemId::SeedVial, "瓶中种子", "种在堤坝边试试。", 0},
     {ItemId::DiaryPage, "航海日记残页", "还能辨认几行字。", 0},
-    {ItemId::Bait, "鱼饵", "老陈和阿海都用这个。", 5},
+    {ItemId::Bait, "鱼饵", "老陈和阿海常用的沙虫饵。脱框时进度退得慢，起网用一份。", 5},
     {ItemId::BirdGift, "海鸟衔来的东西", "一小片亮鳞，或一根好线。", 0},
     {ItemId::InjuredBird, "受伤的海鸟", "翅膀湿透。先安置，别装进竹筐。", 0},
     {ItemId::SeedGreens, "青菜籽", "春天撒下去，浇水就会长。", 4},
@@ -90,7 +90,7 @@ static_assert(ItemsOrdered(), "kItems must be indexed by int(ItemId)");
 
 const Recipe kRecipes[] = {
     {ItemId::BoiledClam, "盐水蛤蜊", "水开，盐，蛤。就这样。", {ItemId::Clam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true, BuffId::Fishing, 5, false},
-    {ItemId::BoiledClam, "盐水花蛤", "花蛤更适合这样煮。", {ItemId::FlowerClam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true, BuffId::Fishing, 6, false},
+    {ItemId::BoiledFlowerClam, "盐水花蛤", "花蛤更适合这样煮。", {ItemId::FlowerClam, ItemId::None, ItemId::None}, {4, 0, 0}, false, Season::Spring, true, BuffId::Fishing, 6, false},
     {ItemId::SteamedCrab, "清蒸螃蟹", "蟹要活的，锅要热的。", {ItemId::Crab, ItemId::None, ItemId::None}, {1, 0, 0}, false, Season::Spring, true, BuffId::Defense, 8, false},
     {ItemId::Tea, "粗茶", "开水就行。", {ItemId::None, ItemId::None, ItemId::None}, {0, 0, 0}, false, Season::Spring, true, BuffId::None, 0, false},
     {ItemId::GrandmaClam, "外婆的蛤蜊汤", "手账写：姜两片，蛤一捧，别煮老。", {ItemId::Clam, ItemId::Seaweed, ItemId::None}, {6, 1, 0}, true, Season::Spring, true, BuffId::Luck, 10, true},
@@ -99,8 +99,8 @@ const Recipe kRecipes[] = {
     {ItemId::FriedEgg, "煎蛋", "鸡窝里捡的，锅里一煎。", {ItemId::Egg, ItemId::None, ItemId::None}, {1, 0, 0}, false, Season::Spring, true, BuffId::Mining, 6, false},
     {ItemId::FishSoup, "鱼汤", "海鱼配海藻，汤是白的。", {ItemId::Fish, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true, BuffId::Fishing, 10, true},
     {ItemId::Pickle, "腌果", "时鲜果加一把盐。", {ItemId::Fruit, ItemId::None, ItemId::None}, {2, 0, 0}, false, Season::Spring, true, BuffId::Speed, 5, false},
-    {ItemId::FriedEgg, "蛋炒青菜", "蛋和畦里的菜。", {ItemId::Egg, ItemId::CropGreens, ItemId::None}, {1, 1, 0}, false, Season::Spring, true, BuffId::Attack, 8, false},
-    {ItemId::FishSoup, "鱼子粥", "鱼子下锅，汤更厚。", {ItemId::Roe, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true, BuffId::Luck, 10, true},
+    {ItemId::GreensEgg, "蛋炒青菜", "蛋和畦里的菜。", {ItemId::Egg, ItemId::CropGreens, ItemId::None}, {1, 1, 0}, false, Season::Spring, true, BuffId::Attack, 8, false},
+    {ItemId::RoeCongee, "鱼子粥", "鱼子下锅，汤更厚。", {ItemId::Roe, ItemId::Seaweed, ItemId::None}, {1, 1, 0}, false, Season::Spring, true, BuffId::Luck, 10, true},
 };
 
 const CraftRecipe kCraft[] = {
@@ -605,19 +605,11 @@ struct LayoutPlaces {
   Place fishPond, travelCart, horse, scarecrow, hutch;
   Vec2 chenHome{};
   Vec2 shanMineWork{};
-  Vec2 chenDike{};
-  Vec2 linFlats{};
-  Vec2 qiangBoatyard{};
-  Vec2 zhenDay{};
-  Vec2 zhenEvening{};
+  struct Shift { Vec2 legacySite, station; };
+  std::array<std::vector<Shift>, static_cast<size_t>(NpcId::COUNT)> visits;
   std::array<Vec2, static_cast<size_t>(NpcId::COUNT)> npcHomes{};
   bool hasChenHome = false;
   bool hasShanMineWork = false;
-  bool hasChenDike = false;
-  bool hasLinFlats = false;
-  bool hasQiangBoatyard = false;
-  bool hasZhenDay = false;
-  bool hasZhenEvening = false;
 };
 
 Place ResolvePlace(LayoutId layout, const char* key, const char* label) {
@@ -664,35 +656,23 @@ LayoutPlaces BuildLayoutPlaces(LayoutId layout) {
     lp.shanMineWork = p->pos;
     lp.hasShanMineWork = true;
   }
-  if (const auto* p = FindNpcAnchor(layout, "chen_dike")) {
-    lp.chenDike = p->pos;
-    lp.hasChenDike = true;
-  }
-  if (const auto* p = FindNpcAnchor(layout, "lin_flats")) {
-    lp.linFlats = p->pos;
-    lp.hasLinFlats = true;
-  }
-  if (const auto* p = FindNpcAnchor(layout, "qiang_boatyard")) {
-    lp.qiangBoatyard = p->pos;
-    lp.hasQiangBoatyard = true;
-  }
-  if (const auto* p = FindNpcAnchor(layout, "zhen_day")) {
-    lp.zhenDay = p->pos;
-    lp.hasZhenDay = true;
-  }
-  if (const auto* p = FindNpcAnchor(layout, "zhen_evening")) {
-    lp.zhenEvening = p->pos;
-    lp.hasZhenEvening = true;
-  }
   for (int i = 0; i < static_cast<int>(NpcId::COUNT); ++i) {
     const auto id = static_cast<NpcId>(i);
     if (layout == LayoutId::Coastal && id == NpcId::Chen && lp.hasChenHome) {
       lp.npcHomes[static_cast<size_t>(i)] = lp.chenHome;
-    } else if (layout == LayoutId::Coastal && id == NpcId::Zhou) {
-      lp.npcHomes[static_cast<size_t>(i)] = {218.f, 266.f};
     } else {
       lp.npcHomes[static_cast<size_t>(i)] =
           ClearNpcFoot(layout, GeometryMapLegacyPoint(layout, kNpcHomes[i]));
+    }
+  }
+  // Anchor homes and shifts independently. Relying on nearest-landmark
+  // translation used to send several different families to the cinema.
+  if (layout == LayoutId::Coastal) {
+    for (const auto& a : Geometry(layout).npcAnchors) {
+      const auto index = static_cast<size_t>(a.npc);
+      if (index >= lp.npcHomes.size()) continue;
+      if (a.home) lp.npcHomes[index] = a.pos;
+      else if (a.legacySite.x >= 0) lp.visits[index].push_back({a.legacySite, a.pos});
     }
   }
   return lp;
@@ -720,21 +700,13 @@ Vec2 NpcPlaceAt(NpcId id, const Clock& c, const DayForecast& f, bool lowTide, ui
   if (layout == LayoutId::Legacy || p.x < 0 || p.y < 0) return p;
   const auto& lp = PlacesFor(layout);
   if (id == NpcId::Shan && p.x == 420 && p.y == 300 && lp.hasShanMineWork) return lp.shanMineWork;
-  if (id == NpcId::Chen && p.x == 128 && p.y == 204 && lp.hasChenDike) return lp.chenDike;
-  if (id == NpcId::Lin && p.x == 300 && p.y == 130 && lp.hasLinFlats) return lp.linFlats;
-  if (id == NpcId::Qiang && p.x == 340 && p.y == 228 && lp.hasQiangBoatyard) return lp.qiangBoatyard;
-  if (id == NpcId::Zhen && p.x == 248 && p.y == 220 && lp.hasZhenDay) return lp.zhenDay;
-  if (id == NpcId::Zhen && p.x == 248 && p.y == 236 && lp.hasZhenEvening) return lp.zhenEvening;
-  if (layout == LayoutId::Coastal) {
-    if (id == NpcId::Cart && p.x == 564 && p.y == 280) return {388.f, 210.f};
-    if (id == NpcId::Tao && p.x == 354 && p.y == 228) return {160.f, 214.f};
-    if (id == NpcId::SmithNpc && p.x == 420 && p.y == 260) return {454.f, 236.f};
-    if (id == NpcId::Kid && p.x == 292 && p.y == 268) return {297.f, 300.f};
-  }
-  const auto home = LegacyNpcHome(id);
-  if (p.x == home.x && p.y == home.y) {
-    const int i = static_cast<int>(id);
-    if (i >= 0 && i < static_cast<int>(NpcId::COUNT)) return lp.npcHomes[static_cast<size_t>(i)];
+  // Calendar, weather and low tide still decide whether this is a shift.
+  const auto index = static_cast<size_t>(id);
+  if (index < lp.visits.size()) {
+    for (const auto& visit : lp.visits[index])
+      if (p.x == visit.legacySite.x && p.y == visit.legacySite.y) return visit.station;
+    const auto home = LegacyNpcHome(id);
+    if (p.x == home.x && p.y == home.y) return lp.npcHomes[index];
   }
   return ClearNpcFoot(layout, GeometryMapLegacyPoint(layout, p));
 }
@@ -774,7 +746,7 @@ std::vector<Line> TalkLines(NpcId id, const Clock& c, const DayForecast& f, int 
       }
       return L;
     }
-    if (id == NpcId::Po && (gift == ItemId::BoiledClam || gift == ItemId::GrandmaClam)) {
+    if (id == NpcId::Po && (gift == ItemId::BoiledClam || gift == ItemId::BoiledFlowerClam || gift == ItemId::GrandmaClam)) {
       L.push_back({n, "还是这个味道。贝壳床啊……沙地靠东，下雨后冒泡最多的那一小片。别一次挖完。"});
       return L;
     }

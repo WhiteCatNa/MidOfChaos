@@ -241,14 +241,14 @@ void SprinklerOffsets(int tier, int* dx, int* dy, int* n) {
 int FestivalDayCount() { return kFestivalDaysPerYear; }
 
 static_assert(static_cast<int>(CropId::Potato) == 5 &&
-                  static_cast<int>(ItemId::COUNT) - static_cast<int>(ItemId::CropExtraFirst) == kExtraCropN,
+                  static_cast<int>(ItemId::CropExtraEnd) - static_cast<int>(ItemId::CropExtraFirst) == kExtraCropN,
               "extra crop harvest offset must stay aligned");
 
 bool IsFruitOrBerry(ItemId in) {
   if (in == ItemId::Fruit || in == ItemId::AncientFruit || in == ItemId::CropAncient ||
       in == ItemId::StarFruit || in == ItemId::CropStar || in == ItemId::CropMelon)
     return true;
-  if (in < ItemId::CropExtraFirst || in >= ItemId::COUNT) return false;
+  if (in < ItemId::CropExtraFirst || in >= ItemId::CropExtraEnd) return false;
   const CropId c = static_cast<CropId>(
       5 + (static_cast<int>(in) - static_cast<int>(ItemId::CropExtraFirst)));
   return c == CropId::Straw || c == CropId::Blue || c == CropId::Cran ||
@@ -271,7 +271,7 @@ ItemId ProcessKeg(ItemId in) {
   if (IsFruitOrBerry(in)) return ItemId::Wine;
   if (IsCropHarvest(in)) {
     const CropId c = static_cast<CropId>(
-        in >= ItemId::CropExtraFirst && in < ItemId::COUNT
+        in >= ItemId::CropExtraFirst && in < ItemId::CropExtraEnd
             ? 5 + (static_cast<int>(in) - static_cast<int>(ItemId::CropExtraFirst))
             : 0);
     if (c == CropId::Wheat || c == CropId::Rice || c == CropId::Hops || c == CropId::Corn)

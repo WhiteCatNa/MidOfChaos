@@ -62,8 +62,12 @@ func run() -> void:
 
 	# 1. InteractKind hold-interact boundaries (src/World.hpp exact enum IDs)
 	var kinds: Array = game.HOLD_INTERACT_KINDS
-	for expected_in: int in [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 41, 54, 55, 56, 57, 58, 59, 71, 73, 75]:
+	for expected_in: int in [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 54, 55, 56, 57, 58, 59, 71, 73, 75]:
 		check(expected_in in kinds, "HOLD_INTERACT_KINDS includes repeatable InteractKind %d" % expected_in)
+	# test_orchard_bowl exercises the real held key. Fruit trees have a
+	# single follow-up for ready sap. Repeating would rehang a fresh bowl.
+	check(game.INTERACT_KIND_FRUIT_TREE == 41, "FruitTree has its native interaction ID")
+	check(game.INTERACT_KIND_FRUIT_TREE not in kinds, "FruitTree cannot repeat indefinitely")
 	for expected_out: int in [0, 1, 6, 7, 8, 60, 72, 74]:
 		check(expected_out not in kinds, "HOLD_INTERACT_KINDS excludes modal/teleport InteractKind %d" % expected_out)
 

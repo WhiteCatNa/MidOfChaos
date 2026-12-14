@@ -24,5 +24,26 @@ int main(){
  young.AdvanceTo(360,1);CHECK(young.fruitTrees[0].stage==3);CHECK(young.fruitTrees[0].sapReadyAbsDay==2);young.fruitTrees[0].harvested=true;young.inv={};Tree(young);CHECK(young.CountItem(ItemId::MapleSyrup)==0);
  World year;year.Init(85);year.clock={1,kDaysPerYear,360};year.fruitTrees[0].harvested=true;year.fruitTrees[0].sapReadyAbsDay=year.AbsDay()+1;year.inv={};Tree(year);CHECK(year.CountItem(ItemId::MapleSyrup)==0);year.AdvanceTo(360,1);year.fruitTrees[0].harvested=true;Tree(year);CHECK(year.clock.year==2&&year.CountItem(ItemId::MapleSyrup)==1);
  for(int version=1;version<=10;++version){World old;CHECK(LoadText(old,Fixture("legacy-v"+std::to_string(version)+".txt")));old.inv={};old.fruitTrees[0].harvested=true;Tree(old);CHECK(old.CountItem(ItemId::MapleSyrup)==1);old=Roundtrip(old);Tree(old);Tree(old);CHECK(old.CountItem(ItemId::MapleSyrup)==1);}
+ // Receipts name the committed items, including profession bonuses.
+ World receipts;
+ receipts.Init(86);
+ receipts.inv={};
+ receipts.skillProf5[int(SkillId::Foraging)]=2;
+ Interactable pick;
+ pick.kind=InteractKind::FruitTree;
+ pick.index=0;
+ CHECK(receipts.Act(pick,nullptr)=="摘下时鲜果 × 2。");
+ CHECK(receipts.CountItem(ItemId::Fruit)==2);
+ receipts.skillProf10[int(SkillId::Foraging)]=1;
+ CHECK(receipts.Act(pick,nullptr)=="收下枫糖浆 × 1、硬木 × 1。");
+ CHECK(receipts.CountItem(ItemId::MapleSyrup)==1 && receipts.CountItem(ItemId::HardWood)==1);
+ receipts.skillProf10[int(SkillId::Foraging)]=0;
+ pick.index=1;
+ CHECK(receipts.Act(pick,nullptr)=="收下橡树树脂 × 1。");
+ CHECK(receipts.CountItem(ItemId::OakResin)==1);
+ pick.index=2;
+ receipts.skillProf10[int(SkillId::Foraging)]=2;
+ CHECK(receipts.Act(pick,nullptr)=="收下松焦油 × 1。碗留在树上了。");
+ CHECK(receipts.CountItem(ItemId::PineTar)==1 && receipts.fruitTrees[2].tapped);
  return Finish("sap_timing");
 }

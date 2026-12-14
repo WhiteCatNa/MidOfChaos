@@ -108,7 +108,7 @@ func run() -> void:
 		var minute: float = float(game.bridge.snapshot().minute)
 		if minute >= 360 and minute < 660: break
 		game.bridge.tick(0.05)
-	if not await walk(Vector2(144,220)): await finish(); return
+	if not await walk(preload("fishing_route.gd").standing(game.bridge)): await finish(); return
 	await tap(KEY_E)
 	if not check(game._fish_active and game.ui.modal_kind() == "fishing", "Main opens real cast using selected bait"): await finish(); return
 	var cast: Dictionary = game.bridge.call("fishing_data")
@@ -141,5 +141,5 @@ func run() -> void:
 		n += 1
 	check(not current.active and current.code == "caught" and game.ui.modal_kind() == "fishing_result", "real tracking auto-catches using selected bait")
 	check(item_count("鱼饵") == bait_before - 1 and int(current.bait_count) == selected_count - 1, "catch consumes one from the selected stack and total inventory")
-	check(game.ui._fish_result_text.text.contains("本杆鱼饵：鱼饵") and game.ui._fish_result_text.text.contains("下一杆预选"), "result presents current and next bait separately")
+	check(game.ui._fish_result_text.text.contains("本竿鱼饵：鱼饵") and game.ui._fish_result_text.text.contains("下一竿预选"), "result presents current and next bait separately")
 	await finish()

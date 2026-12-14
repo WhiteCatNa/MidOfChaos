@@ -19,14 +19,17 @@ World ocean(int seed) {
   World w; w.Init(seed); w.scene = Scene::Overworld; w.player = FishSpotPlace().pos;
   w.clock.minute = 600; w.forecast.weather = Weather::Clear; return w;
 }
-int catch_with_hook(int seed, ItemId hook) {
-  World w = ocean(seed);
+int catch_with_hook(World w, ItemId hook, int waitFrames = 0) {
   if (hook != ItemId::None) w.AddItem(hook, 1, w.AbsDay());
   if (!w.TryBeginFishing(0).ok) return -1;
   const auto id = w.fishingSession.id;
   for (int i = 0; i < 4000 && w.fishGameProg < .55f; ++i) {
     const float gap = w.fishPos - w.fishGameBar;
     if (!w.StepFishing(id, std::fabs(gap) < .02f ? 0 : gap > 0 ? 1 : -1, 1.f / 60.f).ok) return -1;
+  }
+  for (int i=0; i<waitFrames; ++i) {
+    const float gap = w.fishPos - w.fishGameBar;
+    if (!w.StepFishing(id, std::fabs(gap) < .02f ? 0 : gap > 0 ? 1 : -1, 1.f/60.f).ok) return -1;
   }
   const auto result = w.ConfirmFishing(id);
   if (!result.ok || result.code != FishingCode::Caught) return -1;
@@ -51,22 +54,30 @@ int main() {
           w.clock.minute == before.clock.minute && w.fishingSession.phase == phase,
           "Core seed transaction blocked before mutation");
   }
-  // Controlled same-seed worlds provide a counterfactual for each existing passive effect.
-  for (auto hook : {ItemId::HookBarbed, ItemId::HookQuality}) {
-    bool found = false;
-    for (int seed = 1; seed <= 512 && !found; ++seed) {
-      World base = ocean(seed); World hooked = base;
-      hooked.AddItem(hook, 1, hooked.AbsDay());
-      if (base.RollQuality(false, false, 0) == hooked.RollQuality(false, hook == ItemId::HookQuality,
-                                                               hook == ItemId::HookBarbed ? 2 : 0)) continue;
-      const int without = catch_with_hook(seed, ItemId::None), with = catch_with_hook(seed, hook);
-      if (without < 0 || with < 0) continue;
-      check(with > without, "earned catch quality reflects passive hook");
-      std::cout << "HOOK_EFFECT id=" << int(hook) << " seed=" << seed << " without=" << without << " with=" << with << "\n";
-      found = true;
-    }
-    check(found, "deterministic counterfactual found");
+  // Compare actual landed grades, without consulting the unrelated
+  // crop-quality function to preselect favorable examples.
+  int improvedBasic=0, improvedFine=0, varied=0;
+  for (int seed=1; seed<=64; ++seed) {
+    World w=ocean(seed);
+    const int bare=catch_with_hook(w,ItemId::None);
+    const int basic=catch_with_hook(w,ItemId::HookBarbed);
+    const int fine=catch_with_hook(w,ItemId::HookQuality);
+    check(bare>=0 && bare<=basic && basic<=fine && fine<=3, "passive hooks never lower a landed grade");
+    improvedBasic+=basic>bare;
+    improvedFine+=fine>basic;
+    World farmer=w;
+    farmer.skillXp[int(SkillId::Farming)]=6000;
+    check(catch_with_hook(farmer,ItemId::None)==bare, "farming has no bearing on an earned catch");
+    check(catch_with_hook(w,ItemId::None,20)==bare, "holding after the mark does not reroll the fish");
+    World angler=w;
+    angler.skillXp[int(SkillId::Fishing)]=10;
+    const int second=catch_with_hook(angler,ItemId::None);
+    check(second>=0, "catch a second fish");
+    varied+=second!=bare;
   }
+  check(improvedBasic>0 && improvedFine>0,"both passive effects improve real catches");
+  check(varied>0,"the whole morning must not share a single roll");
+  std::cout<<"HOOK_EFFECT improved_basic="<<improvedBasic<<" improved_fine="<<improvedFine<<" varied="<<varied<<"\n";
   std::cout << "JOINT_NATIVE checks=" << checks << " failures=" << failures << "\n";
   return failures ? 1 : 0;
 }

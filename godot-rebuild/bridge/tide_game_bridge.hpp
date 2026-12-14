@@ -1,5 +1,6 @@
 #pragma once
 #include "World.hpp"
+#include "village_walks.hpp"
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
@@ -11,6 +12,7 @@
 class TideGameBridge : public godot::RefCounted {
   GDCLASS(TideGameBridge, godot::RefCounted)
   tide::World world_;
+  tide::VillageWalks village_walks_;
   std::string save_path_;
   bool owns_save_ = false;
   std::string owned_save_contents_;
@@ -19,6 +21,30 @@ class TideGameBridge : public godot::RefCounted {
   int64_t pending_save_token_ = 0;
   int active_npc_ = -1;
   bool trade_open_ = false;
+  // A low-space warning grants one optional cast, never a catch.
+  int64_t cast_sequence_ = 0, cast_token_ = 0;
+  int cast_spot_ = -1, cast_day_ = -1, cast_hotbar_ = -1;
+  float cast_minute_ = 0.f;
+  std::array<tide::InvSlot, tide::kInvSlots> cast_basket_{};
+  godot::Dictionary offer_cast(int spot_index);
+  // A packing slip lives only while its menu is open. Never serialized.
+  int64_t shipping_sequence_ = 0, shipping_token_ = 0;
+  int shipping_slot_ = -1, shipping_day_ = -1, shipping_price_ = 0;
+  tide::InvSlot shipping_item_{};
+  godot::Dictionary pack_item(int quantity);
+  godot::Dictionary shipping_offer();
+  int64_t next_shipping_token();
+  bool at_shipping_bin() const;
+  int64_t book_token_ = 0;
+  int book_day_ = -1, book_money_ = 0;
+  std::array<tide::InvSlot, tide::kInvSlots> book_basket_{};
+  std::array<tide::InvSlot, tide::kBinSlots> book_bin_{};
+  // A desk order can only authorize the project printed on its slip.
+  enum class WorkOrder { None, Greenhouse, GoldenClock, Wood };
+  WorkOrder work_order_ = WorkOrder::None;
+  int64_t workshop_sequence_ = 0, workshop_token_ = 0;
+  int workshop_day_ = -1, workshop_gold_ = 0, workshop_wood_ = 0;
+  godot::Dictionary workshop_offer(int index);
   int museum_cabinet_ = -1;
   int64_t museum_selected_item_ = -1;
   bool geode_open_ = false;
@@ -74,7 +100,8 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary social_data(int index) const;
   godot::Dictionary result(bool ok, const std::string& message) const;
   godot::Dictionary museum_error(const char* code, const char* message) const;
-  godot::Dictionary interact_committed(tide::ActionCommitFact& fact);
+  godot::Dictionary interact_impl(bool choose_quantity);
+  godot::Dictionary interact_committed(tide::ActionCommitFact& fact, bool choose_quantity);
   godot::Dictionary append_note_results(godot::Dictionary result, const std::array<uint8_t, tide::kSecretNoteN>& before, int observation_id = -1) const;
   int item_icon(tide::ItemId id) const;
   float movement_speed() const;
@@ -86,7 +113,7 @@ class TideGameBridge : public godot::RefCounted {
     SnapshotKeys();
     godot::String seed, clock, season, season_name, season_day, year, day, minute, weather;
     godot::String tide_phase, tide_name, tide_height, waterline, flats_walkable;
-    godot::String tide_deep_exposed, tide_typhoon_surge, tide_hint, tide_forecast_unlocked;
+    godot::String tide_deep_exposed, tide_typhoon_surge, tide_early_rise, tide_hint, tide_forecast_unlocked;
     godot::String minutes_to_next_low, minutes_to_next_high, next_low_tide_minute;
     godot::String is_spring_tide, spring_tide_soon, tide_forecast;
     godot::String ecology, ecology_percent, ecology_grade, last_bin_settlement, waterline_samples;
@@ -99,7 +126,7 @@ class TideGameBridge : public godot::RefCounted {
     godot::String has_save, save_status, save_access_error, inventory, prompt;
     godot::String npcs, rocks, bubbles, drift, farm, greenhouse_farm, farm_focus, scarecrow;
     godot::String machines, machine_sites, machine_focus, mine, mine_story_seen;
-    godot::String cart_today, shipping_count, plots, fruit_trees, places, layout_geometry;
+    godot::String cart_today, shipping_count, shipping_used, shipping_capacity, plots, fruit_trees, places, layout_geometry;
     godot::String title, verb, pos, kind, index, is_fishing_precast_target;
     godot::String artifact_count, artifact_total, mineral_count, mineral_total, total_count;
     godot::String minecart_unlocked, quarry_unlocked, pond_fish_id, pond_fish_name, pond_ready, pond_upgraded;
@@ -340,6 +367,7 @@ class TideGameBridge : public godot::RefCounted {
     tide::NpcId id = tide::NpcId::COUNT;
     tide::Vec2 pos{};
     int relation = 0;
+    tide::VillageWalks::Intent intent{};
   };
   mutable bool cached_npcs_valid_ = false;
   mutable tide::Scene cached_npcs_scene_ = tide::Scene::Overworld;
@@ -449,6 +477,12 @@ class TideGameBridge : public godot::RefCounted {
   godot::Dictionary frame_snapshot() const;
   godot::String current_scene_key() const;
   godot::Dictionary interact();
+  godot::Dictionary interact_player();
+  godot::Dictionary confirm_cast(int64_t token);
+  godot::Dictionary confirm_shipping(int64_t token, int64_t quantity);
+  godot::Dictionary shipping_book();
+  godot::Dictionary transfer_shipping(int64_t token, bool from_bin, int64_t slot, int64_t quantity);
+  godot::Dictionary confirm_workshop(int64_t token, int64_t quantity);
   godot::Dictionary museum_data(int64_t selected_item_id);
   godot::Dictionary museum_donate(int64_t item_id, int64_t revision);
   godot::Dictionary museum_inspect_explicit(int64_t item_id, int64_t revision, int64_t event_seq);

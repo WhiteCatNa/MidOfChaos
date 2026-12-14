@@ -13,12 +13,12 @@ func key(code: int,pressed: bool) -> void:
  var e:=InputEventKey.new();e.keycode=code;e.physical_keycode=code;e.pressed=pressed
  Input.parse_input_event(e);Input.flush_buffered_events()
 func pos() -> Vector2:return b.snapshot().player
+const DOORS := [Vector2(402,234),Vector2(481,233)]
+const LEFT := [-19.,-24.5]
+const RIGHT := [19.,18.5]
 func inside_base(p: Vector2,index: int) -> bool:
- var left: float=417.0 if index==0 else 447.5
- var right: float=455.0 if index==0 else 490.5
- var top: float=232.0 if index==0 else 204.0
- var bottom: float=241.0 if index==0 else 213.0
- return p.x>left and p.x<right and p.y>top and p.y<bottom
+ var local: Vector2=p-DOORS[index]
+ return local.x>LEFT[index] and local.x<RIGHT[index] and local.y> -12. and local.y< -3.
 func load_fixture(index: int) -> bool:
  var path:=directory.path_join("geometry-%d.txt" % index)
  var before:=FileAccess.get_file_as_string(path);b.set_save_path(path)
@@ -44,12 +44,18 @@ func run() -> void:
  game=load("res://Main.tscn").instantiate();game.save_path_override=output.path_join("fresh.txt");game.audio_settings_path_override=output.path_join("audio.cfg")
  root.add_child(game);game.set_physics_process(false);game.set_process(false);await process_frame
  b=game.bridge
- var interior: Array=[Vector2(436,238),Vector2(472,210)]
- var safe: Array=[Vector2(436,241.5),Vector2(472,213.5)]
- var edges: Array=[Vector2(436,241),Vector2(472,213)]
- var corner_start: Array=[Vector2(416.5,240),Vector2(447.0,212)]
- var corner_goal: Array=[Vector2(418,241.5),Vector2(449,213.5)]
- var door: Array=[Vector2(436,248),Vector2(472,220)]
+ var door: Array=DOORS
+ var interior: Array[Vector2]=[]
+ var safe: Array[Vector2]=[]
+ var edges: Array[Vector2]=[]
+ var corner_start: Array[Vector2]=[]
+ var corner_goal: Array[Vector2]=[]
+ for i in range(2):
+  interior.append(door[i]+Vector2(0,-6))
+  safe.append(door[i]+Vector2(0,-2.5))
+  edges.append(door[i]+Vector2(0,-3))
+  corner_start.append(door[i]+Vector2(LEFT[i]-.5,-4))
+  corner_goal.append(door[i]+Vector2(LEFT[i]+1,-2.5))
  for i in range(2):
   if not load_fixture(i):continue
   var recovered:=pos();var snap: Dictionary=b.snapshot()

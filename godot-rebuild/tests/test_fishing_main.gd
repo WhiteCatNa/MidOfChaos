@@ -49,7 +49,7 @@ func run() -> void:
 		await destroy_game()
 		quit(2)
 		return
-	if not await walk(Vector2(144,220)):
+	if not await walk(preload("fishing_route.gd").standing(game.bridge)):
 		await finish()
 		return
 	await tap(KEY_E)
@@ -244,7 +244,10 @@ func run() -> void:
 		check(false, "merged Bridge exposes real merchant offers")
 		await finish()
 		return
-	# Advance using ordinary public world ticks, not a clock/inventory fixture.
+	# A night on the pier triggers the existing midnight rescue. Return
+	# to town before waiting for the merchant on a later day.
+	if not await walk(place("home")): await finish(); return
+
 	var ticks := 0
 	while int(game.bridge.snapshot().day) < 4 and ticks < 100000:
 		game.bridge.tick(0.05)
@@ -277,7 +280,7 @@ func run() -> void:
 				while (float(game.bridge.snapshot().minute) < 360.0 or float(game.bridge.snapshot().minute) >= 660.0) and sea_ticks < 12000:
 					game.bridge.tick(0.05)
 					sea_ticks += 1
-				if check(sea_ticks < 12000, "normal time reaches an ocean fishing window") and await walk(Vector2(144, 220)):
+				if check(sea_ticks < 12000, "normal time reaches an ocean fishing window") and await walk(preload("fishing_route.gd").standing(game.bridge)):
 					await tap(KEY_E)
 					if check(game._fish_active and game.ui.modal_kind() == "fishing", "fish again after actual merchant purchase"):
 						var after_purchase: Dictionary = game.bridge.call("fishing_data")

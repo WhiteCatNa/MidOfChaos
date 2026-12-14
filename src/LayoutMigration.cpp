@@ -458,6 +458,19 @@ bool MigrateWorldLayout(World& w, LayoutId from, LayoutId to, LayoutLoadReport* 
     if (!move(*p.pos, p.land, p.habitat)) return fail(LayoutLoadCode::PlacementConflict);
   }
 
+  const auto trapped = [&](Vec2 p) {
+    return Inside(target.bounds, p) && GeometryBuildingContains(to, p) && !fixedLand(p);
+  };
+  // A street that moved can put a roof over both players. Let residents
+  // and an already safe companion keep their saved positions. Only a
+  // newcomer to the pavement needs a free spot.
+  const bool exterior = recovery && staged.scene == Scene::Overworld;
+  if (exterior) {
+    for (const auto& n : staged.npcs)
+      if (Inside(target.bounds, n.pos) && !trapped(n.pos)) occupied.Add(n.pos);
+    if (staged.coopOn && Inside(target.bounds, staged.coopPos) && !trapped(staged.coopPos))
+      occupied.Add(staged.coopPos);
+  }
   auto actor = [&](Vec2& p, Scene scene, bool boat) {
     if (!Finite(p)) return false;
     // Current actors may legally stand beside/on an interactable, and weather
@@ -495,7 +508,34 @@ bool MigrateWorldLayout(World& w, LayoutId from, LayoutId to, LayoutLoadReport* 
       return true;
     };
     Vec2 safe;
-    if (!FindPosition(desired, bounds, target.cellSize, valid, safe)) return false;
+    bool foundSafe = false;
+    if (recovery && scene == Scene::Overworld && (!boat || landBoat)) {
+      // A previous street may now pass through a house. The centre of
+      // the nearest free terrain cell can be *behind* its tall roof. Try
+      // the visible side of that same frontage, half a world unit off the sill.
+      for (const auto& base : target.buildingBases) {
+        const Vec2 local = p - base.pos;
+        if (local.x <= base.left || local.x >= base.right ||
+            local.y <= base.top || local.y >= base.bottom) continue;
+        const float x = std::round(p.x * 2.f) * .5f;
+        for (float offset : {0.f, -8.f, 8.f, -16.f, 16.f}) {
+          const Vec2 front{x + offset, base.pos.y + base.bottom + .5f};
+          if (front.x < base.pos.x + base.left || front.x > base.pos.x + base.right ||
+              !Inside(bounds, front) || !valid(front) || !occupied.Clear(front)) continue;
+          safe = front;
+          foundSafe = true;
+          break;
+        }
+        if (foundSafe) break;
+      }
+    }
+    if (!foundSafe && recovery && scene == Scene::Overworld && trapped(p)) {
+      // The whole frontage can be occupied. Preserve the nearest-cell
+      // fallback while keeping both feet clear of other actors if possible.
+      const auto open = [&](Vec2 q) { return valid(q) && occupied.Clear(q); };
+      foundSafe = FindPosition(desired, bounds, target.cellSize, open, safe);
+    }
+    if (!foundSafe && !FindPosition(desired, bounds, target.cellSize, valid, safe)) return false;
     actorRepositioned = actorRepositioned || Changed(desired, safe);
     if (Changed(p, safe)) ++movedEntities;
     p = safe;
@@ -505,6 +545,7 @@ bool MigrateWorldLayout(World& w, LayoutId from, LayoutId to, LayoutLoadReport* 
   // not a coop-building landmark: it shares the current actor scene.
   if (!actor(staged.overworldPos, Scene::Overworld, false)) return fail(LayoutLoadCode::NoSafeActorPosition);
   if (!actor(staged.player, staged.scene, staged.inBoat)) return fail(LayoutLoadCode::NoSafeActorPosition);
+  if (exterior) occupied.Add(staged.player);
   if (staged.scene == Scene::Overworld || staged.coopOn)
     if (!actor(staged.coopPos, staged.scene, staged.coopOn && staged.inBoat))
       return fail(LayoutLoadCode::NoSafeActorPosition);
@@ -514,9 +555,30 @@ bool MigrateWorldLayout(World& w, LayoutId from, LayoutId to, LayoutLoadReport* 
   // their own scene domains and intentionally unchanged. Fishing's saved
   // normalized progress fields are also not world XY and are left intact.
   staged.layoutId = to;
-  // Same-layout loads preserve authoritative saved NPC XY, including hidden
-  // sentinels. The normal Tick owns schedule updates after a catalogue change.
+  // A new storefront can enclose a saved pedestrian. Walking starts from
+  // the saved footpoint, so waiting for the next schedule would leave the
+  // pedestrian trying to route through a solid wall. Restore only fixed
+  // building conflicts, never legal, hidden or indoor poses. No rescheduling.
   if (recovery) {
+    if (staged.scene == Scene::Overworld) {
+      if (staged.coopOn && trapped(w.coopPos)) occupied.Add(staged.coopPos);
+      for (auto& n : staged.npcs) {
+        if (!trapped(n.pos)) continue;
+        const auto available = [&](Vec2 p) {
+          return p.y >= target.dikeTop && fixedLand(p) && !GeometryBuildingContains(to, p, 2.5f) &&
+                 occupied.Clear(p) && protectedSites.Clear(p);
+        };
+        // Give the shopfront priority over a slot behind the same roof.
+        const auto street = [&](Vec2 p) { return p.y >= n.pos.y + 7.f && available(p); };
+        Vec2 safe;
+        if (!FindPosition(n.pos, target.bounds, target.cellSize, street, safe) &&
+            !FindPosition(n.pos, target.bounds, target.cellSize, available, safe))
+          return fail(LayoutLoadCode::NoSafeActorPosition);
+        n.pos = safe;
+        occupied.Add(safe);
+        ++movedEntities;
+      }
+    }
     w = std::move(staged);
     r.movedEntities = movedEntities;
     r.actorRepositioned = actorRepositioned;

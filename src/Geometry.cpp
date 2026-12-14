@@ -45,8 +45,6 @@ WorldGeometry CoastalGeometry(){
   WorldGeometry g=LegacyGeometry();g.layoutId=LayoutId::Coastal;
   // Authored coastal placements are kept in this one catalogue. No View-side authority.
 #include "CoastalGeometry.inc"
-  for(auto& b:g.buildingBases)
-    b.pos=Required(g,b.id=="boatyard"?"boatyard_shed":b.id).pos;
   return g;
 }
 struct FlatBox {

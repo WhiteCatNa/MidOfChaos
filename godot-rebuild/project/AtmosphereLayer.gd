@@ -700,7 +700,7 @@ func configure_water_shimmer(
 		caustics_intensity = 0.18
 		caustics_speed = 2.00
 	var light_gate: float = smoothstep(0.45, 0.95, _water_light_level)
-	caustics_intensity *= light_gate
+	caustics_intensity *= light_gate * 0.57
 	var base_caustic: Color = SEASON_CAUSTIC_COLORS[safe_season]
 	var caustic_col := Color(
 		clampf(base_caustic.r * lerpf(1.0, _water_glint_tint.r, 0.45), 0.0, 1.0),

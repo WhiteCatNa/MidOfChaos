@@ -2,7 +2,7 @@ extends Node
 ## Independent prototype. Streams are supplied by the integrator; no project paths.
 ## update_context takes semantic keys, not game state. Empty key means silence.
 const BUS_NAMES := {"master":"Master", "music":"Music", "ambience":"Ambience", "sfx":"SFX"}
-const EVENT_KEYS := {"pickup":"pickup", "door":"door", "till":"till", "fest":"fest",
+const EVENT_KEYS := {"tide_bell":"tide_bell", "pickup":"pickup", "door":"door", "till":"till", "fest":"fest",
 	"water":"water", "harvest":"harvest", "coin":"coin", "swing":"swing",
 	"hit":"hit", "hurt":"hurt", "levelup":"levelup", "ui_tick":"ui_tick",
 	"fish_cast_water":"fish_cast_water", "fish_caught":"fish_caught",

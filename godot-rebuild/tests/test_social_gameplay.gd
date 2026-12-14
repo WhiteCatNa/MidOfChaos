@@ -76,6 +76,7 @@ func normal_gift(id: int) -> void:
    game.bridge.move_towards(point,0.025);game.bridge.tick(0.025);n+=1
   if not check(n<400,"normal waypoint reached %d" % id):await dispose_game();return
  game.bridge.move(Vector2.ZERO,0.025);game._refresh()
+ if not close_distance(id):await dispose_game();return
  await tap(KEY_E)
  if not check(game.ui._modal=="dialog" and int(game.ui._dialog.get("npc_id",-1))==id,"normal E opens intended NPC %d" % id):await dispose_game();return
  var before:=int(game.ui._dialog.get("relation",-1))
@@ -95,6 +96,21 @@ func walk(goal: Vector2) -> bool:
    game.bridge.move_towards(point,0.025);game.bridge.tick(0.025);n+=1
   if not check(n<400,"normal waypoint reached"):return false
  game.bridge.move(Vector2.ZERO,0.025);game._refresh();return true
+# The first destination is where the villager was seen. Re-acquire the
+# same person if they walked away during the trip or if an older layout
+# restored the player on a different street. Never teleport or change time.
+func close_distance(id: int) -> bool:
+ for attempt: int in range(5):
+  var snap: Dictionary=game.bridge.snapshot()
+  var person: Dictionary={}
+  for row: Dictionary in snap.npcs:
+   if int(row.id)==id:person=row
+  if not check(not person.is_empty(),"visible NPC while closing distance %d"%id):return false
+  if snap.prompt.get("verb")=="交谈" and snap.prompt.get("index")==person.get("index"):return true
+  print("FOLLOW ",id," ",snap.clock," ",snap.player," -> ",person.pos," ",snap.prompt.get("title"))
+  if not walk(person.pos):return false
+ return check(false,"approach a moving villager within five tries %d"%id)
+
 func memory12(id: int) -> bool:
  for person: Dictionary in game.bridge.journal_data().get("people",[]):
   if int(person.get("id",-1))==id:
@@ -128,6 +144,7 @@ func marriage(id: int, deliver_before: bool = false) -> void:
  var f:=FileAccess.open(slot,FileAccess.WRITE);f.store_buffer(FileAccess.get_file_as_bytes(src));f.close()
  game=load("res://Main.tscn").instantiate();game.save_path_override=slot;root.add_child(game);game.set_physics_process(false)
  game._progress_choice("continue");await process_frame
+ if not close_distance(id):await dispose_game();return
  await tap(KEY_E)
  if not check(game.ui._modal=="dialog" and int(game.ui._dialog.get("npc_id",-1))==id,"fixture E reaches intended NPC"):await dispose_game();return
  check(not memory12(id),"12-heart memory absent before marriage")
@@ -260,6 +277,7 @@ func npc_dialog(id: int) -> bool:
   if int(row.id)==id:person=row
  if not check(not person.is_empty(),"normal NPC visible"):return false
  if not walk(Vector2(person.pos)+Vector2(0,5)):return false
+ if not close_distance(id):return false
  await tap(KEY_E)
  return check(game.ui._modal=="dialog" and int(game.ui._dialog.get("npc_id",-1))==id,"normal E opens intended NPC")
 func sleep_one() -> bool:
@@ -273,7 +291,7 @@ func sleep_one() -> bool:
  return true
 func festival() -> bool:
  if not await leave_home():return false
- if not walk(Vector2(216,196)):return false
+ if not walk(place("festival")):return false
  while float(game.bridge.snapshot().minute)<960:
   game.bridge.tick(0.05)
  game._refresh()

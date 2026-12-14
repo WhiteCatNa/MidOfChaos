@@ -4,7 +4,7 @@ extends "test_fishing_main.gd"
 
 func preview_matches(label: String) -> bool:
 	var fish: Dictionary = game.bridge.fishing_data()
-	var shown: String = "下一杆：%s（本格 %d 份）" % [fish.prepared_bait_name, fish.prepared_bait_count]
+	var shown: String = "下一竿：%s（本格 %d 份）" % [fish.prepared_bait_name, fish.prepared_bait_count]
 	return check(game.ui._precast_panel.visible and game.ui._precast_title.text == shown and game.ui._precast_effect.text == fish.prepared_bait_effect_text, label)
 
 func run() -> void:
@@ -41,8 +41,13 @@ func run() -> void:
 	game._physics_process(0.0)
 	preview_matches("first physics step after actual Tab close restores preview")
 	var selected: Dictionary = game.bridge.fishing_data()
+	var before := fingerprint()
 	await tap(KEY_E)
-	if not check(game._fish_active and game.ui.modal_kind() == "fishing", "actual E starts selected cast"):
+	if not check(game.ui.modal_kind()=="cast_space" and not game._fish_active and before==fingerprint(), "a full basket asks before charging the selected bait"):
+		await finish(); return
+	await tap(KEY_LEFT)
+	await tap(KEY_ENTER)
+	if not check(game._fish_active and game.ui.modal_kind() == "fishing", "explicit choice starts selected cast"):
 		await finish(); return
 	var cast: Dictionary = game.bridge.fishing_data()
 	check(cast.bait_name == selected.prepared_bait_name and cast.bait_count == selected.prepared_bait_count, "cast locks exact previewed stack")

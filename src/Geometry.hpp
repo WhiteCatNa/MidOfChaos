@@ -56,6 +56,10 @@ struct GeometryNpcAnchor {
   NpcId npc=NpcId::COUNT;
   Vec2 pos{};
   float radius=0;
+  // Work destinations match a semantic position in the original schedule.
+  // A home is the fallback address even on a day without a shift.
+  Vec2 legacySite{-1,-1};
+  bool home=false;
 };
 struct GeometryFishSite {
   std::string id;

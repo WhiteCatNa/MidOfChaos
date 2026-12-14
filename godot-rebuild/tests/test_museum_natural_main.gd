@@ -60,6 +60,20 @@ func donate_owned(id: int) -> bool:
 		return check(int(after.museum.total_count) == count_before + 1 and item_count(id) == 0, "actual donation consumes one and increments total")
 	return check(false, "owned specimen absent from correct cabinet")
 
+func rest_until_morning() -> bool:
+	if not await approach(place("home")): return false
+	await tap(KEY_E)
+	if not check(game.state.scene_key == "home", "enter home to sleep"): return false
+	if not await approach(place("bed")): return false
+	await tap(KEY_E)
+	if not check(game.ui.modal_kind() == "sleep" and not game.ui._sleep_buttons[0].disabled, "actual bed offers morning sleep"): return false
+	var day_before: int = game.bridge.snapshot().day
+	game.ui._sleep_buttons[0].pressed.emit()
+	if not check(int(game.bridge.snapshot().day) > day_before, "actual sleep advances to next day"): return false
+	if not await approach(Vector2(80,88)): return false
+	await tap(KEY_E)
+	return check(game.state.scene_key == "overworld", "leave home after sleep")
+
 func run() -> void:
 	create_timer(180).timeout.connect(func() -> void: printerr("MUSEUM_NATURAL_MAIN_FAIL timeout"); quit(3))
 	directory = OS.get_environment("MOC_MUSEUM_NATURAL_MAIN_DIR")
@@ -70,7 +84,7 @@ func run() -> void:
 	await create_game(settings)
 	started_usec = Time.get_ticks_usec()
 	if not check(int(game.bridge.snapshot().seed) == 20261106, "actual new game seed"): await finish(); return
-	if not await walk(Vector2(144,220)): await finish(); return
+	if not await walk(preload("fishing_route.gd").standing(game.bridge)): await finish(); return
 	# Match the separately recorded public-Bridge route by waiting normally.
 	for i in range(100):
 		if float(game.bridge.snapshot().minute) >= 370.0: break
@@ -110,6 +124,10 @@ func run() -> void:
 	if not check(game.state.scene_key == "museum" and int(game.state.museum.artifact_count) == 1 and not game.bridge.museum_data(-1).get("ok", true), "normal Main reload keeps donation and closes old cabinet context"): await finish(); return
 	if not await approach(Vector2(80,88)): await finish(); return
 	await tap(KEY_E)
+	# Fishing and the mine share the daily stamina budget. A late
+	# artifact can leave only four safe mining attempts.
+	if game.bridge.snapshot().stamina<76.0:
+		if not await rest_until_morning(): await finish(); return
 	if not await approach(place("mine")): await finish(); return
 	await tap(KEY_E)
 	if not check(game.state.scene_key == "mine", "natural Mine entry"): await finish(); return

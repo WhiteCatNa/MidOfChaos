@@ -1896,6 +1896,158 @@ int main() {
     CHECK(w.hp == 40.f && w.stamina == 48.f);
   }
 
+  // Eating from the back of a bag neither consumes a zero-benefit serving
+  // nor swaps what the player is holding. Preview and rules cover every item.
+  {
+    World w;
+    w.Init(12204);
+    w.inv = {};
+    w.hotbarSel = 0;
+    w.inv[0] = InvSlot{ItemId::Fruit, 3, w.AbsDay(), 3};
+    w.inv[17] = InvSlot{ItemId::Fruit, 2, w.AbsDay(), 0};
+    const auto before = w.inv;
+    CHECK(!w.TryEatSlot(17, nullptr) && SameInventory(before, w.inv));
+    for (int bad : {-1, 24, 9999}) CHECK(!w.TryEatSlot(bad, nullptr));
+    w.hp -= 3;
+    CHECK(w.TryEatSlot(17, nullptr) && w.hp == w.hpMax);
+    CHECK(w.inv[0].count == 3 && w.inv[0].quality == 3 && w.inv[17].count == 1 && w.hotbarSel == 0);
+    w.inv[17] = InvSlot{ItemId::Tea, 1, w.AbsDay(), 0};
+    w.hp -= 5;
+    CHECK(!w.TryEatSlot(17, nullptr) && w.inv[17].count == 1);
+    w.stamina -= 2;
+    CHECK(w.TryEatSlot(17, nullptr) && w.stamina == kStaminaMax && w.hp == w.hpMax - 5);
+    w.hp = w.hpMax;
+    w.inv[17] = InvSlot{ItemId::FishSoup, 2, w.AbsDay(), 0};
+    CHECK(w.TryEatSlot(17, nullptr) && w.foodBuff == BuffId::Fishing && w.foodBuffDays == 2);
+    CHECK(!w.TryEatSlot(17, nullptr) && w.inv[17].count == 1);
+    w.inv[18] = InvSlot{ItemId::BoiledClam, 2, w.AbsDay(), 0};
+    CHECK(!w.TryEatSlot(18, nullptr));
+    w.stamina -= 7;
+    CHECK(w.TryEatSlot(18, nullptr) && w.stamina == kStaminaMax && w.foodBuffDays == 2);
+    w.foodBuffDays = 1;
+    CHECK(w.TryEatSlot(17, nullptr) && w.foodBuffDays == 2);
+    const float base = w.hpMax;
+    w.inv[19] = InvSlot{ItemId::StarFruit, 6, w.AbsDay(), 0};
+    for (int i = 1; i <= 5; ++i) {
+      CHECK(w.FoodFor(ItemId::StarFruit).maxHpGain == 5);
+      CHECK(w.TryEatSlot(19, nullptr) && w.hpMax == base + 5 * i && w.hp == w.hpMax);
+    }
+    CHECK(!w.TryEatSlot(19, nullptr) && w.inv[19].count == 1 && w.FoodFor(ItemId::CropStar).maxHpGain == 0);
+    CHECK(w.FoodFor(ItemId::COUNT).stamina == 0);
+    for (int i = 1; i < int(ItemId::COUNT); ++i) {
+      const auto id = static_cast<ItemId>(i);
+      const auto food = w.FoodFor(id);
+      w.stamina = 10;
+      w.hp = 10;
+      w.foodBuff = BuffId::None;
+      w.foodBuffDays = 0;
+      w.inv[23] = InvSlot{id, 2, w.AbsDay(), 2};
+      CHECK(w.TryEatSlot(23, nullptr) == (food.stamina > 0));
+      CHECK(w.stamina == 10 + food.stamina && w.hp == 10 + food.hp);
+      CHECK(w.foodBuff == food.buff && w.foodBuffDays == food.days);
+      CHECK(w.inv[23].count == (food.stamina > 0 ? 1 : 2));
+      CHECK(w.hotbarSel == 0 && w.inv[0].count == 3);
+    }
+  }
+
+  // The stove, basket, actual meal and save agree on every serving.
+  {
+    static_assert(int(ItemId::BoiledClam)==17 && int(ItemId::FriedEgg)==64 &&
+                  int(ItemId::FishSoup)==65 && int(ItemId::FoodFirst)==393 &&
+                  int(ItemId::CropExtraEnd)==566, "existing item ids moved");
+    const Recipe* list = Recipes(nullptr);
+    int n = 0;
+    CHECK(Recipes(&n)==list && n==92);
+    std::array<bool,size_t(ItemId::COUNT)> seen{};
+    World autumn;
+    autumn.Init(6812);
+    autumn.AdvanceTo(600, 56);
+    autumn.inv = {};
+    for (int i=0; i<n; ++i) {
+      World w = autumn;
+      const auto& r = list[i];
+      CHECK(!seen[size_t(r.result)]);
+      seen[size_t(r.result)] = true;
+      CHECK(std::string(r.name).find("灶上")==std::string::npos);
+      CHECK(std::string(r.name).size()>=6 && std::string(r.desc).size()>=12);
+      CHECK(r.result==ItemId::RiceWine || std::string(r.name)==ItemName(r.result));
+      for (int j=0; j<i; ++j) CHECK(std::strcmp(r.name,list[j].name)!=0);
+      for (size_t j=0; j<r.need.size(); ++j)
+        if (r.need[j]!=ItemId::None) CHECK(w.AddItem(r.need[j],r.qty[j],w.AbsDay())==r.qty[j]);
+      auto before = w.inv;
+      const auto plan = w.PlanCooking(i);
+      CHECK(plan.available && plan.reason.empty() && SameInventory(before,w.inv));
+      for (int j=0; j<plan.ingredientCount; ++j)
+        CHECK(plan.ingredients[j].required==plan.ingredients[j].owned);
+      std::string msg;
+      CHECK(w.TryCook(i,&msg) && SameInventory(plan.inventory,w.inv));
+      CHECK(w.CountItem(r.result)==1 && Occupied(w)==1 && msg.find(ItemName(r.result))!=std::string::npos);
+      CHECK(!IsCropHarvest(r.result) && !IsFruitOrBerry(r.result) && !IsSeafood(r.result));
+      const auto meal = w.FoodFor(r.result);
+      const int gain = std::max(8,r.buffMin*2);
+      CHECK(meal.stamina==gain && meal.buff==r.buff);
+      CHECK(meal.hp==(r.result==ItemId::Tea ? 0 : r.plated ? std::max(20,gain) : gain));
+      CHECK(meal.days==(r.buff==BuffId::None ? 0 : r.plated ? 2 : 1));
+      if (i < 12) CHECK(w.HasCookedRecipe(i));
+      if (i==1 || i==10 || i==11 || i==17 || i==91) {
+        World restored;
+        CHECK(SaveReload(w,"kitchen-identity",&restored));
+        CHECK(SameInventory(w.inv,restored.inv));
+        CHECK(restored.FoodFor(w.inv[0].id).buff==r.buff);
+      }
+      w.stamina = 10;
+      w.hp = 10;
+      w.foodBuff = BuffId::None;
+      w.foodBuffDays = 0;
+      CHECK(w.TryEatSlot(0,&msg));
+      CHECK(w.stamina==10+meal.stamina && w.hp==10+meal.hp && w.foodBuff==r.buff);
+      CHECK(Occupied(w)==0);
+    }
+    for (auto pair : {std::pair<ItemId,ItemId>{ItemId::BoiledFlowerClam,ItemId::BoiledClam},
+                      {ItemId::GreensEgg,ItemId::FriedEgg},{ItemId::RoeCongee,ItemId::FishSoup}}) {
+      CHECK(IsGift(pair.first) && IsCookFood(pair.first) && ShopKeepsItem(pair.first));
+      CHECK(ProcessKeg(pair.first)==ItemId::None && ProcessJar(pair.first)==ItemId::None);
+      CHECK(SellPrice(pair.first,0,0)==SellPrice(pair.second,0,0));
+      for (int j=0; j<int(NpcId::COUNT); ++j)
+        CHECK(GiftTasteOf(static_cast<NpcId>(j),pair.first)==GiftTasteOf(static_cast<NpcId>(j),pair.second));
+    }
+    CHECK(!autumn.PlanCooking(-1).available && !autumn.PlanCooking(n).available);
+    CHECK(!autumn.TryCook(-1,nullptr) && !autumn.TryCook(n,nullptr));
+    World w = autumn;
+    const int day = w.AbsDay();
+    w.inv[0] = {ItemId::Clam,3,day-3,2};
+    w.inv[1] = {ItemId::Clam,3,day,0};
+    w.inv[2] = {ItemId::Clam,3,day-2,0};
+    CHECK(w.PlanCooking(0).ingredients[0].starred==0);
+    CHECK(w.TryCook(0,nullptr));
+    CHECK(w.inv[0].count==3 && w.inv[1].count==2 && w.CountItem(ItemId::Clam)==5);
+    const auto plan = w.PlanCooking(0);
+    CHECK(plan.ingredients[0].starred==2 && plan.ingredients[0].highestQuality==2);
+    CHECK(w.TryCook(0,nullptr) && w.inv[0].count==1 && w.inv[0].quality==2);
+    CHECK(FillInventory(w, ItemId::Egg));
+    w.inv[0].count = 2;
+    auto before = w.inv;
+    CHECK(!w.PlanCooking(7).available && !w.TryCook(7,nullptr) && SameInventory(before,w.inv));
+    w.inv[0].count = 1;
+    CHECK(w.PlanCooking(7).available && w.TryCook(7,nullptr));
+    CHECK(w.CountItem(ItemId::FriedEgg)==1 && Occupied(w)==kInvSlots);
+    w = autumn;
+    w.inv[0]={ItemId::Seaweed,5,day,0};
+    const auto repeat=w.PlanCooking(39);
+    CHECK(!repeat.available && repeat.ingredientCount==1 && repeat.ingredients[0].required==6);
+    CHECK(!w.TryCook(39,nullptr) && w.inv[0].count==5);
+    w.inv[0].count=6;
+    CHECK(w.PlanCooking(39).available && w.TryCook(39,nullptr) && w.CountItem(ItemId::Seaweed)==0);
+    w = autumn;
+    w.inv[0]={ItemId::Tea,kMaxTea,day,0};
+    CHECK(!w.PlanCooking(3).available && !w.TryCook(3,nullptr));
+    w.wineJarsLeft=0;
+    CHECK(!w.PlanCooking(6).available && !w.TryCook(6,nullptr));
+    w.Init(1218);
+    w.AddItem(ItemId::Crab,2,w.AbsDay());
+    CHECK(!w.PlanCooking(5).available && !w.TryCook(5,nullptr) && w.CountItem(ItemId::Crab)==2);
+  }
+
   // Grain keg outputs and gold smelting must have positive value-add without
   // breaking shop gift preservation.
   {

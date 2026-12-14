@@ -258,7 +258,13 @@ enum class ItemId : uint16_t {
   FishFirst = NAMED_COUNT + 332,
   SeedExtraFirst = NAMED_COUNT + 377,
   CropExtraFirst = NAMED_COUNT + 401,
-  COUNT = NAMED_COUNT + 425
+  // Append only. Old save slots end with the beet harvest. These three
+  // dishes formerly lost their own identities when put into the basket.
+  CropExtraEnd = NAMED_COUNT + 425,
+  BoiledFlowerClam = CropExtraEnd,
+  GreensEgg,
+  RoeCongee,
+  COUNT
 };
 
 enum class SkillId : uint8_t { Farming = 0, Mining, Foraging, Fishing, Combat, COUNT };

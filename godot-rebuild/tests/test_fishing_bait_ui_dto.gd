@@ -48,7 +48,7 @@ func run() -> void:
    check(state.bait_effect_text in ui._fish_detail.text, name + " Core effect " + str(size))
    check(state.bait_name in ui._fish_detail.text and str(state.bait_count) in ui._fish_detail.text, name + " selected count " + str(size))
    check(ui._fish_detail.get_line_count() <= ui._fish_detail.get_visible_line_count(), name + " text fits " + str(size))
-   check(ui._fish_detail.position.y + ui._fish_detail.size.y <= ui._fish_track.position.y, name + " no track overlap " + str(size))
+   check(ui._fish_track.get_global_rect().end.y <= ui._fish_detail.get_global_rect().position.y and ui._fish_detail.get_global_rect().end.y <= viewport.size.y, name + " no track overlap " + str(size))
    if name == "active-dual-hooks": check("倒钩 × 1" in ui._fish_detail.text and "精钩 × 1" in ui._fish_detail.text, "both hooks " + str(size))
    ui.close_modal()
   for name in ["prepared-deluxe", "prepared-none", "terminal-exhausted", "terminal-normal"]:
@@ -56,8 +56,8 @@ func run() -> void:
    ui.show_fishing(state)
    ui.update_fishing_result({"session_id":state.session_id, "state":state, "message":state.message, "ok":true, "code":state.code})
    await process_frame
-   check(("本杆鱼饵：%s（该格剩余 %d）" % [state.bait_name, state.bait_count]) in ui._fish_result_text.text, name + " locked bait " + str(size))
-   check(("下一杆预选：%s（该格 %d）" % [state.prepared_bait_name, state.prepared_bait_count]) in ui._fish_result_text.text, name + " prepared bait " + str(size))
+   check(("本竿鱼饵：%s（该格剩余 %d）" % [state.bait_name, state.bait_count]) in ui._fish_result_text.text, name + " locked bait " + str(size))
+   check(("下一竿预选：%s（该格 %d）" % [state.prepared_bait_name, state.prepared_bait_count]) in ui._fish_result_text.text, name + " prepared bait " + str(size))
    ui.close_modal()
   ui.show_seed_cart({})
   ui.update_fishing_supplies(data["supply-revision-2"])

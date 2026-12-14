@@ -51,7 +51,7 @@ func run() -> void:
   check(ui.modal_kind()=="fishing" and ui._fish_session==active.session_id,"active real session "+str(size))
   if ui.modal_kind()!="fishing": continue
   check(is_equal_approx(ui._fish_zone.position.x/ui._fish_track.size.x,float(active.state.bar_min)) and is_equal_approx(ui._fish_zone.size.x/ui._fish_track.size.x,float(active.state.bar_max)-float(active.state.bar_min)),"actual Core track bounds "+str(size))
-  check("竹竿" in ui._fish_detail.text and "鱼饵 × 6" in ui._fish_detail.text and "自动优先精饵" in ui._fish_detail.text,"actual rod/bait/policy "+str(size))
+  check("竹竿" in ui._fish_detail.text and "鱼饵 × 6" in ui._fish_detail.text and "从快捷栏选饵" in ui._fish_detail.text and active.state.bait_policy_label in ui._fish_detail.text,"actual rod/bait/policy "+str(size))
   check(ui._fish_detail.get_line_count()<=ui._fish_detail.get_visible_line_count(),"actual detail not clipped "+str(size))
   check("潮鱼" not in ui._fish_detail.text and "潮鱼" not in ui._fish_status.text,"no species leak while active "+str(size))
   ui.close_modal()
@@ -63,7 +63,12 @@ func run() -> void:
   ui.show_fishing(terminal.state)
   ui.update_fishing_result(terminal)
   await process_frame
-  check(ui.modal_kind()=="fishing_result" and "潮鱼（普通） × 1" in ui._fish_result_text.text and "鱼饵消耗：1" in ui._fish_result_text.text and "钓鱼经验：+10" in ui._fish_result_text.text,"actual terminal award/cost "+str(size))
+  check(terminal.code=="caught" and not terminal.awards.is_empty(), "real typed catch "+str(size))
+  for award in terminal.awards:
+   var line := "%s（%s） × %d" % [award.name, award.quality_name, award.count]
+   check(line in ui._fish_result_text.text, "actual reward "+line+" "+str(size))
+   check(award.name not in active.state.get("message", ""), "a start message never announces an award")
+  check(ui.modal_kind()=="fishing_result" and "鱼饵消耗：1" in ui._fish_result_text.text and "钓鱼经验：+10" in ui._fish_result_text.text,"actual terminal award/cost "+str(size))
   ui.close_modal()
  print("FISH_DTO_UI checks=",checks," failures=",failures)
  viewport.queue_free();quit(1 if failures else 0)

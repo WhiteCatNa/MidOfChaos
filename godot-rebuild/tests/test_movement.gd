@@ -228,7 +228,7 @@ func run() -> void:
 	key(KEY_W,false)
 	check(position().x <= 195 and position().y < 233,"Real diagonal keys slide along the building wall")
 	# Old saves can legally stand deep inside a newly solid building footprint.
-	# Restore to its nearest half-grid safe edge, preserving all item metadata;
+	# Restore on the visible front pavement, preserving all item metadata.
 	# ordinary valid positions, including an exact boundary, must stay untouched.
 	var ordinary_base := base
 	var rich_rows := PackedStringArray()
@@ -242,17 +242,21 @@ func run() -> void:
 	var expected_inventory: Array = game.bridge.snapshot().get("inventory",[]).duplicate(true)
 	check(position().distance_to(Vector2(160.8,236.3))<0.0001,"Normal legal old position is not snapped or relocated")
 	check(int(expected_inventory[9].get("count")) == 31 and int(expected_inventory[9].get("day")) == 3 and int(expected_inventory[9].get("quality")) == 3,"Recovery fixture contains distinctive quantity/date/quality")
-	for blocked_position in [Vector2(210,232.5),Vector2(210,236.5)]:
+	# Keep lateral position along the shop (front edge y=237). Cover both
+	# sides of the old nearest-cell bisector and a non-grid foot position.
+	var shop_front := {Vector2(210,232.5):Vector2(210,237.5),
+		Vector2(210,236.5):Vector2(210,237.5),Vector2(216.72,229):Vector2(216.5,237.5)}
+	for blocked_position: Vector2 in shop_front:
 		fixture(blocked_position)
 		var restored := position()
 		check(game.bridge.can_walk(restored) and restored.distance_to(blocked_position)<=24,"Old building position recovers to nearby legal ground")
-		var expected_safe := Vector2(212,228) if blocked_position.y < 236 else Vector2(212,244)
-		check(restored.is_equal_approx(expected_safe),"Recovery chooses the nearest safe coastal grid point")
+		var expected_safe: Vector2 = shop_front[blocked_position]
+		check(restored.is_equal_approx(expected_safe),"Recovery keeps the player on the same visible shop frontage")
 		check(is_equal_approx(fmod(restored.x*2,1.0),0.0) and is_equal_approx(fmod(restored.y*2,1.0),0.0),"Recovered position is on the conservative half-unit grid")
 		check("安全空地" in str(last_load_result.get("message","")),"Successful recovery explains the position adjustment")
 		check(game.bridge.snapshot().get("inventory",[]) == expected_inventory,"Building recovery preserves full inventory metadata")
 		fixture(blocked_position)
-		check(position().is_equal_approx(restored),"Equidistant safe-edge choice is deterministic")
+		check(position().is_equal_approx(restored),"Front pavement recovery is deterministic")
 		game.bridge.move((restored-Vector2(blocked_position)).normalized(),0.05)
 		check(position().distance_to(restored)>0.001,"Restored player can walk normally")
 	fixture(Vector2(210,237))

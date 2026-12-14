@@ -1,4 +1,5 @@
 extends "test_fishing_main.gd"
+const RefArt = preload("museum_reference.gd")
 ## Actual Main + frozen Bridge/fixture; validates UI icon projection, not art
 ## identity for each artifact. All 53 modern artifacts use one category tag.
 
@@ -33,7 +34,7 @@ func run() -> void:
 		check(icon != null and digest(icon) == category_hash, "modern artifact icon is the common category tag: " + str(code))
 	check(art.item(160) == null and art.item(214) == null and art.item(999) == null, "unmapped codes outside range stay unmapped")
 	var bait: Texture2D = art.item(1)
-	check(bait != null and digest(bait) == "3ed6e8e66c4b6e47548e8a47bef942d63702ef61a6f5c2574a5f9d4b715764f8", "existing bait pixels are unchanged")
+	check(bait != null and digest(bait) == RefArt.BAIT, "current bait matches the inventory reference")
 	var rows_seen := 0
 	var artifact_seen := 0
 	for spec: Array in [[0, 0], [5, 1]]:

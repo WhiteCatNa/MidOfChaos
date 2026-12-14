@@ -82,7 +82,7 @@ func run() -> void:
   var bought: Dictionary=b.buy_fishing_supply(int(row.offer_id),int(sheet.revision))
   check(bought.get("ok",false) and bought.get("spent")==6 and bought.get("added")==1 and int(b.snapshot().money)==before_money-6 and item_count("鱼饵")==before_bait+1,"normal S4 purchase atomic")
   check(b.save_game().get("ok",false) and b.load_game().get("ok",false) and item_count("鱼饵")==before_bait+1,"bait purchase saved and loaded")
- if not walk(Vector2(144,220)):quit(1);return
+ if not walk(preload("fishing_route.gd").standing(b)):quit(1);return
  for i in range(4000):
   if float(b.snapshot().minute)>=360:break
   b.tick(.05)

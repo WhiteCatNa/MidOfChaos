@@ -1,4 +1,5 @@
 #include "Catalog.hpp"
+#include "Dishbook.hpp"
 #include "World.hpp"
 
 #include <array>
@@ -72,8 +73,8 @@ constexpr ItemInfo kNamedExtra[] = {
     {ItemId::GoldenClockKit, "金钟", "完美度的最后一格。", 0},
     {ItemId::ParrotToken, "鹦鹉信物", "外岛传送。", 0},
     {ItemId::RecycleKit, "回收机", "垃圾变成材料。", 40},
-    {ItemId::HookBarbed, "倒钩", "品质略升但鱼更凶，较易脱钩。", 20},
-    {ItemId::HookQuality, "精钩", "品质稳升一档，更易出金星。", 40},
+    {ItemId::HookBarbed, "倒钩", "更容易钓到星级鱼。鱼游得更快，脱框每秒多退 4 个百分点。", 20},
+    {ItemId::HookQuality, "精钩", "更容易钓到高星鱼。鱼速和脱框时的进度损失保持不变。", 40},
     {ItemId::BaitDeluxe, "精饵", "鱼更肯咬。", 8},
     {ItemId::CrabPot, "蟹笼饵", "隔天收蟹。", 6},
     {ItemId::WeaponCopper, "铜兵", "铜这一档。", 80},
@@ -147,7 +148,7 @@ static_assert(sizeof(kCrops) / sizeof(kCrops[0]) == static_cast<size_t>(CropId::
 static_assert(static_cast<int>(CropId::Potato) == 5 &&
                   static_cast<int>(CropId::Beet) - static_cast<int>(CropId::Potato) + 1 == kExtraCropN &&
                   static_cast<int>(ItemId::CropExtraFirst) - static_cast<int>(ItemId::SeedExtraFirst) == kExtraCropN &&
-                  static_cast<int>(ItemId::COUNT) - static_cast<int>(ItemId::CropExtraFirst) == kExtraCropN,
+                  static_cast<int>(ItemId::CropExtraEnd) - static_cast<int>(ItemId::CropExtraFirst) == kExtraCropN,
               "extra crop enum/item layout must stay aligned");
 static_assert(static_cast<int>(ItemId::SeedRadish) - static_cast<int>(ItemId::SeedGreens) == 3 &&
                   static_cast<int>(ItemId::CropRadish) - static_cast<int>(ItemId::CropGreens) == 3,
@@ -250,10 +251,7 @@ const char* kAchNames[kAchievementN] = {
     "QQ",       "陨石",     "女巫",     "UFO",      "石猫头鹰", "回收",     "酿酒",     "养蜂",
 };
 
-constexpr const char* kExtraDishDesc = "电视、村民或铺子学来的。";
-
 struct ExtraRecipeTable {
-  std::array<std::array<char, 24>, kCookFoodN> names{};
   std::array<Recipe, kCookFoodN> recipes{};
   ExtraRecipeTable() {
     constexpr ItemId needA[] = {ItemId::Clam, ItemId::Egg, ItemId::Fish, ItemId::CropGreens,
@@ -261,11 +259,9 @@ struct ExtraRecipeTable {
                                 ItemId::Roe, ItemId::CropTaro};
     for (int i = 0; i < kCookFoodN; ++i) {
       auto& r = recipes[static_cast<size_t>(i)];
-      auto& nameBuf = names[static_cast<size_t>(i)];
-      std::snprintf(nameBuf.data(), nameBuf.size(), "灶上·%d", i + 1);
-      r.result = static_cast<ItemId>(static_cast<int>(ItemId::FoodFirst) + (i % kCookFoodN));
-      r.name = nameBuf.data();
-      r.desc = kExtraDishDesc;
+      r.result = static_cast<ItemId>(static_cast<int>(ItemId::FoodFirst) + i);
+      r.name = kCoastDishes[i].name;
+      r.desc = kCoastDishes[i].note;
       r.need[0] = needA[i % 10];
       r.qty[0] = (r.need[0] == ItemId::Seaweed)
                      ? 3
@@ -388,6 +384,11 @@ int NpcBirthdayDay(NpcId id) {
 
 GiftTaste GiftTasteOf(NpcId id, ItemId gift) {
   if (gift == ItemId::None) return GiftTaste::Neutral;
+  // Keep the recipient preferences from before the three recipe variants
+  // received distinct basket ids.
+  if (gift == ItemId::BoiledFlowerClam) gift = ItemId::BoiledClam;
+  if (gift == ItemId::GreensEgg) gift = ItemId::FriedEgg;
+  if (gift == ItemId::RoeCongee) gift = ItemId::FishSoup;
   if (gift == PreferredGift(id)) return GiftTaste::Love;
   if (gift == ItemId::GrandmaClam || gift == ItemId::GrandmaCrab) return GiftTaste::Love;
   if (gift == ItemId::Trash || gift == ItemId::Bottle) return GiftTaste::Hate;
@@ -545,11 +546,12 @@ bool IsCropHarvest(ItemId id) {
   return (i >= static_cast<int>(ItemId::CropGreens) && i <= static_cast<int>(ItemId::CropRadish)) ||
          id == ItemId::CropAncient || id == ItemId::CropStar ||
          id == ItemId::AncientFruit || id == ItemId::StarFruit ||
-         (i >= static_cast<int>(ItemId::CropExtraFirst) && i < static_cast<int>(ItemId::COUNT));
+         (i >= static_cast<int>(ItemId::CropExtraFirst) && i < static_cast<int>(ItemId::CropExtraEnd));
 }
 bool IsCookFood(ItemId id) {
   const int i = static_cast<int>(id);
   return id == ItemId::BoiledClam || id == ItemId::FriedEgg || id == ItemId::FishSoup ||
+         id == ItemId::BoiledFlowerClam || id == ItemId::GreensEgg || id == ItemId::RoeCongee ||
          id == ItemId::GrandmaClam || id == ItemId::GrandmaCrab || id == ItemId::SteamedCrab ||
          (i >= static_cast<int>(ItemId::FoodFirst) && i < static_cast<int>(ItemId::FishFirst));
 }
@@ -613,10 +615,9 @@ void FillGeneratedItem(ItemId id, ItemInfo& out) {
           info.sellPrice = 15;
         } else if (i >= static_cast<int>(ItemId::FoodFirst) &&
                    i < static_cast<int>(ItemId::FishFirst)) {
-          std::snprintf(nameBuf.data(), nameBuf.size(), "菜%d",
-                        i - static_cast<int>(ItemId::FoodFirst) + 1);
-          info.name = nameBuf.data();
-          info.desc = "吃了有劲。";
+          const auto& dish = kCoastDishes[i - static_cast<int>(ItemId::FoodFirst)];
+          info.name = dish.name;
+          info.desc = dish.note;
           info.sellPrice = 24;
         } else if (i >= static_cast<int>(ItemId::FishFirst) &&
                    i < static_cast<int>(ItemId::SeedExtraFirst)) {
@@ -633,11 +634,17 @@ void FillGeneratedItem(ItemId id, ItemInfo& out) {
           info.desc = "按季节下种。";
           info.sellPrice = 6;
         } else if (i >= static_cast<int>(ItemId::CropExtraFirst) &&
-                   i < static_cast<int>(ItemId::COUNT)) {
+                   i < static_cast<int>(ItemId::CropExtraEnd)) {
           const int c = i - static_cast<int>(ItemId::CropExtraFirst);
           info.name = kExtraCropNames[ClampInt(c, 0, kExtraCropN - 1)];
           info.desc = "畦里收的。";
           info.sellPrice = 12 + c;
+        } else if (itemId == ItemId::BoiledFlowerClam) {
+          info = {itemId, "盐水花蛤", "壳上留着细细的花纹。", 36};
+        } else if (itemId == ItemId::GreensEgg) {
+          info = {itemId, "蛋炒青菜", "新摘的菜心裹着金黄的蛋花。", 18};
+        } else if (itemId == ItemId::RoeCongee) {
+          info = {itemId, "鱼子粥", "鱼子和海藻熬成的一碗稠粥。", 32};
         } else {
           info.name = "未知";
         }

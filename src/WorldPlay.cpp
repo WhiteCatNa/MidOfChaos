@@ -161,6 +161,79 @@ bool JojaRepairDoneByBundle(const World& w, int which) {
 
 }  // namespace
 
+CookingPlan World::PlanCooking(int recipeIndex) const {
+  CookingPlan plan;
+  int count = 0;
+  const auto* recipes = Recipes(&count);
+  if (recipeIndex < 0 || recipeIndex >= count) {
+    plan.reason = "没有这份配方。";
+    return plan;
+  }
+  const auto& r = recipes[recipeIndex];
+  // Combine repeated ingredients before showing amounts or reserving stock.
+  for (size_t i = 0; i < r.need.size(); ++i) {
+    if (r.need[i] == ItemId::None || r.qty[i] <= 0) continue;
+    int slot = 0;
+    while (slot < plan.ingredientCount && plan.ingredients[slot].item != r.need[i]) ++slot;
+    auto& ingredient = plan.ingredients[slot];
+    if (slot == plan.ingredientCount) {
+      ++plan.ingredientCount;
+      ingredient.item = r.need[i];
+      ingredient.owned = CountItem(r.need[i]);
+    }
+    ingredient.required += r.qty[i];
+  }
+  if (!r.anySeason && r.season != GetSeason(clock.day)) {
+    plan.reason = "外婆说，秋天的蟹黄才够肥。";
+    return plan;
+  }
+  if (r.result == ItemId::RiceWine && wineJarsLeft <= 0) {
+    plan.reason = "坛子见底了。";
+    return plan;
+  }
+  if (r.result == ItemId::Tea && CountItem(ItemId::Tea) >= kMaxTea) {
+    plan.reason = "壶还温着，先喝掉一杯吧。";
+    return plan;
+  }
+  plan.inventory = inv;
+  for (int i = 0; i < plan.ingredientCount; ++i) {
+    auto& item = plan.ingredients[i];
+    if (item.owned < item.required) {
+      plan.reason = std::string("还缺") + ItemName(item.item) + " ×" +
+                    std::to_string(item.required - item.owned) + "。";
+      return plan;
+    }
+    // Keep valuable ingredients. Within a grade, use the oldest catch
+    // first, with basket order as a deterministic tie breaker.
+    int remaining = item.required;
+    while (remaining > 0) {
+      InvSlot* first = nullptr;
+      for (auto& s : plan.inventory) {
+        if (s.id != item.item || s.count <= 0) continue;
+        if (!first || s.quality < first->quality ||
+            (s.quality == first->quality && s.day < first->day)) first = &s;
+      }
+      if (!first) {
+        plan.reason = "竹筐里的食材不够了。";
+        return plan;
+      }
+      const int used = std::min(remaining, first->count);
+      if (first->quality > 0) item.starred += used;
+      item.highestQuality = std::max(item.highestQuality, int(first->quality));
+      remaining -= used;
+      first->count -= used;
+      if (first->count == 0) *first = InvSlot{};
+    }
+  }
+  // Spending the last ingredient in a slot can free the only destination.
+  if (AddItemTo(plan.inventory, r.result, 1, AbsDay()) != 1) {
+    plan.reason = "背包满了，先腾个位置。";
+    return plan;
+  }
+  plan.available = true;
+  return plan;
+}
+
 bool World::FishingSupplyOfferFor(int64_t offerId, FishingSupplyOffer* offer) {
   FishingSupplyOffer found{};
   if (offerId == 0) found = {0, ItemId::HookBarbed, 40};
@@ -263,10 +336,11 @@ int World::GrandpaScore() const {
   return s;
 }
 
-uint8_t World::RollQuality(bool forage, bool fertilized, int fertTier) const {
-  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(forageCount) ^ uint64_t(luckToday + 3)));
-  if (forage && HasProf(SkillId::Foraging, true, 2)) return 3;
-  float irid = 0.02f + 0.008f * float(SkillLevel(SkillId::Farming)) + 0.02f * float(luckToday);
+namespace {
+// The probability curve is shared. The skill and stable roll come from
+// the activity, not from another part of the player's daily routine.
+uint8_t QualityAt(float r, int level, int luckToday, BuffId foodBuff, bool fertilized, int fertTier) {
+  float irid = 0.02f + 0.008f * float(level) + 0.02f * float(luckToday);
   float gold = 0.08f + 0.04f * float(fertTier);
   float silver = 0.18f + 0.06f * float(fertTier);
   if (foodBuff == BuffId::Luck) {
@@ -278,11 +352,32 @@ uint8_t World::RollQuality(bool forage, bool fertilized, int fertTier) const {
     gold += 0.08f;
   }
   if (fertTier >= 3) irid += 0.12f;
-  const float r = rng.F01();
   if (r < irid) return 3;
   if (r < irid + gold) return 2;
   if (r < irid + gold + silver) return 1;
   return 0;
+}
+
+uint8_t AnglingGrade(const World& w, int species, int level, int hookTier) {
+  // Fishing XP advances with every landed fish, including after level 10.
+  // It survives a mid-cast save. Waiting, cancelling, or loading a catch
+  // cannot reroll the same fish. Hook effects use the same sample.
+  const uint64_t earned = uint64_t(std::max(0,w.skillXp[int(SkillId::Fishing)]));
+  const uint64_t catchKey = (uint64_t(species + 1) << 32) | earned;
+  Rng rng(Mix(w.seed ^ Mix(uint64_t(w.AbsDay())) ^ Mix(catchKey) ^ 0xd1b54a32d192ed03ull));
+  return QualityAt(rng.F01(),level,w.luckToday,w.foodBuff,false,hookTier);
+}
+}  // namespace
+
+uint8_t World::RollQuality(bool forage, bool fertilized, int fertTier) const {
+  return RollQuality(forage, fertilized, fertTier, 0);
+}
+
+uint8_t World::RollQuality(bool forage, bool fertilized, int fertTier, uint64_t salt) const {
+  if (forage && HasProf(SkillId::Foraging, true, 2)) return 3;
+  Rng rng(Mix(seed ^ uint64_t(AbsDay()) ^ uint64_t(forageCount) ^ uint64_t(luckToday + 3) ^
+              (salt ? Mix(salt) : 0)));
+  return QualityAt(rng.F01(),SkillLevel(SkillId::Farming),luckToday,foodBuff,fertilized,fertTier);
 }
 
 ItemId World::AnimalProduct(AnimalKind k) const {
@@ -496,6 +591,11 @@ int World::PickFishIndex() const {
 
 namespace {
 enum class FishingResolution { PlayerEarned, AutoSimulated };
+ItemId EquippedHook(const InvArray& inv) {
+  if (CountItemIn(inv, ItemId::HookQuality) > 0) return ItemId::HookQuality;
+  if (CountItemIn(inv, ItemId::HookBarbed) > 0) return ItemId::HookBarbed;
+  return ItemId::None;
+}
 bool CommitFishCatch(World& w, int pick, FishingResolution resolution, std::string* msg, FishingResult* outcome = nullptr) {
   InvArray stagedInv = w.inv;
   FishingResult planned;
@@ -503,10 +603,14 @@ bool CommitFishCatch(World& w, int pick, FishingResolution resolution, std::stri
   const int skill = w.SkillLevel(SkillId::Fishing);
   const int rod = w.toolTier[int(ToolId::Rod)];
   Rng rng(Mix(w.seed ^ uint64_t(today) ^ uint64_t(SafeMinuteInt(w.clock.minute)) ^ uint64_t(w.forageCount)));
-  const bool qualityHook = CountItemIn(stagedInv, ItemId::HookQuality) > 0;
-  const bool barbedHook = CountItemIn(stagedInv, ItemId::HookBarbed) > 0;
-  const uint8_t fishQuality =
-      w.RollQuality(false, qualityHook, qualityHook ? 3 : (barbedHook ? 2 : 0));
+  planned.hookUsed = EquippedHook(stagedInv);
+  const bool qualityHook = planned.hookUsed == ItemId::HookQuality;
+  const bool barbedHook = planned.hookUsed == ItemId::HookBarbed;
+  const int hookTier = qualityHook ? 3 : (barbedHook ? 2 : 0);
+  // Direct simulation retains its original progression and replay data.
+  const uint8_t fishQuality = resolution == FishingResolution::PlayerEarned
+      ? AnglingGrade(w, pick, skill, hookTier)
+      : w.RollQuality(false, qualityHook, hookTier);
   const ItemId fishItem = FishItem(pick);
   if (resolution == FishingResolution::PlayerEarned) {
     const ItemId bait = w.FishingBaitItem();
@@ -608,8 +712,10 @@ bool CommitFishCatch(World& w, int pick, FishingResolution resolution, std::stri
     planned.awards.push_back({ItemId::Trash, 1, 0, today});
   }
   if ((qualityHook || barbedHook) && rng.Chance(0.2f)) {
-    TakeItemFrom(stagedInv, qualityHook ? ItemId::HookQuality : ItemId::HookBarbed, 1);
+    planned.hookBroke = TakeItemFrom(stagedInv, planned.hookUsed, 1);
   }
+  if (planned.hookUsed != ItemId::None)
+    planned.hookRemaining = CountItemIn(stagedInv, planned.hookUsed);
   w.inv = stagedInv;
   w.lastFish = fishItem;
   w.lastFishQuality = fishQuality;
@@ -1661,16 +1767,70 @@ bool World::TryCollectMeteorShard(std::string* msg) {
 }
 
 namespace {
+constexpr float kNetThreshold = .55f;
+constexpr float kNetGainPerSecond = .45f;
+
+// The catalog compares integer minutes, including the final minute.
+// An overnight entry such as 18:00–02:00 has no cutoff in the evening.
+// Weather, tide and position still go through ValidFishContext every step.
+float WindowSeconds(int species, float minute) {
+  if (species < 0 || species >= FishSpeciesCount() || !std::isfinite(minute)) return -1.f;
+  const auto& fish = FishOf(species);
+  if (fish.t1 - fish.t0 >= kMinutesPerDay) return -1.f;
+  int last = fish.t1;
+  if (last >= kMinutesPerDay) {
+    if (minute >= fish.t0) return -1.f;
+    last -= kMinutesPerDay;
+  }
+  return std::max(0.f, float(last + 1) - minute) / kGameMinutesPerRealSecond;
+}
+
 struct FishingBaitEffect {
   float lossPerSecond;
   const char* text;
 };
-FishingBaitEffect FishingBaitEffectFor(FishingBaitKind kind) {
+FishingBaitEffect FishingBaitEffectFor(FishingBaitKind kind, bool barbed) {
+  if (barbed) {
+    switch (kind) {
+      case FishingBaitKind::Standard:return {.16f,"鱼饵配倒钩：鱼游得更快，脱框每秒回退16个百分点。起网用饵1份。"};
+      case FishingBaitKind::Deluxe:return {.10f,"精饵配倒钩：鱼游得更快，脱框每秒回退10个百分点。起网用饵1份。"};
+      default:return {.22f,"无饵配倒钩：鱼游得更快，脱框每秒回退22个百分点。"};
+    }
+  }
   switch(kind) {
     case FishingBaitKind::Standard:return {.12f,"鱼饵：脱离绿条时进度流失更慢，每秒回退12个百分点；成功起网消耗1份。"};
     case FishingBaitKind::Deluxe:return {.06f,"精饵：脱离绿条时进度流失更慢，每秒回退6个百分点；成功起网消耗1份。"};
     default:return {.18f,"无饵也能钓鱼；脱离绿条时每秒回退18个百分点。"};
   }
+}
+// Use the water clock so that pausing and restoring the game resume the
+// same run. A fish heads for cover, then slows as it nears its chosen side.
+float SwimTowardCover(const World& w, float dt, bool barbed) {
+  const int species = w.fishGameId;
+  const float difficulty = float(FishDifficulty(species));
+  const uint64_t key = Mix(w.seed ^ (uint64_t(w.AbsDay()) * 0x9e3779b97f4a7c15ull) ^
+                           (uint64_t(species + 1) * 0xbf58476d1ce4e5b9ull));
+  const float period = 2.8f - .009f * difficulty;
+  const float cycle = std::max(w.clock.minute, 0.f) / (kGameMinutesPerRealSecond * period) +
+                      float(key & 1023u) / 1024.f;
+  const uint64_t beat = static_cast<uint64_t>(cycle);
+  const float t = cycle - float(beat);
+  Rng run(key ^ (beat * 0x94d049bb133111ebull));
+  const float side = run.Chance(.5f) ? 1.f : -1.f;
+  const float reach = .099f + .00175f * difficulty + .125f * run.F01();
+  // Lake fish linger, river fish nose back against the current, and
+  // shoals on the coast travel with one long swell.
+  const float phase = 6.2831853f * t * t * (3.f - 2.f*t);
+  float drift = .036f * std::sin(phase);
+  switch (FishLocation(species)) {
+    case FishSpotKind::Lake: drift = .018f * std::sin(phase); break;
+    case FishSpotKind::River: drift = .026f * std::sin(phase * 2.f); break;
+    default: break;
+  }
+  const float target = .5f + side * (reach + drift);
+  const float speed = (.235f + .0047f * difficulty) * (barbed ? 1.25f : 1.f);
+  const float velocity = std::clamp((target - w.fishPos) * 6.f, -speed, speed);
+  return std::clamp(w.fishPos + velocity * dt, .05f, .95f);
 }
 FishingResult FishResult(FishingCode code, const char* message, bool ok = false) {
   FishingResult r; r.code = code; r.message = message; r.ok = ok; return r;
@@ -1716,6 +1876,11 @@ FishingResult ChangedFishContext(const World& w) {
     const int legend = LegendIndex(w.fishGameId);
     if (legend >= 0 && (w.legendCaught & (1u << legend)))
       return FishResult(FishingCode::LegendAlreadyCaught,"这条已经进过一次网。");
+  }
+  if (w.FishingWindowSeconds() == 0.f) {
+    auto result = FishResult(FishingCode::ConditionsChanged,"错过了这群鱼的活动时段。这次没消耗鱼饵和鱼钩。");
+    result.windowClosed = true;
+    return result;
   }
   return FishResult(FishingCode::ConditionsChanged,"钓点或鱼的条件已改变，已收竿。");
 }
@@ -1764,17 +1929,22 @@ int World::FishingBaitRemaining() const {
   if(slot<0 || bait==ItemId::None || inv[size_t(slot)].id!=bait) return 0;
   return std::max(0,inv[size_t(slot)].count);
 }
-float World::FishingProgressLossRate() const {
-  const bool barbedActive = CountItem(ItemId::HookQuality) == 0 && CountItem(ItemId::HookBarbed) > 0;
-  return FishingBaitEffectFor(SelectedFishingBait()).lossPerSecond +
-         (barbedActive ? 0.04f : 0.f);
+namespace {
+FishingBaitEffect ThisCastEffect(const World& w) {
+  const bool landed = w.fishingSession.phase == FishingPhase::Terminal &&
+                      w.fishingSession.last.code == FishingCode::Caught;
+  const auto hook = landed ? w.fishingSession.last.hookUsed : EquippedHook(w.inv);
+  return FishingBaitEffectFor(w.SelectedFishingBait(), hook == ItemId::HookBarbed);
 }
-const char* World::FishingBaitEffectText() const {
-  return FishingBaitEffectFor(SelectedFishingBait()).text;
-}
+}  // namespace
+float World::FishingProgressLossRate() const { return ThisCastEffect(*this).lossPerSecond; }
+float World::FishingWindowSeconds() const { return WindowSeconds(fishGameId, clock.minute); }
+const char* World::FishingBaitEffectText() const { return ThisCastEffect(*this).text; }
 const char* World::PreparedFishingBaitEffectText() const {
-  return FishingBaitEffectFor(PreparedFishingBait()).text;
+  return FishingBaitEffectFor(PreparedFishingBait(), EquippedHook(inv) == ItemId::HookBarbed).text;
 }
+float World::FishingStaminaCost() const { return 8.f*ToolStaminaScale(ToolId::Rod); }
+
 FishingResult World::TryBeginFishing(int spotIndex) {
   if (fishingSession.phase == FishingPhase::Active || fishingSession.phase == FishingPhase::Paused || fishGameId >= 0)
     return FishResult(FishingCode::Busy,"先收起这一杆。");
@@ -1783,10 +1953,15 @@ FishingResult World::TryBeginFishing(int spotIndex) {
   if (!std::isfinite(stamina) || stamina <= 0) return FishResult(FishingCode::Exhausted,"没力气了。");
   const int candidate = PickFishIndex();
   if (candidate < 0) return FishResult(FishingCode::NoFish,"这会儿这片水没有鱼。");
+  // Do not charge for a cast that cannot even reach the manual haul
+  // threshold before the school leaves. Allow one maximum input step.
+  const float seconds = WindowSeconds(candidate, clock.minute);
+  if (seconds >= 0.f && seconds <= kNetThreshold/kNetGainPerSecond + .05f)
+    return FishResult(FishingCode::NoFish,"来不及起网了，这次没扣体力。稍等再抛竿。");
   if (fishingSequence == UINT64_MAX) return FishResult(FishingCode::InvalidArgument,"会话编号已用尽。");
   if (hotbarSel<0 || hotbarSel>=int(inv.size())) return FishResult(FishingCode::InvalidArgument,"快捷栏位置无效。");
   std::string blocked;
-  if (!TrySpendStamina(8.f*ToolStaminaScale(ToolId::Rod),&blocked)) return FishResult(FishingCode::Exhausted,blocked.c_str());
+  if (!TrySpendStamina(FishingStaminaCost(),&blocked)) return FishResult(FishingCode::Exhausted,blocked.c_str());
   fishGameId=candidate; fishGameBar=.5f; fishGameProg=0; fishPos=.5f;
   fishingSession={}; fishingSession.phase=FishingPhase::Active; fishingSession.id=++fishingSequence;
   fishingSession.spot=spotIndex; fishingSession.scene=scene; fishingSession.actor=player;
@@ -1866,20 +2041,11 @@ FishingResult World::StepFishing(uint64_t session, int axis, float dt) {
     postValid = ValidFishContext(*this);
   }
   if (!postValid) return FinishFish(*this,ChangedFishContext(*this));
-  const int difficulty=FishDifficulty(fishGameId);
-  const uint64_t burstTick = static_cast<uint64_t>(std::floor(std::max(0.f, clock.minute) * 2.f));
-  Rng rng(Mix(seed ^ (uint64_t(AbsDay()) * 0x9e3779b97f4a7c15ull) ^
-              (fishingSession.id * 0xbf58476d1ce4e5b9ull) ^
-              (burstTick * 0x94d049bb133111ebull) ^
-              uint64_t(fishGameId + 1)));
-  const bool hasBarbed = CountItem(ItemId::HookQuality) == 0 && CountItem(ItemId::HookBarbed) > 0;
-  const float dartMul = hasBarbed ? 1.25f : 1.f;
-  const float dart=(rng.F01()-.5f)*2.f*dt*(.22f+.008f*float(difficulty))*dartMul;
-  fishPos=std::clamp(fishPos+dart,.05f,.95f);
+  const bool hasBarbed = EquippedHook(inv) == ItemId::HookBarbed;
+  fishPos = SwimTowardCover(*this, dt, hasBarbed);
   fishGameBar=std::clamp(fishGameBar+float(axis)*dt*(1.05f+.08f*float(toolTier[int(ToolId::Rod)])),.05f,.95f);
-  const float lossRate = FishingBaitEffectFor(SelectedFishingBait()).lossPerSecond +
-                         (hasBarbed ? 0.04f : 0.f);
-  fishGameProg=std::max(0.f,fishGameProg+dt*(FishingInside()?.45f:-lossRate));
+  const float lossRate = FishingBaitEffectFor(SelectedFishingBait(), hasBarbed).lossPerSecond;
+  fishGameProg=std::max(0.f,fishGameProg+dt*(FishingInside()?kNetGainPerSecond:-lossRate));
   if (fishGameProg >= 1.f) {
     FishingResult result; CommitFishCatch(*this,fishGameId,FishingResolution::PlayerEarned,nullptr,&result);
     return FinishFish(*this,std::move(result));
@@ -1890,7 +2056,7 @@ FishingResult World::ConfirmFishing(uint64_t session) {
   auto checked=SessionCheck(*this,session); if (!checked.ok || checked.replayed) return checked;
   if (fishingSession.phase==FishingPhase::Paused) return FishResult(FishingCode::Paused,"先恢复钓鱼。");
   if (!ValidFishContext(*this)) return FinishFish(*this,ChangedFishContext(*this));
-  if (fishGameProg < .55f) return FinishFish(*this,FishResult(FishingCode::Escaped,"还未稳住，鱼跑了。"));
+  if (fishGameProg < kNetThreshold) return FinishFish(*this,FishResult(FishingCode::Escaped,"还未稳住，鱼跑了。"));
   FishingResult result; CommitFishCatch(*this,fishGameId,FishingResolution::PlayerEarned,nullptr,&result);
   return FinishFish(*this,std::move(result));
 }

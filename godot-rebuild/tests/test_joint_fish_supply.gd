@@ -61,7 +61,7 @@ func run() -> void:
  b=ClassDB.instantiate("TideGameBridge");b.new_game(20261106)
  savedir=OS.get_cache_dir().path_join("joint-fish-supply-%d-%d" % [OS.get_process_id(),Time.get_ticks_usec()]);DirAccess.make_dir_recursive_absolute(savedir)
  b.set_save_path(savedir.path_join("joint.txt"))
- if not walk(Vector2(144,220)):quit(1);return
+ if not walk(preload("fishing_route.gd").standing(b)):quit(1);return
  var first: Dictionary=b.interact()
  if not check(first.get("ok",false) and first.get("code")=="active","normal first cast begins"):quit(1);return
  var token:=int(first.session_id)
@@ -75,6 +75,8 @@ func run() -> void:
  check(b.fishing_resume(int(restored.session_id)).get("ok",false),"resume restored cast")
  var result:=finish_cast(int(restored.session_id))
  check(result.get("ok",false) and result.get("code")=="caught" and not result.get("awards",[]).is_empty(),"first cast actually caught")
+ # Leave the pier before midnight so the rescue does not take us indoors.
+ if not walk(place("home")):quit(1);return
  check(tick_to_day(4),"natural cart visit")
  if not walk(place("cart")):quit(1);return
  check(b.interact().get("kind")=="seeds","cart interaction")
@@ -82,7 +84,7 @@ func run() -> void:
  check(bought.get("ok",false) and bought.get("spent")==40 and bought.get("added")==1,"normal acquired barbed hook")
  var seed: Dictionary=b.seed_cart();var oldmoney:int=b.snapshot().money
  check(seed.get("price")==24 and b.buy_seed().get("ok",false) and b.snapshot().money==oldmoney-24,"seed purchase restored after cast")
- if not walk(Vector2(144,220)):quit(1);return
+ if not walk(preload("fishing_route.gd").standing(b)):quit(1);return
  for i in range(4000):
   if float(b.snapshot().minute)>=360:break
   b.tick(.05)

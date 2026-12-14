@@ -93,11 +93,44 @@ void capacity_details(){
 void conditions_and_no_fish(){
   World no=ocean();no.scene=Scene::Desert;no.player={80,50};no.clock.day=85;no.clock.minute=0;no.forecast.weather=Weather::Cloudy;
   const float stamina=no.stamina;CHECK(no.TryBeginFishing(6).code==FishingCode::NoFish);CHECK(no.stamina==stamina && no.fishGameId==-1);
+  // A first cast that cannot reach 55% is declined before payment.
   World w;bool found=false;
   for(int seed=1;seed<=512 && !found;++seed){w=ocean(seed);w.clock.minute=660.99f;found=w.PickFishIndex()==3;}
-  CHECK(found);CHECK(w.TryBeginFishing(0).ok);const int bait=w.CountItem(ItemId::Bait);const auto xp=w.skillXp;const float paid=w.stamina;
-  CHECK(w.StepFishing(w.fishingSession.id,0,.05f).code==FishingCode::ConditionsChanged);
+  CHECK(found);
+  const World original=w;
+  CHECK(w.TryBeginFishing(0).code==FishingCode::NoFish);
+  CHECK(w.fishGameId==-1 && w.fishingSequence==original.fishingSequence);
+  CHECK(w.stamina==original.stamina && w.clock.minute==original.clock.minute);
+  CHECK(w.skillXp==original.skillXp && w.CountItem(ItemId::Bait)==original.CountItem(ItemId::Bait));
+  // A legitimate cast near the boundary still times out. Preserve the
+  // inclusive final minute and the existing paid-cast reward contract.
+  found=false;
+  for(int seed=1;seed<=512 && !found;++seed){w=ocean(seed);w.clock.minute=654.99f;found=w.PickFishIndex()==3;}
+  CHECK(found);CHECK(w.TryBeginFishing(0).ok);
+  const int bait=w.CountItem(ItemId::Bait);const auto xp=w.skillXp;const float paid=w.stamina;
+  CHECK(std::fabs(w.FishingWindowSeconds()-1.5025f)<.001f);
+  const auto id=w.fishingSession.id;
+  CHECK(w.PauseFishing(id).ok);
+  for (int i=0;i<10;++i) CHECK(w.StepFishing(id,0,.05f).code==FishingCode::Paused);
+  CHECK(std::fabs(w.FishingWindowSeconds()-1.5025f)<.001f);
+  CHECK(w.ResumeFishing(id).ok);
+  World follow=w;
+  for (int i=0;i<25;++i) {
+    const float gap=follow.fishPos-follow.fishGameBar;
+    CHECK(follow.StepFishing(id,std::fabs(gap)<.04f?0:gap>0.f?1:-1,.05f).ok);
+  }
+  CHECK(follow.ConfirmFishing(id).code==FishingCode::Caught);
+  for (int i=0;i<30;++i) CHECK(w.StepFishing(id,1,.05f).code==FishingCode::Active);
+  CHECK(w.clock.minute>660.97f && w.clock.minute<661.f);
+  const auto last=w.StepFishing(id,0,.05f);
+  CHECK(last.code==FishingCode::ConditionsChanged && last.windowClosed);
+  CHECK(w.ConfirmFishing(id).replayed && w.ConfirmFishing(id).windowClosed);
   CHECK(w.CountItem(ItemId::Bait)==bait && w.skillXp==xp && w.stamina==paid && w.fishGameId==-1);
+  // Night windows ending at 02:00 do not cut off at midnight.
+  World night=ocean();night.fishGameId=LegendFishIndex(0);
+  night.clock.minute=1439.5f;CHECK(night.FishingWindowSeconds()<0.f);
+  night.clock.minute=120.5f;CHECK(std::fabs(night.FishingWindowSeconds()-.125f)<.001f);
+  night.fishGameId=20;CHECK(night.FishingWindowSeconds()<0.f);
 }
 void manual_confirmation(){
   World w=ocean();CHECK(w.TryBeginFishing(0).ok);const auto first=w.fishingSession.id;
@@ -117,7 +150,86 @@ void saved_progress(){
   CHECK(loaded.fishingSession.phase==FishingPhase::Paused && loaded.stamina==stamina && loaded.skillXp==xp);
   loaded.fishGameProg=1;CHECK(loaded.RecoverFishing().code==FishingCode::RecoveryCancelled);CHECK(loaded.fishGameId==-1 && loaded.skillXp==xp);
 }
+// Controlled input, no knowledge of the next target. Check that watching
+// and tapping is effective on a basic rod without frame-perfect timing.
+void swimming_runs() {
+  int follows = 0;
+  int turns = 0;
+  for (uint64_t seed = 1; seed <= 24; ++seed) {
+    World w = ocean(seed);
+    CHECK(w.TryBeginFishing(0).ok);
+    World slow = w;
+    const auto id = w.fishingSession.id;
+    float farthest = 0.f;
+    float previous = w.fishPos;
+    int direction = 0, changes = 0;
+    for (int i = 0; i < 120; ++i) {
+      CHECK(w.StepFishing(id, 0, 1.f/60.f).ok);
+      const float delta = w.fishPos - previous;
+      CHECK(std::fabs(delta) < .017f);
+      if (std::fabs(delta) > .0005f) {
+        const int sign = delta > 0.f ? 1 : -1;
+        if (direction && sign != direction) ++changes;
+        direction = sign;
+      }
+      previous = w.fishPos;
+      farthest = std::max(farthest, std::fabs(w.fishPos - .5f));
+      if (i % 2) {
+        CHECK(slow.StepFishing(id, 0, 1.f/30.f).ok);
+        CHECK(std::fabs(slow.fishPos - w.fishPos) < .025f);
+      }
+    }
+    if (farthest > w.FishingBarHalfWidth()) ++follows;
+    turns += changes;
+    for (int hz : {30,60}) {
+      World tap = ocean(seed);
+      CHECK(tap.TryBeginFishing(0).ok);
+      const int look = int(std::round(hz * .55f));
+      const int press = int(std::round(hz * .18f));
+      int axis = 0;
+      FishingResult result;
+      for (int i = 0; i < hz * 10 && tap.fishGameId >= 0; ++i) {
+        if (i % look == 0) {
+          const float gap = tap.fishPos - tap.fishGameBar;
+          axis = std::fabs(gap) < .1f ? 0 : (gap > 0.f ? 1 : -1);
+        }
+        result = tap.StepFishing(tap.fishingSession.id, i % look < press ? axis : 0, 1.f/hz);
+      }
+      CHECK(result.code == FishingCode::Caught);
+    }
+  }
+  CHECK(follows >= 12);
+  CHECK(turns < 24*5);
+}
+
+// The sequence id changes on load. Neither pausing nor loading should
+// reroll which way this fish is swimming or move it ahead in time.
+void resume_same_run() {
+  World active = ocean();
+  CHECK(active.TryBeginFishing(0).ok);
+  CHECK(active.CancelFishing(active.fishingSession.id).ok);
+  CHECK(active.TryBeginFishing(0).ok);
+  const auto id = active.fishingSession.id;
+  for (int i=0; i<24; ++i) CHECK(active.StepFishing(id,0,1.f/60.f).ok);
+  const auto path = tide_test::SavePath("fishing_run");
+  CHECK(active.Save(path));
+  World restored;
+  CHECK(restored.Load(path));
+  std::remove(path.c_str());
+  CHECK(restored.RecoverFishing().code == FishingCode::Restored);
+  const auto saved = restored.fishingSession.id;
+  CHECK(saved != id);
+  for (int i=0; i<15; ++i) CHECK(restored.StepFishing(saved,1,.05f).code == FishingCode::Paused);
+  CHECK(restored.ResumeFishing(saved).ok);
+  for (int i=0; i<90; ++i) {
+    CHECK(active.StepFishing(id,0,1.f/60.f).ok);
+    CHECK(restored.StepFishing(saved,0,1.f/60.f).ok);
+    CHECK(std::fabs(active.fishPos-restored.fishPos) < .00001f);
+    CHECK(std::fabs(active.fishGameProg-restored.fishGameProg) < .00001f);
+  }
+}
 int main(){
+  swimming_runs(); resume_same_run();
   session_transitions(); manual_earned(); manual_confirmation(); saved_progress(); capacity_details(); conditions_and_no_fish();
   reward_batch_capacity();
   calendar_matrix();

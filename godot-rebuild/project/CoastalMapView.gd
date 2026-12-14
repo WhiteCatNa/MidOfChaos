@@ -4,7 +4,13 @@ class_name CoastalMapView
 ## seasonal terrain, bathymetric tide contours, 4-tier roads, miniature coastal roofs,
 ## live villager positions, and player locator.
 
+const TideNotes = preload("res://TideNotes.gd")
+
+const Survey = preload("res://ChartPaint.gd")
+var _survey := Survey.new()
+
 signal navigate_to(world_pos: Vector2, label: String)
+signal visit_resident(npc_id: int, world_pos: Vector2, label: String)
 signal map_blocked(message: String)
 
 var _map_rect := Rect2()
@@ -56,7 +62,7 @@ var _s_water_polys: Array[PackedVector2Array] = []
 var _s_water_strokes: Array[PackedVector2Array] = []
 var _s_wave_chevrons := PackedVector2Array()
 var _s_dike_y: float = 0.0
-var _s_plazas: Array[Rect2] = []
+var _s_plazas: Array[PackedVector2Array] = []
 var _s_farm_pad := Rect2()
 var _s_farm_rows := PackedVector2Array()
 var _s_flower_pink := PackedVector2Array()
@@ -162,9 +168,9 @@ var _hover_route_dist: float = 0.0
 var _hover_route_dir := Vector2.ZERO
 var _hover_route_steps: int = 0
 
-const SEASON_MEADOW: Array[Color] = [Color("88b764"), Color("78aa55"), Color("cca357"), Color("d7e5ee")]
+const SEASON_MEADOW: Array[Color] = [Color("9bbb76"), Color("84ae65"), Color("d9b467"), Color("d7e5ee")]
 const SEASON_MEADOW_HI: Array[Color] = [Color("99c774"), Color("88ba64"), Color("dab569"), Color("e7f1f7")]
-const SEASON_SAND: Array[Color] = [Color("e6cf9b"), Color("e7d09c"), Color("dcc391"), Color("d6cebc")]
+const SEASON_SAND: Array[Color] = [Color("f0d4a0"), Color("f3d7a4"), Color("dcc391"), Color("d6cebc")]
 const SEASON_PLAZA: Array[Color] = [Color("d2c29d"), Color("d2c29d"), Color("c8b68e"), Color("bcc6cf")]
 
 const GROVE_CENTERS: Array[Vector2] = [
@@ -173,10 +179,9 @@ const GROVE_CENTERS: Array[Vector2] = [
 	Vector2(466, 214), Vector2(560, 226), Vector2(514, 314), Vector2(604, 248)
 ]
 const GROVE_OFFSETS: Array[Vector2] = [Vector2(-3, 1), Vector2(3, 2), Vector2(0, -3)]
-const PLAZA_RECTS: Array[Rect2] = [Rect2(104, 214, 42, 36), Rect2(242, 252, 56, 36)]
+const StreetPainter := preload("res://VillageStreets.gd")
 const FLOWER_BEDS: Array[Vector2] = [Vector2(272, 224), Vector2(346, 252), Vector2(394, 252), Vector2(158, 234)]
 const DAY_TAGS: Array[String] = ["今", "明", "后"]
-const WEATHER_NAMES: Array[String] = ["晴", "阴", "雨", "大风", "台风"]
 const WIDE_ROOF_KINDS: Array[String] = ["boatyard", "hall", "museum", "saloon", "joja"]
 const FARM_ROOF_KINDS: Array[String] = ["home", "coop", "barn", "carpenter"]
 const CIVIC_ROOF_KINDS: Array[String] = ["hall", "museum", "saloon", "movie", "smith"]
@@ -282,6 +287,15 @@ func step_target(delta: int = 1) -> void:
 	_hover_from_key = true
 	queue_redraw()
 
+func _request_route(target: Dictionary) -> void:
+	var pos: Vector2 = target.world_pos
+	var label := str(target.get("label",""))
+	var key := str(target.get("key",""))
+	if target.get("kind") == "npc" and key.is_valid_int() and visit_resident.has_connections():
+		visit_resident.emit(key.to_int(), pos, label)
+	else:
+		navigate_to.emit(pos, label)
+
 func activate_hovered() -> bool:
 	_ensure_caches()
 	var cur_scene: String = _current_scene_key("")
@@ -292,7 +306,7 @@ func activate_hovered() -> bool:
 		var target: Dictionary = _targets[_hover_index]
 		var wpos: Variant = target.get("world_pos")
 		if _is_finite_vec2(wpos):
-			navigate_to.emit(wpos as Vector2, str(target.get("label", "")))
+			_request_route(target)
 			return true
 	return false
 
@@ -301,9 +315,14 @@ func _blocked_message_for_scene(cur_scene: String) -> String:
 		return "荒滩无法直接海图寻路，请先回到潮间村。"
 	return "请先走出室外再使用海图寻路。"
 
+func _over_key(pos: Vector2) -> bool:
+	for r: Rect2 in _c_hud_rects:
+		if r.has_area() and r.has_point(pos): return true
+	return false
+
 func _update_cursor_for_pos(pos: Vector2) -> void:
 	var sk: String = _current_scene_key("")
-	if sk == "overworld" and _map_rect.has_point(pos):
+	if sk == "overworld" and _map_rect.has_point(pos) and not _over_key(pos):
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	else:
 		mouse_default_cursor_shape = Control.CURSOR_ARROW
@@ -456,22 +475,10 @@ func _fish_site_hint(site_id: String) -> String:
 			return "可抛竿垂钓"
 
 func _weather_label() -> String:
-	var wv: Variant = _state.get("weather", "晴")
-	if wv is String:
-		return wv as String
-	if wv is int:
-		var wi: int = wv as int
-		if wi >= 0 and wi < WEATHER_NAMES.size():
-			return WEATHER_NAMES[wi]
-		return "晴"
-	if wv is float and is_finite(wv as float):
-		var wf: int = int(wv as float)
-		if wf >= 0 and wf < WEATHER_NAMES.size():
-			return WEATHER_NAMES[wf]
-		return "晴"
-	return "晴"
+	return TideNotes.weather_label(_state)
 
 func _festival_name_today() -> String:
+	if _state.has("festival_name"): return str(_state.get("festival_name",""))
 	var season: int = _as_int(_state.get("season"), -1)
 	var sd: int = _as_int(_state.get("season_day"), -1)
 	if season < 0 or season > 3 or sd < 1 or sd > 28:
@@ -559,6 +566,59 @@ func _road_tier(road_id: String, style_fallback: String) -> String:
 		_:
 			return "footpath" if not road_id.is_empty() else style_fallback
 
+# Side elevations have no public entrance. Keep them in the chart ink,
+# beneath active pins, without a handle, destination or keyboard stop.
+const COURT_INK := {
+	"miner_court":Color("52677e"), "sail_court":Color("b35e45"),
+	"book_court":Color("758b7c"), "herb_court":Color("36837a")
+}
+
+func _draw_court(p: Vector2, color: Color) -> void:
+	var o := p.round()
+	draw_rect(Rect2(o+Vector2(-4,0),Vector2(10,4)), Color("54413666"))
+	draw_rect(Rect2(o+Vector2(-5,-1),Vector2(10,4)), Color("604137"))
+	draw_rect(Rect2(o+Vector2(-4,0),Vector2(8,2)), Color("f7dcaa"))
+	draw_rect(Rect2(o+Vector2(-3,0),Vector2(2,1)), color)
+	draw_rect(Rect2(o+Vector2(1,0),Vector2(2,1)), color)
+	draw_rect(Rect2(o+Vector2(-6,-3),Vector2(12,2)), Color("554139"))
+	draw_rect(Rect2(o+Vector2(-5,-4),Vector2(10,2)), color)
+	draw_rect(Rect2(o+Vector2(-4,-5),Vector2(8,1)), color.lightened(0.2))
+
+func _space_for_pin(at: Vector2, icons: Array[Rect2]) -> Vector2:
+	# Only the pin moves, never the path goal. The short stem shows its
+	# actual location when someone stands right on a counter or name.
+	var best := at
+	var least := INF
+	for ring: int in 6:
+		for arm: int in (1 if ring==0 else 12):
+			var point := at+Vector2.from_angle(float(arm)*TAU/12.0)*float(ring*5)
+			var cap := Rect2(point-Vector2(4.5,4.5),Vector2(9,9))
+			if not _map_rect.encloses(cap): continue
+			var cost := 0.0
+			for r: Rect2 in _c_hud_rects:
+				if r.intersects(cap): cost += 1000.
+			for r: Rect2 in icons:
+				if r.intersects(cap): cost += r.intersection(cap).get_area()
+			if cost<=0.0: return point
+			if cost<least:
+				least = cost
+				best = point
+	return best
+
+func _float_marker(at: Vector2) -> void:
+	# Two bands and a fine top stem distinguish a bobber from villagers
+	# and ripe fruit even when the three hues are hard to tell apart.
+	var p := at.round()
+	draw_rect(Rect2(p+Vector2(-5,1),Vector2(10,2)), Color("194363"))
+	draw_rect(Rect2(p+Vector2(-4,2),Vector2(8,1)), Color("98f0ed"))
+	draw_rect(Rect2(p+Vector2(-1,-6),Vector2(2,5)), Color("573133"))
+	draw_rect(Rect2(p+Vector2(-1,-6),Vector2(2,2)), Color("ff7a48"))
+	draw_rect(Rect2(p+Vector2(-3,-3),Vector2(6,6)), Color("143751"))
+	draw_rect(Rect2(p+Vector2(-4,-2),Vector2(8,4)), Color("143751"))
+	draw_rect(Rect2(p+Vector2(-3,-2),Vector2(6,2)), Color("ff6741"))
+	draw_rect(Rect2(p+Vector2(-3,0),Vector2(6,2)), Color("fff0c9"))
+	draw_rect(Rect2(p+Vector2(-2,-2),Vector2.ONE),Color("fff7dc"))
+
 func _draw_roof_icon(mp: Vector2, kind: String) -> void:
 	if kind == "mine":
 		draw_circle(mp + Vector2(0.0, 1.0), 5.5, Color("49433d"))
@@ -606,6 +666,22 @@ func _draw_roof_icon(mp: Vector2, kind: String) -> void:
 		draw_rect(Rect2(mp - Vector2(2.5, 5.8), Vector2(5.0, 1.4)), Color("e6b858"))
 		draw_rect(Rect2(mp - Vector2(2.0, -4.6), Vector2(4.0, 1.4)), Color("e6b858"))
 		return
+	if kind == "shipping":
+		# Use the white letter and dark lid of the real box, even at chart scale.
+		draw_rect(Rect2(mp - Vector2(6, 4), Vector2(12, 9)), Color("382636"))
+		draw_rect(Rect2(mp - Vector2(5, 2), Vector2(10, 6)), Color("ae5833"))
+		draw_rect(Rect2(mp - Vector2(6, 5), Vector2(12, 2)), Color("285356"))
+		draw_rect(Rect2(mp - Vector2(3, 1), Vector2(6, 4)), Color("fff1c7"))
+		draw_line(mp + Vector2(-2,-1), mp + Vector2(0,1), Color("ae5833"))
+		draw_line(mp + Vector2(2,-1), mp + Vector2(0,1), Color("ae5833"))
+		return
+	if kind == "dike_sit":
+		draw_circle(mp,6.,Color("184963"))
+		draw_circle(mp+Vector2(-1,-1),3.4,Color("ffdb80"))
+		draw_circle(mp+Vector2(.5,-2),2.8,Color("184963"))
+		draw_rect(Rect2(mp+Vector2(-4,2),Vector2(8,1)),Color("8ee1de"))
+		draw_rect(Rect2(mp+Vector2(-2,4),Vector2(4,1)),Color("fff3cb"))
+		return
 	if kind == "board":
 		draw_rect(Rect2(mp - Vector2(5.0, 4.5), Vector2(10.0, 8.0)), Color("512e1c"))
 		draw_rect(Rect2(mp - Vector2(4.0, 3.5), Vector2(8.0, 5.5)), Color("d8b982"))
@@ -613,8 +689,6 @@ func _draw_roof_icon(mp: Vector2, kind: String) -> void:
 		draw_rect(Rect2(mp + Vector2(0.4, -2.5), Vector2(2.6, 2.4)), Color("f6dfab"))
 		draw_rect(Rect2(mp - Vector2(1.0, -2.0), Vector2(2.0, 2.5)), Color("6e4425"))
 		return
-	var rw: float = 10.0 if kind in WIDE_ROOF_KINDS else 8.0
-	var rh: float = 5.0
 	var roof_col := Color("2d628c")
 	var hi_col := Color("5ea0c9")
 	if kind == "greenhouse":
@@ -626,10 +700,7 @@ func _draw_roof_icon(mp: Vector2, kind: String) -> void:
 	elif kind in CIVIC_ROOF_KINDS:
 		roof_col = Color("a67128")
 		hi_col = Color("dfb058")
-	draw_rect(Rect2(mp - Vector2(rw * 0.5 + 1.0, rh * 0.5), Vector2(rw + 2.0, rh + 3.0)), Color("4e2e1d"))
-	draw_rect(Rect2(mp - Vector2(rw * 0.5, rh * 0.5 - 2.0), Vector2(rw, 4.0)), Color("ead7b0"))
-	draw_rect(Rect2(mp - Vector2(rw * 0.5 + 0.5, rh * 0.5 + 0.5), Vector2(rw + 1.0, 3.0)), roof_col)
-	draw_rect(Rect2(mp - Vector2(rw * 0.5 - 1.0, rh * 0.5 + 0.5), Vector2(rw - 2.0, 1.0)), hi_col)
+	Survey.house(self,mp,kind in WIDE_ROOF_KINDS,roof_col,hi_col)
 
 func _pick_badge_rect(extent: Vector2, anchor: Vector2, offsets: Array[Vector2], placed: Array[Rect2]) -> Rect2:
 	var min_pos: Vector2 = _map_rect.position + Vector2(3.0, 3.0)
@@ -678,21 +749,43 @@ func _pick_pill_rect(extent: Vector2, anchor: Vector2, offsets: Array[Vector2], 
 		if cost < best_cost:
 			best_cost = cost
 			best_rect = cand
-	# Ring 4 emergency radial escape when dense village clusters at compact viewports saturate Rings 1-3.
-	if best_cost >= 100.0:
-		var half_ext: Vector2 = extent * 0.5
-		for ring_i: int in range(3):
-			var radius: float = 44.0 + float(ring_i) * 16.0
-			for step_i: int in range(16):
-				var ang: float = float(step_i) * (TAU / 16.0)
-				var off_r := Vector2(cos(ang) * radius, sin(ang) * radius) - half_ext
-				var cand_r := Rect2((anchor + off_r).clamp(min_pos, max_pos).floor(), extent)
-				var cost_r: float = _pill_candidate_cost(cand_r, hard_placed, soft_icons)
-				if cost_r <= 0.0:
-					return cand_r
-				if cost_r < best_cost:
-					best_cost = cost_r
-					best_rect = cand_r
+	# A crowded centre can have small gaps between houses. In that case
+	# solve the nearest free space along the edges of the existing labels.
+	# A roof may touch a leader. A printed name may never take over a pin.
+	var blocked := false
+	for old: Rect2 in hard_placed:
+		if best_rect.intersects(old):
+			blocked = true
+			break
+	if blocked:
+		var ideal := (anchor - extent * 0.5).clamp(min_pos, max_pos).floor()
+		var rows: Array[float] = [ideal.y]
+		for old: Rect2 in hard_placed:
+			if not old.has_area(): continue
+			rows.append(floorf(old.position.y - extent.y - 2.0))
+			rows.append(ceilf(old.end.y + 2.0))
+		var shortest := INF
+		for y: float in rows:
+			if y < min_pos.y or y > max_pos.y or (y - ideal.y) ** 2 >= shortest: continue
+			var obstacles: Array[Rect2] = []
+			for old: Rect2 in hard_placed:
+				if old.position.y < y + extent.y + 1.5 and old.end.y > y - 1.5:
+					obstacles.append(old)
+			for side: int in [-1, 1]:
+				var x := ideal.x
+				while x >= min_pos.x and x <= max_pos.x:
+					var free := true
+					for old: Rect2 in obstacles:
+						if old.position.x >= x + extent.x + 1.5 or old.end.x <= x - 1.5: continue
+						x = floorf(old.position.x - extent.x - 2.0) if side < 0 else ceilf(old.end.x + 2.0)
+						free = false
+					if free:
+						var candidate := Rect2(Vector2(x, y), extent)
+						var distance := candidate.position.distance_squared_to(ideal)
+						if distance < shortest:
+							shortest = distance
+							best_rect = candidate
+						break
 	return best_rect
 
 func _pill_candidates(extent: Vector2, style: String, pref: Vector2) -> Array[Vector2]:
@@ -1028,8 +1121,14 @@ func _rebuild_static_cache(geom: Dictionary, s_idx: int, dike_top: float, farm_o
 	_s_dike_y = oy + dike_top * sy
 
 	_s_plazas.clear()
-	for plaza: Rect2 in PLAZA_RECTS:
-		_s_plazas.append(Rect2(ox + plaza.position.x * sx, oy + plaza.position.y * sy, plaza.size.x * sx, plaza.size.y * sy))
+	var anchors := {}
+	for record: Variant in _as_array(geom.get("landmarks")):
+		if record is Dictionary and _is_finite_vec2(record.get("pos")):
+			anchors[str(record.get("id",""))] = record.pos
+	for court: Dictionary in StreetPainter.squares(anchors):
+		var outline := StreetPainter.outline(court)
+		for i: int in range(outline.size()): outline[i] = _to_map(outline[i])
+		if _is_valid_polygon(outline): _s_plazas.append(outline)
 
 	_s_farm_pad = Rect2(ox + farm_origin.x * sx, oy + farm_origin.y * sy, 64.0 * sx, 48.0 * sy)
 	_s_farm_rows = PackedVector2Array()
@@ -1320,7 +1419,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 	_c_scene = _current_scene_key("overworld")
 	_c_places = _place_lookup()
 	_c_is_spring_tide = _as_bool(_state.get("is_spring_tide"))
-	_c_typhoon_surge = _as_bool(_state.get("tide_typhoon_surge"))
+	_c_typhoon_surge = TideNotes.surge(_state)
 	var deep_exposed: bool = _as_bool(_state.get("tide_deep_exposed"))
 	var flats: bool = _as_bool(_state.get("flats_walkable"))
 	_c_deep_exposed = deep_exposed
@@ -1375,7 +1474,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 	]
 	if has_ready_orchard:
 		leg_defs.append({"dot": Color("4c8f40"), "shape": "orchard", "text": "果树"})
-	leg_defs.append({"dot": Color("2d628c"), "shape": "roof", "text": "地标 · " + ("点击/Enter前往 · Tab切换" if _c_scene == "overworld" else "仅室外可寻路")})
+	leg_defs.append({"dot": Color("2d628c"), "shape": "roof", "text": "地标" if _c_scene == "overworld" else "仅室外可寻路"})
 
 	if _font != null:
 		var font_h: float = ceilf(_font.get_height(12))
@@ -1393,6 +1492,8 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			_c_brief_fill = Color(0.99, 0.90, 0.84, 0.95)
 			_c_brief_border = Color("a63c24")
 			_c_brief_ink = Color("7d2816")
+		elif flats and TideNotes.rising(_state):
+			parts.append("只走近岸" if TideNotes.early_rise(_state) else "留意回程")
 		elif _c_is_spring_tide:
 			if deep_exposed:
 				parts.append("★今日大潮·深滩可赶海")
@@ -1421,7 +1522,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			var raw_bext: Vector2 = _font.get_string_size(_c_brief_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil() + Vector2(10.0, 4.0)
 			var bext := Vector2(minf(raw_bext.x, hud_max_w), maxf(raw_bext.y, font_h + 4.0))
 			_c_brief_max_w = maxf(20.0, bext.x - 10.0)
-			_c_brief_rect = Rect2(Vector2(ox + 12.0, oy + 10.0).floor(), bext)
+			_c_brief_rect = Rect2(Vector2(ox + 12.0, oy + 5.0).floor(), bext)
 			placed_rects.append(_c_brief_rect)
 
 		# Per-day 3-day tide forecast nautical tide-card with sparklines & golden spring-tide star badge
@@ -1441,7 +1542,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 					any_spring = true
 				var low_h: float = clampf(_as_float(fd.get("low_height"), 0.22), 0.02, 0.45)
 				var prefix: String = DAY_TAGS[fi] if fi < DAY_TAGS.size() else ("+%d日" % fi)
-				var ctext: String = "%s %s" % [prefix, ttxt]
+				var ctext: String = "%s %s%s" % [prefix, ttxt, " 已过" if TideNotes.elapsed(fd, _state) else ""]
 				var csz: Vector2 = _font.get_string_size(ctext, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).ceil()
 				chip_specs.append({
 					"text": ctext,
@@ -1451,7 +1552,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 				})
 			if not chip_specs.is_empty():
 				_c_forecast_has_spring = any_spring
-				var fy: float = (_c_brief_rect.end.y + 4.0) if not _c_brief_text.is_empty() else (oy + 10.0)
+				var fy: float = (_c_brief_rect.end.y + 2.0) if not _c_brief_text.is_empty() else (oy + 10.0)
 				_c_forecast_label = "低潮"
 				var lbl_w: float = ceilf(_font.get_string_size(_c_forecast_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 				var chip_h: float = font_h + 3.0
@@ -1545,6 +1646,11 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			_c_zone_badge_fill = Color(0.99, 0.89, 0.84, 0.94)
 			_c_zone_badge_border = Color("a63c24")
 			_c_zone_badge_ink = Color("7d2816")
+		elif flats and TideNotes.rising(_state):
+			_c_zone_badge_text = "初涨 · 只走近岸" if TideNotes.early_rise(_state) else "涨潮中 · 往岸边走"
+			_c_zone_badge_fill = Color("ffedbf")
+			_c_zone_badge_border = Color("a63c24")
+			_c_zone_badge_ink = Color("7d2816")
 		elif deep_exposed:
 			_c_zone_badge_text = "★ 深滩露底"
 			_c_zone_badge_fill = Color(0.88, 0.96, 0.94, 0.92)
@@ -1611,9 +1717,16 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 	var pond_ready: bool = _as_bool(community.get("pond_ready"))
 	var pond_fish_name: String = str(community.get("pond_fish_name", ""))
 
+	for base: Variant in _as_array(geom.get("building_bases")):
+		if not base is Dictionary or not COURT_INK.has(base.get("id")) or not _is_finite_vec2(base.get("pos")): continue
+		var center := _to_map(base.pos+Vector2(0,-7))
+		_c_icon_draws.append({"type":"house","pos":center,"kind":base.id})
+		icon_rects.append(Rect2(center-Vector2(6,5),Vector2(12,9)))
+
 	# Build landmark pin specifications
 	var pins: Array[Dictionary] = [
 		{"key": "home", "label": "外婆小屋", "pref": Vector2(0.0, -15.0)},
+		{"key": "shipping", "label": "出货箱", "pref": Vector2(0.0, 15.0)},
 		{"key": "coop", "label": "鸡舍", "pref": Vector2(-18.0, 15.0)},
 		{"key": "barn", "label": "牲口棚", "pref": Vector2(18.0, 16.0)},
 		{"key": "pond", "label": "鱼塘", "pref": Vector2(0.0, 14.0)},
@@ -1625,11 +1738,13 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 		{"key": "movie", "label": "影院(未开)", "pref": Vector2(0.0, 18.0)},
 		{"key": "museum", "label": "标本屋", "pref": Vector2(0.0, 18.0)},
 		{"key": "smith", "label": "铁匠铺", "pref": Vector2(0.0, -15.0)},
-		{"key": "carpenter", "label": "木匠铺", "pref": Vector2(0.0, 16.0)},
+		{"key": "carpenter", "label": "木工棚", "pref": Vector2(0.0, 16.0)},
 		{"key": "joja", "label": "潮贸", "pref": Vector2(0.0, 18.0)},
 		{"key": "mine", "label": "潮窟", "pref": Vector2(-6.0, -15.0)},
 		{"key": "bus", "label": "荒滩车", "pref": Vector2(-14.0, 18.0)}
 	]
+	if _as_bool(_state.get("festival_claimed")) and festival_name in ["灯会","水母夜"]:
+		pins.append({"key":"dike_sit","label":"堤上座位","pref":Vector2(12.,-19.)})
 	if has_gh:
 		pins.append({"key": "greenhouse", "label": "暖棚", "pref": Vector2(18.0, -12.0)})
 	if minecart_unlocked:
@@ -1658,6 +1773,15 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 				is_hl = true
 			elif _c_any_machine_ready:
 				hint = "加工成品就绪"
+				is_hl = true
+		elif k == "dike_sit":
+			hint = ("看河灯" if festival_name=="灯会" else "看水母") + " · 18:00 后按 E 坐下"
+			is_hl = true
+		elif k == "shipping":
+			var packed := _as_int(_state.get("shipping_count"))
+			hint = "Tab 选手持物 · 到箱边按 E · 次日结账"
+			if packed > 0:
+				hint = "已存 %d 件 · 次日结账" % packed
 				is_hl = true
 		elif k == "greenhouse" and _c_any_gh_crop_ready:
 			hint = "暖棚农获待收"
@@ -1688,7 +1812,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			"pill_rect": Rect2(),
 			"hint": hint,
 			"highlight": is_hl,
-			"tab_tier": 4
+			"tab_tier": 0 if k=="dike_sit" else 4
 		})
 		var icon_entry: Dictionary = {
 			"type": "roof",
@@ -1725,7 +1849,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			"key": "board",
 			"map_pos": bmp,
 			"world_pos": bwpos,
-			"label": "布告栏",
+			"label": "告示板",
 			"kind": "landmark",
 			"pill_rect": Rect2(),
 			"hint": "村中委托 · 接取/交付",
@@ -1741,7 +1865,9 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 		var fmp_fest: Vector2 = _to_map(fwpos)
 		var fest_label: String = festival_name + "会场"
 		var cur_min: float = _as_float(_state.get("minute"), 360.0)
-		var fest_hint: String = "节庆进行中" if cur_min >= 960.0 else "16:00开场"
+		var fest_hint: String = "节礼已收下" if _as_bool(_state.get("festival_claimed")) else "E 领节礼" if cur_min >= 960.0 else "16:00 开场"
+		var missing := _as_int(_state.get("festival_missing_slots"))
+		if missing > 0: fest_hint = ("已开场" if cur_min >= 960.0 else "16:00 开场") + " · 先腾 %d 格" % missing
 		_targets.append({
 			"id": "landmark:festival",
 			"key": "festival",
@@ -1937,7 +2063,8 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 			var npos: Vector2 = npos_raw as Vector2
 			if npos.x < 0.0 or npos.x > 640.0 or npos.y < 0.0 or npos.y > 360.0:
 				continue
-			var nmp: Vector2 = _to_map(npos)
+			var foot := _to_map(npos)
+			var nmp := _space_for_pin(foot,icon_rects)
 			var npc_name: String = str(ndict.get("name", "乡邻"))
 			var npc_id: String = str(ndict.get("id", ""))
 			if npc_id.is_empty():
@@ -1962,7 +2089,7 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 				"highlight": false,
 				"tab_tier": 6
 			})
-			_c_icon_draws.append({"type": "npc", "pos": nmp})
+			_c_icon_draws.append({"type":"npc","pos":nmp,"anchor":foot})
 			icon_rects.append(Rect2(nmp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)))
 			if not npc_name.is_empty():
 				pending_pills.append({
@@ -1979,6 +2106,12 @@ func _rebuild_state_cache(geom: Dictionary) -> void:
 	var target_index_by_id: Dictionary = {}
 	for t_i: int in range(_targets.size()):
 		target_index_by_id[str(_targets[t_i].get("id", ""))] = t_i
+
+	# An icon's centre is a real click target, including the board, floats
+	# and fruit trees without a printed name. Reserve it before laying out
+	# any text, not just the labels of the stationary landmarks.
+	for target: Dictionary in _targets:
+		placed_rects.append(Rect2(target.map_pos - Vector2(4.5, 4.5), Vector2(9, 9)))
 
 	# Pass 2 of state-layout: place all pill badges cleanly without overlapping other pills, HUD, or icons
 	_c_player_tag = ""
@@ -2104,8 +2237,7 @@ func _draw() -> void:
 	draw_rect(_s_inner_bevel, Color(1.0, 0.96, 0.84, 0.24), false, 1.0)
 	for gi: int in range(_s_groves.size()):
 		var crown: Vector2 = _s_groves[gi]
-		draw_circle(crown, _s_grove_r_outer, Color("486c46"))
-		draw_circle(crown - _map_scale, _s_grove_r_inner, _s_meadow_hi_col)
+		Survey.pine(self,crown,_cache_season,gi)
 
 	# 2. Beach strip, wet-sand apron, tide-zone risk/walkability cues, inland streams & bathymetric ocean.
 	draw_rect(_s_sand_rect, _s_sand_col)
@@ -2135,11 +2267,13 @@ func _draw() -> void:
 		draw_polyline(_s_water_strokes[wi], Color("86c6c4"), 1.5, true)
 
 	for sp100: PackedVector2Array in _t_sea_polys_100:
-		draw_colored_polygon(sp100, Color("62a9b5"))
+		draw_colored_polygon(sp100, Color("6fbfb6"))
 	for sp080: PackedVector2Array in _t_sea_polys_080:
-		draw_colored_polygon(sp080, Color("448ba3"))
+		draw_colored_polygon(sp080, Color("388ea1"))
 	for sp045: PackedVector2Array in _t_sea_polys_045:
-		draw_colored_polygon(sp045, Color("2f6e88"))
+		draw_colored_polygon(sp045, Color("225770"))
+	_survey.paper(self,_map_rect)
+	Survey.wash(self,_map_rect,_t_surf_pts,_s_dike_y,_c_typhoon_surge)
 	# Soft bathymetric depth contour lines baked in Tier-2 cache.
 	if _t_contour_092.size() >= 2:
 		draw_polyline(_t_contour_092, Color(0.84, 0.96, 0.95, 0.30), 1.0)
@@ -2189,9 +2323,6 @@ func _draw() -> void:
 	# 3. Seawall dike line, Harbor Quay & Saloon Square plazas, farm paddock & flowers.
 	draw_line(Vector2(ox, _s_dike_y), Vector2(ox + map_w, _s_dike_y), Color("8d3927") if _c_typhoon_surge else Color("6d7d74"), 3.5)
 	draw_line(Vector2(ox, _s_dike_y - 1.0), Vector2(ox + map_w, _s_dike_y - 1.0), Color("f0a07a") if _c_typhoon_surge else Color("d5d3b5"), 1.0)
-	for pm: Rect2 in _s_plazas:
-		draw_rect(pm, _s_plaza_col)
-		draw_rect(pm, Color("8d7a58"), false, 1.5)
 	draw_rect(_s_farm_pad, Color("7b5230"), false, 1.5)
 	var ri: int = 0
 	while ri + 1 < _s_farm_rows.size():
@@ -2205,6 +2336,8 @@ func _draw() -> void:
 	# 4. 4-tier coastal road network in 2 passes (all rims, then all fills) + planked piers.
 	for road: Dictionary in _s_roads:
 		draw_polyline(road["pts"] as PackedVector2Array, road["rim"] as Color, _as_float(road.get("rim_width"), 3.6), true)
+	for pm: PackedVector2Array in _s_plazas:
+		draw_colored_polygon(pm,_s_plaza_col)
 	for road: Dictionary in _s_roads:
 		draw_polyline(road["pts"] as PackedVector2Array, road["fill"] as Color, _as_float(road.get("width"), 2.0), true)
 
@@ -2232,7 +2365,9 @@ func _draw() -> void:
 	for icon: Dictionary in _c_icon_draws:
 		var itype: String = icon["type"] as String
 		var mp: Vector2 = icon["pos"] as Vector2
-		if itype == "roof":
+		if itype == "house":
+			_draw_court(mp, COURT_INK[icon.kind])
+		elif itype == "roof":
 			var rkind: String = icon["kind"] as String
 			if rkind == "quarry":
 				var q_out_v: Variant = icon.get("q_outer")
@@ -2250,11 +2385,11 @@ func _draw() -> void:
 		elif itype == "fish":
 			var rip: float = (0.5 + 0.5 * sin(_anim_time * 2.4 + mp.x * 0.05)) if anim_vis else 0.3
 			draw_circle(mp, 5.2 + rip * 1.4, Color(0.55, 0.88, 0.96, 0.42 - rip * 0.22), false, 1.0, true)
-			draw_circle(mp, 4.0, Color("1f5672"))
-			draw_circle(mp, 2.7, Color("56c5df"))
-			draw_circle(mp + Vector2(0.0, -0.5), 1.4, Color("e85d3f"))
-			draw_circle(mp + Vector2(0.0, -1.1), 0.7, Color("fff7e6"))
+			_float_marker(mp)
 		elif itype == "npc":
+			var foot: Vector2 = icon.anchor
+			if foot.distance_squared_to(mp)>16.0:
+				draw_line(foot,mp,Color("184352ad"),1.0)
 			draw_circle(mp, 4.2, Color("1a3147"))
 			draw_circle(mp, 3.0, Color("47b8c9"))
 			draw_circle(mp + Vector2(-0.9, -0.9), 1.0, Color("dcf8fc"))
@@ -2289,6 +2424,7 @@ func _draw() -> void:
 			if _as_bool(pill.get("has_leader")):
 				draw_line(pill["leader_a"] as Vector2, pill["leader_b"] as Vector2, pill["border"] as Color, 1.0)
 			var prect: Rect2 = pill["rect"] as Rect2
+			draw_rect(Rect2(prect.position+Vector2(1,2),prect.size),Color("28364048"))
 			draw_rect(prect, pill["fill"] as Color)
 			draw_rect(prect, pill["border"] as Color, false, 1.0)
 			draw_string(_font, pill["text_pos"] as Vector2, pill["text"] as String, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, pill["ink"] as Color)
@@ -2313,10 +2449,12 @@ func _draw() -> void:
 	draw_circle(_s_compass_center, 2.2, Color("f6d79b"))
 	draw_circle(_s_compass_center, 0.9, Color("fff6d6"))
 	if _font != null:
-		draw_string(_font, _s_compass_center + Vector2(-6.0, -20.0), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("512e1c"))
-		draw_string(_font, _s_compass_center + Vector2(19.5, 4.5), "东", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.32, 0.18, 0.11, 0.72))
-		draw_string(_font, _s_compass_center + Vector2(-6.0, 29.0), "南", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.32, 0.18, 0.11, 0.72))
-		draw_string(_font, _s_compass_center + Vector2(-31.0, 4.5), "西", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.32, 0.18, 0.11, 0.72))
+		var cardinal := ["北","东","南","西"]
+		var offsets := [Vector2(-6,-20),Vector2(20,5),Vector2(-6,29),Vector2(-31,5)]
+		for d: int in range(4):
+			var spot: Vector2 = (_s_compass_center+offsets[d]).round()
+			draw_string_outline(_font,spot,cardinal[d],HORIZONTAL_ALIGNMENT_LEFT,-1,12,2,Color("253949"))
+			draw_string(_font,spot,cardinal[d],HORIZONTAL_ALIGNMENT_LEFT,-1,12,Survey.GILT if d == 0 else Survey.VELLUM)
 
 		var ascent: float = _font.get_ascent(12)
 		if not _c_zone_badge_text.is_empty() and _c_zone_badge_rect.size.x > 0.0:
@@ -2392,10 +2530,7 @@ func _draw() -> void:
 					draw_circle(ic, 2.8, dot_col)
 					draw_circle(ic + Vector2(-0.8, -0.8), 0.9, Color("dcf8fc"))
 				elif shape == "fish":
-					draw_circle(ic, 4.0, Color("1f5672"))
-					draw_circle(ic, 2.6, dot_col)
-					draw_circle(ic + Vector2(0.0, -0.4), 1.3, Color("e85d3f"))
-					draw_circle(ic + Vector2(0.0, -0.9), 0.6, Color("fff7e6"))
+					_float_marker(ic)
 				elif shape == "orchard":
 					draw_circle(ic, 4.2, Color("3c2614"))
 					draw_circle(ic, 3.1, dot_col)
@@ -2530,8 +2665,7 @@ func _ensure_hover_cache() -> void:
 					eta_part = " · 就在附近"
 				else:
 					var pace_steps: int = maxi(1, roundi(wdist / 12.0))
-					var eta_sec: int = maxi(1, roundi(wdist / 65.0))
-					eta_part = " · %d步 · 约%d秒" % [pace_steps, eta_sec]
+					eta_part = " · 直线约 %d 步" % pace_steps
 		suffix = eta_part + (" · ⚠台风浪险" if is_risk else " · 点击/Enter前往")
 	_hover_tt_text = tlabel + ((" (" + thint + ")") if not thint.is_empty() else "") + suffix
 	var is_hl_tt: bool = _as_bool(target.get("highlight"))
@@ -2577,36 +2711,24 @@ func _ensure_hover_cache() -> void:
 	_hover_tt_text_pos = _hover_tt_badge.position + Vector2(14.0, 2.5 + _font.get_ascent(12))
 
 func _closest_target(at: Vector2) -> int:
-	# Pass 1: tight direct icon hit with strict `<` so landmarks beat co-located NPCs.
-	var tight_r: float = clampf(8.5 * _map_scale.x, 7.0, 11.0)
-	var tight_d2: float = tight_r * tight_r
-	var closest: int = -1
-	var best_d2: float = INF
-	for i1: int in range(_targets.size()):
-		var pos1: Vector2 = _targets[i1]["map_pos"] as Vector2
-		var d2_1: float = pos1.distance_squared_to(at)
-		if d2_1 <= tight_d2 and d2_1 < best_d2:
-			best_d2 = d2_1
-			closest = i1
-	if closest >= 0:
-		return closest
-	# Pass 2: exact clickable pill-badge hit so clicking any displaced label selects that exact target.
-	for i2: int in range(_targets.size()):
-		var pill_v: Variant = _targets[i2].get("pill_rect")
-		if pill_v is Rect2:
-			var pill: Rect2 = pill_v as Rect2
-			if pill.size.x > 0.0 and pill.size.y > 0.0 and pill.has_point(at):
-				return i2
-	# Pass 3: generous near-icon magnetic hit for icon-only targets (fish spots, secondary trees, board).
-	var hit_r: float = clampf(16.0 * _map_scale.x, 12.0, 22.0)
-	var max_d2: float = hit_r * hit_r
-	best_d2 = INF
-	for i3: int in range(_targets.size()):
-		var pos3: Vector2 = _targets[i3]["map_pos"] as Vector2
-		var d2_3: float = pos3.distance_squared_to(at)
-		if d2_3 <= max_d2 and d2_3 < best_d2:
-			best_d2 = d2_3
-			closest = i3
+	if _over_key(at): return -1
+	# A printed name is an explicit target. A nearby icon's enlarged hit area
+	# must not steal its edge, especially in the crowded town square.
+	for i: int in range(_targets.size()):
+		var label_rect: Rect2 = _targets[i].get("pill_rect", Rect2())
+		if label_rect.has_area() and label_rect.has_point(at):
+			return i
+	# Enlarged hit areas help the small pictograms. Ties favour the first
+	# (landmark) on the same spot, with its visitor still selectable by name.
+	var radius := clampf(16.0 * _map_scale.x, 12.0, 22.0)
+	var closest := -1
+	var best := INF
+	for i: int in range(_targets.size()):
+		var point: Vector2 = _targets[i]["map_pos"]
+		var distance := point.distance_squared_to(at)
+		if distance <= radius * radius and distance < best:
+			best = distance
+			closest = i
 	return closest
 
 func _notification(what: int) -> void:
@@ -2656,6 +2778,9 @@ func _gui_input(event: InputEvent) -> void:
 			_ensure_caches()
 			if not _map_rect.has_point(mb.position):
 				return
+			if _over_key(mb.position):
+				accept_event()
+				return
 			var cur_scene: String = _current_scene_key("")
 			if cur_scene != "overworld":
 				accept_event()
@@ -2665,7 +2790,7 @@ func _gui_input(event: InputEvent) -> void:
 			if closest >= 0:
 				var target: Dictionary = _targets[closest]
 				accept_event()
-				navigate_to.emit(target["world_pos"] as Vector2, str(target["label"]))
+				_request_route(target)
 			elif _map_scale.x > 0.0 and _map_scale.y > 0.0:
 				var wpos: Vector2 = ((mb.position - _map_rect.position) / _map_scale).clamp(Vector2(12.0, 12.0), Vector2(628.0, 348.0))
 				accept_event()

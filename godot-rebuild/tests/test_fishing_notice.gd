@@ -28,7 +28,7 @@ func run() -> void:
 		await destroy_game()
 		quit(2)
 		return
-	if not await walk(Vector2(144,220)) or not await begin_cast("cancel cast"):
+	if not await walk(preload("fishing_route.gd").standing(game.bridge)) or not await begin_cast("cancel cast"):
 		await finish()
 		return
 	var first_token: int = game._fish_session

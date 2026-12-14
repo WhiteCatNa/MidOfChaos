@@ -230,7 +230,7 @@ def build(options):
              '-O2', launcher, '-o', mac / 'Intertidal'])
         info = dict(CFBundleExecutable='Intertidal', CFBundleName=options.name,
             CFBundleDisplayName=options.name, CFBundleIdentifier=options.bundle_id,
-            CFBundlePackageType='APPL', CFBundleShortVersionString='0.1',
+            CFBundlePackageType='APPL', CFBundleShortVersionString=getattr(options, 'short_version', '0.1'),
             CFBundleVersion=options.version, NSHighResolutionCapable=True,
             LSMinimumSystemVersion=minimum_version, LSApplicationCategoryType='public.app-category.games')
         if options.icon:
@@ -288,6 +288,7 @@ if __name__ == '__main__':
     parser.add_argument('--name', default='潮间带·重建样板')
     parser.add_argument('--bundle-id', default='local.midofchaos.rebuild')
     parser.add_argument('--version', default='20261106.1')
+    parser.add_argument('--short-version', default='0.1', help='Marketing version shown by Finder, e.g. 8.3.0')
     parser.add_argument('--preset')
     parser.add_argument('--candidate-user-dir',
                         help='Isolated candidate profile folder; overrides only the temporary export copy. Omit for normal release behavior.')

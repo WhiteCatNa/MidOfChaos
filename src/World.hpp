@@ -27,6 +27,32 @@ struct InvSlot {
   uint8_t quality = 0;
 };
 
+// Effects per serving. The inventory preview and consumption use the same
+// rules. Only the fifth and earlier star fruits can extend maximum health.
+struct FoodEffect {
+  int stamina = 0;
+  int hp = 0;
+  BuffId buff = BuffId::None;
+  int days = 0;
+  int maxHpGain = 0;
+};
+
+struct CookingIngredient {
+  ItemId item = ItemId::None;
+  int required = 0;
+  int owned = 0;
+  int starred = 0;
+  int highestQuality = 0;
+};
+
+struct CookingPlan {
+  std::array<CookingIngredient, 3> ingredients{};
+  int ingredientCount = 0;
+  bool available = false;
+  std::string reason;
+  std::array<InvSlot, kInvSlots> inventory{};
+};
+
 struct Plot {
   PlotKind kind = PlotKind::ClamBed;
   Vec2 pos{};
@@ -361,6 +387,11 @@ struct FishingResult {
   std::vector<FishingAward> awards;
   int baitCost = 0, xpDelta = 0;
   bool legendChanged = false;
+  // Runtime transaction facts. A hook may be gone by the time the
+  // receipt is rendered, or a different one may now have priority.
+  ItemId hookUsed = ItemId::None;
+  bool hookBroke = false, windowClosed = false;
+  int hookRemaining = 0;
 };
 struct FishingSession {
   FishingPhase phase = FishingPhase::Idle;
@@ -598,6 +629,7 @@ struct World {
 
   Interactable Query(Vec2 pos, bool skipOverworldNpcs = false) const;
   std::string Act(const Interactable& it, std::string* dialogSpeaker, ActionCommitFact* commit = nullptr);
+  int MissingFestivalSlots() const;
   FestivalClaimCode TryClaimFestival(Vec2 actor, std::string* message);
   static bool FishingSupplyOfferFor(int64_t offerId, FishingSupplyOffer* offer);
   FishingSupplyCode FishingSupplyStatus(int64_t offerId, int64_t revision) const;
@@ -613,7 +645,10 @@ struct World {
   std::vector<Line> Talk(NpcId id, bool gift);
   bool TryGift(NpcId id, std::vector<Line>* lines);
 
+  CookingPlan PlanCooking(int recipeIndex) const;
   bool TryCook(int recipeIndex, std::string* msg);
+  FoodEffect FoodFor(ItemId id) const;
+  bool TryEatSlot(int slot, std::string* msg);
   bool TryEatSelected(std::string* msg);
   bool TryDiscardSelected(std::string* msg);
   bool TryEquipSelected(std::string* msg);
@@ -638,6 +673,11 @@ struct World {
   void EnterScene(Scene s);
   void ExitInterior();
   bool TryShipSelected(std::string* msg, int count = -1);
+  // The book works on an explicit basket or bin slot without changing the hotbar.
+  int ShippingDestination(int slot, int quantity, std::string* msg = nullptr) const;
+  bool TryShipSlot(int slot, int quantity, std::string* msg);
+  bool TryReclaimBin(int slot, int quantity, std::string* msg);
+  int PendingBinIncome() const;
   void SettleBin();
   void SettleBinAt(int settleDay);
   ItemId HotbarItem() const;
@@ -669,6 +709,7 @@ struct World {
   int GrandpaScore() const;
   bool TryCatchFish(std::string* msg);
   int PickFishIndex() const;
+  float FishingStaminaCost() const;
   FishingResult TryBeginFishing(int spotIndex);
   FishingResult StepFishing(uint64_t session, int axis, float dt);
   FishingResult ConfirmFishing(uint64_t session);
@@ -682,6 +723,8 @@ struct World {
   int FishingBaitSlot() const;
   int FishingBaitRemaining() const;
   float FishingProgressLossRate() const;
+  // Active fish only. Negative means no known time cutoff before midnight.
+  float FishingWindowSeconds() const;
   const char* FishingBaitEffectText() const;
   // Next cast follows the current slot, including after a terminal result.
   const char* PreparedFishingBaitEffectText() const;
@@ -695,7 +738,12 @@ struct World {
   static int JojaRepairPrice(int which);
   bool TryJoinJoja(std::string* msg);
   bool TryBuyJojaRepair(int which, std::string* msg);
+  static constexpr int kWoodPrice = 12;
+  static constexpr int kGreenhousePrice = 350;
+  static constexpr int kGreenhouseWood = 40;
   bool TryBuyWood(int count, std::string* msg = nullptr);
+  bool TryBuildGreenhouse(std::string* msg);
+  bool TryInstallGoldenClock(std::string* msg);
   bool TryBuyKeepsake(std::string* msg);
   bool TryInviteMovie(NpcId id, std::string* msg);
   bool TryChangeAppearance(int look, std::string* msg);

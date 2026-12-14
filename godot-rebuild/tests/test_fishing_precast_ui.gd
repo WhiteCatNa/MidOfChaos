@@ -13,7 +13,7 @@ func key(ui: CanvasLayer, code: Key) -> bool:
  var event := InputEventKey.new(); event.physical_keycode = code; event.pressed = true
  return ui.handle_key(event)
 func state(name: String, count: int, effect: String) -> Dictionary:
- return {"prompt":{"title":"钓点", "verb":"钓鱼", "is_fishing_precast_target":true}, "fishing":{"active":false,"paused":false,"prepared_bait_name":name,"prepared_bait_count":count,"prepared_bait_effect_text":effect,"bait_name":"上一杆旧饵","bait_effect_text":"上一杆旧效果"}}
+ return {"prompt":{"title":"钓点", "verb":"钓鱼", "is_fishing_precast_target":true}, "fishing":{"active":false,"paused":false,"prepared_bait_name":name,"prepared_bait_count":count,"prepared_bait_effect_text":effect,"bait_name":"上一竿旧饵","bait_effect_text":"上一竿旧效果"}}
 func run() -> void:
  var font_path := OS.get_environment("MOC_PRECAST_FONT")
  if font_path.is_empty():
@@ -30,8 +30,8 @@ func run() -> void:
   for example in examples:
    ui.refresh(example); await process_frame; await process_frame
    check(ui._precast_panel.visible, "visible " + example.fishing.prepared_bait_name + str(size))
-   check(ui._precast_title.text == "下一杆：%s（本格 %d 份）" % [example.fishing.prepared_bait_name, example.fishing.prepared_bait_count], "next selected stack " + str(size))
-   check(ui._precast_effect.text == example.fishing.prepared_bait_effect_text and "上一杆" not in ui._precast_effect.text, "only prepared Core effect " + str(size))
+   check(ui._precast_title.text == "下一竿：%s（本格 %d 份）" % [example.fishing.prepared_bait_name, example.fishing.prepared_bait_count], "next selected stack " + str(size))
+   check(ui._precast_effect.text == example.fishing.prepared_bait_effect_text and "上一竿" not in ui._precast_effect.text, "only prepared Core effect " + str(size))
    check(ui._precast_title.get_line_count() <= ui._precast_title.get_visible_line_count() and ui._precast_effect.get_line_count() <= ui._precast_effect.get_visible_line_count(), "text fits " + str(size))
    check(ui._precast_panel.position.y + ui._precast_panel.size.y <= ui._prompt.position.y, "precast and prompt do not overlap " + str(size))
   var long_state: Dictionary = examples[1].duplicate(true)

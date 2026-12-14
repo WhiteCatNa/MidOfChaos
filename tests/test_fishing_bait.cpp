@@ -49,6 +49,55 @@ FishingResult follow_and_confirm(World& w){
   CHECK(steps>1 && steps<4000 && w.fishGameProg>=.55f && w.fishGameProg<1);
   return w.ConfirmFishing(id);
 }
+// Hooks are passive. The receipt, the numerical loss and the text must
+// agree even when the only hook breaks and the next cast changes.
+void passive_hooks() {
+  for (int slot : {0,1,2}) {
+    World w=ocean(slot);
+    CHECK(w.AddItem(ItemId::HookBarbed,1,w.AbsDay())==1);
+    const int points=slot==0?16:slot==1?10:22;
+    const std::string text="每秒回退"+std::to_string(points)+"个百分点";
+    CHECK(std::string(w.PreparedFishingBaitEffectText()).find(text)!=std::string::npos);
+    CHECK(w.TryBeginFishing(0).ok);
+    CHECK(std::string(w.FishingBaitEffectText()).find(text)!=std::string::npos);
+    CHECK(near(w.FishingProgressLossRate(),points/100.f));
+    w.fishGameProg=.5f;w.fishGameBar=.05f;w.fishPos=.95f;
+    CHECK(w.StepFishing(w.fishingSession.id,0,.05f).ok);
+    CHECK(near(w.fishGameProg,.5f-.05f*points/100.f));
+    CHECK(w.CancelFishing(w.fishingSession.id).ok);
+    CHECK(w.CountItem(ItemId::HookBarbed)==1);
+  }
+  for (bool both : {false,true}) {
+    bool broke=false,retained=false;
+    for (int seed=1;seed<=128 && !(broke && retained);++seed) {
+      World w=ocean(0,seed);
+      CHECK(w.AddItem(ItemId::HookBarbed,1,w.AbsDay())==1);
+      if (both) CHECK(w.AddItem(ItemId::HookQuality,1,w.AbsDay())==1);
+      const auto expected=both?ItemId::HookQuality:ItemId::HookBarbed;
+      CHECK(w.TryBeginFishing(0).ok);
+      const auto id=w.fishingSession.id;
+      const std::string effect=w.FishingBaitEffectText();
+      CHECK(near(w.FishingProgressLossRate(),both?.12f:.16f));
+      const auto landed=follow_and_confirm(w);
+      CHECK(landed.ok && landed.hookUsed==expected);
+      CHECK(landed.hookRemaining==w.CountItem(expected));
+      CHECK(landed.hookBroke==(landed.hookRemaining==0));
+      if (both) CHECK(w.CountItem(ItemId::HookBarbed)==1);
+      CHECK(w.FishingBaitEffectText()==effect);
+      CHECK(near(w.FishingProgressLossRate(),both?.12f:.16f));
+      CHECK((effect!=w.PreparedFishingBaitEffectText())==landed.hookBroke);
+      broke|=landed.hookBroke;
+      retained|=!landed.hookBroke;
+      // A replay must describe the original settlement, even after restocking.
+      CHECK(w.AddItem(expected,1,w.AbsDay())==1);
+      const auto replay=w.ConfirmFishing(id);
+      CHECK(replay.replayed && replay.hookUsed==expected && replay.hookBroke==landed.hookBroke);
+      CHECK(replay.hookRemaining==landed.hookRemaining);
+      CHECK(w.CountItem(expected)==landed.hookRemaining+1);
+    }
+    CHECK(broke && retained);
+  }
+}
 void real_tracking_selection(){
   for(int slot:{2,0,1}){
     World w=ocean(slot);CHECK(w.TryBeginFishing(0).ok);const auto id=w.fishingSession.id;
@@ -240,7 +289,7 @@ void save_failure_and_bad_load(){
   }
 }
 }
-int main(){exact_rates();real_tracking_selection();no_catch_no_charge();changed_configuration();capacity();save_and_restore();legacy_auto_priority();
+int main(){passive_hooks();exact_rates();real_tracking_selection();no_catch_no_charge();changed_configuration();capacity();save_and_restore();legacy_auto_priority();
   selected_stack_capacity();
   readonly_selection_and_guards();save_failure_and_bad_load();
   std::printf("FISHING_BAIT_RESULT checks=%d failures=%d\n",checks,failures);return failures?1:0;}

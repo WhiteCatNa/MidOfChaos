@@ -293,6 +293,74 @@ void same_coastal_recovery() {
   std::ifstream input(badPath);std::ostringstream unchanged;unchanged<<input.rdbuf();
   CHECK(unchanged.str()==fileBytes);std::filesystem::remove(badPath);
 }
+// Previously legal feet from the original Coastal streets. Confirm the
+// player, a second character, household goods and real social state survive
+// a v12 -> v12 load into the new public buildings and four residential courts.
+void street_recovery() {
+  const Vec2 sites[]={{248,289},{342,215},{402,228},{481,226},{340,302},{498,275},
+                      {397,332},{449,330},{549,224},{586,236}};
+  World game;game.InitForLayout(20261106,LayoutId::Coastal);
+  const auto scratch=std::filesystem::temp_directory_path()/
+      ("coastal-courtyard-"+std::to_string(reinterpret_cast<std::uintptr_t>(&game))+".txt");
+  for(const Vec2 at:sites) {
+    World old=game;
+    CHECK(!old.CanWalk(at)&&GeometryBuildingContains(old.layoutId,at));
+    old.coopOn=true;
+    old.player=old.overworldPos=old.coopPos=at;
+    auto& worker=old.npcs[size_t(NpcId::Qiang)];
+    worker.pos=at;worker.relation=52;worker.giftsThisWeek=1;
+    Machine hive;hive.kind=MachineKind::Hive;hive.pos=at;hive.output=ItemId::Honey;hive.readyDay=9;
+    old.machines.push_back(hive);
+    Chest chest;chest.scene=Scene::Overworld;chest.pos=at;chest.slots[0]={ItemId::GoldBar,3,4,2};
+    old.chests.push_back(chest);
+    const auto input=serialized(old);
+    CHECK(old.Save(scratch.string()));
+    LayoutLoadReport r;
+    World live;
+    CHECK(live.Load(scratch.string(),&r));
+    if(live.npcs.size()!=old.npcs.size()) {CHECK(false);continue;}
+    const auto& found=live.npcs[size_t(NpcId::Qiang)];
+    CHECK(r.code==LayoutLoadCode::Loaded && r.sourceVersion==12 &&
+          r.actorRepositioned && r.movedEntities==6);
+    CHECK(live.CanWalk(live.player)&&live.CanWalk(live.coopPos)&&live.CanWalk(live.overworldPos));
+    CHECK(Dist(live.player,live.coopPos)>=8.f && Dist(found.pos,live.coopPos)>=8.f);
+    CHECK(live.CanWalk(live.machines.back().pos)&&live.CanWalk(live.chests.back().pos));
+    CHECK(live.CanWalk(found.pos)&&Dist(found.pos,at)<32.f&&Dist(found.pos,live.player)>=8.f);
+    CHECK(found.id==NpcId::Qiang && found.relation==52 && found.giftsThisWeek==1);
+    // Restoring the one expected pedestrian coordinate should account for
+    // every remaining byte (including hidden IDs, crop cells and slot metadata).
+    auto normalized=live;normalized.npcs[size_t(NpcId::Qiang)].pos=at;
+    CHECK(only_recovery_xy(old,normalized));
+    {std::ifstream f(scratch);std::ostringstream contents;contents<<f.rdbuf();CHECK(contents.str()==input);}
+    const auto once=serialized(live);
+    CHECK(live.Save(scratch.string()));
+    World second;
+    CHECK(second.Load(scratch.string(),&r));
+    CHECK(once==serialized(second)&&r.movedEntities==0&&!r.actorRepositioned);
+  }
+  std::filesystem::remove(scratch);
+  // One legal co-op partner at the shop must keep the front step.
+  World queue=game;
+  queue.scene=Scene::Overworld;
+  queue.coopOn=true;queue.coopPos={210,237.5f};queue.player={210,232.5f};
+  LayoutLoadReport result;
+  CHECK(MigrateWorldLayout(queue,LayoutId::Coastal,LayoutId::Coastal,&result));
+  CHECK(same(queue.coopPos,{210,237.5f})&&same(queue.player,{202,237.5f}));
+  CHECK(result.actorRepositioned && result.movedEntities==1);
+  // Every nearby step taken: check the exact nearest free grid point.
+  queue.npcs[0].pos={202,237.5f};queue.npcs[1].pos={218,237.5f};
+  queue.player={210,232.5f};
+  CHECK(MigrateWorldLayout(queue,LayoutId::Coastal,LayoutId::Coastal,&result));
+  CHECK(same(queue.player,{212,228}) && same(queue.coopPos,{210,237.5f}));
+  CHECK(result.actorRepositioned && result.movedEntities==1);
+  CHECK(same(queue.npcs[0].pos,{202,237.5f})&&same(queue.npcs[1].pos,{218,237.5f}));
+  // A blocked NPC alone is a moved entity, not a player relocation.
+  game.npcs[size_t(NpcId::Qiang)].pos=sites[0];
+  LayoutLoadReport r;
+  CHECK(MigrateWorldLayout(game,LayoutId::Coastal,LayoutId::Coastal,&r));
+  CHECK(!r.actorRepositioned && r.movedEntities==1 && game.CanWalk(game.npcs[size_t(NpcId::Qiang)].pos));
+}
+
 void actual_shed_save(const char* fixture,const char* output) {
   World w;LayoutLoadReport r;CHECK(w.Load(fixture,&r));
   CHECK(r.code==LayoutLoadCode::Loaded && r.sourceVersion==12 && r.sourceLayout==LayoutId::Coastal && r.destinationLayout==LayoutId::Coastal);
@@ -312,7 +380,7 @@ void actual_legal_save(const char* fixture) {
 }
 int main(int argc,char** argv) {
   rich_and_idempotent();rejects_and_collisions();boat_domain();second_actor_domain();tidal_habitats();
-  same_coastal_recovery();
+  same_coastal_recovery();street_recovery();
   if(argc>=3) actual_shed_save(argv[1],argv[2]);
   for(int i=3;i<argc;++i) actual_legal_save(argv[i]);
   std::printf("LAYOUT_MIGRATION_RESULT checks=%d failures=%d\n",checks,failures);

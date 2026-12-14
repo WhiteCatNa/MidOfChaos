@@ -8,6 +8,11 @@ func check(ok: bool,label: String) -> bool:
  checks+=1
  if not ok:failures+=1;printerr("MUSEUM_NATURAL_FAIL ",label)
  return ok
+func place(key: String) -> Vector2:
+ for row: Dictionary in b.snapshot().places:
+  if row.key==key: return row.pos
+ check(false,"missing "+key)
+ return Vector2.INF
 func walk(goal: Vector2) -> bool:
  var route: Array=b.path_to(goal)
  if not check(not route.is_empty(),"path to "+str(goal)):return false
@@ -41,7 +46,7 @@ func run() -> void:
  if not directory.is_absolute_path():printerr("MUSEUM_NATURAL_FAIL missing isolated directory");quit(2);return
  DirAccess.make_dir_recursive_absolute(directory)
  b=ClassDB.instantiate("TideGameBridge");b.new_game(20261106);b.set_save_path(directory.path_join("slot.txt"))
- if not walk(Vector2(144,220)):quit(1);return
+ if not walk(preload("fishing_route.gd").standing(b)):quit(1);return
  # This minute was selected by an offline Core counterfactual; the route below
  # advances only through public tick and performs the actual catch itself.
  for i in range(5000):
@@ -60,16 +65,18 @@ func run() -> void:
  var found:=artifact_id()
  if not check(found>=141 and found<194,"natural fishing yields actual artifact"):quit(1);return
  print("NATURAL_ARTIFACT id=",found," seed=20261106 minute=",b.snapshot().minute," steps=",steps)
- if not walk(Vector2(436,249)):quit(1);return
+ if not walk(place("museum")):quit(1);return
  var entry: Dictionary=b.interact()
  if not check(entry.get("ok",false) and b.snapshot().scene_key=="museum","normal museum door"):quit(1);return
- if not walk(Vector2(80,44)):quit(1);return
+ if not walk(place("museum_artifact")):quit(1);return
  var menu: Dictionary=b.interact()
  if not check(menu.get("kind")=="museum" and menu.get("cabinet")==0,"normal artifact cabinet"):quit(1);return
  var data: Dictionary=b.museum_data(found)
  if not check(data.get("selected",{}).get("can_donate",false),"natural artifact eligible"):quit(1);return
  var before:=item_count(found);var donated: Dictionary=b.museum_donate(found,int(data.revision))
  check(donated.get("code")=="donated" and item_count(found)==before-1 and b.snapshot().museum.artifact_count==1,"natural artifact donated")
+ var shown: Array=[found-141+1]
+ check(b.snapshot().museum.artifact_shelf==shown and b.snapshot().museum.mineral_shelf.is_empty(),"only the donated artefact is displayed")
  check(b.save_game().get("ok",false),"save donation in museum")
  var reopened: Object=ClassDB.instantiate("TideGameBridge")
  reopened.new_game(1);reopened.set_save_path(directory.path_join("slot.txt"))
@@ -77,6 +84,7 @@ func run() -> void:
  var remaining:=0
  for row: Dictionary in reopened.snapshot().inventory:
   if int(row.get("id"))==found:remaining+=int(row.get("count"))
+ check(reopened.snapshot().museum.artifact_shelf==shown,"the same mount after reloading")
  check(reopened.snapshot().scene_key=="museum" and reopened.snapshot().museum.artifact_count==1 and remaining==before-1,"donation persists in fresh Bridge")
  var exit_path: Array=reopened.path_to(Vector2(80,88))
  if not check(not exit_path.is_empty(),"fresh Bridge can plan exit"):quit(1);return

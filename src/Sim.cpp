@@ -524,6 +524,9 @@ bool IsGift(ItemId id) {
     case ItemId::Plank:
     case ItemId::FriedEgg:
     case ItemId::FishSoup:
+    case ItemId::BoiledFlowerClam:
+    case ItemId::GreensEgg:
+    case ItemId::RoeCongee:
     case ItemId::Fruit:
     case ItemId::AgedWine:
     case ItemId::Pickle:

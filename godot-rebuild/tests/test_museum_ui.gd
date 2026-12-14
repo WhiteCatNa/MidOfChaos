@@ -47,7 +47,7 @@ func run() -> void:
   check(ui._museum_details.get_theme_font_size("font_size")==24,"actual description font 24 " + str(size))
   check(ui._museum_list.get_global_rect().end.x <= ui._museum_details_scroll.get_global_rect().position.x and ui._museum_status_scroll.get_global_rect().end.y <= ui._museum_close.get_global_rect().position.y,"controls do not overlap " + str(size))
   key(ui,KEY_DOWN)
-  check(commands.size()==1 and commands[0][0]=="museum_select" and commands[0][1].item_id==130 and ui._museum_donate.disabled,"selection requests read-only preview " + str(size))
+  check(commands.size()==2 and commands[0][0]=="museum_select" and commands[0][1].item_id==130 and commands[1][0]=="museum_inspect_explicit" and commands[1][1].item_id==130 and ui._museum_donate.disabled,"selection requests read-only preview " + str(size))
   var selected:Dictionary={"item_id":130,"can_donate":true,"reason_message":"", "consume_slot":3,"consume_count_before":2,"consume_quality":2,"consume_quality_name":"金星"}
   data.selected=selected;ui.update_museum(data)
   await process_frame;await process_frame
@@ -57,7 +57,7 @@ func run() -> void:
   var bar:VScrollBar=ui._museum_details_scroll.get_v_scroll_bar()
   check(bar.value>0 and is_equal_approx(bar.value,bar.max_value-bar.page) and "末尾标记" in ui._museum_details.text and ui._museum_details.get_global_rect().end.y <= ui._museum_details_scroll.get_global_rect().end.y+1,"full description scrolls to end " + str(size))
   ui._museum_donate.pressed.emit();ui._museum_donate.pressed.emit()
-  check(commands.size()==2 and commands[1][0]=="museum_donate" and commands[1][1].item_id==130 and commands[1][1].revision==11 and ui._museum_donate.disabled,"one explicit donate and unchanged revision " + str(size))
+  check(commands.size()==3 and commands[2][0]=="museum_donate" and commands[2][1].item_id==130 and commands[2][1].revision==11 and ui._museum_donate.disabled,"one explicit donate and unchanged revision " + str(size))
   var reason:="模拟失败的完整原因。".repeat(30)+"原因末尾标记"
   ui.update_museum(data,reason);await process_frame;await process_frame
   check(ui._museum_selected_id==130 and not ui._museum_donate.disabled and ui._museum_status.text==reason,"failure preserves selection and reason " + str(size))

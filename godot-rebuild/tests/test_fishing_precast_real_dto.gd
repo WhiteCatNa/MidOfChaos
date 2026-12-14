@@ -31,7 +31,7 @@ func run() -> void:
    var visible: bool = name in ["at-spot-none", "at-spot-standard", "terminal-standard-next-deluxe"]
    check(ui._precast_panel.visible == visible, name + " visibility " + str(size))
    if visible:
-    check(ui._precast_title.text == "下一杆：%s（本格 %d 份）" % [s.fishing.prepared_bait_name,s.fishing.prepared_bait_count],name + " next name/count " + str(size))
+    check(ui._precast_title.text == "下一竿：%s（本格 %d 份）" % [s.fishing.prepared_bait_name,s.fishing.prepared_bait_count],name + " next name/count " + str(size))
     check(ui._precast_effect.text == s.fishing.prepared_bait_effect_text,name + " exact prepared effect " + str(size))
     check(ui._precast_effect.get_line_count() <= ui._precast_effect.get_visible_line_count(),name + " no clipped effect " + str(size))
     check(ui._precast_panel.position.y + ui._precast_panel.size.y <= ui._prompt.position.y,name + " no prompt overlap " + str(size))

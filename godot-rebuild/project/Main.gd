@@ -1,33 +1,36 @@
 extends Node2D
 ## Godot owns presentation and input; the extension owns the one playable World.
 const WorldSource = preload("res://WorldView.gd")
+const TideNotes = preload("res://TideNotes.gd")
+const OrchardPick = preload("res://OrchardPick.gd")
 const UISource = preload("res://SampleUI.gd")
 const AudioSource = preload("res://AudioDirector.gd")
 # Repeatable gather/farm/machine/mine InteractKind enum values (matches src/World.hpp):
 # Plot(2), Rock(3), Bubble(4), Drift(5), ShellBed(10), Sand(11), StrangePlant(14),
-# Farm(16), MineRock(32), MineMob(34), FruitTree(41), Cask(54), Hive(55), Tapper(56),
+# Farm(16), MineRock(32), MineMob(34), Cask(54), Hive(55), Tapper(56),
 # Keg(57), Jar(58), MushroomBox(59), RecycleBin(71), QuarryRock(73), WalnutBush(75).
 # Excludes modals/teleports such as Elevator(60), DesertBus(72), GrandpaShrine(74).
-const HOLD_INTERACT_KINDS: Array[int] = [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 41, 54, 55, 56, 57, 58, 59, 71, 73, 75]
+const HOLD_INTERACT_KINDS: Array[int] = [2, 3, 4, 5, 10, 11, 14, 16, 32, 34, 54, 55, 56, 57, 58, 59, 71, 73, 75]
 const INDOOR_MUSIC_SCENES := {
 	"home": true, "shop": true, "saloon": true, "coop": true, "barn": true,
-	"museum": true, "smith": true, "joja": true, "hall": true, "greenhouse": true
+	"museum": true, "smith": true, "joja": true, "hall": true, "greenhouse": true, "carpenter": true
 }
 const SILENT_SCENES := {"mine": true, "desert": true, "skull": true}
 const MINE_SCENES := {"mine": true, "skull": true}
 const FARM_SCENES := {"overworld": true, "greenhouse": true}
-const COUNTER_MODALS := {"joja": true, "hall": true}
+const COUNTER_MODALS := {"joja": true, "hall": true, "shipping": true, "shipping_book": true, "cast_space": true, "workshop": true}
 const MOVE_ACTIONS: PackedStringArray = ["left", "right", "up", "down"]
 const CLICK_ENTITY_GROUPS: PackedStringArray = ["rocks", "bubbles", "drift", "plots", "npcs", "machines", "machine_sites", "fruit_trees"]
 const MINE_ENTITY_KEYS: PackedStringArray = ["rocks", "mobs"]
 const INTERACT_KIND_NPC: int = 1
 const INTERACT_KIND_SAND: int = 11
+const INTERACT_KIND_SHIPPING: int = 21
+const INTERACT_KIND_FRUIT_TREE: int = 41
 const INTERACT_KIND_MINE_MOB: int = 34
 const INTERACT_KIND_ANIMAL: int = 35
 const ROUTE_MAX_UNWALKABLE_REPLANS: int = 2
 const ROUTE_MAX_CHASE_REPLANS: int = 6
 const ROUTE_CHASE_REPLAN_INTERVAL: float = 0.25
-const FRUIT_TREE_CLICK_HEIGHTS: Array[float] = [5.0, 8.0, 13.0, 20.0]
 const SFX_STORM_EXEMPT := {"door": true, "levelup": true, "fest": true}
 const TOAST_QUEUE_MAX := 8
 const CELEBRATION_QUEUE_MAX := 6
@@ -61,6 +64,10 @@ const CELEBRATION_GAP_SEC: float = 0.35
 @export var audio_settings_path_override: String = ""
 @export var gameplay_settings_path_override: String = ""
 @export var morning_autosave_override: int = -1
+@export var photo_directory_override: String = ""
+var _framing := false
+var _shutter_pending := false
+var _photo_epoch := 0
 var bridge: TideGameBridge
 var world_view: SampleWorldView
 var ui: SampleUI
@@ -123,6 +130,7 @@ var _fx_frame_id := -1
 var _fx_frame_popup_slot := 0
 var _fx_frame_bursts := 0
 var _fx_frame_sfx: Dictionary = {}
+var _tide_bell_armed := false
 var _toast_queue: Array[String] = []
 var _toast_cooldown: float = 0.0
 var _toast_was_busy: bool = false
@@ -133,12 +141,17 @@ var _cam_synced := false
 var _cam_last_pos := Vector2.INF
 var _cam_last_zoom := Vector2.ZERO
 var _cam_world_bounds: Vector2 = Vector2(640.0, 360.0)
+var _cam_half_view := Vector2(160,90)
 var _cam_lookahead: Vector2 = Vector2.ZERO
+var _sea_view := 0.0
 var _cam_trauma: float = 0.0
 var _cam_shake_phase: float = 0.0
 var _cam_last_player_pos: Vector2 = Vector2.INF
 var _hitstop_timer: float = 0.0
 var _suppress_next_pickup_fx := false
+# A chart pin guides the player beside a resident. It never opens a
+# conversation, even when the final step overlaps another interaction.
+var _chart_resident: Dictionary = {}
 var _pending_click_interact := false
 var _pending_click_target: Dictionary = {}
 var _hold_interact_timer := 0.0
@@ -252,9 +265,13 @@ func _ready() -> void:
 	camera.position_smoothing_enabled = false
 	add_child(camera)
 	camera.make_current()
+	_fit_game_window()
+	get_viewport().size_changed.connect(_refit_camera)
 	ui = UISource.new()
 	add_child(ui)
 	ui.build_ui(font, world_view.icon)
+	ui.shipping_quantity_available = bridge.has_method("interact_player")
+	ui.shipping_book_available = bridge.has_method("shipping_book") and bridge.has_method("transfer_shipping")
 	ui.set_portrait_provider(world_view.portrait)
 	ui.command.connect(_command)
 	_setup_transition_curtain()
@@ -269,7 +286,7 @@ func _ready() -> void:
 		_quest_sync_day = _int_or(state.get("day"), -1)
 		_quest_sync_scene = str(state.get("scene_key", "overworld"))
 		_update_quest_state(bridge.quest_list())
-		ui.show_message("欢迎回到潮间村。潮未退时，可以回左侧小屋歇到退潮。")
+		ui.show_message("欢迎回到潮间村。按 T 看外婆的潮笺，或回小屋歇到退潮。")
 	else:
 		_show_progress("startup",str(state.get("save_access_error","")))
 	if OS.get_cmdline_user_args().has("--capture"):
@@ -414,6 +431,7 @@ func _setup_audio() -> void:
 		"water":"sfx-v1/water.wav",
 		"harvest":"sfx-v1/harvest.wav",
 		"coin":"sfx-v1/coin.wav",
+		"tide_bell":"sfx-v1/tide_bell.wav",
 		"swing":"sfx-v1/swing.wav",
 		"hit":"sfx-v1/hit.wav",
 		"hurt":"sfx-v1/hurt.wav",
@@ -571,7 +589,7 @@ func _refresh_audio_context() -> void:
 
 func _interact_with_audio() -> Dictionary:
 	var before := str(bridge.call("current_scene_key")) if bridge.has_method("current_scene_key") else str(bridge.snapshot().get("scene_key", ""))
-	var response: Dictionary = bridge.interact()
+	var response: Dictionary = bridge.call("interact_player") if bridge.has_method("interact_player") else bridge.interact()
 	var after := str(bridge.call("current_scene_key")) if bridge.has_method("current_scene_key") else str(bridge.snapshot().get("scene_key", ""))
 	if before != after and is_instance_valid(_audio_director):
 		_audio_door_serial += 1
@@ -732,11 +750,13 @@ func _clear_input_buffers() -> void:
 	_interact_buffer_timer = 0.0
 	_eat_buffer_timer = 0.0
 
-func _reset_camera_choreography() -> void:
+func _reset_camera_choreography(keep_seat := false) -> void:
+	if not keep_seat: _sea_view = 0.0
 	_cam_lookahead = Vector2.ZERO
 	_cam_trauma = 0.0
 	_hitstop_timer = 0.0
 	_clear_camera_impulse()
+	if keep_seat and _sea_view>0.0: _advance_camera_choreography(0.)
 
 func _trigger_camera_impulse(dir: Vector2, strength: float, duration: float = 0.12) -> void:
 	if not is_finite(strength) or strength <= 0.0 or not is_finite(duration) or duration <= 0.0:
@@ -770,6 +790,56 @@ func _advance_camera_impulse(delta: float) -> Vector2:
 	var decay: float = (1.0 - progress) * (1.0 - progress)
 	var wave: float = sin(progress * PI * 2.5) * 0.65 + (1.0 - progress) * 0.55
 	return _cam_impulse_dir * (_cam_impulse_strength * decay * wave)
+
+# Keep the same physical pixel scale as a 16:9 window. Expand only
+# while the resulting view fits the whole 640 x 360 coast at 4x.
+func _fit_game_window() -> void:
+	var window := get_viewport() as Window
+	if not window or window.content_scale_mode != Window.CONTENT_SCALE_MODE_CANVAS_ITEMS: return
+	if window.content_scale_size != Vector2i(1280,720): return
+	var span := Vector2(window.size)
+	var ratio := span.x / maxf(1.0,span.y)
+	var expand := span.x >= 960 and span.y >= 540 and ratio >= 8./9. and ratio <= 32./9.
+	var aspect := Window.CONTENT_SCALE_ASPECT_EXPAND if expand else Window.CONTENT_SCALE_ASPECT_KEEP
+	if window.content_scale_aspect != aspect:
+		window.content_scale_aspect = aspect
+
+func _refit_camera() -> void:
+	_fit_game_window()
+	if state.is_empty() or not is_instance_valid(camera): return
+	# A photo or menu freezes simulation. Reframe from the last state
+	# without polling the bridge or advancing any timers.
+	_follow_player(str(state.get("scene_key","")), _finite_vec2(state.get("player")))
+	_advance_camera_choreography(0.)
+	camera.force_update_scroll()
+	world_view.queue_redraw()
+
+func _follow_player(scene: String, player: Vector2) -> void:
+	var target_zoom := Vector2(6, 6)
+	var target_pos := Vector2(80, 52)
+	if scene == "overworld":
+		target_zoom = Vector2(4, 4)
+		# Follow the renderer's exact rounded foot position before clamping. Two
+		# independent snap rules can alternate the player by a screen pixel pair.
+		var rendered_player: Vector2 = world_view._snap_point(player)
+		# Geometry belongs to the current World instance. Older Bridges omit
+		# the projection and retain the original 640 x 360 world bounds.
+		var geometry: Variant = state.get("layout_geometry", {})
+		var bounds: Variant = (geometry as Dictionary).get("world_size", Vector2(640,360)) if geometry is Dictionary else Vector2(640,360)
+		if not bounds is Vector2 or not is_finite((bounds as Vector2).x) or not is_finite((bounds as Vector2).y) or (bounds as Vector2).x < 320 or (bounds as Vector2).y < 180:
+			bounds = Vector2(640,360)
+		var bvec: Vector2 = bounds as Vector2
+		_cam_world_bounds = bvec
+		_cam_half_view = (get_viewport().get_visible_rect().size / (2.0*target_zoom)).min(.5*bvec)
+		target_pos = (rendered_player - Vector2(0,10)).clamp(_cam_half_view, bvec - _cam_half_view)
+	if not _cam_synced or camera.zoom != target_zoom or camera.position != target_pos or _cam_last_zoom != target_zoom or _cam_last_pos != target_pos:
+		camera.zoom = target_zoom
+		camera.position = target_pos
+		# The prompt projects world positions through the canvas transform.
+		camera.force_update_scroll()
+		_cam_last_zoom = target_zoom
+		_cam_last_pos = target_pos
+		_cam_synced = true
 
 func _advance_camera_choreography(dt: float) -> void:
 	if not is_instance_valid(camera):
@@ -806,15 +876,8 @@ func _advance_camera_choreography(dt: float) -> void:
 		_cam_lookahead = Vector2.ZERO
 	# Keep look-ahead strictly inside valid outdoor world bounds so map edges never expose void.
 	if scene == "overworld" and is_finite(camera.position.x) and is_finite(camera.position.y):
-		var min_dx: float = 160.0 - camera.position.x
-		var max_dx: float = (_cam_world_bounds.x - 160.0) - camera.position.x
-		var min_dy: float = 90.0 - camera.position.y
-		var max_dy: float = (_cam_world_bounds.y - 90.0) - camera.position.y
-		if min_dx <= max_dx and min_dy <= max_dy:
-			_cam_lookahead.x = clampf(_cam_lookahead.x, min_dx, max_dx)
-			_cam_lookahead.y = clampf(_cam_lookahead.y, min_dy, max_dy)
-		else:
-			_cam_lookahead = Vector2.ZERO
+		_cam_lookahead = _cam_lookahead.clamp(_cam_half_view-camera.position,
+			_cam_world_bounds - _cam_half_view - camera.position)
 	else:
 		_cam_lookahead = Vector2.ZERO
 	var trauma_off: Vector2 = Vector2.ZERO
@@ -836,12 +899,35 @@ func _advance_camera_choreography(dt: float) -> void:
 		shake_sum = Vector2.ZERO
 	elif shake_sum.length_squared() > CAM_TOTAL_SHAKE_MAX * CAM_TOTAL_SHAKE_MAX:
 		shake_sum = shake_sum.normalized() * CAM_TOTAL_SHAKE_MAX
+	# Sitting brings the waterline into the frame without moving the player.
+	# Keep the horizon still in a photo. A step releases the seat smoothly.
+	if scene != "overworld":
+		_sea_view = 0.0
+	elif not _framing and not modal_open and is_finite(dt) and dt > 0.0:
+		var destination := 34.0 if _as_bool(state.get("sitting",false)) else 0.0
+		var rate := 3.1 if destination > 0.0 else 5.5
+		_sea_view = lerpf(_sea_view,destination,1.0-exp(-rate*dt))
+		if absf(_sea_view-destination)<.02: _sea_view=destination
 	var total_off: Vector2 = _cam_lookahead + shake_sum
-	if not (is_finite(total_off.x) and is_finite(total_off.y)) or total_off.length_squared() <= 0.000001:
-		if camera.offset != Vector2.ZERO:
-			camera.offset = Vector2.ZERO
-	else:
-		camera.offset = total_off
+	if scene == "overworld" and camera.position.is_finite():
+		total_off.y -= _sea_view
+		# Include camera shake and the sea-view pan in the same bounds.
+		total_off = total_off.clamp(_cam_half_view-camera.position,
+			_cam_world_bounds - _cam_half_view - camera.position)
+	if not total_off.is_finite(): total_off=Vector2.ZERO
+	# The player anchor is already on the half-unit art grid. Look-ahead
+	# and impulse are continuous. Round the final translation once, in
+	# output pixels, so the background and separate tufts sample in sync.
+	var vp := get_viewport()
+	if vp!=null and scene=="overworld" and camera.position.is_finite():
+		var screen := vp.get_final_transform()
+		var scale := camera.zoom*screen.get_scale()
+		if scale.is_finite() and scale.x>.001 and scale.y>.001:
+			var center := screen*vp.get_visible_rect().get_center()
+			var origin := center-(camera.position+total_off)*scale
+			if origin.is_finite(): total_off+=(origin-origin.round())/scale
+	if total_off.length_squared()<.000001: total_off=Vector2.ZERO
+	if camera.offset!=total_off: camera.offset=total_off
 
 func _world_view_owns_atmosphere() -> bool:
 	if is_instance_valid(world_view):
@@ -995,10 +1081,12 @@ func _install_inputs() -> void:
 				InputMap.action_add_event(action,event)
 
 func _sync_route_visual() -> void:
+	if route.is_empty() and ui != null: ui.finish_route_message()
 	if world_view != null and world_view.has_method("set_route_points"):
 		world_view.call("set_route_points", route)
 
 func _clear_route() -> void:
+	_chart_resident.clear()
 	route.clear()
 	_route_blocked_time = 0.0
 	_route_replanned = false
@@ -1042,19 +1130,6 @@ func _query_visual_sprite_target(world_pt: Vector2) -> Dictionary:
 	var best_score: float = 1e12
 	var best_foot_y: float = -1e12
 	if scene == "overworld":
-		for tree_v: Variant in _as_array(state.get("fruit_trees")):
-			if not tree_v is Dictionary:
-				continue
-			var td: Dictionary = tree_v as Dictionary
-			var stage: int = _int_or(td.get("stage"), -1)
-			if stage < 0 or stage >= FRUIT_TREE_CLICK_HEIGHTS.size():
-				continue
-			var t_pos: Vector2 = _finite_vec2(td.get("pos"), Vector2.INF)
-			var t_score: float = _sprite_hit_score(world_pt, t_pos, 9.0, FRUIT_TREE_CLICK_HEIGHTS[stage])
-			if t_score >= 0.0 and (t_score < best_score - 1.0 or (absf(t_score - best_score) <= 1.0 and t_pos.y > best_foot_y)):
-				best_score = t_score
-				best_foot_y = t_pos.y
-				best_pos = t_pos
 		for m_v: Variant in _as_array(state.get("machines")):
 			if not m_v is Dictionary:
 				continue
@@ -1111,11 +1186,81 @@ func _query_visual_sprite_target(world_pt: Vector2) -> Dictionary:
 			return formatted
 	return {}
 
+# Doors and notice boards have generous interaction radii. A direct hit
+# on a villager's face must not send the player into the building behind it.
+# Resolve the live foot point through Core so a departed resident cannot be
+# interacted with and the route keeps the correct moving target.
+func _villager_click(world_pt: Vector2) -> Dictionary:
+	if world_view == null or str(state.get("scene_key","")) not in ["overworld","shop","home"]:
+		return {}
+	var shown := world_view.villager_at(world_pt)
+	if shown == -1: return {}
+	var best: Dictionary = {}
+	var y := -INF
+	for raw: Variant in _as_array(state.get("npcs")):
+		if not raw is Dictionary: continue
+		var n: Dictionary = raw
+		var foot := _finite_vec2(n.get("pos"), Vector2.INF)
+		if not foot.is_finite(): continue
+		if shown >= 0:
+			if _int_or(n.get("id"),-1) != shown: continue
+			best = n
+			break
+		# Before the first frame after a scene change there is no draw
+		# list yet. Restrict this fallback to the centre of the body.
+		var h := 10.0 if _int_or(n.get("id"),-1)==21 else 12.5
+		if absf(world_pt.x-foot.x)>2.75 or world_pt.y<foot.y-h or world_pt.y>=foot.y: continue
+		if foot.y>y:
+			y = foot.y
+			best = n
+	if best.is_empty(): return {}
+	var q := _as_dict(bridge.call("query_at",best.pos))
+	if _int_or(q.get("kind"),0) != INTERACT_KIND_NPC or _int_or(q.get("index"),-1) != _int_or(best.get("index"),-2):
+		return {}
+	return _format_query_target(q,best.pos)
+
+# Stand beside the piece instead of walking on top of the cat, pot or
+# bedding. Keep the true target for facing and interaction. Ask Core which
+# prompt wins before accepting any approach, particularly at the cooker.
+func _approach_fixture(target: Dictionary, pixel: Vector2) -> Dictionary:
+	var spot: Vector2=target.pos
+	var side:=1. if _finite_vec2(state.get("player")).x>=spot.x else -1.
+	if absf(pixel.x-spot.x)>4.: side=signf(spot.x-pixel.x)
+	var span:=minf(float(target.radius)-.75,11.)
+	for direction: Vector2 in [Vector2(.86*side,.51),Vector2(.59*side,.81),Vector2.DOWN,
+			Vector2(-.86*side,.51),Vector2(-.59*side,.81)]:
+		var landing:=(spot+direction*span).snapped(Vector2(.5,.5))
+		if bridge.can_walk(landing) and _target_matches_prompt(target,bridge.query_at(landing)):
+			target.approach=landing
+			break
+	return target
+
 func _query_click_target(world_pt: Vector2, allow_bare_sand: bool = false) -> Dictionary:
 	if not (is_finite(world_pt.x) and is_finite(world_pt.y)):
 		return {}
 	var sand_fallback: Dictionary = {}
 	if bridge != null and bridge.has_method("query_at"):
+		if state.get("scene_key") in ["home","hall","joja"] and world_view!=null:
+			var fixture: Vector2=world_view.fixture_at(world_pt)
+			if fixture.is_finite():
+				var contact:=_format_query_target(_as_dict(bridge.call("query_at",fixture)),fixture)
+				if not contact.is_empty(): return _approach_fixture(contact,world_pt)
+		# All three on-duty staff share the room's native (80,48) service.
+		# Resolve through Core so inventory, cost and modal checks remain intact.
+		if _int_or(state.get("counter_staff"),-1)>=0 and world_view!=null and world_view.counter_staff_at(world_pt):
+			var counter := Vector2(80,48)
+			var service := _format_query_target(_as_dict(bridge.call("query_at",counter)),counter)
+			if not service.is_empty(): return service
+		var villager := _villager_click(world_pt)
+		if not villager.is_empty(): return villager
+		# A crown can be closer to the shrine or restaurant than to its own
+		# roots. Resolve visible pixels first, but never act on a stale tree.
+		if state.get("scene_key") == "overworld" and world_view != null:
+			var foot := world_view.orchard_at(world_pt)
+			if foot.is_finite():
+				var tree := _format_query_target(_as_dict(bridge.query_at(foot)),foot)
+				if tree.get("kind")==INTERACT_KIND_FRUIT_TREE and foot.distance_to(tree.pos)<.5:
+					return _approach_fixture(tree,world_pt)
 		var q: Variant = bridge.call("query_at", world_pt)
 		if q is Dictionary:
 			var formatted: Dictionary = _format_query_target(q as Dictionary, world_pt)
@@ -1177,6 +1322,7 @@ func _resolve_live_target_pos(target: Dictionary) -> Vector2:
 			var row: Dictionary = row_v as Dictionary
 			var ridx: int = _int_or(row.get("index"), i)
 			if ridx == ti:
+				if target.has("resident") and row.get("id") != target.resident: return Vector2.INF
 				return _finite_vec2(row.get("pos"), Vector2.INF)
 	elif tk == INTERACT_KIND_ANIMAL:
 		var ta: int = _int_or(target.get("animal_area"), -1)
@@ -1270,8 +1416,8 @@ func _follow_route(delta: float) -> void:
 			ui.show_message("前面的路暂时走不通，换一处落脚点吧。")
 			return
 		var goal_pt: Vector2 = _finite_vec2(route.back(), Vector2.INF)
-		if _pending_click_interact:
-			var live_goal: Vector2 = _resolve_live_target_pos(_pending_click_target)
+		if _pending_click_interact or not _chart_resident.is_empty():
+			var live_goal: Vector2 = _resolve_live_target_pos(_pending_click_target if _pending_click_interact else _chart_resident)
 			if is_finite(live_goal.x):
 				goal_pt = live_goal
 		route = bridge.path_to(goal_pt) if is_finite(goal_pt.x) and is_finite(goal_pt.y) else []
@@ -1444,7 +1590,14 @@ func _fish_publish(result: Dictionary, allow_open: bool = false) -> void:
 		_fish_clear_controls()
 		_fish_pause_owned = false
 		if ui.has_method("update_fishing_result"):
-			ui.call("update_fishing_result", result)
+			# A newly added stack is not in the last periodic HUD refresh.
+			# Read the actual landed grade and value once, after settlement.
+			var receipt := result
+			if fresh and ok == true and result.get("code") == "caught":
+				receipt = result.duplicate()
+				var settled: Dictionary = bridge.frame_snapshot() if bridge.has_method("frame_snapshot") else bridge.snapshot()
+				receipt["catch_inventory"] = settled.get("inventory", [])
+			ui.call("update_fishing_result", receipt)
 		_note_feedback(result)
 
 # Observation text arrives only with an authoritative action response.
@@ -1563,6 +1716,9 @@ func _try_start_dash() -> bool:
 	return true
 
 func _physics_process(delta: float) -> void:
+	# Keep the sea, fabric and lamps moving while composing. Never advance
+	# the sim, spend stamina, cast, or make an autosave behind a hidden HUD.
+	if _framing: return
 	if bridge == null or ui == null or not is_finite(delta):
 		return
 	if _fish_active:
@@ -1652,7 +1808,10 @@ func _physics_process(delta: float) -> void:
 		_clear_route()
 		bridge.move(direction,delta)
 	elif following_route:
-		_follow_route(delta)
+		if _as_bool(_chart_resident.get("pause")):
+			bridge.move(Vector2.ZERO, delta)
+		else:
+			_follow_route(delta)
 		route_opened_overlay = _fish_active or ui.is_modal_open()
 	else:
 		bridge.move(Vector2.ZERO,delta)
@@ -1660,9 +1819,11 @@ func _physics_process(delta: float) -> void:
 		return
 	bridge.tick(delta)
 	_refresh_time += delta
-	if exited_modal or was_dashing or _refresh_time >= 0.035 or not direction.is_zero_approx() or (following_route and not route.is_empty()) or _as_bool(state.get("moving", false)):
+	if exited_modal or was_dashing or not _chart_resident.is_empty() or _refresh_time >= 0.035 or not direction.is_zero_approx() or (following_route and not route.is_empty()) or _as_bool(state.get("moving", false)):
 		_refresh_time = 0.0
 		_refresh(false)
+	if following_route and not _chart_resident.is_empty():
+		_follow_chart_resident(step_dt)
 	if _dash_timer <= 0.0 and not _fish_active and not ui.is_modal_open() and _progress_kind.is_empty():
 		if _interact_buffer_timer > 0.0:
 			_interact_buffer_timer = 0.0
@@ -1674,7 +1835,7 @@ func _physics_process(delta: float) -> void:
 			_command("eat", {"slot": _int_or(state.get("hotbar"), 0)})
 			if _fish_active or ui.is_modal_open():
 				return
-	if following_route and not route.is_empty():
+	if following_route and not route.is_empty() and not _as_bool(_chart_resident.get("pause")):
 		var player: Vector2 = _finite_vec2(state.get("player"), Vector2.ZERO)
 		if player.distance_to(previous_player) < 0.001:
 			_route_blocked_time += minf(delta,0.05)
@@ -1705,7 +1866,14 @@ func _physics_process(delta: float) -> void:
 			_hold_interact_timer = 0.0
 			var prompt_dict: Dictionary = _as_dict(state.get("prompt"))
 			var pkind := _int_or(prompt_dict.get("kind"), -1)
-			if pkind in HOLD_INTERACT_KINDS:
+			if pkind == INTERACT_KIND_FRUIT_TREE:
+				# Holding E can take the second harvest. Hanging an empty
+				# bowl is a different action and needs a new press.
+				_hold_interact_armed = false
+				var tree := OrchardPick.current(state,prompt_dict)
+				if tree.get("sap_ready")==true and tree.get("fruit_ready")==false:
+					_apply_result(_interact_with_audio())
+			elif pkind in HOLD_INTERACT_KINDS:
 				_apply_result(_interact_with_audio())
 	else:
 		_hold_interact_timer = 0.0
@@ -2246,7 +2414,9 @@ func _process_state_feedback(s: Dictionary) -> void:
 func _process(delta: float) -> void:
 	var dt: float = clampf(delta, 0.0, 0.1) if is_finite(delta) else 0.0
 	_advance_transition_curtain(dt)
-	if _window_focused and _session_started and _progress_kind.is_empty() and ui != null:
+	if _framing and (_fish_active or not _progress_kind.is_empty() or ui.is_modal_open()):
+		_set_viewfinder(false)
+	if not _framing and _window_focused and _session_started and _progress_kind.is_empty() and ui != null:
 		var modal_open: bool = ui.is_modal_open()
 		if _action_combo > 0 and not modal_open:
 			_action_combo_timer += dt
@@ -2275,6 +2445,13 @@ func _process(delta: float) -> void:
 			_celebration_was_busy = true
 		if not modal_open and not _celebration_queue.is_empty() and _celebration_cooldown <= 0.0:
 			_pump_celebration_queue()
+		elif _tide_bell_armed and not modal_open and cel_idle and _celebration_cooldown <= 0.0 and TideNotes.ready(state):
+			# Consume only at presentation time, so no stale announcement can
+			# survive a cancelled session, blocked tide or modal.
+			_tide_bell_armed = false
+			ui.set_tide_bell(false)
+			_play_sfx("tide_bell")
+			_queue_celebration("潮铃响了", "北滩露出来了  ·  按 T 翻开看潮笺")
 	if world_view != null and not state.is_empty():
 		if _window_focused:
 			_atmo_time = fposmod(_atmo_time + dt, 3600.0)
@@ -2350,30 +2527,7 @@ func _refresh(check_disk: bool = true, defer_toasts: bool = false) -> void:
 	if not scene_changed and is_finite(_cam_last_player_pos.x) and player.distance_squared_to(_cam_last_player_pos) > CAM_TELEPORT_DIST_SQ:
 		_reset_camera_choreography()
 	_cam_last_player_pos = player
-	var target_zoom := Vector2(6, 6)
-	var target_pos := Vector2(80, 52)
-	if scene == "overworld":
-		target_zoom = Vector2(4, 4)
-		# Follow the renderer's exact rounded foot position before clamping. Two
-		# independent snap rules can alternate the player by a screen pixel pair.
-		var rendered_player: Vector2 = world_view._snap_point(player)
-		# Geometry belongs to the current World instance. Older Bridges omit
-		# the projection and retain the original 640 x 360 world bounds.
-		var geometry: Variant = state.get("layout_geometry", {})
-		var bounds: Variant = (geometry as Dictionary).get("world_size", Vector2(640,360)) if geometry is Dictionary else Vector2(640,360)
-		if not bounds is Vector2 or not is_finite((bounds as Vector2).x) or not is_finite((bounds as Vector2).y) or (bounds as Vector2).x < 320 or (bounds as Vector2).y < 180:
-			bounds = Vector2(640,360)
-		var bvec: Vector2 = bounds as Vector2
-		_cam_world_bounds = bvec
-		target_pos = Vector2(clampf(rendered_player.x,160,bvec.x-160),clampf(rendered_player.y-10,90,bvec.y-90))
-	if not _cam_synced or camera.zoom != target_zoom or camera.position != target_pos or _cam_last_zoom != target_zoom or _cam_last_pos != target_pos:
-		camera.zoom = target_zoom
-		camera.position = target_pos
-		# The prompt projects world positions through the canvas transform.
-		camera.force_update_scroll()
-		_cam_last_zoom = target_zoom
-		_cam_last_pos = target_pos
-		_cam_synced = true
+	_follow_player(scene, player)
 	ui.refresh(state)
 	world_view.update_state(state,0)
 	var atmo_weather: String = str(state.get("weather", ""))
@@ -2414,7 +2568,83 @@ func _queue_mine_story_pages(pages: Array, fresh: int) -> void:
 		var page: Dictionary = chapters[id]
 		ui.queue_battle_story(str(page.get("title","")),str(page.get("body","")))
 
+func _photo_dir() -> String:
+	return photo_directory_override if photo_directory_override.is_absolute_path() else ProjectSettings.globalize_path("user://photos")
+
+func _set_viewfinder(opened: bool) -> void:
+	if _framing == opened: return
+	if opened and (not _session_started or _quitting or _fish_active or not _progress_kind.is_empty() or ui.is_modal_open()):
+		return
+	_framing = opened
+	_photo_epoch += 1
+	_shutter_pending = false
+	_clear_input_buffers()
+	_hold_interact_armed = false
+	_hold_interact_timer = 0.
+	ui.set_viewfinder(opened)
+	world_view.set_viewfinder(opened)
+
+func _save_photo() -> void:
+	if not _framing or _shutter_pending: return
+	if DisplayServer.get_name() == "headless":
+		_set_viewfinder(false)
+		return
+	_shutter_pending = true
+	var epoch := _photo_epoch
+	ui.set_viewfinder(true,false)
+	# The request may arrive during a UI frame. Wait for a complete clean
+	# draw and discard it if focus, mode or the active scene has changed.
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	if not is_inside_tree() or epoch != _photo_epoch or not _framing: return
+	if ui.is_modal_open() or not _progress_kind.is_empty() or _quitting:
+		_set_viewfinder(false)
+		return
+	var image := get_viewport().get_texture().get_image()
+	var folder := _photo_dir()
+	var ok := image != null and not image.is_empty() and not FileAccess.file_exists(folder) and DirAccess.make_dir_recursive_absolute(folder) == OK and DirAccess.dir_exists_absolute(folder)
+	if ok:
+		var base := "潮间带-" + Time.get_datetime_string_from_system().replace(":","-").replace("T","-")
+		var target := folder.path_join(base+".png")
+		var n := 1
+		while FileAccess.file_exists(target):
+			n += 1
+			target = folder.path_join(base+"-%d.png" % n)
+		ok = image.save_png(target) == OK and FileAccess.file_exists(target)
+	_set_viewfinder(false)
+	ui.show_message("留影已保存  ·  Shift + V 打开相册" if ok else "照片没有保存，请检查相册目录和磁盘空间。",true)
+
+func _viewfinder_input(event: InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo and not _has_modifier(event):
+		var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		if _framing:
+			if code in [KEY_ENTER, KEY_KP_ENTER]: _save_photo()
+			elif code in [KEY_V,KEY_ESCAPE]: _set_viewfinder(false)
+			elif code == KEY_Q:
+				_set_viewfinder(false)
+				request_exit()
+			return true
+		if code != KEY_V or not _session_started or not _window_focused or _fish_active or ui.is_modal_open() or not _progress_kind.is_empty(): return false
+		if event.shift_pressed:
+			var directory := _photo_dir()
+			if not DirAccess.dir_exists_absolute(directory):
+				ui.show_message("按 V 留影，回车拍下第一张照片。",true)
+			elif OS.shell_open(directory) != OK:
+				ui.show_message("无法打开相册  ·  "+directory)
+		else:
+			_set_viewfinder(true)
+		return true
+	if _framing and event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT: _save_photo()
+		if event.button_index == MOUSE_BUTTON_RIGHT: _set_viewfinder(false)
+		# Cancel must not reach the world as a second right-click interaction.
+		return true
+	return _framing
+
 func _input(event: InputEvent) -> void:
+	if ui != null and _viewfinder_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if ui == null or not event is InputEventKey:
 		return
 	var requested_key := event as InputEventKey
@@ -2493,7 +2723,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						_face_toward(t_pos)
 						_apply_result(_interact_with_audio())
 					else:
-						var r_route: Array = bridge.path_to(t_pos)
+						var r_route: Array = bridge.path_to(_finite_vec2(r_target.get("approach"),t_pos))
 						if r_route.is_empty() and t_pos.distance_to(r_world_pt) > 0.5:
 							r_route = bridge.path_to(r_world_pt)
 						if not r_route.is_empty():
@@ -2537,7 +2767,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_clear_route()
 				var prefer_target_pos: bool = hits and _as_bool(target_info.get("exact", false))
 				if prefer_target_pos:
-					route = bridge.path_to(target_pos)
+					route = bridge.path_to(_finite_vec2(target_info.get("approach"),target_pos))
 					if route.is_empty() and target_pos.distance_to(world_pt) > 0.5:
 						route = bridge.path_to(world_pt)
 				else:
@@ -2557,6 +2787,8 @@ func _is_successful_minecart(result: Dictionary) -> bool:
 
 func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 	var message: String = str(result.get("message",""))
+	if result.get("kind") == "shipped":
+		message = "%s × %d 已放入出货箱，次日结账。" % [result.name, result.count]
 	if refresh_state:
 		_refresh(true, not message.is_empty())
 	if not message.is_empty():
@@ -2574,10 +2806,43 @@ func _apply_result(result: Dictionary, refresh_state: bool = true) -> void:
 				_talked_npcs_today[did] = true
 				_sync_world_hints()
 			ui.show_dialog(result)
+		"cast_space":
+			_hold_interact_armed = false
+			_clear_input_buffers()
+			ui.show_cast_space(result)
+		"workshop":
+			_hold_interact_armed = false
+			_clear_input_buffers()
+			ui.show_workshop(result, world_view.workshop_picture(str(result.action)))
+		"workshop_result":
+			if result.action == "greenhouse":
+				_play_sfx("levelup")
+				_queue_celebration("暖棚落成", "菜畦西边 · 出门按 M 找暖棚")
+			elif result.action == "clock":
+				_play_sfx("levelup")
+				_queue_celebration("金钟立起来了", "乌鸦不再来偷吃庄稼了")
+			else:
+				_play_sfx("pickup")
+		"shipping_book":
+			_hold_interact_armed = false
+			_clear_input_buffers()
+			ui.show_shipping_book(result)
+			if result.has("from_bin"): _play_sfx("pickup")
+		"shipping":
+			_hold_interact_armed = false
+			_clear_input_buffers()
+			ui.show_shipping(result)
+		"shipped":
+			_hold_interact_armed = false
+			_play_sfx("pickup")
+			if world_view != null: world_view.spawn_burst(_finite_vec2(state.get("player"), Vector2.ZERO), "ripple")
 		"sleep": _show_sleep_previews()
 		"trade": ui.show_trade()
 		"trade_result": ui.set_trade_result(result)
-		"cook": ui.show_recipes(bridge.recipe_list())
+		"cook":
+			_hold_interact_armed = false
+			_clear_input_buffers()
+			ui.show_recipes(bridge.recipe_list())
 		"craft": ui.show_recipes(bridge.craft_list(),true)
 		"seeds": _show_seed_cart()
 		"fishing":
@@ -2710,6 +2975,7 @@ func _show_sleep_previews() -> void:
 	ui.show_sleep(_sleep_previews)
 
 func _reset_transient_session_state() -> void:
+	_tide_bell_armed = false
 	_fx_initialized = false
 	_fx_day = -1
 	_fx_inv.clear()
@@ -2775,8 +3041,128 @@ func _reset_transient_session_state() -> void:
 		elif ui.has_method("dismiss_day_summary"):
 			ui.call("dismiss_day_summary")
 
+func _chart_contact(id: int) -> Dictionary:
+	for row: Variant in _as_array(state.get("npcs")):
+		if row is Dictionary and row.get("id") == id and _int_or(row.get("index"),-1) >= 0:
+			return {"kind":INTERACT_KIND_NPC, "index":row.index, "resident":id, "title":str(row.get("name","乡邻"))}
+	return {}
+
+# Favor a clear line of sight beside a resident. A second neighbour
+# walking past should not immediately win the interaction prompt.
+func _chart_clearance(point: Vector2, target: Vector2) -> float:
+	var nearest := INF
+	for n: Variant in _as_array(state.get("npcs")):
+		if not n is Dictionary or n.get("id")==_chart_resident.resident: continue
+		var feet := _finite_vec2(n.get("pos"),Vector2.INF)
+		if not feet.is_finite() or feet.distance_squared_to(point)>38.0*38.0: continue
+		# Walking and carrying villagers look a few paces ahead. Keep
+		# clear of that short stretch when choosing a place to talk.
+		var closest := feet
+		if n.get("activity") in [2,7]:
+			var forward := _finite_vec2(n.get("look_at"),feet)-feet
+			if forward.length_squared()>0.1:
+				closest = Geometry2D.get_closest_point_to_segment(point,feet,feet+forward.normalized()*10.0)
+		nearest = minf(nearest,point.distance_to(closest))
+	return nearest-point.distance_to(target)
+
+func _beside_resident(target: Vector2, player: Vector2) -> Array:
+	var best := INF
+	var where := Vector2.INF
+	for offset: Vector2 in [Vector2(-8,0),Vector2(8,0),Vector2(-6,5),Vector2(6,5),
+			Vector2(-6,-5),Vector2(6,-5),Vector2(-5,0),Vector2(5,0)]:
+		var point := target+offset
+		if not bridge.can_walk(point) or not _target_matches_prompt(_chart_resident,bridge.query_at(point)): continue
+		var score := point.distance_to(player) + absf(offset.y)*0.5 + (3.0 if absf(offset.x)<6.0 else 0.0)
+		score -= clampf(_chart_clearance(point,target),0.0,5.0)*2.0
+		if score<best:
+			best = score
+			where = point
+	return bridge.path_to(where) if where.is_finite() else []
+
+# Check the fresh prompt after Core has advanced BOTH walkers. Never stop
+# just because we reached the point that was under the pin a minute ago.
+func _follow_chart_resident(delta: float) -> void:
+	var target := _resolve_live_target_pos(_chart_resident)
+	var player := _finite_vec2(state.get("player"), Vector2.INF)
+	if not target.is_finite() or not player.is_finite() or state.get("scene_key") != "overworld":
+		_clear_route()
+		ui.show_message("对方已经离开了，打开海图再看看吧。")
+		return
+	var distance := player.distance_to(target)
+	# A few footsteps past a shop can briefly put a passing villager in
+	# range. Hold back until their feet settle and E still refers to them.
+	var previous := _finite_vec2(_chart_resident.get("last"),target)
+	_chart_resident.last = target
+	var quiet := 0.0 if target.distance_to(previous)>delta*1.0 else float(_chart_resident.get("quiet",0.0))+delta
+	_chart_resident.quiet = quiet
+	var ready := _target_matches_prompt(_chart_resident, _as_dict(state.get("prompt")))
+	_chart_resident.pause = false
+	if ready and distance<=9.0 and quiet<0.12:
+		if route.is_empty(): route = bridge.path_to(target)
+		if not route.is_empty():
+			_chart_resident.pause = true
+			_route_blocked_time = 0.0
+			return
+	if distance<=14.0 and quiet>=0.12:
+		var tight := distance<4.5 or _chart_clearance(player,target)<3.5
+		# A passer-by may take the prompt between picking a side and
+		# arriving there. Re-evaluate beside the resident before ever
+		# chasing back to their feet. Bound retries in a shifting crowd.
+		var attempts:=int(_chart_resident.get("side",0))
+		var retry:=route.is_empty() and (not ready or distance<4.5)
+		if (attempts==0 and (not ready or tight)) or (attempts<4 and retry):
+			_chart_resident.side = attempts+1
+			var stand := _beside_resident(target,player)
+			if not stand.is_empty():
+				route = stand
+				_sync_route_visual()
+				return
+		if ready and distance<=9.0 and (route.is_empty() or (not tight and not _chart_resident.has("side"))):
+			_clear_route()
+			_face_toward(target)
+			return
+	_route_chase_timer += delta
+	if not route.is_empty():
+		if _route_chase_timer < ROUTE_CHASE_REPLAN_INTERVAL: return
+		_route_chase_timer = 0.0
+		# Avoid searching for every small step across the entire village.
+		if target.distance_to(route.back()) <= clampf(distance*0.14, 9.0, 28.0): return
+	_route_chase_timer = 0.0
+	if _route_chase_replans < 18:
+		var path: Array = bridge.path_to(target)
+		if not path.is_empty():
+			route = path
+			_route_chase_replans += 1
+			_sync_route_visual()
+			return
+	_clear_route()
+	ui.show_message("没能跟上，打开海图再看看吧。")
+
+# Stop beside the bin. The icon and the player would share the same feet
+# if a chart route ended at its centre. Verify the actual final waypoint.
+func _chart_route(target: Vector2) -> Array:
+	var at: Dictionary = bridge.query_at(target)
+	if at.get("kind") == INTERACT_KIND_FRUIT_TREE and target.distance_to(at.pos) < .5:
+		var tree := _approach_fixture(_format_query_target(at,target),target)
+		if tree.has("approach"):
+			var steps: Array = bridge.path_to(tree.approach)
+			if not steps.is_empty() and _target_matches_prompt(tree,bridge.query_at(steps.back())):
+				return steps
+	if at.get("kind") == INTERACT_KIND_SHIPPING and target.distance_to(at.pos) < 0.5:
+		var near_side := -11.5 if _finite_vec2(state.get("player"), target).x < target.x else 11.5
+		for dx: float in [near_side, -near_side]:
+			var side := target + Vector2(dx, 1.0)
+			if not bridge.can_walk(side): continue
+			var approach: Array = bridge.path_to(side)
+			if not approach.is_empty() and bridge.query_at(approach.back()).get("kind") == at.kind:
+				return approach
+	return bridge.path_to(target)
+
 func _command(action: String,payload: Dictionary) -> void:
 	if _quitting: return
+	if action == "viewfinder":
+		_set_viewfinder(true)
+		return
 	if action == "progress_choice":
 		_progress_choice(str(payload.get("choice","")), payload)
 		return
@@ -2786,6 +3172,52 @@ func _command(action: String,payload: Dictionary) -> void:
 	if not _session_started or not _progress_kind.is_empty(): return
 	var result: Dictionary = {}
 	match action:
+		"cast_confirm":
+			if not _window_focused or ui.modal_kind() != "cast_space" or not bridge.has_method("confirm_cast"): return
+			if not payload.get("token") is int: return
+			result = bridge.call("confirm_cast", payload.token)
+			ui.close_modal()
+		"cast_bin", "cast_bag":
+			if not _window_focused or _fish_active: return
+			if ui.modal_kind() != "cast_space" and not (action == "cast_bin" and ui.modal_kind() == "fishing_result"): return
+			bridge.close_interaction()
+			ui.close_modal()
+			if action == "cast_bag":
+				ui.open_bag()
+				return
+			for pin: Dictionary in state.get("places", []):
+				if pin.get("key") == "shipping":
+					_command("map_walk", {"pos": pin.pos, "label": "出货箱"})
+					return
+			ui.show_message("先走到室外，再打开海图找出货箱。")
+			return
+		"workshop_order":
+			if not _window_focused or ui.modal_kind() != "workshop" or not bridge.has_method("confirm_workshop"): return
+			if not (payload.get("token") is int and payload.get("quantity") is int): return
+			result = bridge.call("confirm_workshop", payload.token, payload.quantity)
+			ui.close_modal()
+		"shipping_book":
+			if not _window_focused or _fish_active or not ui.shipping_book_available: return
+			if ui.is_modal_open() and ui.modal_kind() != "shipping": return
+			result = bridge.call("shipping_book")
+		"transfer_shipping":
+			if not _window_focused or ui.modal_kind() != "shipping_book" or not ui.shipping_book_available: return
+			if not (payload.get("token") is int and payload.get("slot") is int and payload.get("quantity") is int and payload.get("from_bin") is bool): return
+			result = bridge.call("transfer_shipping", payload.token, payload.from_bin, payload.slot, payload.quantity)
+			if not result.get("ok", false):
+				bridge.close_interaction()
+				ui.close_modal()
+		"cast_space_close", "shipping_close", "shipping_book_close", "workshop_close":
+			if action != ui.modal_kind() + "_close": return
+			bridge.close_interaction()
+			ui.close_modal()
+			_refresh()
+			return
+		"ship_amount":
+			if not _window_focused or ui.modal_kind() != "shipping" or not bridge.has_method("confirm_shipping"): return
+			if not (payload.get("token") is int and payload.get("quantity") is int): return
+			result = bridge.call("confirm_shipping", payload.token, payload.quantity)
+			ui.close_modal()
 		"map_walk":
 			ui.close_modal()
 			if str(state.get("scene_key", "")) != "overworld":
@@ -2796,7 +3228,21 @@ func _command(action: String,payload: Dictionary) -> void:
 				return
 			var target: Vector2 = raw_target as Vector2
 			var label_str: String = str(payload.get("label", "目的地"))
-			var next_route: Array = bridge.path_to(target)
+			var resident: Dictionary = {}
+			if payload.has("resident"):
+				resident = _chart_contact(_int_or(payload.resident,-1))
+				target = _resolve_live_target_pos(resident)
+				if resident.is_empty() or not target.is_finite():
+					_clear_route()
+					ui.show_message("对方已经离开了，打开海图再看看吧。")
+					return
+				label_str = resident.title
+				var from := _finite_vec2(state.get("player"), Vector2.INF)
+				if from.distance_to(target)<=9.0 and _target_matches_prompt(resident,_as_dict(state.get("prompt"))):
+					_clear_route()
+					_face_toward(target)
+					return
+			var next_route: Array = _chart_route(target) if resident.is_empty() else bridge.path_to(target)
 			if next_route.is_empty():
 				var cur_ppos: Vector2 = _finite_vec2(state.get("player"), Vector2.INF)
 				if is_finite(cur_ppos.x) and cur_ppos.distance_to(target) <= 20.0:
@@ -2811,11 +3257,12 @@ func _command(action: String,payload: Dictionary) -> void:
 				ui.call("dismiss_day_summary")
 			_clear_route()
 			route = next_route
+			_chart_resident = resident
 			_sync_route_visual()
 			if world_view != null:
 				world_view.spawn_burst(target, "ripple")
 			_play_sfx("ui_tick")
-			ui.show_message("正在前往：" + label_str)
+			ui.show_route_message(label_str)
 			return
 		"skills":
 			if bridge.has_method("skills_data") and ui.has_method("show_skills"):
@@ -2988,6 +3435,21 @@ func _command(action: String,payload: Dictionary) -> void:
 		"audio_back":
 			ui.show_pause()
 			return
+		"tide_bell":
+			if ui.modal_kind() != "tide_notes" or _fish_active: return
+			if not _tide_bell_armed and TideNotes.ready(state): return
+			_tide_bell_armed = not _tide_bell_armed
+			ui.set_tide_bell(_tide_bell_armed)
+			_play_sfx("ui_tick")
+			return
+		"tide_notes":
+			if ui.is_modal_open() or _fish_active: return
+			var snap: Dictionary = bridge.snapshot()
+			ui.show_tide_notes(snap, TideNotes.read(snap, bridge.journal_data(), bridge), _tide_bell_armed)
+			return
+		"tide_journal":
+			if ui.modal_kind() == "tide_notes": _show_journal(str(payload.get("key", "")))
+			return
 		"journal":
 			_show_journal()
 			return
@@ -3014,8 +3476,12 @@ func _command(action: String,payload: Dictionary) -> void:
 				_play_sfx("levelup" if bapplied else "harvest")
 				world_view.trigger_action_lunge(_float_or(state.get("facing"), PI * 0.5))
 				_spawn_fx_burst(ep + Vector2(0, -8), "heart" if bapplied else "harvest")
-				if gain > 0:
-					_spawn_player_popup(ep, "+%d 体力" % gain, Color("9ef08a"), false, -16.0)
+				var healed := _int_or(result.get("hp_gain"), 0)
+				var restored := PackedStringArray()
+				if gain > 0: restored.append("力气 +%d" % gain)
+				if healed > 0: restored.append("气血 +%d" % healed)
+				if not restored.is_empty():
+					_spawn_player_popup(ep, "  ".join(restored), Color("9ef08a"), false, -16.0)
 				if bapplied and not bname.is_empty():
 					_spawn_player_popup(ep, bname + "增益!", Color("ffe27a"), true, -24.0)
 					_queue_celebration("触发饮食增益：" + bname, emsg)
@@ -3111,14 +3577,15 @@ func _command(action: String,payload: Dictionary) -> void:
 					if dry > 0: notes.append("户外菜畦共有 %d 株等待浇水" % dry)
 					if mready > 0: notes.append("加工机有 %d 件成品已酿造完成" % mready)
 					if _as_bool(state.get("cart_today", false)): notes.append("货郎今日摆摊到访村口")
-					var next_low_time := ""
-					var is_spring := _as_bool(state.get("is_spring_tide", false))
+					var next_low_time := TideNotes.next_low(state)
+					var is_spring := _as_bool(state.get("is_spring_tide", false)) and not next_low_time.begins_with("明日")
 					var fc_arr := _as_array(state.get("tide_forecast"))
-					if not fc_arr.is_empty() and fc_arr[0] is Dictionary:
-						next_low_time = str((fc_arr[0] as Dictionary).get("time_text", ""))
-					if is_spring:
-						var sp_window := ("（低潮 " + next_low_time + "）") if not next_low_time.is_empty() else ""
-						notes.append("今日天文大潮%s，深滩礁石将大面积露出" % sp_window)
+					if TideNotes.surge(state):
+						notes.append("台风禁滩，今天留在岸上。")
+						next_low_time = ""
+						is_spring = false
+					elif is_spring:
+						notes.append("今日天文大潮，按 T 看潮笺，留意滩涂是否露出。")
 					elif _as_bool(state.get("spring_tide_soon", false)):
 						for fi: int in range(1, fc_arr.size()):
 							if fc_arr[fi] is Dictionary and _as_bool((fc_arr[fi] as Dictionary).get("is_spring_tide", false)):
@@ -3172,8 +3639,12 @@ func _command(action: String,payload: Dictionary) -> void:
 				# Keep the same preview data and let the sleep UI retain its focus.
 				ui.show_sleep_error(_int_or(payload.get("kind"), 0), str(result.get("message", "")))
 		"cook":
-			result = bridge.cook(_int_or(payload.get("index"), 0))
-			ui.show_recipes(bridge.recipe_list())
+			if not _window_focused or ui.modal_kind()!="cook" or not payload.get("index") is int: return
+			var recipe: int = payload.index
+			result = bridge.cook(recipe)
+			var cooked := _as_bool(result.get("ok",false))
+			ui.show_recipes(bridge.recipe_list(),false,recipe if cooked else -1)
+			if cooked: _play_sfx("pickup")
 		"craft":
 			result = bridge.craft(_int_or(payload.get("index"), 0))
 			ui.show_recipes(bridge.craft_list(),true)
@@ -3274,6 +3745,7 @@ func _show_progress(kind: String, error: String = "") -> void:
 
 func request_exit() -> void:
 	if _quitting: return
+	if _framing: _set_viewfinder(false)
 	if not _session_started:
 		_quit_cleanly()
 		return
@@ -3413,11 +3885,12 @@ func _notification(what: int) -> void:
 		if not _window_focused:
 			return
 		_window_focused = false
+		if _framing: _set_viewfinder(false)
 		_hold_interact_timer = 0.0
 		_hold_interact_armed = false
 		_clear_input_buffers()
 		_clear_transition_curtain()
-		_reset_camera_choreography()
+		_reset_camera_choreography(_as_bool(state.get("sitting",false)))
 		_dash_timer = 0.0
 		_dash_ghost_accum = 0.0
 		_end_journal()
